@@ -4612,12 +4612,7 @@ public class MainActivity extends Activity {
                 AMBER, contrastText(AMBER));
         sendStk.setOnClickListener(v -> {
             dialog.dismiss();
-            try {
-                WhatsAppIntegrationManager.shareStk(this, ensureStk(zip));
-            } catch (Exception e) {
-                Toast.makeText(this, "No se pudo crear .stk: " + e.getMessage(),
-                        Toast.LENGTH_LONG).show();
-            }
+            shareMotionStk(pack, sound, false);
         });
         panel.addView(sendStk, lpMatchWrapTop(dp(6)));
 
@@ -4631,12 +4626,7 @@ public class MainActivity extends Activity {
         Button stkAny = action("COMPARTIR .STK CON OTRA APP", false, STROKE, TEXT);
         stkAny.setOnClickListener(v -> {
             dialog.dismiss();
-            try {
-                WhatsAppIntegrationManager.shareStkAny(this, ensureStk(zip));
-            } catch (Exception e) {
-                Toast.makeText(this, "No se pudo crear .stk: " + e.getMessage(),
-                        Toast.LENGTH_LONG).show();
-            }
+            shareMotionStk(pack, sound, true);
         });
         panel.addView(stkAny, lpMatchWrapTop(dp(6)));
 
@@ -4880,6 +4870,257 @@ public class MainActivity extends Activity {
         }, "saf-test").start();
     }
 
+    private void runExportTest() {
+        new Thread(() -> {
+            StringBuilder report = new StringBuilder();
+            try {
+                StickerPackBuilder.Pack pack = StickerPackBuilder.lastPack(this);
+                if (pack == null) throw new IOException("No hay pack guardado");
+                if (pack.stickers.isEmpty()) throw new IOException("Pack sin stickers");
+                StickerPackBuilder.StickerFile first = pack.stickers.get(0);
+                File zip = UniversalZip.writeZip(this, pack, pack.stickers,
+                        null, null, null);
+                File stkPackage = UniversalZip.writeStkPackage(this, pack,
+                        null, null, null);
+                File stkSingle = UniversalZip.writeStkSingle(this, pack, first,
+                        null, null, null);
+                File webp = UniversalZip.writeWebpSingle(this, pack, first);
+                report.append("EXPORT pack=").append(pack.id).append("\n")
+                        .append("ZIP ").append(zip.getName()).append(" size=")
+                        .append(zip.length()).append(" stkJson=")
+                        .append(zipHas(zip, "stk.json")).append("\n")
+                        .append("STK_PACKAGE ").append(stkPackage.getName())
+                        .append(" size=").append(stkPackage.length())
+                        .append(" stkJson=").append(zipHas(stkPackage, "stk.json"))
+                        .append(" type=").append(stkType(stkPackage)).append("\n")
+                        .append("STK_SINGLE ").append(stkSingle.getName())
+                        .append(" size=").append(stkSingle.length())
+                        .append(" stkJson=").append(zipHas(stkSingle, "stk.json"))
+                        .append(" type=").append(stkType(stkSingle)).append("\n")
+                        .append("WEBP ").append(webp.getName()).append(" size=")
+                        .append(webp.length()).append(" header=").append(webpHeader(webp))
+                        .append("\n");
+                UniversalZip.Content content = UniversalZip.read(this, stkPackage,
+                        "export_test.stk");
+                report.append("IMPORT_STK_PACKAGE pack=")
+                        .append(content.pack == null ? "null" : content.pack.id)
+                        .append(" stickers=")
+                        .append(content.pack == null ? 0 : content.pack.stickers.size())
+                        .append(" type=").append(content.stkType).append("\n");
+                UniversalZip.Content single = UniversalZip.read(this, stkSingle,
+                        "export_test_single.stk");
+                report.append("IMPORT_STK_SINGLE pack=")
+                        .append(single.pack == null ? "null" : single.pack.id)
+                        .append(" stickers=")
+                        .append(single.pack == null ? 0 : single.pack.stickers.size())
+                        .append(" type=").append(single.stkType).append("\n");
+                android.content.SharedPreferences counters = getSharedPreferences(
+                        "file_counters", MODE_PRIVATE);
+                report.append("COUNTERS ZIP=")
+                        .append(counters.getInt("ZIP_COUNTER", 0))
+                        .append(" STK_PACKAGE=")
+                        .append(counters.getInt("STK_PACKAGE_COUNTER", 0))
+                        .append(" STK_SINGLE=")
+                        .append(counters.getInt("STK_SINGLE_COUNTER", 0))
+                        .append(" WEBP=")
+                        .append(counters.getInt("WEBP_SINGLE_COUNTER", 0));
+            } catch (Exception e) {
+                report.append("EXPORT ERROR ").append(e.getClass().getSimpleName())
+                        .append(": ").append(e.getMessage());
+            }
+            writeTestReport("export_test.txt", report.toString());
+        }, "export-test").start();
+    }
+
+    private boolean zipHas(File file, String name) {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file)) {
+            return zip.getEntry(name) != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String stkType(File file) {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file)) {
+            java.util.zip.ZipEntry entry = zip.getEntry("stk.json");
+            if (entry == null) return "none";
+            try (InputStream in = zip.getInputStream(entry)) {
+                org.json.JSONObject json = new org.json.JSONObject(new String(
+                        in.readNBytes(1024 * 1024), java.nio.charset.StandardCharsets.UTF_8));
+                return json.optString("format", "?") + "/" + json.optString("type", "?");
+            }
+        } catch (Exception e) {
+            return "error";
+        }
+    }
+
+    private String webpHeader(File file) {
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] header = new byte[12];
+            if (in.read(header) != header.length) return "short";
+            return new String(header, 0, 4, java.nio.charset.StandardCharsets.US_ASCII)
+                    + "/" + new String(header, 8, 4,
+                    java.nio.charset.StandardCharsets.US_ASCII);
+        } catch (Exception e) {
+            return "error";
+        }
+    }
+
+    private void runTrashTest() {
+        new Thread(() -> {
+            StringBuilder report = new StringBuilder();
+            File shared = new File(getFilesDir(), "shared");
+            File source = new File(shared, "trash_test_source.bin");
+            try {
+                byte[] data = new byte[128 * 1024];
+                for (int i = 0; i < data.length; i++) data[i] = (byte) (i * 17);
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(source)) {
+                    out.write(data);
+                }
+                long originalLength = source.length();
+                TrashManager.Entry entry = TrashManager.moveToTrash(this, source);
+                boolean sourceGone = !source.exists();
+                boolean inTrash = entry.trashFile(this).isFile();
+                int listed = TrashManager.list(this).size();
+                long trashLength = entry.trashFile(this).length();
+
+                TrashManager.Result restore = TrashManager.restore(this,
+                        java.util.Collections.singletonList(entry),
+                        TrashManager.ConflictPolicy.KEEP_BOTH);
+                File restored = entry.targetFile(this);
+                long restoredLength = restored.isFile() ? restored.length() : -1;
+                boolean restoredOk = restored.isFile() && restored.length() == originalLength;
+                byte[] restoredBytes = new byte[(int) Math.min(restoredLength, 64)];
+                if (restored.isFile()) {
+                    try (InputStream in = new FileInputStream(restored)) {
+                        int read = in.read(restoredBytes);
+                        if (read < restoredBytes.length) {
+                            restoredBytes = java.util.Arrays.copyOf(restoredBytes, Math.max(0, read));
+                        }
+                    }
+                }
+                boolean contentOk = restoredBytes.length > 0
+                        && restoredBytes[0] == data[0]
+                        && restoredBytes[restoredBytes.length - 1]
+                        == data[restoredBytes.length - 1];
+
+                TrashManager.Entry second = TrashManager.moveToTrash(this, restored);
+                TrashManager.Result permanent = TrashManager.deletePermanently(this,
+                        java.util.Collections.singletonList(second));
+                boolean permanentlyGone = !second.trashFile(this).exists();
+                int after = TrashManager.list(this).size();
+
+                report.append("TRASH sourceGone=").append(sourceGone)
+                        .append(" inTrash=").append(inTrash)
+                        .append(" listed=").append(listed)
+                        .append(" originalLength=").append(originalLength)
+                        .append(" trashLength=").append(trashLength)
+                        .append(" restoreOk=").append(restore.ok)
+                        .append(" restoredLength=").append(restoredLength)
+                        .append(" restoredOk=").append(restoredOk)
+                        .append(" contentOk=").append(contentOk)
+                        .append(" permanent=").append(permanent.ok)
+                        .append(" permanentlyGone=").append(permanentlyGone)
+                        .append(" after=").append(after);
+            } catch (Exception e) {
+                report.append("TRASH ERROR ").append(e.getClass().getSimpleName())
+                        .append(": ").append(e.getMessage());
+            } finally {
+                source.delete();
+            }
+            writeTestReport("trash_test.txt", report.toString());
+        }, "trash-test").start();
+    }
+
+    private void runTrashConflictTest() {
+        new Thread(() -> {
+            StringBuilder report = new StringBuilder();
+            File shared = new File(getFilesDir(), "shared");
+            File source = new File(shared, "conflict_test.bin");
+            try {
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(source)) {
+                    out.write("ORIGINAL".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                TrashManager.Entry entry = TrashManager.moveToTrash(this, source);
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(source)) {
+                    out.write("NUEVO".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                TrashManager.Result result = TrashManager.restore(this,
+                        java.util.Collections.singletonList(entry),
+                        TrashManager.ConflictPolicy.KEEP_BOTH);
+                File restored = new File(shared, "conflict_test (restaurado 1).bin");
+                report.append("CONFLICT restore=").append(result.ok)
+                        .append(" originalExists=").append(source.isFile())
+                        .append(" restoredExists=").append(restored.isFile())
+                        .append(" originalBytes=").append(source.length())
+                        .append(" restoredBytes=").append(restored.length())
+                        .append(" originalText=").append(readSmall(source))
+                        .append(" restoredText=").append(readSmall(restored));
+            } catch (Exception e) {
+                report.append("CONFLICT ERROR ").append(e.getClass().getSimpleName())
+                        .append(": ").append(e.getMessage());
+            } finally {
+                source.delete();
+                new File(shared, "conflict_test (restaurado 1).bin").delete();
+            }
+            writeTestReport("trash_conflict.txt", report.toString());
+        }, "trash-conflict").start();
+    }
+
+    private String readSmall(File file) {
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] data = in.readNBytes(64);
+            return new String(data, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "error";
+        }
+    }
+
+    private void runTrashPersistWrite() {
+        new Thread(() -> {
+            String report;
+            try {
+                File shared = new File(getFilesDir(), "shared");
+                File source = new File(shared, "trash_persist_source.bin");
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(source)) {
+                    out.write("PERSISTENCIA PAPELERA 1234567890".getBytes(
+                            java.nio.charset.StandardCharsets.UTF_8));
+                }
+                TrashManager.Entry entry = TrashManager.moveToTrash(this, source);
+                report = "TRASH WRITE id=" + entry.id + " name=" + entry.displayName
+                        + " trash=" + entry.trashName + " list="
+                        + TrashManager.list(this).size();
+            } catch (Exception e) {
+                report = "TRASH WRITE ERROR " + e.getClass().getSimpleName() + ": "
+                        + e.getMessage();
+            }
+            writeTestReport("trash_persist_write.txt", report);
+        }, "trash-persist-write").start();
+    }
+
+    private void runTrashPersistRead() {
+        new Thread(() -> {
+            List<TrashManager.Entry> entries = TrashManager.list(this);
+            StringBuilder report = new StringBuilder("TRASH READ count=")
+                    .append(entries.size());
+            for (TrashManager.Entry entry : entries) {
+                report.append("\n").append(entry.displayName)
+                        .append(" size=").append(entry.size)
+                        .append(" trash=").append(entry.trashName)
+                        .append(" exists=").append(entry.trashFile(this).isFile());
+            }
+            writeTestReport("trash_persist_read.txt", report.toString());
+        }, "trash-persist-read").start();
+    }
+
+    private void writeTestReport(String name, String text) {
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(
+                new java.io.File(getFilesDir(), name))) {
+            out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+        }
+    }
+
     private void runProviderTest() {
         new Thread(() -> {
             List<File> files = collectShareableFiles();
@@ -4926,22 +5167,39 @@ public class MainActivity extends Activity {
         LinearLayout panel = dialogPanel();
 
         TextView title = new TextView(this);
-        title.setText("COMPARTIR CON OTRAS APLICACIONES");
+        title.setText("CENTRO DE ARCHIVOS");
         title.setTextSize(13);
         title.setTextColor(AMBER);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         panel.addView(title);
 
         final List<File> files = collectShareableFiles();
+        final int trashCount = TrashManager.list(this).size();
         TextView hint = new TextView(this);
         hint.setText(files.isEmpty()
                 ? "Todavía no hay archivos generados. Crea un pack, un ZIP o un sticker."
                 : files.size() + " archivos generados. Comparte, guarda con el selector "
-                + "de carpetas de Android (SAF) o abre con un explorador externo.");
+                + "de carpetas de Android (SAF) o abre con un explorador externo.\n"
+                + "Papelera: " + trashCount + " archivo" + (trashCount == 1 ? "" : "s") + ".");
         hint.setTextSize(9);
         hint.setTextColor(MUTED);
         hint.setPadding(0, dp(6), 0, dp(8));
         panel.addView(hint);
+
+        Button export = action("EXPORTAR CON FORMATO… (ZIP / STK / WEBP)",
+                true, GREEN, contrastText(GREEN));
+        export.setOnClickListener(v -> {
+            dialog.dismiss();
+            StickerPackBuilder.Pack pack = StickerPackBuilder.lastPack(this);
+            if (pack == null || pack.stickers.isEmpty()) {
+                Toast.makeText(this, "Crea un pack primero", Toast.LENGTH_LONG).show();
+                return;
+            }
+            showExportFormatDialog(pack, new ArrayList<>(pack.stickers),
+                    exportedFile, exportedFile == null ? null : exportedFile.getName(),
+                    null);
+        });
+        panel.addView(export, lpMatchWrapTop(dp(8)));
 
         if (!files.isEmpty()) {
             LinearLayout list = new LinearLayout(this);
@@ -4952,14 +5210,866 @@ public class MainActivity extends Activity {
             ScrollView scroll = new ScrollView(this);
             scroll.addView(list);
             LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(430));
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(400));
             panel.addView(scroll, scrollLp);
         }
+
+        Button clean = action("LIMPIAR CENTRO DE ARCHIVOS", true, RED, contrastText(RED));
+        clean.setOnClickListener(v -> {
+            dialog.dismiss();
+            showCleanupDialog();
+        });
+        panel.addView(clean, lpMatchWrapTop(dp(10)));
+
+        Button trash = action("PAPELERA DE RECICLAJE (" + trashCount + ")", false,
+                AMBER, AMBER);
+        trash.setOnClickListener(v -> {
+            dialog.dismiss();
+            showTrashDialog();
+        });
+        panel.addView(trash, lpMatchWrapTop(dp(6)));
 
         Button close = action("CERRAR", false, STROKE, TEXT);
         close.setOnClickListener(v -> dialog.dismiss());
         panel.addView(close, lpMatchWrapTop(dp(10)));
         showDialogWindow(dialog, panel);
+    }
+
+    void showExportFormatFor(final StickerPackBuilder.Pack pack,
+                             final List<StickerPackBuilder.StickerFile> stickers) {
+        showExportFormatDialog(pack, stickers, exportedFile,
+                exportedFile == null ? null : exportedFile.getName(), null);
+    }
+
+    private void showExportFormatDialog(final StickerPackBuilder.Pack pack,
+                                        final List<StickerPackBuilder.StickerFile> stickers,
+                                        final File media, final String mediaName,
+                                        final SoundStickerWriter.SoundSticker sound) {
+        if (pack == null || stickers == null || stickers.isEmpty()) {
+            Toast.makeText(this, "No hay stickers para exportar", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final boolean single = stickers.size() == 1;
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("ELEGIR FORMATO DE EXPORTACIÓN");
+        title.setTextSize(13);
+        title.setTextColor(GREEN);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView hint = new TextView(this);
+        hint.setText(stickers.size() + " sticker" + (single ? "" : "s")
+                + " · la fecha y el contador se asignan automáticamente."
+                + "\nFormatos compatibles: "
+                + (single ? "ZIP, STK comprimido, STK individual y WebP individual."
+                : "ZIP y STK comprimido (varios stickers)."));
+        hint.setTextSize(9);
+        hint.setTextColor(MUTED);
+        hint.setPadding(0, dp(6), 0, dp(8));
+        panel.addView(hint);
+
+        Button zip = action("ZIP COMPRIMIDO  ·  STK_PK-AAAA-MM-DD-WA0001.zip",
+                true, ACCENT, contrastText(ACCENT));
+        zip.setOnClickListener(v -> {
+            dialog.dismiss();
+            exportWithFormat(pack, stickers, ExportFormat.ZIP, media, mediaName, sound);
+        });
+        panel.addView(zip, lpMatchWrapTop(dp(6)));
+
+        Button stk = action("STK COMPRIMIDO  ·  STK_PK-AAAA-MM-DD-WA0001.stk",
+                true, AMBER, contrastText(AMBER));
+        stk.setOnClickListener(v -> {
+            dialog.dismiss();
+            exportWithFormat(pack, stickers, ExportFormat.STK_PACKAGE,
+                    media, mediaName, sound);
+        });
+        panel.addView(stk, lpMatchWrapTop(dp(6)));
+
+        if (single) {
+            Button stkSingle = action(
+                    "STK INDIVIDUAL  ·  STK-AAAA-MM-DD-WA0001.stk",
+                    false, GREEN, GREEN);
+            stkSingle.setOnClickListener(v -> {
+                dialog.dismiss();
+                exportWithFormat(pack, stickers, ExportFormat.STK_SINGLE,
+                        media, mediaName, sound);
+            });
+            panel.addView(stkSingle, lpMatchWrapTop(dp(6)));
+
+            Button webp = action(
+                    "WEBP INDIVIDUAL  ·  STK-AAAA-MM-DD-WA0001.webp",
+                    false, ACCENT, ACCENT);
+            webp.setOnClickListener(v -> {
+                dialog.dismiss();
+                exportWithFormat(pack, stickers, ExportFormat.WEBP_SINGLE,
+                        media, mediaName, sound);
+            });
+            panel.addView(webp, lpMatchWrapTop(dp(6)));
+        }
+
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(8)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private enum ExportFormat {
+        ZIP,
+        STK_PACKAGE,
+        STK_SINGLE,
+        WEBP_SINGLE
+    }
+
+    private void exportWithFormat(final StickerPackBuilder.Pack pack,
+                                  final List<StickerPackBuilder.StickerFile> stickers,
+                                  final ExportFormat format, final File media,
+                                  final String mediaName,
+                                  final SoundStickerWriter.SoundSticker sound) {
+        final Dialog progress = new Dialog(this);
+        progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("EXPORTANDO " + format.name().replace('_', ' '));
+        title.setTextSize(12);
+        title.setTextColor(GREEN);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView hint = new TextView(this);
+        hint.setText("Generando el archivo con fecha actual y contador propio…");
+        hint.setTextSize(9);
+        hint.setTextColor(MUTED);
+        hint.setPadding(0, dp(8), 0, dp(6));
+        panel.addView(hint);
+        ProgressBar bar = new ProgressBar(this);
+        bar.setIndeterminate(true);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        barLp.topMargin = dp(8);
+        barLp.gravity = Gravity.CENTER_HORIZONTAL;
+        panel.addView(bar, barLp);
+        progress.setCancelable(false);
+        progress.setCanceledOnTouchOutside(false);
+        showDialogWindow(progress, panel);
+
+        new Thread(() -> {
+            File file = null;
+            String error = null;
+            try {
+                switch (format) {
+                    case ZIP:
+                        file = UniversalZip.writeZip(this, pack, stickers,
+                                media, mediaName, sound);
+                        break;
+                    case STK_PACKAGE:
+                        file = UniversalZip.writeStkPackage(this, pack, stickers,
+                                media, mediaName, sound);
+                        break;
+                    case STK_SINGLE:
+                        if (stickers.size() != 1) {
+                            throw new IOException("STK individual requiere un solo sticker");
+                        }
+                        file = UniversalZip.writeStkSingle(this, pack, stickers.get(0),
+                                media, mediaName, sound);
+                        break;
+                    case WEBP_SINGLE:
+                        if (stickers.size() != 1) {
+                            throw new IOException("WebP individual requiere un solo sticker");
+                        }
+                        file = UniversalZip.writeWebpSingle(this, pack, stickers.get(0));
+                        break;
+                }
+            } catch (Exception e) {
+                error = e.getMessage() == null ? e.getClass().getSimpleName()
+                        : e.getMessage();
+            }
+            final File exported = file;
+            final String failure = error;
+            runOnUiThread(() -> {
+                progress.dismiss();
+                if (exported != null) {
+                    showExportedFileResult(exported);
+                } else {
+                    Toast.makeText(this, "No se pudo exportar: " + failure,
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "export-format").start();
+    }
+
+    private void showExportedFileResult(final File file) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("ARCHIVO EXPORTADO");
+        title.setTextSize(13);
+        title.setTextColor(GREEN);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView meta = new TextView(this);
+        meta.setText(file.getName() + "\n" + formatSize(file.length()) + " · "
+                + StickerPackShare.mimeFor(file));
+        meta.setTextSize(9);
+        meta.setTextColor(MUTED);
+        meta.setPadding(0, dp(6), 0, dp(8));
+        panel.addView(meta);
+        Button share = action("COMPARTIR CON OTRA APP", true, ACCENT,
+                contrastText(ACCENT));
+        share.setOnClickListener(v -> {
+            dialog.dismiss();
+            WhatsAppIntegrationManager.shareFileAny(this, file,
+                    StickerPackShare.mimeFor(file));
+        });
+        panel.addView(share, lpMatchWrapTop(dp(6)));
+        Button save = action("GUARDAR EN LA CARPETA QUE ELIJA (SAF)", false,
+                GREEN, GREEN);
+        save.setOnClickListener(v -> {
+            dialog.dismiss();
+            saveFileWithPicker(file, StickerPackShare.mimeFor(file));
+        });
+        panel.addView(save, lpMatchWrapTop(dp(6)));
+        Button open = action("ABRIR CON OTRA APP", false, AMBER, AMBER);
+        open.setOnClickListener(v -> {
+            dialog.dismiss();
+            WhatsAppIntegrationManager.openFile(this, file,
+                    StickerPackShare.mimeFor(file));
+        });
+        panel.addView(open, lpMatchWrapTop(dp(6)));
+        Button center = action("VER EN EL CENTRO DE ARCHIVOS", false, STROKE, TEXT);
+        center.setOnClickListener(v -> {
+            dialog.dismiss();
+            showShareCenter();
+        });
+        panel.addView(center, lpMatchWrapTop(dp(6)));
+        Button close = action("CERRAR", false, STROKE, TEXT);
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, lpMatchWrapTop(dp(8)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void showCleanupDialog() {
+        final List<File> files = collectShareableFiles();
+        if (files.isEmpty()) {
+            Toast.makeText(this, "No hay archivos en el Centro de archivos",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+
+        TextView title = new TextView(this);
+        title.setText("LIMPIAR CENTRO DE ARCHIVOS");
+        title.setTextSize(13);
+        title.setTextColor(RED);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        final TextView count = new TextView(this);
+        count.setTextSize(9);
+        count.setTextColor(MUTED);
+        count.setPadding(0, dp(6), 0, dp(6));
+        panel.addView(count);
+
+        final LinkedHashSet<File> selected = new LinkedHashSet<>();
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (File file : files) {
+            list.addView(cleanupFileRow(file, selected, count), lpMatchWrapTop(dp(6)));
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(390)));
+
+        final Runnable update = () -> {
+            count.setText(selected.size() + " seleccionados de " + files.size());
+            count.setTextColor(selected.isEmpty() ? MUTED : RED);
+        };
+        update.run();
+
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        Button all = action("SELECCIONAR TODOS", false, STROKE, TEXT);
+        all.setTextSize(9);
+        all.setOnClickListener(v -> {
+            selected.clear();
+            selected.addAll(files);
+            refreshCleanupSelection(list, selected);
+            update.run();
+        });
+        Button none = action("DESELECCIONAR TODOS", false, STROKE, TEXT);
+        none.setTextSize(9);
+        none.setOnClickListener(v -> {
+            selected.clear();
+            refreshCleanupSelection(list, selected);
+            update.run();
+        });
+        row1.addView(all, weightedParams(0, 1f, 0));
+        row1.addView(none, weightedParams(1, 1f, 4));
+        panel.addView(row1, lpMatchWrapTop(dp(10)));
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setTextSize(9);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        Button delete = action("ENVIAR A PAPELERA (0)", true, RED, contrastText(RED));
+        delete.setTextSize(9);
+        delete.setOnClickListener(v -> {
+            if (selected.isEmpty()) {
+                Toast.makeText(this, "Selecciona al menos un archivo",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            confirmTrash(dialog, new ArrayList<>(selected));
+        });
+        // Mantener el contador del botón sincronizado con la selección.
+        count.setTag(delete);
+        row2.addView(cancel, weightedParams(0, 1f, 0));
+        row2.addView(delete, weightedParams(1, 1f, 4));
+        panel.addView(row2, lpMatchWrapTop(dp(6)));
+
+        // Actualiza el texto del botón rojo al cambiar la selección.
+        final android.os.Handler handler = new android.os.Handler(Looper.getMainLooper());
+        final Runnable syncButton = new Runnable() {
+            @Override
+            public void run() {
+                if (delete != null) {
+                    delete.setText("ENVIAR A PAPELERA (" + selected.size() + ")");
+                }
+                if (!dialog.isShowing()) return;
+                handler.postDelayed(this, 250);
+            }
+        };
+        dialog.setOnShowListener(d -> handler.post(syncButton));
+        dialog.setOnDismissListener(d -> handler.removeCallbacks(syncButton));
+        showDialogWindow(dialog, panel);
+        handler.post(syncButton);
+    }
+
+    private LinearLayout cleanupFileRow(final File file,
+                                        final LinkedHashSet<File> selected,
+                                        final TextView count) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(8), dp(10), dp(8));
+        row.setBackground(panelStroke(10));
+
+        final CheckBox check = new CheckBox(this);
+        check.setClickable(false);
+        check.setFocusable(false);
+        check.setButtonTintList(ColorStateList.valueOf(RED));
+        row.addView(check, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textsLp.leftMargin = dp(4);
+        row.addView(texts, textsLp);
+
+        TextView name = new TextView(this);
+        name.setText(file.getName());
+        name.setTextSize(10);
+        name.setTextColor(TEXT);
+        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        name.setMaxLines(2);
+        texts.addView(name);
+
+        TextView meta = new TextView(this);
+        meta.setText(formatSize(file.length()) + " · " + StickerPackShare.mimeFor(file)
+                + "\n" + file.getParentFile().getName());
+        meta.setTextSize(8);
+        meta.setTextColor(MUTED);
+        texts.addView(meta);
+
+        Runnable sync = () -> {
+            boolean on = selected.contains(file);
+            check.setChecked(on);
+            row.setBackground(on ? frameBackground(true) : panelStroke(10));
+            count.setText(selected.size() + " seleccionados de "
+                    + collectShareableFiles().size());
+            count.setTextColor(selected.isEmpty() ? MUTED : RED);
+        };
+        row.setTag(file);
+        row.setOnClickListener(v -> {
+            if (selected.contains(file)) selected.remove(file);
+            else selected.add(file);
+            sync.run();
+        });
+        sync.run();
+        return row;
+    }
+
+    private void refreshCleanupSelection(LinearLayout list,
+                                         LinkedHashSet<File> selected) {
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View child = list.getChildAt(i);
+            if (!(child instanceof LinearLayout)) continue;
+            LinearLayout row = (LinearLayout) child;
+            // El nombre del archivo está en el segundo hijo (índice 1) del bloque de textos.
+            // Para no depender de la jerarquía, se recalcula desde el tag.
+            Object tag = row.getTag();
+            if (tag instanceof File) {
+                boolean on = selected.contains((File) tag);
+                row.setBackground(on ? frameBackground(true) : panelStroke(10));
+                View first = row.getChildAt(0);
+                if (first instanceof CheckBox) ((CheckBox) first).setChecked(on);
+            }
+        }
+    }
+
+    private void confirmTrash(final Dialog parent, final List<File> files) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("MOVER A LA PAPELERA");
+        title.setTextSize(13);
+        title.setTextColor(RED);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView body = new TextView(this);
+        body.setText("Se moverán " + files.size() + " archivo"
+                + (files.size() == 1 ? "" : "s") + " a la papelera de reciclaje. "
+                + "No se borrarán definitivamente y podrás restaurarlos.\n\n"
+                + "¿Continuar?");
+        body.setTextSize(10);
+        body.setTextColor(TEXT);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+        Button go = action("MOVER A PAPELERA", true, RED, contrastText(RED));
+        go.setOnClickListener(v -> {
+            dialog.dismiss();
+            parent.dismiss();
+            moveSelectedToTrash(files);
+        });
+        panel.addView(go, lpMatchWrapTop(dp(6)));
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void moveSelectedToTrash(final List<File> files) {
+        new Thread(() -> {
+            int ok = 0;
+            int failed = 0;
+            String firstError = null;
+            for (File file : files) {
+                try {
+                    TrashManager.moveToTrash(this, file);
+                    ok++;
+                } catch (Exception e) {
+                    failed++;
+                    if (firstError == null) {
+                        firstError = (e.getMessage() == null
+                                ? e.getClass().getSimpleName() : e.getMessage());
+                    }
+                }
+            }
+            final int moved = ok;
+            final int errors = failed;
+            final String error = firstError;
+            runOnUiThread(() -> {
+                String text = moved + " archivo" + (moved == 1 ? "" : "s")
+                        + " movido" + (moved == 1 ? "" : "s") + " a la papelera";
+                if (errors > 0) text += " · " + errors + " con error"
+                        + (error == null ? "" : ": " + error);
+                Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+                showShareCenter();
+            });
+        }, "trash-move").start();
+    }
+
+    private void showTrashDialog() {
+        final List<TrashManager.Entry> entries = TrashManager.list(this);
+        if (entries.isEmpty()) {
+            Dialog dialog = new Dialog(this);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            LinearLayout panel = dialogPanel();
+            TextView title = new TextView(this);
+            title.setText("PAPELERA DE RECICLAJE");
+            title.setTextSize(13);
+            title.setTextColor(AMBER);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            panel.addView(title);
+            TextView body = new TextView(this);
+            body.setText("La papelera está vacía.\n\nLos archivos que envíes desde "
+                    + "«Limpiar centro de archivos» aparecerán aquí y podrás restaurarlos.");
+            body.setTextSize(10);
+            body.setTextColor(TEXT);
+            body.setPadding(0, dp(8), 0, dp(8));
+            panel.addView(body);
+            Button back = action("VOLVER AL CENTRO", true, AMBER, contrastText(AMBER));
+            back.setOnClickListener(v -> {
+                dialog.dismiss();
+                showShareCenter();
+            });
+            panel.addView(back, lpMatchWrapTop(dp(6)));
+            Button close = action("CERRAR", false, STROKE, TEXT);
+            close.setOnClickListener(v -> dialog.dismiss());
+            panel.addView(close, lpMatchWrapTop(dp(6)));
+            showDialogWindow(dialog, panel);
+            return;
+        }
+
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("PAPELERA DE RECICLAJE");
+        title.setTextSize(13);
+        title.setTextColor(AMBER);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        final TextView count = new TextView(this);
+        count.setTextSize(9);
+        count.setTextColor(MUTED);
+        count.setPadding(0, dp(6), 0, dp(6));
+        panel.addView(count);
+
+        final LinkedHashSet<TrashManager.Entry> selected = new LinkedHashSet<>();
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (TrashManager.Entry entry : entries) {
+            list.addView(trashEntryRow(entry, selected, count), lpMatchWrapTop(dp(6)));
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(370)));
+
+        final Runnable update = () -> {
+            count.setText(selected.size() + " seleccionados de " + entries.size());
+            count.setTextColor(selected.isEmpty() ? MUTED : AMBER);
+        };
+        update.run();
+
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        Button restore = action("RESTAURAR SELECCIONADOS (0)", true, GREEN,
+                contrastText(GREEN));
+        restore.setTextSize(9);
+        restore.setOnClickListener(v -> {
+            if (selected.isEmpty()) {
+                Toast.makeText(this, "Selecciona al menos un archivo",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            confirmRestore(dialog, new ArrayList<>(selected));
+        });
+        Button restoreAll = action("RESTAURAR TODOS", false, GREEN, GREEN);
+        restoreAll.setTextSize(9);
+        restoreAll.setOnClickListener(v -> {
+            selected.clear();
+            selected.addAll(entries);
+            refreshTrashSelection(list, selected);
+            update.run();
+            confirmRestore(dialog, new ArrayList<>(entries));
+        });
+        row1.addView(restore, weightedParams(0, 1f, 0));
+        row1.addView(restoreAll, weightedParams(1, 1f, 4));
+        panel.addView(row1, lpMatchWrapTop(dp(10)));
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        Button delete = action("ELIMINAR PERMANENTE (0)", true, RED, contrastText(RED));
+        delete.setTextSize(9);
+        delete.setOnClickListener(v -> {
+            if (selected.isEmpty()) {
+                Toast.makeText(this, "Selecciona al menos un archivo",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            confirmPermanentDelete(dialog, new ArrayList<>(selected));
+        });
+        Button empty = action("VACIAR PAPELERA", false, RED, RED);
+        empty.setTextSize(9);
+        empty.setOnClickListener(v -> confirmEmptyTrash(dialog, entries));
+        row2.addView(delete, weightedParams(0, 1f, 0));
+        row2.addView(empty, weightedParams(1, 1f, 4));
+        panel.addView(row2, lpMatchWrapTop(dp(6)));
+
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(6)));
+
+        final android.os.Handler handler = new android.os.Handler(Looper.getMainLooper());
+        final Runnable sync = new Runnable() {
+            @Override
+            public void run() {
+                restore.setText("RESTAURAR SELECCIONADOS (" + selected.size() + ")");
+                delete.setText("ELIMINAR PERMANENTE (" + selected.size() + ")");
+                if (!dialog.isShowing()) return;
+                handler.postDelayed(this, 250);
+            }
+        };
+        dialog.setOnShowListener(d -> handler.post(sync));
+        dialog.setOnDismissListener(d -> handler.removeCallbacks(sync));
+        showDialogWindow(dialog, panel);
+        handler.post(sync);
+    }
+
+    private LinearLayout trashEntryRow(final TrashManager.Entry entry,
+                                       final LinkedHashSet<TrashManager.Entry> selected,
+                                       final TextView count) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(8), dp(10), dp(8));
+        row.setBackground(panelStroke(10));
+
+        final CheckBox check = new CheckBox(this);
+        check.setClickable(false);
+        check.setFocusable(false);
+        check.setButtonTintList(ColorStateList.valueOf(AMBER));
+        row.addView(check, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textsLp.leftMargin = dp(4);
+        row.addView(texts, textsLp);
+
+        TextView name = new TextView(this);
+        name.setText(entry.displayName);
+        name.setTextSize(10);
+        name.setTextColor(TEXT);
+        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        name.setMaxLines(2);
+        texts.addView(name);
+
+        TextView meta = new TextView(this);
+        meta.setText(entry.mime + " · " + formatSize(entry.size) + "\nEliminado: "
+                + new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+                .format(new Date(entry.deletedAt)));
+        meta.setTextSize(8);
+        meta.setTextColor(MUTED);
+        texts.addView(meta);
+
+        Runnable sync = () -> {
+            boolean on = selected.contains(entry);
+            check.setChecked(on);
+            row.setBackground(on ? roundStroke(withAlpha(AMBER, 0x22), 10, AMBER, 2f)
+                    : panelStroke(10));
+            count.setText(selected.size() + " seleccionados de "
+                    + TrashManager.list(this).size());
+            count.setTextColor(selected.isEmpty() ? MUTED : AMBER);
+        };
+        row.setTag(entry);
+        row.setOnClickListener(v -> {
+            if (selected.contains(entry)) selected.remove(entry);
+            else selected.add(entry);
+            sync.run();
+        });
+        sync.run();
+        return row;
+    }
+
+    private void refreshTrashSelection(LinearLayout list,
+                                       LinkedHashSet<TrashManager.Entry> selected) {
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View child = list.getChildAt(i);
+            if (!(child instanceof LinearLayout)) continue;
+            LinearLayout row = (LinearLayout) child;
+            Object tag = row.getTag();
+            if (tag instanceof TrashManager.Entry) {
+                boolean on = selected.contains((TrashManager.Entry) tag);
+                row.setBackground(on ? roundStroke(withAlpha(AMBER, 0x22), 10, AMBER, 2f)
+                        : panelStroke(10));
+                View first = row.getChildAt(0);
+                if (first instanceof CheckBox) ((CheckBox) first).setChecked(on);
+            }
+        }
+    }
+
+    private void confirmRestore(final Dialog parent,
+                                final List<TrashManager.Entry> entries) {
+        if (entries.isEmpty()) return;
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("RESTAURAR ARCHIVOS");
+        title.setTextSize(13);
+        title.setTextColor(GREEN);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView body = new TextView(this);
+        body.setText("Se restaurarán " + entries.size() + " archivo"
+                + (entries.size() == 1 ? "" : "s") + " a su ubicación original.\n\n"
+                + "Si ya existe un archivo con el mismo nombre, podrás elegir entre "
+                + "conservar ambos o reemplazarlo.");
+        body.setTextSize(10);
+        body.setTextColor(TEXT);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+        Button go = action("RESTAURAR", true, GREEN, contrastText(GREEN));
+        go.setOnClickListener(v -> {
+            dialog.dismiss();
+            parent.dismiss();
+            resolveRestore(entries);
+        });
+        panel.addView(go, lpMatchWrapTop(dp(6)));
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void resolveRestore(final List<TrashManager.Entry> entries) {
+        boolean conflict = false;
+        for (TrashManager.Entry entry : entries) {
+            if (entry.targetFile(this).exists()) {
+                conflict = true;
+                break;
+            }
+        }
+        if (!conflict) {
+            doRestore(entries, TrashManager.ConflictPolicy.KEEP_BOTH);
+            return;
+        }
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("CONFLICTO DE NOMBRES");
+        title.setTextSize(13);
+        title.setTextColor(AMBER);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView body = new TextView(this);
+        body.setText("Ya existe al menos un archivo con el mismo nombre en su "
+                + "ubicación original.\n\n¿Qué quieres hacer?");
+        body.setTextSize(10);
+        body.setTextColor(TEXT);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+        Button keep = action("CONSERVAR AMBOS (RENOMBRAR)", true, GREEN,
+                contrastText(GREEN));
+        keep.setOnClickListener(v -> {
+            dialog.dismiss();
+            doRestore(entries, TrashManager.ConflictPolicy.KEEP_BOTH);
+        });
+        panel.addView(keep, lpMatchWrapTop(dp(6)));
+        Button replace = action("REEMPLAZAR EL EXISTENTE", true, RED, contrastText(RED));
+        replace.setOnClickListener(v -> {
+            dialog.dismiss();
+            doRestore(entries, TrashManager.ConflictPolicy.REPLACE);
+        });
+        panel.addView(replace, lpMatchWrapTop(dp(6)));
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void doRestore(final List<TrashManager.Entry> entries,
+                           final TrashManager.ConflictPolicy policy) {
+        new Thread(() -> {
+            final TrashManager.Result result = TrashManager.restore(this, entries, policy);
+            runOnUiThread(() -> {
+                Toast.makeText(this, "Restauración: " + result.summary(),
+                        Toast.LENGTH_LONG).show();
+                if (TrashManager.list(this).isEmpty()) showShareCenter();
+                else showTrashDialog();
+            });
+        }, "trash-restore").start();
+    }
+
+    private void confirmPermanentDelete(final Dialog parent,
+                                        final List<TrashManager.Entry> entries) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("ELIMINAR PERMANENTEMENTE");
+        title.setTextSize(13);
+        title.setTextColor(RED);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView body = new TextView(this);
+        body.setText("Se eliminarán definitivamente " + entries.size() + " archivo"
+                + (entries.size() == 1 ? "" : "s") + ".\n\nEsta acción no se puede "
+                + "deshacer y los archivos no podrán restaurarse.");
+        body.setTextSize(10);
+        body.setTextColor(TEXT);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+        Button go = action("ELIMINAR PARA SIEMPRE", true, RED, contrastText(RED));
+        go.setOnClickListener(v -> {
+            dialog.dismiss();
+            parent.dismiss();
+            doPermanentDelete(entries);
+        });
+        panel.addView(go, lpMatchWrapTop(dp(6)));
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void doPermanentDelete(final List<TrashManager.Entry> entries) {
+        new Thread(() -> {
+            final TrashManager.Result result = TrashManager.deletePermanently(this, entries);
+            runOnUiThread(() -> {
+                Toast.makeText(this, "Eliminación: " + result.summary(),
+                        Toast.LENGTH_LONG).show();
+                if (TrashManager.list(this).isEmpty()) showShareCenter();
+                else showTrashDialog();
+            });
+        }, "trash-delete").start();
+    }
+
+    private void confirmEmptyTrash(final Dialog parent,
+                                   final List<TrashManager.Entry> entries) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("VACIAR PAPELERA");
+        title.setTextSize(13);
+        title.setTextColor(RED);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView body = new TextView(this);
+        body.setText("Se eliminarán definitivamente los " + entries.size()
+                + " archivos de la papelera.\n\nEsta acción no se puede deshacer.");
+        body.setTextSize(10);
+        body.setTextColor(TEXT);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+        Button go = action("VACIAR PAPELERA", true, RED, contrastText(RED));
+        go.setOnClickListener(v -> {
+            dialog.dismiss();
+            parent.dismiss();
+            new Thread(() -> {
+                final TrashManager.Result result = TrashManager.empty(this);
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "Papelera vaciada: " + result.summary(),
+                            Toast.LENGTH_LONG).show();
+                    showShareCenter();
+                });
+            }, "trash-empty").start();
+        });
+        panel.addView(go, lpMatchWrapTop(dp(6)));
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private LinearLayout.LayoutParams weightedParams(int index, float weight, int leftMargin) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, weight);
+        if (index > 0) lp.leftMargin = dp(leftMargin);
+        return lp;
     }
 
     private LinearLayout shareFileRow(final Dialog dialog, final File file) {
@@ -5032,16 +6142,6 @@ public class MainActivity extends Activity {
                 }
             }
         }
-        File imported = new File(getFilesDir(), "imported_media");
-        File[] importedDirs = imported.listFiles();
-        if (importedDirs != null) {
-            for (File dir : importedDirs) {
-                if (dir.isDirectory()) {
-                    addShareableFiles(files, dir,
-                            new String[]{".mp4", ".ogg", ".opus", ".webp", ".m4a"});
-                }
-            }
-        }
         addShareableFiles(files, new File(getFilesDir(), "motion"),
                 new String[]{".mp4"});
 
@@ -5066,6 +6166,7 @@ public class MainActivity extends Activity {
         if (files == null) return;
         for (File file : files) {
             if (!file.isFile() || file.length() <= 0) continue;
+            if (!TrashManager.isManaged(this, file)) continue;
             if (extensions != null) {
                 boolean match = false;
                 String name = file.getName().toLowerCase(Locale.US);
@@ -5079,6 +6180,64 @@ public class MainActivity extends Activity {
             }
             out.add(file);
         }
+    }
+
+    private void shareMotionStk(final StickerPackBuilder.Pack pack,
+                                final SoundStickerWriter.SoundSticker sound,
+                                final boolean anyApp) {
+        final Dialog progress = new Dialog(this);
+        progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("CREANDO STK REAL");
+        title.setTextSize(12);
+        title.setTextColor(AMBER);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView hint = new TextView(this);
+        hint.setText("Incluye stk.json, manifest.json, stickers y audio…");
+        hint.setTextSize(9);
+        hint.setTextColor(MUTED);
+        hint.setPadding(0, dp(8), 0, dp(6));
+        panel.addView(hint);
+        ProgressBar bar = new ProgressBar(this);
+        bar.setIndeterminate(true);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        barLp.topMargin = dp(8);
+        barLp.gravity = Gravity.CENTER_HORIZONTAL;
+        panel.addView(bar, barLp);
+        progress.setCancelable(false);
+        progress.setCanceledOnTouchOutside(false);
+        showDialogWindow(progress, panel);
+        new Thread(() -> {
+            File stk = null;
+            String error = null;
+            try {
+                File media = exportedFile != null && exportedFile.isFile()
+                        ? exportedFile : null;
+                stk = UniversalZip.writeStkPackage(this, pack, media,
+                        media == null ? null : media.getName(), sound);
+            } catch (Exception e) {
+                error = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+            }
+            final File finalStk = stk;
+            final String failure = error;
+            runOnUiThread(() -> {
+                progress.dismiss();
+                if (finalStk != null) {
+                    if (anyApp) {
+                        WhatsAppIntegrationManager.shareStkAny(this, finalStk);
+                    } else {
+                        WhatsAppIntegrationManager.shareStk(this, finalStk);
+                    }
+                } else {
+                    setStatus("ERROR AL CREAR STK\n" + failure);
+                    Toast.makeText(this, "No se pudo crear STK: " + failure,
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "motion-stk").start();
     }
 
     private File ensureStk(File zip) throws java.io.IOException {
@@ -5813,6 +6972,41 @@ public class MainActivity extends Activity {
                         break;
                     case "share_center":
                         showShareCenter();
+                        break;
+                    case "trash_test":
+                        runTrashTest();
+                        break;
+                    case "trash_persist_write":
+                        runTrashPersistWrite();
+                        break;
+                    case "trash_persist_read":
+                        runTrashPersistRead();
+                        break;
+                    case "trash_conflict_test":
+                        runTrashConflictTest();
+                        break;
+                    case "trash_empty":
+                        new Thread(() -> {
+                            TrashManager.Result result = TrashManager.empty(this);
+                            writeTestReport("trash_empty.txt", "TRASH EMPTY ok="
+                                    + result.ok + " failed=" + result.failed
+                                    + " remaining=" + TrashManager.list(this).size());
+                        }, "trash-empty-test").start();
+                        break;
+                    case "trash_ui":
+                        showTrashDialog();
+                        break;
+                    case "export_test":
+                        runExportTest();
+                        break;
+                    case "export_ui": {
+                        StickerPackBuilder.Pack pack = StickerPackBuilder.lastPack(this);
+                        if (pack != null) showExportFormatFor(pack,
+                                new ArrayList<>(pack.stickers));
+                        break;
+                    }
+                    case "cleanup_ui":
+                        showCleanupDialog();
                         break;
                     case "share_chooser_test": {
                         File zip = null;

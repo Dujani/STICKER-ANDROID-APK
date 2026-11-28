@@ -1,7 +1,8 @@
 package com.dujani.soundsticker;
 
 import android.content.Context;
-import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
 
 import org.json.JSONArray;
@@ -15,163 +16,432 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
-import java.util.zip.Deflater;
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
 
 /**
- * ZIP universal de stickers: incluye el pack WebP (imagen o movimiento) y,
- * opcionalmente, el MP4 con audio. El destinatario lo abre con esta app y
- * puede añadir el pack a WhatsApp; el MP4 se guarda o se envía al creador.
+ * Exportador de packs y stickers.
  *
- * El manifiesto mantiene los campos de .wastickers para que el pack WebP
- * también sea compatible con Sticker Maker y apps similares.
+ * ZIP: contenedor estándar con manifest.json, tray.png y los WebP.
+ * STK: contenedor propio comprimido, con stk.json + manifest.json. No es un
+ *      ZIP renombrado: stk.json identifica el formato, la versión y si es un
+ *      paquete ("package") o un sticker individual ("single").
+ *
+ * El lector acepta también .stk antiguos (ZIP renombrado) para no romper
+ * archivos ya compartidos.
  */
 public final class UniversalZip {
 
     public static final String MIME = "application/zip";
     public static final String FORMAT = "sticker-whatsapp-android";
+    public static final String STK_FORMAT = "sticker-whatsapp-android-stk";
     public static final int VERSION = 1;
+    public static final int STK_VERSION = 1;
     private static final long MAX_MEDIA_BYTES = 50L * 1024 * 1024;
 
     public static final class Content {
         public StickerPackBuilder.Pack pack;
         public final List<MediaItem> media = new ArrayList<>();
+        public String stkType;
+    }
+
+    private static final class ExportSticker {
+        final String name;
+        final String emoji;
+        final String accessibility;
+        final File source;
+
+        ExportSticker(String name, String emoji, String accessibility, File source) {
+            this.name = name;
+            this.emoji = emoji;
+            this.accessibility = accessibility;
+            this.source = source;
+        }
     }
 
     private UniversalZip() {
     }
 
+    // ------------------------------------------------------------------ ZIP
+
     public static File write(Context context, StickerPackBuilder.Pack pack, File media,
                              String mediaName) throws IOException {
-        return write(context, pack, media, mediaName, null);
+        return writeZip(context, pack, pack == null ? null : pack.stickers,
+                media, mediaName, null);
     }
 
     public static File write(Context context, StickerPackBuilder.Pack pack, File media,
                              String mediaName,
                              SoundStickerWriter.SoundSticker sound) throws IOException {
-        File dir = new File(context.getFilesDir(), "shared");
-        if (!dir.isDirectory() && !dir.mkdirs()) {
-            throw new IOException("No se pudo crear la carpeta para compartir");
+        return writeZip(context, pack, pack == null ? null : pack.stickers,
+                media, mediaName, sound);
+    }
+
+    public static File writeZip(Context context, StickerPackBuilder.Pack pack,
+                                List<StickerPackBuilder.StickerFile> stickers,
+                                File media, String mediaName,
+                                SoundStickerWriter.SoundSticker sound) throws IOException {
+        File dir = sharedDir(context);
+        FileNaming.Reservation reservation = FileNaming.reserve(
+                context, FileNaming.Category.ZIP, dir);
+        return writeArchive(context, pack, stickers, media, mediaName, sound,
+                reservation, null, Deflater.DEFAULT_COMPRESSION);
+    }
+
+    // ------------------------------------------------------------------ STK
+
+    public static File writeStkPackage(Context context, StickerPackBuilder.Pack pack,
+                                       File media, String mediaName,
+                                       SoundStickerWriter.SoundSticker sound)
+            throws IOException {
+        return writeStkPackage(context, pack,
+                pack == null ? null : pack.stickers, media, mediaName, sound);
+    }
+
+    public static File writeStkPackage(Context context, StickerPackBuilder.Pack pack,
+                                       List<StickerPackBuilder.StickerFile> stickers,
+                                       File media, String mediaName,
+                                       SoundStickerWriter.SoundSticker sound)
+            throws IOException {
+        File dir = sharedDir(context);
+        FileNaming.Reservation reservation = FileNaming.reserve(
+                context, FileNaming.Category.STK_PACKAGE, dir);
+        return writeArchive(context, pack, stickers,
+                media, mediaName, sound, reservation, "package",
+                Deflater.DEFAULT_COMPRESSION);
+    }
+
+    /** .stk con un único sticker, sin agruparlo con el resto del pack. */
+    public static File writeStkSingle(Context context, StickerPackBuilder.Pack pack,
+                                      StickerPackBuilder.StickerFile sticker,
+                                      File media, String mediaName,
+                                      SoundStickerWriter.SoundSticker sound)
+            throws IOException {
+        if (sticker == null) throw new IOException("No hay sticker para exportar");
+        List<StickerPackBuilder.StickerFile> one = new ArrayList<>();
+        one.add(sticker);
+        File dir = sharedDir(context);
+        FileNaming.Reservation reservation = FileNaming.reserve(
+                context, FileNaming.Category.STK_SINGLE, dir);
+        return writeArchive(context, pack, one, media, mediaName, sound,
+                reservation, "single", Deflater.DEFAULT_COMPRESSION);
+    }
+
+    /** Compatibilidad con llamadas antiguas: ahora genera un STK real. */
+    public static File writeStk(Context context, StickerPackBuilder.Pack pack, File media,
+                                String mediaName,
+                                SoundStickerWriter.SoundSticker sound) throws IOException {
+        return writeStkPackage(context, pack, media, mediaName, sound);
+    }
+
+    // ------------------------------------------------------------------ WEBP
+
+    /** Copia un WebP individual sin recodificar, con nombre STK-...webp. */
+    public static File writeWebpSingle(Context context, StickerPackBuilder.Pack pack,
+                                       StickerPackBuilder.StickerFile sticker)
+            throws IOException {
+        if (pack == null || sticker == null) {
+            throw new IOException("No hay sticker para exportar");
         }
-        File out = nextFile(context, dir);
+        File source = new File(StickerPackBuilder.dir(context, pack.id), sticker.fileName);
+        if (!source.isFile() || source.length() == 0) {
+            throw new IOException("El sticker no existe o está vacío");
+        }
+        File dir = sharedDir(context);
+        FileNaming.Reservation reservation = FileNaming.reserve(
+                context, FileNaming.Category.WEBP_SINGLE, dir);
+        try {
+            copyFile(source, reservation.file);
+            validateWebp(reservation.file);
+            reservation.commit();
+            return reservation.file;
+        } catch (IOException | RuntimeException e) {
+            reservation.rollback();
+            if (e instanceof IOException) throw (IOException) e;
+            throw new IOException(e.getMessage(), e);
+        }
+    }
+
+    // ------------------------------------------------------------- internos
+
+    private static File writeArchive(Context context, StickerPackBuilder.Pack pack,
+                                     List<StickerPackBuilder.StickerFile> stickers,
+                                     File media, String mediaName,
+                                     SoundStickerWriter.SoundSticker sound,
+                                     FileNaming.Reservation reservation,
+                                     String stkType, int compression) throws IOException {
+        File trayTemp = null;
+        try {
+            List<ExportSticker> entries = collectEntries(context, pack, stickers,
+                    !"single".equals(stkType));
+            if (entries.isEmpty()) throw new IOException("No hay stickers para exportar");
+            trayTemp = ensureTray(context, pack, entries.get(0).source);
+            File tray = trayTemp;
+            JSONObject manifest = buildManifest(pack, entries, stkType);
+            JSONObject stk = stkType == null ? null
+                    : buildStkJson(pack, entries, media, sound, stkType);
+
+            try (ZipOutputStream zip = new ZipOutputStream(
+                    new FileOutputStream(reservation.file))) {
+                zip.setLevel(compression);
+                zip.putNextEntry(new ZipEntry("manifest.json"));
+                zip.write(manifest.toString().getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+
+                if (stk != null) {
+                    zip.putNextEntry(new ZipEntry("stk.json"));
+                    zip.write(stk.toString().getBytes(StandardCharsets.UTF_8));
+                    zip.closeEntry();
+                }
+
+                addFile(zip, tray, "tray.png");
+                for (ExportSticker entry : entries) {
+                    addFile(zip, entry.source, entry.name);
+                }
+                if (media != null && media.isFile()) addFile(zip, media, "video_1.mp4");
+                if (sound != null) {
+                    addFile(zip, sound.webp, "sound_sticker.webp");
+                    addFile(zip, sound.ogg, "sound_sticker.ogg");
+                    zip.putNextEntry(new ZipEntry("sound_sticker.json"));
+                    zip.write(soundJson(sound).getBytes(StandardCharsets.UTF_8));
+                    zip.closeEntry();
+                    zip.putNextEntry(new ZipEntry("sound_sticker.proto"));
+                    zip.write(SOUND_PROTO.getBytes(StandardCharsets.UTF_8));
+                    zip.closeEntry();
+                }
+
+                zip.putNextEntry(new ZipEntry("README.txt"));
+                zip.write(readme(pack, media, stkType).getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+            if (!reservation.file.isFile() || reservation.file.length() == 0) {
+                throw new IOException("El archivo exportado quedó vacío");
+            }
+            if (stkType != null && !hasZipEntry(reservation.file, "stk.json")) {
+                throw new IOException("El STK no contiene stk.json");
+            }
+            reservation.commit();
+            return reservation.file;
+        } catch (IOException | RuntimeException e) {
+            reservation.rollback();
+            if (e instanceof IOException) throw (IOException) e;
+            throw new IOException(e.getMessage(), e);
+        } finally {
+            if (trayTemp != null) trayTemp.delete();
+        }
+    }
+
+    private static List<ExportSticker> collectEntries(Context context,
+                                                      StickerPackBuilder.Pack pack,
+                                                      List<StickerPackBuilder.StickerFile> selected,
+                                                      boolean padToThree)
+            throws IOException {
+        List<ExportSticker> entries = new ArrayList<>();
+        List<StickerPackBuilder.StickerFile> source = new ArrayList<>();
+        if (selected != null && !selected.isEmpty()) source.addAll(selected);
+        else if (pack != null) source.addAll(pack.stickers);
+        if (source.isEmpty()) throw new IOException("No hay stickers para exportar");
+
+        File packDir = pack == null ? null : StickerPackBuilder.dir(context, pack.id);
+        for (StickerPackBuilder.StickerFile sticker : source) {
+            File file = packDir == null ? null : new File(packDir, sticker.fileName);
+            if (file == null || !file.isFile()) {
+                throw new IOException("Falta el sticker " + sticker.fileName);
+            }
+            entries.add(new ExportSticker(sticker.fileName, sticker.emoji,
+                    sticker.accessibility, file));
+        }
+        // WhatsApp exige mínimo 3. Para un paquete con 1-2 se añaden copias;
+        // el sticker individual STK/WEBP no se rellena.
+        if (padToThree && entries.size() < 3) {
+            int original = entries.size();
+            int index = 0;
+            while (entries.size() < 3) {
+                ExportSticker base = entries.get(index % original);
+                entries.add(new ExportSticker("pad_" + (entries.size() + 1) + "_"
+                        + base.name, base.emoji, base.accessibility, base.source));
+                index++;
+            }
+        }
+        return entries;
+    }
+
+    private static JSONObject buildManifest(StickerPackBuilder.Pack pack,
+                                            List<ExportSticker> entries,
+                                            String stkType) throws IOException {
         JSONObject manifest = new JSONObject();
         try {
-            manifest.put("format", FORMAT);
-            manifest.put("version", VERSION);
             if (pack != null) {
                 manifest.put("identifier", pack.id);
                 manifest.put("name", pack.name);
                 manifest.put("publisher", pack.publisher);
-                manifest.put("tray_image_file", pack.trayFile);
+                manifest.put("tray_image_file", "tray.png");
                 manifest.put("image_data_version", String.valueOf(pack.imageDataVersion));
                 manifest.put("avoid_cache", false);
-                manifest.put("animated_sticker_pack", pack.animated);
+                manifest.put("animated_sticker_pack",
+                        stkType != null && "single".equals(stkType)
+                                ? entries.size() == 1
+                                && PackValidator.isAnimatedWebp(entries.get(0).source)
+                                : pack.animated);
                 manifest.put("android_play_store_link", "");
                 manifest.put("ios_app_download_link", "");
-                JSONArray stickers = new JSONArray();
-                for (StickerPackBuilder.StickerFile sticker : pack.stickers) {
-                    JSONObject item = new JSONObject();
-                    item.put("image_file", sticker.fileName);
-                    item.put("emojis", new JSONArray().put(sticker.emoji));
-                    item.put("accessibility_text", sticker.accessibility);
-                    stickers.put(item);
-                }
-                manifest.put("stickers", stickers);
+            } else {
+                manifest.put("identifier",
+                        "com.dujani.soundsticker.export." + System.currentTimeMillis());
+                manifest.put("name", "Stickers exportados");
+                manifest.put("publisher", "Stickers para WhatsApp");
+                manifest.put("tray_image_file", "tray.png");
+                manifest.put("image_data_version", "1");
+                manifest.put("avoid_cache", false);
+                manifest.put("animated_sticker_pack", false);
             }
-            JSONArray mediaArray = new JSONArray();
-            if (media != null && media.isFile()) {
+            JSONArray stickers = new JSONArray();
+            for (ExportSticker entry : entries) {
                 JSONObject item = new JSONObject();
-                String name = mediaName == null || mediaName.isEmpty()
-                        ? media.getName() : mediaName;
-                item.put("file", "video_1.mp4");
-                item.put("name", name);
-                item.put("mime", "video/mp4");
-                item.put("duration_ms", durationMs(media));
-                item.put("has_audio", true);
-                mediaArray.put(item);
+                item.put("image_file", entry.name);
+                item.put("emojis", new JSONArray().put(entry.emoji));
+                item.put("accessibility_text", entry.accessibility);
+                stickers.put(item);
             }
-            manifest.put("media", mediaArray);
-            JSONArray sounds = new JSONArray();
-            if (sound != null) {
-                JSONObject item = new JSONObject();
-                item.put("webp", "sound_sticker.webp");
-                item.put("audio", "sound_sticker.ogg");
-                item.put("name", sound.name == null ? "Sticker con audio" : sound.name);
-                item.put("sha256", sound.sha256);
-                sounds.put(item);
-            }
-            manifest.put("sound_stickers", sounds);
-            manifest.put("readme", "README.txt");
+            manifest.put("stickers", stickers);
         } catch (Exception e) {
             throw new IOException("No se pudo crear manifest.json", e);
         }
-
-        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(out))) {
-            zip.setLevel(Deflater.NO_COMPRESSION);
-            zip.putNextEntry(new ZipEntry("manifest.json"));
-            zip.write(manifest.toString().getBytes(StandardCharsets.UTF_8));
-            zip.closeEntry();
-
-            if (pack != null) {
-                File packDir = StickerPackBuilder.dir(context, pack.id);
-                addFile(zip, new File(packDir, pack.trayFile == null ? "tray.png" : pack.trayFile),
-                        "tray.png");
-                for (StickerPackBuilder.StickerFile sticker : pack.stickers) {
-                    addFile(zip, new File(packDir, sticker.fileName), sticker.fileName);
-                }
-            }
-            if (media != null && media.isFile()) addFile(zip, media, "video_1.mp4");
-            if (sound != null) {
-                addFile(zip, sound.webp, "sound_sticker.webp");
-                addFile(zip, sound.ogg, "sound_sticker.ogg");
-                zip.putNextEntry(new ZipEntry("sound_sticker.json"));
-                zip.write(soundJson(sound).getBytes(StandardCharsets.UTF_8));
-                zip.closeEntry();
-                zip.putNextEntry(new ZipEntry("sound_sticker.proto"));
-                zip.write(SOUND_PROTO.getBytes(StandardCharsets.UTF_8));
-                zip.closeEntry();
-            }
-
-            zip.putNextEntry(new ZipEntry("README.txt"));
-            zip.write(readme(pack, media).getBytes(StandardCharsets.UTF_8));
-            zip.closeEntry();
-        }
-        return out;
+        return manifest;
     }
 
-    public static File writeStk(Context context, StickerPackBuilder.Pack pack, File media,
-                                String mediaName,
-                                SoundStickerWriter.SoundSticker sound) throws IOException {
-        File zip = write(context, pack, media, mediaName, sound);
-        File stk = new File(zip.getParentFile(),
-                zip.getName().replaceAll("\\.zip$", ".stk"));
-        if (stk.exists() && !stk.delete()) throw new IOException("No se pudo crear el .stk");
-        if (!zip.renameTo(stk)) {
-            copyFile(zip, stk);
-            zip.delete();
+    private static JSONObject buildStkJson(StickerPackBuilder.Pack pack,
+                                           List<ExportSticker> entries, File media,
+                                           SoundStickerWriter.SoundSticker sound,
+                                           String stkType) throws IOException {
+        JSONObject stk = new JSONObject();
+        try {
+            stk.put("format", STK_FORMAT);
+            stk.put("stk_version", STK_VERSION);
+            stk.put("type", stkType);
+            stk.put("created", FileNaming.currentDate());
+            stk.put("compression", "deflate");
+            stk.put("app", "Sticker Whatsapp Android");
+            stk.put("sticker_count", entries.size());
+            if (pack != null) {
+                stk.put("pack_id", pack.id);
+                stk.put("name", pack.name);
+                stk.put("publisher", pack.publisher);
+                stk.put("animated", pack.animated);
+            }
+            JSONArray stickers = new JSONArray();
+            for (ExportSticker entry : entries) {
+                JSONObject item = new JSONObject();
+                item.put("file", entry.name);
+                item.put("emoji", entry.emoji);
+                item.put("accessibility", entry.accessibility);
+                stickers.put(item);
+            }
+            stk.put("stickers", stickers);
+            if (media != null && media.isFile()) {
+                stk.put("media", "video_1.mp4");
+                stk.put("media_name", media.getName());
+            }
+            if (sound != null) {
+                stk.put("sound_webp", "sound_sticker.webp");
+                stk.put("sound_ogg", "sound_sticker.ogg");
+                stk.put("sound_sha256", sound.sha256 == null ? "" : sound.sha256);
+            }
+        } catch (Exception e) {
+            throw new IOException("No se pudo crear stk.json", e);
         }
         return stk;
     }
 
-    private static void copyFile(File from, File to) throws IOException {
-        try (InputStream in = new FileInputStream(from);
-             FileOutputStream out = new FileOutputStream(to)) {
-            byte[] buffer = new byte[32 * 1024];
-            int read;
-            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+    private static File sharedDir(Context context) throws IOException {
+        File dir = new File(context.getFilesDir(), "shared");
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException("No se pudo crear la carpeta para compartir");
+        }
+        return dir;
+    }
+
+    private static File ensureTray(Context context, StickerPackBuilder.Pack pack,
+                                   File fallbackSticker) throws IOException {
+        if (pack != null && pack.trayFile != null) {
+            File tray = new File(StickerPackBuilder.dir(context, pack.id), pack.trayFile);
+            if (tray.isFile() && tray.length() > 0) return tray;
+        }
+        Bitmap source = BitmapFactory.decodeFile(fallbackSticker.getAbsolutePath());
+        if (source == null) throw new IOException("No se pudo leer el sticker para la portada");
+        Bitmap scaled = Bitmap.createScaledBitmap(source, 96, 96, true);
+        if (scaled != source) source.recycle();
+        File temp = new File(context.getCacheDir(),
+                "stk_tray_" + System.currentTimeMillis() + ".png");
+        try (FileOutputStream out = new FileOutputStream(temp)) {
+            if (!scaled.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                throw new IOException("No se pudo crear la portada");
+            }
+        } finally {
+            scaled.recycle();
+        }
+        return temp;
+    }
+
+    private static void validateWebp(File file) throws IOException {
+        if (!file.isFile() || file.length() == 0) {
+            throw new IOException("El WebP quedó vacío");
+        }
+        try (FileInputStream in = new FileInputStream(file)) {
+            byte[] header = new byte[12];
+            if (in.read(header) != header.length
+                    || !"RIFF".equals(new String(header, 0, 4, StandardCharsets.US_ASCII))
+                    || !"WEBP".equals(new String(header, 8, 4, StandardCharsets.US_ASCII))) {
+                throw new IOException("El archivo no es un WebP válido");
+            }
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+        if (options.outWidth != 512 || options.outHeight != 512) {
+            throw new IOException("El WebP no es 512×512");
+        }
+        long max = PackValidator.isAnimatedWebp(file)
+                ? PackValidator.ANIMATED_MAX_BYTES : PackValidator.STATIC_MAX_BYTES;
+        if (file.length() > max) {
+            throw new IOException("El WebP supera el límite de " + (max / 1024) + " KB");
         }
     }
+
+    private static boolean hasZipEntry(File file, String name) {
+        try (ZipFile zip = new ZipFile(file)) {
+            return zip.getEntry(name) != null;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    // ---------------------------------------------------------------- LECTOR
 
     public static Content read(Context context, File zipFile, String source) throws Exception {
         Content content = new Content();
         File mediaDir = new File(new File(context.getFilesDir(), "imported_media"),
                 "zip_" + System.currentTimeMillis());
         try (ZipFile zip = new ZipFile(zipFile)) {
+            ZipEntry stkEntry = zip.getEntry("stk.json");
+            if (stkEntry != null) {
+                JSONObject stk = new JSONObject(readEntry(zip, stkEntry));
+                if (!STK_FORMAT.equals(stk.optString("format", ""))) {
+                    throw new IOException("stk.json no pertenece a este formato");
+                }
+                if (stk.optInt("stk_version", STK_VERSION) > STK_VERSION) {
+                    throw new IOException("Versión STK no compatible");
+                }
+                content.stkType = stk.optString("type", "package");
+                if (!"package".equals(content.stkType)
+                        && !"single".equals(content.stkType)) {
+                    throw new IOException("Tipo STK desconocido");
+                }
+            }
+
             ZipEntry manifestEntry = zip.getEntry("manifest.json");
             if (manifestEntry == null) throw new IOException("Falta manifest.json");
             JSONObject manifest = new JSONObject(readEntry(zip, manifestEntry));
@@ -220,7 +490,6 @@ public final class UniversalZip {
                 if (stickers.length() >= PackValidator.MIN_STICKERS) {
                     content.pack = PackImporter.importZip(context, zipFile, source);
                 } else {
-                    // ZIP de un solo sticker (o dos): se completa a 3 copias.
                     JSONObject first = stickers.getJSONObject(0);
                     String name = baseName(first.optString("image_file", ""));
                     ZipEntry entry = name.isEmpty() ? null : zip.getEntry(name);
@@ -239,25 +508,9 @@ public final class UniversalZip {
             }
         }
         if (content.pack == null && content.media.isEmpty()) {
-            throw new IOException("El ZIP no contiene stickers ni vídeos compatibles");
+            throw new IOException("El ZIP/STK no contiene stickers ni vídeos compatibles");
         }
         return content;
-    }
-
-    private static synchronized File nextFile(Context context, File dir) {
-        SharedPreferences prefs = context.getSharedPreferences("zip_names",
-                Context.MODE_PRIVATE);
-        int counter = prefs.getInt("counter", 0);
-        String date = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
-        File out;
-        do {
-            counter++;
-            if (counter > 9999) counter = 1;
-            out = new File(dir, String.format(Locale.US,
-                    "STK_PK-%s-WA%04d.zip", date, counter));
-        } while (out.exists());
-        prefs.edit().putInt("counter", counter).apply();
-        return out;
     }
 
     private static String soundJson(SoundStickerWriter.SoundSticker sound) {
@@ -313,10 +566,15 @@ public final class UniversalZip {
             + "  optional bool ptt = 5;\n"
             + "}\n";
 
-    private static String readme(StickerPackBuilder.Pack pack, File media) {
+    private static String readme(StickerPackBuilder.Pack pack, File media, String stkType) {
         StringBuilder text = new StringBuilder();
         text.append("STICKER WHATSAPP ANDROID\n\n");
-        text.append("Abre este ZIP con la app Sticker Whatsapp Android.\n\n");
+        if (stkType != null) {
+            text.append("Formato STK ").append(STK_VERSION)
+                    .append(" (").append(stkType).append(")\n");
+            text.append("stk.json identifica el paquete y su estructura.\n\n");
+        }
+        text.append("Abre este archivo con la app Sticker Whatsapp Android.\n\n");
         if (pack != null) {
             text.append("Pack: ").append(pack.name).append("\n");
             text.append("Stickers: ").append(pack.stickers.size()).append("\n");
@@ -369,6 +627,20 @@ public final class UniversalZip {
             while ((read = in.read(buffer)) > 0) zip.write(buffer, 0, read);
         }
         zip.closeEntry();
+    }
+
+    private static void copyFile(File from, File to) throws IOException {
+        try (InputStream in = new FileInputStream(from);
+             FileOutputStream out = new FileOutputStream(to)) {
+            byte[] buffer = new byte[32 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+            out.flush();
+        }
+        if (!to.isFile() || to.length() != from.length()) {
+            to.delete();
+            throw new IOException("La copia quedó incompleta");
+        }
     }
 
     private static void extract(ZipFile zip, ZipEntry entry, File destination, long max)

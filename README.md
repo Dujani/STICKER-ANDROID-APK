@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.34.0** (versionCode 62)
-- APK: `apk/StickerWhatsappAndroid-2.34.0-debug.apk`
+- Versión actual: **2.35.0** (versionCode 63)
+- APK: `apk/StickerWhatsappAndroid-2.35.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,62 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Centro de archivos, papelera y formatos (2.35.0)
+
+### Limpiar centro de archivos
+- Botón rojo **LIMPIAR CENTRO DE ARCHIVOS** en el Centro de archivos.
+- Abre una selección múltiple con el mismo estilo del apartado FOTOGRAMAS:
+  - seleccionar/deseleccionar cada archivo,
+  - SELECCIONAR TODOS,
+  - DESELECCIONAR TODOS,
+  - contador de seleccionados,
+  - confirmación antes de mover a la papelera.
+- Los archivos se mueven a una **papelera persistente**; no se borran al instante.
+- El Centro se actualiza y muestra un aviso con el resultado.
+
+### Papelera de reciclaje
+- Apartado independiente accesible desde el Centro de archivos.
+- Muestra nombre, formato, tamaño y fecha de eliminación.
+- Restaurar individual, múltiple o todos.
+- Eliminar permanentemente individual, múltiple o vaciar toda la papelera.
+- Confirmaciones antes de restaurar, eliminar o vaciar.
+- Conflictos de nombre: **CONSERVAR AMBOS (renombrar)** o **REEMPLAZAR**.
+- La papelera persiste en `files/trash/trash.json` tras cerrar y reabrir.
+- Solo se gestionan archivos generados (`shared`, `stickerpacks`, `motion`).
+  Los originales importados (`imported_media`) y archivos externos quedan protegidos.
+
+### Formatos de exportación
+- Selector **EXPORTAR CON FORMATO…** en el Centro de archivos y en el diálogo de envío:
+  - **ZIP**: `STK_PK-AAAA-MM-DD-WA0001.zip`
+  - **STK comprimido**: `STK_PK-AAAA-MM-DD-WA0001.stk`
+  - **STK individual**: `STK-AAAA-MM-DD-WA0001.stk`
+  - **WebP individual**: `STK-AAAA-MM-DD-WA0001.webp`
+- STK real con `stk.json` + `manifest.json` + compresión; no es un ZIP renombrado.
+- El selector muestra solo formatos compatibles: con varios stickers solo ZIP/STK comprimido; con uno, también STK/WebP individual.
+- El archivo exportado se puede compartir, guardar con SAF, abrir o enviar a la papelera.
+- La importación acepta STK real y también .stk antiguos.
+
+### Fechas y contadores
+- Fecha automática `AAAA-MM-DD` en cada archivo nuevo.
+- Cuatro contadores persistentes e independientes:
+  - `ZIP_COUNTER`
+  - `STK_PACKAGE_COUNTER`
+  - `STK_SINGLE_COUNTER`
+  - `WEBP_SINGLE_COUNTER`
+- No se incrementan al copiar, compartir, restaurar o volver a exportar el mismo archivo.
+- No se reutilizan números de archivos eliminados.
+- Operaciones atómicas con reserva/rollback si falla la escritura.
+
+### Pruebas realizadas
+- Papelera: mover → listar → restaurar → eliminar permanente: **OK**.
+- Integridad: 131072 bytes → 131072 bytes; contenido restaurado: **OK**.
+- Persistencia tras reiniciar: **1 entrada conservada: OK**.
+- Conflicto de nombres: original y `(restaurado 1)` conservados: **OK**.
+- Vaciar papelera: **1 eliminado, 0 restantes**.
+- Formatos: ZIP, STK comprimido, STK individual y WebP individual generados y reimportados: **OK**.
+- Contadores independientes: ZIP=4, STK_PACKAGE=4, STK_SINGLE=4, WEBP=4 tras varias exportaciones.
+- Sin crashes nuevos.
 
 ## Compartir con otras aplicaciones (2.34.0)
 

@@ -139,6 +139,16 @@ public final class PackSendController {
         });
         panel.addView(stk, lp(dp(6)));
 
+        Button export = option("EXPORTAR CON FORMATO… (ZIP/STK/WEBP)",
+                palette.green, () -> {
+            dialog.dismiss();
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).showExportFormatFor(pack,
+                        new ArrayList<>(pack.stickers));
+            }
+        });
+        panel.addView(export, lp(dp(6)));
+
         Button explorer = option("BUSCAR ZIP/.STK EN EL TELÉFONO", palette.muted,
                 () -> {
                     dialog.dismiss();
@@ -692,7 +702,7 @@ public final class PackSendController {
         progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = panel();
         TextView title = new TextView(activity);
-        title.setText("CREANDO ZIP DE STICKERS");
+        title.setText("CREANDO ARCHIVO DE STICKERS");
         title.setTextSize(12);
         title.setTextColor(palette.amber);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -701,6 +711,7 @@ public final class PackSendController {
         hint.setText(media == null
                 ? "Empaquetando el pack WebP…"
                 : "Empaquetando el pack WebP y el vídeo con audio (Ogg/Opus)…");
+        hint.append(stk ? "\nFormato STK real con stk.json." : "\nFormato ZIP estándar.");
         hint.setTextSize(9);
         hint.setTextColor(palette.muted);
         hint.setPadding(0, dp(8), 0, dp(4));
@@ -730,17 +741,11 @@ public final class PackSendController {
                                 pack.id, pack.name, pack.publisher);
                     }
                 }
-                File zip = UniversalZip.write(activity, pack, media,
+                File zip = stk
+                        ? UniversalZip.writeStkPackage(activity, pack, media,
+                        media == null ? null : media.getName(), sound)
+                        : UniversalZip.write(activity, pack, media,
                         media == null ? null : media.getName(), sound);
-                if (stk) {
-                    File renamed = new File(zip.getParentFile(),
-                            zip.getName().replaceAll("\\.zip$", ".stk"));
-                    if (renamed.exists()) renamed.delete();
-                    if (!zip.renameTo(renamed)) {
-                        throw new java.io.IOException("No se pudo renombrar a .stk");
-                    }
-                    zip = renamed;
-                }
                 final File finalFile = zip;
                 final boolean withSound = sound != null;
                 activity.runOnUiThread(() -> {
