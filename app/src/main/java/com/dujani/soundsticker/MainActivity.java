@@ -1816,6 +1816,7 @@ public class MainActivity extends Activity {
                 Math.min(1000, fragmentEndMs * 1000 / sourceDurationMs)));
         updateFragmentStrip();
         updateFragmentText();
+        updateMotionCards();
     }
 
     private void showVideoMenu() {
@@ -2051,6 +2052,7 @@ public class MainActivity extends Activity {
                     sourceDurationMs = 0;
                     fragmentVideoUri = null;
                     clearFrames();
+                    updateMotionCards();
                     prefs.edit().putString(PREF_VIDEO, finalCut.toString())
                             .remove(PREF_EXPORTED).apply();
                     probeSource(finalCut);
@@ -2088,6 +2090,7 @@ public class MainActivity extends Activity {
         fragmentStartMs = 0;
         fragmentEndMs = 0;
         selectedFrameMs = 0;
+        updateMotionCards();
         prefs.edit().remove(PREF_VIDEO).remove(PREF_EXPORTED)
                 .remove(PREF_PUBLISHED).apply();
         clearFrames();
@@ -3431,9 +3434,13 @@ public class MainActivity extends Activity {
         selectedVideo = uri;
         exportedFile = null;
         publishedUri = null;
+        sourceDurationMs = 0;
+        fragmentStartMs = 0;
+        fragmentEndMs = 0;
         previewPath = null;
         preview.setImageDrawable(null);
         clearFrames();
+        updateMotionCards();
         extractFrames(uri);
         try {
             getContentResolver().takePersistableUriPermission(
@@ -3833,14 +3840,21 @@ public class MainActivity extends Activity {
             if (small instanceof TextView) {
                 int seconds = MOTION_SEGMENTS[i];
                 int count = motionStickerCount(seconds);
+                int raw = rawMotionStickerCount(seconds);
                 ((TextView) small).setText(count + " stickers"
-                        + (rawMotionStickerCount(seconds) < 3 ? " (mín.)" : ""));
+                        + (raw > 0 && raw < 3 ? " (mín.)" : ""));
                 ((TextView) small).setTextColor(selected ? ACCENT : MUTED);
             }
         }
     }
 
     private void createAnimatedPack(boolean addToTray) {
+        if (selectedVideo == null || sourceDurationMs <= 0) {
+            pendingMotionAudio = false;
+            Toast.makeText(this, "Espera a que el vídeo termine de cargar o elige uno",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         if (exportedFile == null || !exportedFile.isFile()) {
             pendingMotionAudio = false;
             Toast.makeText(this, "Crea primero el sticker MP4", Toast.LENGTH_LONG).show();
@@ -3942,13 +3956,16 @@ public class MainActivity extends Activity {
     }
 
     private int rawMotionStickerCount(int seconds) {
+        if (selectedVideo == null || sourceDurationMs <= 0) return 0;
         long ms = usableDurationMs();
-        if (ms <= 0) return 3;
-        return Math.max(1, (int) (ms / 1000L / Math.max(1, seconds)));
+        if (ms <= 0) return 0;
+        return Math.max(0, (int) (ms / 1000L / Math.max(1, seconds)));
     }
 
     private int motionStickerCount(int seconds) {
-        return Math.max(3, Math.min(30, rawMotionStickerCount(seconds)));
+        int raw = rawMotionStickerCount(seconds);
+        if (raw <= 0) return 0;
+        return Math.max(3, Math.min(30, raw));
     }
 
     private static boolean isValidMotionSegment(int seconds) {
@@ -4513,6 +4530,7 @@ public class MainActivity extends Activity {
                         sourceDurationMs = finalDuration;
                         fragmentStartMs = 0;
                         fragmentEndMs = finalDuration;
+                        updateMotionCards();
                         if (frames.isEmpty()) {
                             framesHint.setText("No hay fotogramas.");
                         } else {
