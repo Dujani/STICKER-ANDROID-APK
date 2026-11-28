@@ -209,7 +209,25 @@ public final class UniversalZip {
             }
             JSONArray stickers = manifest.optJSONArray("stickers");
             if (stickers != null && stickers.length() > 0) {
-                content.pack = PackImporter.importZip(context, zipFile, source);
+                if (stickers.length() >= PackValidator.MIN_STICKERS) {
+                    content.pack = PackImporter.importZip(context, zipFile, source);
+                } else {
+                    // ZIP de un solo sticker (o dos): se completa a 3 copias.
+                    JSONObject first = stickers.getJSONObject(0);
+                    String name = baseName(first.optString("image_file", ""));
+                    ZipEntry entry = name.isEmpty() ? null : zip.getEntry(name);
+                    if (entry != null) {
+                        File temp = new File(context.getCacheDir(),
+                                "single_" + System.currentTimeMillis() + ".webp");
+                        extract(zip, entry, temp, 2L * 1024 * 1024);
+                        try {
+                            content.pack = StickerPackBuilder.buildFromWebpFile(
+                                    context, temp, manifest.optString("name", "ZIP"));
+                        } finally {
+                            temp.delete();
+                        }
+                    }
+                }
             }
         }
         if (content.pack == null && content.media.isEmpty()) {

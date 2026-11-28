@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
     private static final int PICK_VIDEO = 1001;
     private static final int REQUEST_LEGACY_WRITE = 1002;
     private static final int REQUEST_ADD_PACK = 2001;
+    private static final int PICK_STICKER_FILE = 1003;
 
     private static final String PREFS = "sound_sticker";
     private static final String PREF_VIDEO = "selected_video";
@@ -121,6 +122,7 @@ public class MainActivity extends Activity {
     private Button addPackButton;
     private Button createImageShareButton;
     private Button createMotionShareButton;
+    private Button createMotionAudioShareButton;
     private Button sendChatButton;
     private Button animatedButton;
     private LinearLayout framesRow;
@@ -148,6 +150,7 @@ public class MainActivity extends Activity {
     private long selectedFrameMs;
     private Bitmap selectedFrame512;
     boolean pendingPackAnimated;
+    private boolean pendingMotionAudio;
 
     @Override
     public void onCreate(Bundle state) {
@@ -622,10 +625,11 @@ public class MainActivity extends Activity {
                 launchAddPack(pack, whatsAppPackage());
             });
             panel.addView(add, lpMatchWrapTop(dp(6)));
-            Button options = action("VER OPCIONES DE ENVÍO", true, ACCENT, contrastText(ACCENT));
+            Button options = action("ENVIAR A CHAT O GRUPO (PACK/ZIP/.STK)", true,
+                    ACCENT, contrastText(ACCENT));
             options.setOnClickListener(v -> {
                 dialog.dismiss();
-                new PackSendController(this).show(pack);
+                new PackSendController(this).showFullOptions(pack);
             });
             panel.addView(options, lpMatchWrapTop(dp(6)));
         }
@@ -663,6 +667,14 @@ public class MainActivity extends Activity {
         note.setTextColor(MUTED);
         note.setPadding(0, dp(8), 0, 0);
         panel.addView(note);
+
+        Button explorer = action("BUSCAR OTRO ZIP/.STK EN EL TELÉFONO", false,
+                STROKE, TEXT);
+        explorer.setOnClickListener(v -> {
+            dialog.dismiss();
+            openStickerFilePicker();
+        });
+        panel.addView(explorer, lpMatchWrapTop(dp(6)));
 
         Button close = action("CERRAR", false, STROKE, TEXT);
         close.setOnClickListener(v -> dialog.dismiss());
@@ -1428,6 +1440,17 @@ public class MainActivity extends Activity {
                 "Crea el pack WebP animado con la duración elegida y lo deja preparado para "
                         + "compartirlo (no lo añade a tu bandeja). Después pulsa ENVIAR PACK A "
                         + "UN CHAT O GRUPO.", dp(8));
+
+        createMotionAudioShareButton = action("CREAR PACK MOVIMIENTO CON AUDIO", false, 0, AMBER);
+        createMotionAudioShareButton.setOnClickListener(v -> createMotionAudioPack());
+        addHelpRow(card3, createMotionAudioShareButton, "CREAR PACK MOVIMIENTO CON AUDIO",
+                "Crea el pack WebP animado y un ZIP universal que incluye, además del pack, "
+                        + "el MP4 con audio y el par sound sticker (WebP con EXIF 0x5741 + "
+                        + "Ogg/Opus 48 kHz).\n\n"
+                        + "WhatsApp no permite audio dentro de un pack nativo; el ZIP y el "
+                        + "sound sticker se abren en esta app para reproducir, guardar o "
+                        + "enviar. Para publicarlo como sound sticker nativo hay que usar el "
+                        + "creador de WhatsApp o una sesión de WhatsApp (Baileys).", dp(8));
 
         TextView sendLabel = new TextView(this);
         sendLabel.setText("ENVIAR · ELIGE EL CHAT");
@@ -2738,6 +2761,9 @@ public class MainActivity extends Activity {
         if (createMotionShareButton != null) {
             createMotionShareButton.setEnabled(ready && !exporting);
         }
+        if (createMotionAudioShareButton != null) {
+            createMotionAudioShareButton.setEnabled(ready && !exporting);
+        }
         sendChatButton.setEnabled(ready && !exporting);
         animatedButton.setEnabled(ready && !exporting);
         if (addStickerButton != null) {
@@ -2751,6 +2777,10 @@ public class MainActivity extends Activity {
         }
         if (createMotionShareButton != null) {
             createMotionShareButton.setAlpha(createMotionShareButton.isEnabled() ? 1f : 0.3f);
+        }
+        if (createMotionAudioShareButton != null) {
+            createMotionAudioShareButton.setAlpha(
+                    createMotionAudioShareButton.isEnabled() ? 1f : 0.3f);
         }
         sendChatButton.setAlpha(sendChatButton.isEnabled() ? 1f : 0.3f);
         animatedButton.setAlpha(animatedButton.isEnabled() ? 1f : 0.3f);
@@ -2840,6 +2870,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == PICK_STICKER_FILE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                importUnknownFile(data.getData());
+            }
+            return;
+        }
 
         if (requestCode == REQUEST_ADD_PACK) {
             trace("resultado pack: code=" + resultCode + " data=" + (data == null ? "null" : data.getExtras()));
@@ -3300,7 +3337,10 @@ public class MainActivity extends Activity {
                     pendingPackAnimated = true;
                     progress.setProgress(100);
                     stage.setText("MOVIMIENTO LISTO · 100%");
-                    if (addToTray) {
+                    if (pendingMotionAudio) {
+                        pendingMotionAudio = false;
+                        prepareMotionAudioZip(pack);
+                    } else if (addToTray) {
                         launchAddPack(pack, pkg);
                     } else {
                         setStatus("PACK DE MOVIMIENTO LISTO PARA COMPARTIR\n«" + pack.name
@@ -3310,6 +3350,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 final String message = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
+                pendingMotionAudio = false;
                 runOnUiThread(() -> {
                     disablePackButtons(false);
                     progressBox.setVisibility(View.GONE);
@@ -3344,10 +3385,180 @@ public class MainActivity extends Activity {
             createMotionShareButton.setEnabled(!disabled);
             createMotionShareButton.setAlpha(disabled ? 0.3f : 1f);
         }
+        if (createMotionAudioShareButton != null) {
+            createMotionAudioShareButton.setEnabled(!disabled);
+            createMotionAudioShareButton.setAlpha(disabled ? 0.3f : 1f);
+        }
+    }
+
+    void openStickerFilePicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/zip",
+                "application/octet-stream",
+                "application/x-sticker-whatsapp",
+                "application/wastickers"
+        });
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, PICK_STICKER_FILE);
+        } catch (Exception e) {
+            Toast.makeText(this, "No hay explorador de archivos disponible",
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     File exportedStickerFile() {
         return exportedFile != null && exportedFile.isFile() ? exportedFile : null;
+    }
+
+    private void createMotionAudioPack() {
+        if (exportedFile == null || !exportedFile.isFile()) {
+            Toast.makeText(this, "Genera primero el MP4 con audio (GENERAR STICKER)",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        pendingMotionAudio = true;
+        createAnimatedPack(false);
+    }
+
+    private void prepareMotionAudioZip(final StickerPackBuilder.Pack pack) {
+        Dialog progress = new Dialog(this);
+        progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("CREANDO PACK MOVIMIENTO CON AUDIO");
+        title.setTextSize(13);
+        title.setTextColor(AMBER);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView hint = new TextView(this);
+        hint.setText("Empaquetando WebP animados, MP4 con audio y Ogg/Opus…");
+        hint.setTextSize(9);
+        hint.setTextColor(MUTED);
+        hint.setPadding(0, dp(8), 0, dp(4));
+        panel.addView(hint);
+        ProgressBar bar = new ProgressBar(this);
+        bar.setIndeterminate(true);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        barLp.topMargin = dp(10);
+        barLp.gravity = Gravity.CENTER_HORIZONTAL;
+        panel.addView(bar, barLp);
+        progress.setCancelable(false);
+        progress.setCanceledOnTouchOutside(false);
+        showDialogWindow(progress, panel);
+
+        new Thread(() -> {
+            File ogg = null;
+            try {
+                File media = exportedFile;
+                SoundStickerWriter.SoundSticker sound = null;
+                if (media != null && media.isFile()) {
+                    ogg = new File(getCacheDir(),
+                            "motion_audio_" + System.currentTimeMillis() + ".ogg");
+                    if (OpusEncoder.encode(media, ogg, 10_000_000L)
+                            && pack.stickers != null && !pack.stickers.isEmpty()) {
+                        File webp = new File(StickerPackBuilder.dir(this, pack.id),
+                                pack.stickers.get(0).fileName);
+                        sound = SoundStickerWriter.create(this, webp, ogg,
+                                pack.id, pack.name, pack.publisher);
+                    }
+                }
+                final File zip = UniversalZip.write(this, pack, media,
+                        media == null ? null : media.getName(), sound);
+                final boolean withSound = sound != null;
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showMotionAudioResult(pack, zip, withSound);
+                });
+            } catch (Exception e) {
+                final String text = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    Toast.makeText(this, "No se pudo crear el ZIP: " + text,
+                            Toast.LENGTH_LONG).show();
+                });
+            } finally {
+                if (ogg != null) ogg.delete();
+            }
+        }, "motion-audio-zip").start();
+    }
+
+    private void showMotionAudioResult(final StickerPackBuilder.Pack pack,
+                                       final File zip, boolean withSound) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("PACK MOVIMIENTO CON AUDIO LISTO");
+        title.setTextSize(13);
+        title.setTextColor(AMBER);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        panel.addView(PackPreview.summary(this, pack), lpMatchWrapTop(dp(6)));
+        TextView info = new TextView(this);
+        info.setText((withSound
+                ? "ZIP con pack animado, MP4 con audio y sound sticker WebP + Ogg/Opus."
+                : "ZIP con pack animado y MP4 con audio.")
+                + "\nArchivo: " + zip.getName());
+        info.setTextSize(9);
+        info.setTextColor(MUTED);
+        info.setPadding(0, dp(6), 0, dp(6));
+        panel.addView(info);
+
+        Button sendZip = action("ENVIAR ZIP A CHAT O GRUPO", true,
+                ACCENT, contrastText(ACCENT));
+        sendZip.setOnClickListener(v -> {
+            dialog.dismiss();
+            WhatsAppIntegrationManager.shareZip(this, zip);
+        });
+        panel.addView(sendZip, lpMatchWrapTop(dp(6)));
+
+        Button sendStk = action("ENVIAR .STK (ABRE SOLO CON LA APP)", true,
+                AMBER, contrastText(AMBER));
+        sendStk.setOnClickListener(v -> {
+            dialog.dismiss();
+            try {
+                File stk = new File(zip.getParentFile(),
+                        zip.getName().replaceAll("\\.zip$", ".stk"));
+                java.io.FileInputStream in = new java.io.FileInputStream(zip);
+                java.io.FileOutputStream out = new java.io.FileOutputStream(stk);
+                byte[] buffer = new byte[32 * 1024];
+                int read;
+                while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+                in.close();
+                out.close();
+                WhatsAppIntegrationManager.shareStk(this, stk);
+            } catch (Exception e) {
+                Toast.makeText(this, "No se pudo crear .stk: " + e.getMessage(),
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+        panel.addView(sendStk, lpMatchWrapTop(dp(6)));
+
+        Button add = action("AÑADIR PACK ANIMADO A MI WHATSAPP", false, GREEN, GREEN);
+        add.setOnClickListener(v -> {
+            dialog.dismiss();
+            pendingPackAnimated = true;
+            launchAddPack(pack, whatsAppPackage());
+        });
+        panel.addView(add, lpMatchWrapTop(dp(6)));
+
+        Button options = action("VER TODAS LAS OPCIONES", false, STROKE, TEXT);
+        options.setOnClickListener(v -> {
+            dialog.dismiss();
+            new PackSendController(this).showFullOptions(pack);
+        });
+        panel.addView(options, lpMatchWrapTop(dp(6)));
+
+        Button close = action("CERRAR", false, STROKE, TEXT);
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, lpMatchWrapTop(dp(10)));
+        showDialogWindow(dialog, panel);
     }
 
     private void sharePackToChat() {
@@ -3855,6 +4066,22 @@ public class MainActivity extends Activity {
                 & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (!debuggable) return;
 
+        if (intent.getBooleanExtra("motion_audio", false)) {
+            createMotionAudioPack();
+            return;
+        }
+        String showOptions = intent.getStringExtra("show_options");
+        if (showOptions != null && !showOptions.isEmpty()) {
+            StickerPackBuilder.Pack pack = StickerPackBuilder.load(this, showOptions);
+            if (pack != null) new PackSendController(this).showFullOptions(pack);
+            return;
+        }
+        String openExplorer = intent.getStringExtra("open_explorer");
+        if (openExplorer != null && !openExplorer.isEmpty()) {
+            new Handler(Looper.getMainLooper())
+                    .postDelayed(this::openStickerFilePicker, 600);
+            return;
+        }
         String zipPath = intent.getStringExtra("zip_path");
         if (zipPath != null && !zipPath.isEmpty()) {
             File zip = new File(zipPath);

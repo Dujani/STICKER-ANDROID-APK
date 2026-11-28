@@ -45,6 +45,21 @@ public final class PackSendController {
         this.palette = ThemeManager.load(activity);
     }
 
+    /** Abre directamente las opciones de pack completo (enlace, ZIP, .STK, añadir, .webp). */
+    public void showFullOptions(StickerPackBuilder.Pack pack) {
+        if (pack == null || !PackTypeDetector.isValid(pack)) {
+            message("PACK VACÍO", "No hay stickers para enviar.");
+            return;
+        }
+        PackValidator.Result validation = PackValidator.validate(activity, pack);
+        if (!validation.ok) {
+            message("PACK NO COMPATIBLE CON WHATSAPP", validation.message);
+            return;
+        }
+        if (PackTypeDetector.isAnimated(pack)) showFullVideo(pack);
+        else showFullImage(pack);
+    }
+
     public void show(StickerPackBuilder.Pack pack) {
         if (pack == null) {
             message("NO HAY PACK PARA ENVIAR",
@@ -112,6 +127,13 @@ public final class PackSendController {
             confirmStk(pack);
         });
         panel.addView(stk, lp(dp(6)));
+
+        Button explorer = option("BUSCAR ZIP/.STK EN EL TELÉFONO", palette.muted,
+                () -> {
+                    dialog.dismiss();
+                    openFileExplorer();
+                });
+        panel.addView(explorer, lp(dp(6)));
 
         Button cancel = option("CANCELAR", palette.muted, dialog::dismiss);
         panel.addView(cancel, lp(dp(12)));
@@ -231,9 +253,75 @@ public final class PackSendController {
         sendSelected[0] = send;
         panel.addView(send, lp(dp(8)));
 
+        Button more = option("MÁS OPCIONES: PACK/ENLACE/ZIP/.STK", palette.amber, () -> {
+            if (selected.isEmpty()) {
+                Toast.makeText(activity, "Selecciona al menos un sticker",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            dialog.dismiss();
+            buildSubsetAndShow(pack, new ArrayList<>(selected));
+        });
+        panel.addView(more, lp(dp(6)));
+
+        Button explorer = option("BUSCAR ZIP/.STK EN EL TELÉFONO", palette.muted, () -> {
+            dialog.dismiss();
+            openFileExplorer();
+        });
+        panel.addView(explorer, lp(dp(6)));
+
         Button cancel = option("CANCELAR", palette.muted, dialog::dismiss);
         panel.addView(cancel, lp(dp(6)));
         show(dialog, panel);
+    }
+
+    private void buildSubsetAndShow(StickerPackBuilder.Pack source,
+                                    final List<StickerPackBuilder.StickerFile> chosen) {
+        Dialog progress = new Dialog(activity);
+        progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = panel();
+        TextView title = new TextView(activity);
+        title.setText("PREPARANDO SELECCIÓN");
+        title.setTextSize(12);
+        title.setTextColor(palette.accent);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        ProgressBar bar = new ProgressBar(activity);
+        bar.setIndeterminate(true);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        barLp.topMargin = dp(10);
+        barLp.gravity = Gravity.CENTER_HORIZONTAL;
+        panel.addView(bar, barLp);
+        progress.setCancelable(false);
+        progress.setCanceledOnTouchOutside(false);
+        show(progress, panel);
+
+        new Thread(() -> {
+            try {
+                final StickerPackBuilder.Pack subset = StickerPackBuilder.buildSubset(
+                        activity, source, chosen);
+                StickerPackBuilder.save(activity, source);
+                activity.runOnUiThread(() -> {
+                    progress.dismiss();
+                    showFullOptions(subset);
+                });
+            } catch (Exception e) {
+                final String text = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                activity.runOnUiThread(() -> {
+                    progress.dismiss();
+                    message("NO SE PUDO PREPARAR LA SELECCIÓN", text);
+                });
+            }
+        }, "subset-options").start();
+    }
+
+    private void openFileExplorer() {
+        if (activity instanceof MainActivity) {
+            ((MainActivity) activity).openStickerFilePicker();
+        } else {
+            Toast.makeText(activity, "Explorador no disponible", Toast.LENGTH_SHORT).show();
+        }
     }
 
     public void showSticker(StickerPackBuilder.Pack pack,
@@ -287,6 +375,14 @@ public final class PackSendController {
             createSinglePack(pack, sticker, video);
         });
         panel.addView(single, lp(dp(6)));
+
+        Button more = option("MÁS OPCIONES: PACK/ENLACE/ZIP/.STK", palette.amber, () -> {
+            dialog.dismiss();
+            List<StickerPackBuilder.StickerFile> one = new ArrayList<>();
+            one.add(sticker);
+            buildSubsetAndShow(pack, one);
+        });
+        panel.addView(more, lp(dp(6)));
 
         TextView note = new TextView(activity);
         note.setText("ENVIAR A UN CHAT usa ACTION_SEND con el WebP real. WhatsApp puede "
@@ -391,6 +487,12 @@ public final class PackSendController {
         });
         panel.addView(stk, lp(dp(6)));
 
+        Button explorer = option("BUSCAR ZIP/.STK EN EL TELÉFONO", palette.muted, () -> {
+            dialog.dismiss();
+            openFileExplorer();
+        });
+        panel.addView(explorer, lp(dp(6)));
+
         Button add = option("AÑADIR PACK A MI BANDEJA DE WHATSAPP", palette.green, () -> {
             dialog.dismiss();
             WhatsAppIntegrationManager.addPackToWhatsApp(activity, pack);
@@ -459,6 +561,12 @@ public final class PackSendController {
             confirmStk(pack);
         });
         panel.addView(stk, lp(dp(6)));
+
+        Button explorer = option("BUSCAR ZIP/.STK EN EL TELÉFONO", palette.muted, () -> {
+            dialog.dismiss();
+            openFileExplorer();
+        });
+        panel.addView(explorer, lp(dp(6)));
 
         Button add = option("AÑADIR PACK ANIMADO A MI WHATSAPP", palette.green, () -> {
             dialog.dismiss();
