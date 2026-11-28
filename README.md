@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.12.0** (versionCode 36)
-- APK: `apk/StickerWhatsappAndroid-2.12.0-debug.apk`
+- Versión actual: **2.13.0** (versionCode 37)
+- APK: `apk/StickerWhatsappAndroid-2.13.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -37,7 +37,7 @@ Android 12–17 (API 31–37), compilable y depurable desde Termux sin Android S
    acepta stickers animados de más de 10 s ni 500 KB.
 10. **Fotogramas seleccionables**: toca una imagen o mantén pulsado para abrir un menú con Elegir imagen, Elegir varias imágenes, Eliminar imagen y Eliminar varias imágenes.
 11. **AÑADIR STICKER**: añade a WhatsApp solo los fotogramas seleccionados. Si eliges 1 o 2, WhatsApp exige un mínimo de 3 y se completan con stickers transparentes.
-12. **AGREGAR PACK DE VIDEO CON AUDIO**: crea el pack WebP animado y un ZIP universal con el MP4 que conserva el audio y el par sound sticker (WebP + Ogg/Opus). Desde el resultado puedes añadir el pack animado, enviar ZIP/.STK o usar el puente Baileys para el envío nativo; el contrato público de packs no admite audio.
+12. **AÑADIR VIDEO CON AUDIO**: mismo flujo que AÑADIR STICKER, pero para el vídeo en movimiento. Abre un menú para añadir el pack animado con ENABLE_STICKER_PACK, crear el ZIP con MP4 + WebP/Ogg o enviar el vídeo con audio. El pack nativo es silencioso porque el contrato público no admite audio; el audio se conserva en el ZIP, el vídeo y el sound sticker.
 13. **Temas**: Personalizado (color de fondo, tarjetas, borde, texto, secundario, acento, botones y color de cada sección), Material AMOLED (negro puro) y Material You (colores dinámicos). Incluye restablecer y paleta aleatoria. Los diálogos y menús usan el tema.
 14. **Crear pack para compartir**: botones separados “CREAR PACK IMAGEN PARA COMPARTIR” y “CREAR PACK MOVIMIENTO PARA COMPARTIR” encima de “ENVIAR PACK A UN CHAT O GRUPO”. El pack creado (imagen o movimiento) se envía después como `.wastickers`.
 15. **Estilos de interfaz**: Material 3, Liquid Glass (tarjetas translúcidas y fondo desenfocado) y MIUIX (esquinas muy redondeadas y sombras suaves), con opacidad y desenfoque.
@@ -243,7 +243,7 @@ en Android Studio (AGP 8.10.1, JDK 17+).
 
 ## Vista previa con audio del pack de vídeo (2.11.0)
 
-- `AGREGAR PACK DE VIDEO CON AUDIO` y `CREAR PACK MOVIMIENTO CON AUDIO` abren una vista previa real: WebP animado + botón `REPRODUCIR STICKER + AUDIO`.
+- `AÑADIR VIDEO CON AUDIO` abre el menú de añadir (pack animado, ZIP con audio o vídeo con audio) y `CREAR PACK MOVIMIENTO CON AUDIO` abre la vista previa real: WebP animado + botón `REPRODUCIR STICKER + AUDIO`.
 - El Ogg/Opus se recorta a la duración real del primer sticker (5 s o 10 s), no a 10 s fijos; así el audio coincide con la animación.
 - Se muestra el nombre del ZIP, tamaño del audio, hash y todas las acciones: enviar ZIP, enviar .STK, añadir pack animado, guardar en Descargas, comando Baileys y opciones completas.
 - El pack que WhatsApp añade con `ENABLE_STICKER_PACK` es animado y silencioso; el audio pertenece al sound sticker WebP+Ogg y al MP4 del ZIP. La app lo indica en la vista previa para no confundir.
