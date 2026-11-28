@@ -34,7 +34,6 @@ public final class ThemeManager {
 
     public static final String[][] OPTIONS = {
             {"pick", "ELEGIR VÍDEO"},
-            {"loop", "REPETIR"},
             {"export", "GENERAR STICKER"},
             {"play", "PROBAR AUDIO"},
             {"videoaudio", "VIDEO CON AUDIO"},
@@ -43,12 +42,7 @@ public final class ThemeManager {
             {"addmotion", "PACK DE MOVIMIENTO"},
             {"shareimage", "CREAR IMAGEN COMPARTIR"},
             {"sharemotion", "CREAR MOVIMIENTO COMPARTIR"},
-            {"send", "ENVIAR PACK"},
-            {"duration", "DURACIÓN"},
-            {"modeframe", "MODO FOTOGRAMA"},
-            {"modevideo", "MODO VÍDEO"},
-            {"theme", "TEMA"},
-            {"help", "AYUDA"}
+            {"send", "ENVIAR PACK"}
     };
 
     public static final class OptionStyle {

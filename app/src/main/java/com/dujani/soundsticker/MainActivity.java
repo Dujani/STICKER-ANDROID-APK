@@ -89,10 +89,6 @@ public class MainActivity extends Activity {
     private int glassBlur;
     private int bottomStyle;
     private ScrollView mainScroll;
-    private View sectionSource;
-    private View sectionFrames;
-    private View sectionProcess;
-    private View sectionDelivery;
 
     private Uri selectedVideo;
     private File exportedFile;
@@ -403,7 +399,6 @@ public class MainActivity extends Activity {
                         + "audio AAC/Opus/MP3. El vídeo se recorta al centro en cuadrado y se "
                         + "limita a ~10 s para el sticker con sonido; para movimiento se "
                         + "pueden generar hasta 30 s repartidos en 3, 4 o 6 stickers.", dp(12));
-        sectionSource = card1;
         root.addView(card1, lpMatchWrapTop(dp(14)));
 
         // Tarjeta 2: proceso
@@ -509,7 +504,6 @@ public class MainActivity extends Activity {
         cancelLp.leftMargin = dp(8);
         framesActionBar.addView(cancelFrames, cancelLp);
         framesCard.addView(framesActionBar, lpMatchWrapTop(dp(8)));
-        sectionFrames = framesCard;
         root.addView(framesCard, lpMatchWrapTop(dp(14)));
 
         LinearLayout card2 = card("03", "PROCESO",
@@ -574,7 +568,6 @@ public class MainActivity extends Activity {
         progressLp.topMargin = dp(8);
         progressBox.addView(progress, progressLp);
         card2.addView(progressBox, lpMatchWrapTop(dp(14)));
-        sectionProcess = card2;
         root.addView(card2, lpMatchWrapTop(dp(14)));
 
         // Tarjeta 3: entrega
@@ -798,7 +791,6 @@ public class MainActivity extends Activity {
                         + "Si es de movimiento/vídeos: enviar un WebP animado individual o "
                         + "todos los vídeos del pack. Los WebP animados no llevan audio; para "
                         + "audio usa el MP4 con el creador nativo.", dp(8));
-        sectionDelivery = card3;
         root.addView(card3, lpMatchWrapTop(dp(14)));
 
         // Registro
@@ -899,57 +891,6 @@ public class MainActivity extends Activity {
         paint.setShader(new android.graphics.RadialGradient(x, y, radius, color,
                 0x00000000, Shader.TileMode.CLAMP));
         canvas.drawCircle(x, y, radius, paint);
-    }
-
-    private LinearLayout buildBottomBar() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(4), dp(6), dp(4), dp(8));
-        if (bottomStyle == ThemeManager.BOTTOM_MINIMAL) {
-            bar.setBackgroundColor(Color.TRANSPARENT);
-        } else if (bottomStyle == ThemeManager.BOTTOM_SOLID) {
-            bar.setBackground(roundStroke(CARD, 18, STROKE));
-        } else {
-            bar.setBackground(glassStyle
-                    ? roundStroke(withAlpha(CARD, cardOpacity), 18,
-                    withAlpha(0xFFFFFFFF, 0x66))
-                    : roundStroke(CARD, 18, STROKE));
-        }
-        addBottomItem(bar, "⌂", "INICIO", () -> mainScroll.smoothScrollTo(0, 0));
-        addBottomItem(bar, "▶", "FUENTE", () -> scrollToSection(sectionSource));
-        addBottomItem(bar, "▣", "FOTOGRAMAS", () -> scrollToSection(sectionFrames));
-        addBottomItem(bar, "⇩", "ENTREGA", () -> scrollToSection(sectionDelivery));
-        addBottomItem(bar, "◐", "TEMA", this::showThemeDialog);
-        return bar;
-    }
-
-    private void addBottomItem(LinearLayout bar, String glyph, String label, Runnable action) {
-        LinearLayout item = new LinearLayout(this);
-        item.setOrientation(LinearLayout.VERTICAL);
-        item.setGravity(Gravity.CENTER);
-        item.setPadding(dp(4), dp(4), dp(4), dp(4));
-        TextView icon = new TextView(this);
-        icon.setText(glyph);
-        icon.setTextSize(15);
-        icon.setTextColor(ACCENT);
-        icon.setGravity(Gravity.CENTER);
-        item.addView(icon);
-        TextView text = new TextView(this);
-        text.setText(label);
-        text.setTextSize(8);
-        text.setLetterSpacing(0.06f);
-        text.setTextColor(MUTED);
-        text.setGravity(Gravity.CENTER);
-        item.addView(text);
-        item.setOnClickListener(v -> action.run());
-        bar.addView(item, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-    }
-
-    private void scrollToSection(View view) {
-        if (view == null || mainScroll == null) return;
-        mainScroll.smoothScrollTo(0, Math.max(0, view.getTop() - dp(6)));
     }
 
     private TextView modeChip(String label, boolean selected) {
@@ -1175,16 +1116,19 @@ public class MainActivity extends Activity {
         header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
         panel.addView(header);
 
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+
         int mode = ThemeManager.getMode(this);
-        addThemeModeRow(panel, "PERSONALIZADO", "Elige el color de cada parte",
+        addThemeModeRow(content, "PERSONALIZADO", "Elige el color de cada parte",
                 mode == ThemeManager.MODE_CUSTOM, ThemeManager.MODE_CUSTOM, dialog);
-        addThemeModeRow(panel, "MATERIAL AMOLED", "Negro puro y alto contraste",
+        addThemeModeRow(content, "MATERIAL AMOLED", "Negro puro y alto contraste",
                 mode == ThemeManager.MODE_AMOLED, ThemeManager.MODE_AMOLED, dialog);
-        addThemeModeRow(panel, "MATERIAL YOU", "Colores dinámicos del sistema (Android 12+)",
+        addThemeModeRow(content, "MATERIAL YOU", "Colores dinámicos del sistema (Android 12+)",
                 mode == ThemeManager.MODE_YOU, ThemeManager.MODE_YOU, dialog);
-        addThemeModeRow(panel, "MATERIAL CLARO", "Interfaz clara para todo el sistema",
+        addThemeModeRow(content, "MATERIAL CLARO", "Interfaz clara para todo el sistema",
                 mode == ThemeManager.MODE_LIGHT, ThemeManager.MODE_LIGHT, dialog);
-        addThemeModeRow(panel, "MATERIAL OSCURO", "Interfaz oscura equilibrada",
+        addThemeModeRow(content, "MATERIAL OSCURO", "Interfaz oscura equilibrada",
                 mode == ThemeManager.MODE_DARK, ThemeManager.MODE_DARK, dialog);
 
         Button styleButton = action("ESTILO DE INTERFAZ Y BARRAS", false, 0, ACCENT);
@@ -1192,14 +1136,14 @@ public class MainActivity extends Activity {
             dialog.dismiss();
             showUiStyleDialog();
         });
-        panel.addView(styleButton, lpMatchWrapTop(dp(10)));
+        content.addView(styleButton, lpMatchWrapTop(dp(10)));
 
         Button optionsButton = action("FONDOS DE LAS OPCIONES", false, 0, ACCENT);
         optionsButton.setOnClickListener(v -> {
             dialog.dismiss();
             showOptionBackgroundsDialog();
         });
-        panel.addView(optionsButton, lpMatchWrapTop(dp(8)));
+        content.addView(optionsButton, lpMatchWrapTop(dp(8)));
 
         if (mode == ThemeManager.MODE_CUSTOM) {
             TextView label = new TextView(this);
@@ -1208,7 +1152,7 @@ public class MainActivity extends Activity {
             label.setLetterSpacing(0.18f);
             label.setTextColor(MUTED);
             label.setPadding(0, dp(14), 0, dp(6));
-            panel.addView(label);
+            content.addView(label);
 
             LinearLayout colors = new LinearLayout(this);
             colors.setOrientation(LinearLayout.VERTICAL);
@@ -1226,16 +1170,11 @@ public class MainActivity extends Activity {
             addThemeColorRow(colors, "Sección 02", ThemeManager.KEY_SEC2, custom.section[1], dialog);
             addThemeColorRow(colors, "Sección 03", ThemeManager.KEY_SEC3, custom.section[2], dialog);
             addThemeColorRow(colors, "Sección 04", ThemeManager.KEY_SEC4, custom.section[3], dialog);
-            ScrollView scroll = new ScrollView(this);
-            scroll.addView(colors);
-            LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(180));
-            scrollLp.topMargin = dp(4);
-            panel.addView(scroll, scrollLp);
+            content.addView(colors, lpMatchWrapTop(dp(4)));
 
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
-            panel.addView(actions, lpMatchWrapTop(dp(10)));
+            content.addView(actions, lpMatchWrapTop(dp(10)));
             Button reset = action("RESTABLECER", false, 0, MUTED);
             reset.setOnClickListener(v -> {
                 ThemeManager.resetCustom(this);
@@ -1256,9 +1195,16 @@ public class MainActivity extends Activity {
             actions.addView(random, randomLp);
         }
 
+        ScrollView themeScroll = new ScrollView(this);
+        themeScroll.addView(content);
+        LinearLayout.LayoutParams themeScrollLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(470));
+        themeScrollLp.topMargin = dp(6);
+        panel.addView(themeScroll, themeScrollLp);
+
         Button closeButton = action("CERRAR", true, ACCENT, contrastText(ACCENT));
         closeButton.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(closeButton, lpMatchWrapTop(dp(14)));
+        panel.addView(closeButton, lpMatchWrapTop(dp(12)));
         showDialogWindow(dialog, panel);
     }
 
@@ -1996,6 +1942,7 @@ public class MainActivity extends Activity {
         if (text.contains("VIDEO CON AUDIO")) return "videoaudio";
         if (text.contains("AÑADIR STICKER")) return "addsticker";
         if (text.contains("PACK DE IMÁGENES")) return "addimage";
+        if (text.contains("PACK DE VÍDEO")) return "addmotion";
         if (text.contains("PACK DE MOVIMIENTO")) return "addmotion";
         if (text.contains("IMAGEN PARA COMPARTIR")) return "shareimage";
         if (text.contains("MOVIMIENTO PARA COMPARTIR")) return "sharemotion";
