@@ -94,7 +94,6 @@ public class MainActivity extends Activity {
     private boolean glassStyle;
     private int cardOpacity;
     private int glassBlur;
-    private int bottomStyle;
     private ScrollView mainScroll;
 
     private Uri selectedVideo;
@@ -818,6 +817,38 @@ public class MainActivity extends Activity {
         showDialogWindow(dialog, panel);
     }
 
+    private TextView infoLine(String text) {
+        TextView line = new TextView(this);
+        line.setText(text);
+        line.setTextSize(8);
+        line.setTextColor(MUTED);
+        line.setGravity(Gravity.START);
+        line.setTypeface(Typeface.MONOSPACE);
+        line.setMaxLines(1);
+        line.setPadding(0, dp(1), 0, dp(1));
+        return line;
+    }
+
+    private boolean isRooted() {
+        String[] paths = {"/system/app/Superuser.apk", "/sbin/su", "/system/bin/su",
+                "/system/xbin/su", "/data/local/xbin/su", "/data/local/bin/su",
+                "/system/sd/xbin/su", "/system/bin/failsafe/su", "/data/local/su",
+                "/su/bin/su"};
+        for (String path : paths) {
+            if (new File(path).exists()) return true;
+        }
+        return Build.TAGS != null && Build.TAGS.contains("test-keys");
+    }
+
+    private String shizukuStatus() {
+        try {
+            getPackageManager().getPackageInfo("moe.shizuku.privileged.api", 0);
+            return "Instalado";
+        } catch (Exception e) {
+            return "No instalado";
+        }
+    }
+
     private void configureWindow() {
         Window window = getWindow();
         window.setStatusBarColor(BG);
@@ -847,7 +878,6 @@ public class MainActivity extends Activity {
         glassStyle = ThemeManager.getUiStyle(this) == ThemeManager.STYLE_GLASS;
         cardOpacity = Math.max(80, Math.min(255, ThemeManager.getCardOpacity(this)));
         glassBlur = Math.max(0, Math.min(30, ThemeManager.getGlassBlur(this)));
-        bottomStyle = ThemeManager.getBottomStyle(this);
     }
 
     @Override
@@ -963,20 +993,6 @@ public class MainActivity extends Activity {
                         + "directamente."));
         root.addView(chip, chipLp);
 
-        TextView appVersion = new TextView(this);
-        String version = "";
-        try {
-            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception ignored) {
-        }
-        appVersion.setText("APP v" + version + " · Android 12–17");
-        appVersion.setTextSize(8);
-        appVersion.setLetterSpacing(0.10f);
-        appVersion.setTypeface(Typeface.MONOSPACE);
-        appVersion.setTextColor(MUTED);
-        appVersion.setPadding(0, dp(4), 0, 0);
-        root.addView(appVersion);
-
         TextView guide = new TextView(this);
         guide.setText("?  GUÍA RÁPIDA");
         guide.setTextSize(10);
@@ -1003,14 +1019,14 @@ public class MainActivity extends Activity {
                         + "sin firma autorizada; por eso se abre WhatsApp y eliges el chat y "
                         + "el sticker en la bandeja."));
         LinearLayout topActions = new LinearLayout(this);
-        topActions.setOrientation(LinearLayout.HORIZONTAL);
-        topActions.setGravity(Gravity.CENTER_VERTICAL);
-        topActions.addView(guide, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        topActions.setOrientation(LinearLayout.VERTICAL);
+        topActions.setGravity(Gravity.START);
+        topActions.addView(guide, lpMatchWrap());
         LinearLayout themeColumn = new LinearLayout(this);
         themeColumn.setOrientation(LinearLayout.VERTICAL);
-        themeColumn.setGravity(Gravity.END);
-        TextView deviceInfo = new TextView(this);
+        themeColumn.setGravity(Gravity.START);
+        LinearLayout.LayoutParams themeColumnLp = lpMatchWrapTop(dp(6));
+        topActions.addView(themeColumn, themeColumnLp);
         String manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
         String model = Build.MODEL == null ? "" : Build.MODEL.trim();
         if (!manufacturer.isEmpty() && model.toLowerCase(java.util.Locale.US)
@@ -1019,25 +1035,27 @@ public class MainActivity extends Activity {
         }
         String deviceLine = (manufacturer + " " + model).trim();
         if (deviceLine.isEmpty()) deviceLine = "Dispositivo Android";
-        deviceInfo.setText(deviceLine + "\nAndroid " + Build.VERSION.RELEASE
-                + " · API " + Build.VERSION.SDK_INT);
-        deviceInfo.setTextSize(8);
-        deviceInfo.setTextColor(MUTED);
-        deviceInfo.setGravity(Gravity.END);
-        deviceInfo.setTypeface(Typeface.MONOSPACE);
-        deviceInfo.setMaxLines(2);
-        deviceInfo.setPadding(0, dp(6), 0, 0);
-        themeColumn.addView(deviceInfo);
+        String version = "";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        themeColumn.addView(infoLine(deviceLine));
+        themeColumn.addView(infoLine("Android " + Build.VERSION.RELEASE
+                + " · API " + Build.VERSION.SDK_INT));
+        themeColumn.addView(infoLine("Root: " + (isRooted() ? "Sí detectado" : "No detectado")));
+        themeColumn.addView(infoLine("Shizuku: " + shizukuStatus()));
+        themeColumn.addView(infoLine("APP: v" + version));
+        themeColumn.addView(infoLine("Android 12–17"));
         TextView themeEntry = new TextView(this);
         themeEntry.setText("◐ TEMA");
         themeEntry.setTextSize(10);
         themeEntry.setLetterSpacing(0.10f);
         themeEntry.setTypeface(Typeface.MONOSPACE);
         themeEntry.setTextColor(ACCENT);
-        themeEntry.setPadding(dp(8), dp(4), 0, 0);
+        themeEntry.setPadding(0, dp(6), 0, 0);
         themeEntry.setOnClickListener(v -> showThemeDialog());
         themeColumn.addView(themeEntry);
-        topActions.addView(themeColumn);
         root.addView(topActions);
 
         // Entradilla
