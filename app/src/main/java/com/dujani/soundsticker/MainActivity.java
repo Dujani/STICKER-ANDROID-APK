@@ -185,7 +185,7 @@ public class MainActivity extends Activity {
             extractFrames(selectedVideo);
             setStatus(exportedFile != null
                     ? "SESIÓN RESTAURADA\nSticker listo en la galería.\nPuedes probarlo o abrir WhatsApp."
-                    : "SESIÓN RESTAURADA\nVídeo cargado. Pulsa GENERAR STICKER.");
+                    : "SESIÓN RESTAURADA\nVídeo cargado. Pulsa CARGAR VIDEO.");
         }
         maybeRequestLegacyStoragePermission();
         handleTestIntent(getIntent());
@@ -1367,12 +1367,12 @@ public class MainActivity extends Activity {
                         + "El MP4 final conserva el audio y se puede usar en el creador "
                         + "nativo. Si lo desactivas, el sticker dura lo que dure el vídeo.", dp(10));
 
-        exportButton = action("GENERAR STICKER", true, ACCENT, 0xFF021018);
+        exportButton = action("CARGAR VIDEO.", true, ACCENT, 0xFF021018);
         exportButton.setOnClickListener(v -> {
             testMode = false;
             exportSticker();
         });
-        addHelpRow(card2, exportButton, "GENERAR STICKER",
+        addHelpRow(card2, exportButton, "CARGAR VIDEO.",
                 "Convierte el vídeo a un MP4 de sticker: 512×512, H.264 y AAC 48 kHz mono.\n\n"
                         + "MediaCodec decodifica, OpenGL ES recorta y escala en la GPU, "
                         + "MediaCodec vuelve a codificar y MediaMuxer empaqueta. Al terminar "
@@ -1461,16 +1461,13 @@ public class MainActivity extends Activity {
         directLabel.setPadding(0, dp(16), 0, 0);
         card3.addView(directLabel, lpMatchWrap());
 
-        addPackButton = action("AÑADIR PACK DE IMÁGENES", true, ACCENT, 0xFF021018);
-        addPackButton.setOnClickListener(v -> installPack());
-        addHelpRow(card3, addPackButton, "PACK DE IMÁGENES",
-                "Crea un pack con 3 stickers WebP de 512×512: el fotograma que elegiste en "
-                        + "FOTOGRAMAS y dos fotogramas más del vídeo. Usa el contrato público "
-                        + "de packs de WhatsApp (ENABLE_STICKER_PACK + ContentProvider) y "
-                        + "aparece directamente en la bandeja de stickers, sin el creador "
-                        + "nativo.\n\n"
-                        + "El contrato de packs no admite audio, así que este pack es "
-                        + "silencioso. WhatsApp exige entre 3 y 30 stickers por pack.", dp(8));
+        addPackButton = action("AÑADIR PACK DE STICKERS", true, ACCENT, 0xFF021018);
+        addPackButton.setOnClickListener(v -> addSelectedStickers());
+        addHelpRow(card3, addPackButton, "AÑADIR PACK DE STICKERS",
+                "Crea un pack de imágenes con los fotogramas seleccionados en FOTOGRAMAS. "
+                        + "Los stickers se añaden como WebP de imagen, no como vídeo. "
+                        + "WhatsApp exige entre 3 y 30 stickers; si eliges menos de 3 se "
+                        + "completa con relleno transparente.", dp(8));
 
         TextView animatedLabel = new TextView(this);
         animatedLabel.setText("MOVIMIENTO · WEBP ANIMADO (SIN AUDIO)");
@@ -1715,10 +1712,6 @@ public class MainActivity extends Activity {
             modeVideoChip.setTextColor(video ? contrastText(ACCENT) : ACCENT);
             modeVideoChip.setBackground(video ? round(ACCENT, 14)
                     : roundStroke(CARD, 14, STROKE));
-        }
-        if (addPackButton != null) {
-            addPackButton.setText(video ? "AÑADIR PACK DE VÍDEO (MOVIMIENTO)"
-                    : "AÑADIR PACK DE IMÁGENES");
         }
         if (framesScroll != null) framesScroll.setVisibility(video ? View.GONE : View.VISIBLE);
         if (framesHint != null) framesHint.setVisibility(video ? View.GONE : View.VISIBLE);
@@ -3135,6 +3128,7 @@ public class MainActivity extends Activity {
         String text = label == null ? "" : label.toUpperCase(java.util.Locale.US);
         if (text.contains("ELEGIR VÍDEO")) return "pick";
         if (text.contains("REPETIR")) return "loop";
+        if (text.contains("CARGAR VIDEO")) return "export";
         if (text.contains("GENERAR STICKER")) return "export";
         if (text.contains("PROBAR AUDIO")) return "play";
         if (text.contains("VIDEO CON AUDIO")) return "videoaudio";
@@ -3273,7 +3267,7 @@ public class MainActivity extends Activity {
         }
         exportButton.setEnabled(selectedVideo != null && !exporting);
         playButton.setEnabled(ready && !exporting);
-        addPackButton.setEnabled(ready && !exporting);
+        addPackButton.setEnabled(selectedVideo != null && !frames.isEmpty() && !exporting);
         if (createImageShareButton != null) {
             createImageShareButton.setEnabled(ready && !exporting);
         }
@@ -3777,8 +3771,8 @@ public class MainActivity extends Activity {
     }
 
     private void installPack() {
-        if (stickerModeVideo) {
-            createAnimatedPack(true);
+        if (selectedVideo != null && !frames.isEmpty()) {
+            addSelectedStickers();
         } else {
             preparePack(true);
         }
@@ -4027,7 +4021,7 @@ public class MainActivity extends Activity {
     void createMotionAudioPack() {
         if (exportedFile == null || !exportedFile.isFile()) {
             pendingMotionAudio = false;
-            Toast.makeText(this, "Genera primero el MP4 con audio (GENERAR STICKER)",
+            Toast.makeText(this, "Genera primero el MP4 con audio (CARGAR VIDEO)",
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -4950,7 +4944,7 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode != REQUEST_LEGACY_WRITE) return;
         if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            setStatus("PERMISO CONCEDIDO\nPulsa de nuevo GENERAR STICKER.");
+            setStatus("PERMISO CONCEDIDO\nPulsa de nuevo CARGAR VIDEO.");
         } else {
             Toast.makeText(this, "Se necesita permiso de almacenamiento para guardar el sticker",
                     Toast.LENGTH_LONG).show();
