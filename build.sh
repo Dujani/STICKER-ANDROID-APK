@@ -20,8 +20,8 @@ OUT="$ROOT/out"
 DOWNLOAD_DIR="${DOWNLOAD_DIR:-/storage/emulated/0/Download}"
 
 PKG="com.dujani.soundsticker"
-VERSION_CODE=34
-VERSION_NAME="2.10.1"
+VERSION_CODE=35
+VERSION_NAME="2.11.0"
 MIN_SDK=31
 TARGET_SDK=37
 APK_NAME="SoundStickerStudio-debug.apk"

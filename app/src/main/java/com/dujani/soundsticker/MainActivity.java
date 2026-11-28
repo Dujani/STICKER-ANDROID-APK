@@ -3416,6 +3416,7 @@ public class MainActivity extends Activity {
 
     private void createMotionAudioPack() {
         if (exportedFile == null || !exportedFile.isFile()) {
+            pendingMotionAudio = false;
             Toast.makeText(this, "Genera primero el MP4 con audio (GENERAR STICKER)",
                     Toast.LENGTH_LONG).show();
             return;
@@ -3458,7 +3459,12 @@ public class MainActivity extends Activity {
                 if (media != null && media.isFile()) {
                     ogg = new File(getCacheDir(),
                             "motion_audio_" + System.currentTimeMillis() + ".ogg");
-                    if (OpusEncoder.encode(media, ogg, 10_000_000L)
+                    int segment = pack.stickers == null || pack.stickers.isEmpty()
+                            ? motionSegmentSeconds
+                            : Math.max(1, Math.min(10,
+                            30 / Math.max(1, pack.stickers.size())));
+                    long maxUs = segment * 1_000_000L;
+                    if (OpusEncoder.encode(media, ogg, maxUs)
                             && pack.stickers != null && !pack.stickers.isEmpty()) {
                         File webp = new File(StickerPackBuilder.dir(this, pack.id),
                                 pack.stickers.get(0).fileName);
@@ -3468,10 +3474,10 @@ public class MainActivity extends Activity {
                 }
                 final File zip = UniversalZip.write(this, pack, media,
                         media == null ? null : media.getName(), sound);
-                final boolean withSound = sound != null;
+                final SoundStickerWriter.SoundSticker finalSound = sound;
                 runOnUiThread(() -> {
                     progress.dismiss();
-                    showMotionAudioResult(pack, zip, withSound);
+                    showMotionAudioResult(pack, zip, finalSound);
                 });
             } catch (Exception e) {
                 final String text = e.getMessage() == null
@@ -3488,7 +3494,8 @@ public class MainActivity extends Activity {
     }
 
     private void showMotionAudioResult(final StickerPackBuilder.Pack pack,
-                                       final File zip, boolean withSound) {
+                                       final File zip,
+                                       final SoundStickerWriter.SoundSticker sound) {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = dialogPanel();
@@ -3498,16 +3505,82 @@ public class MainActivity extends Activity {
         title.setTextColor(AMBER);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         panel.addView(title);
-        panel.addView(PackPreview.summary(this, pack), lpMatchWrapTop(dp(6)));
+
+        final boolean withSound = sound != null;
+        File previewFile;
+        if (withSound) {
+            previewFile = sound.webp;
+        } else if (!pack.stickers.isEmpty()) {
+            previewFile = new File(StickerPackBuilder.dir(this, pack.id),
+                    pack.stickers.get(0).fileName);
+        } else {
+            previewFile = null;
+        }
+        ImageView preview = new ImageView(this);
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        preview.setBackground(panelStroke(14));
+        PackPreview.bind(preview, previewFile, true, 170);
+        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(dp(170), dp(170));
+        previewLp.gravity = Gravity.CENTER_HORIZONTAL;
+        previewLp.topMargin = dp(6);
+        panel.addView(preview, previewLp);
+
+        final MediaPlayer[] player = new MediaPlayer[1];
         TextView info = new TextView(this);
         info.setText((withSound
-                ? "ZIP con pack animado, MP4 con audio y sound sticker WebP + Ogg/Opus."
-                : "ZIP con pack animado y MP4 con audio.")
-                + "\nArchivo: " + zip.getName());
+                ? "Vista previa: WebP animado + Ogg/Opus. Así se ve el sound sticker; "
+                + "el pack que se añade con ENABLE_STICKER_PACK es silencioso."
+                : "Vista previa del pack animado. No se pudo generar el Ogg/Opus; "
+                + "el MP4 con audio sigue incluido en el ZIP.")
+                + "\nArchivo: " + zip.getName()
+                + (withSound ? "\nAudio: " + (sound.audioBytes / 1024) + " KB · sha256 "
+                + sound.sha256.substring(0, Math.min(12, sound.sha256.length())) + "…" : ""));
         info.setTextSize(9);
         info.setTextColor(MUTED);
         info.setPadding(0, dp(6), 0, dp(6));
         panel.addView(info);
+
+        Button play = action(withSound ? "REPRODUCIR STICKER + AUDIO" : "REPRODUCIR",
+                true, AMBER, contrastText(AMBER));
+        play.setOnClickListener(v -> {
+            if (!withSound) {
+                Toast.makeText(this, "Este ZIP no tiene Ogg/Opus; usa el MP4 incluido",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (player[0] != null) {
+                try {
+                    player[0].stop();
+                } catch (Exception ignored) {
+                }
+                player[0].release();
+                player[0] = null;
+                play.setText("REPRODUCIR STICKER + AUDIO");
+                return;
+            }
+            try {
+                MediaPlayer mp = new MediaPlayer();
+                mp.setDataSource(sound.ogg.getAbsolutePath());
+                mp.setOnCompletionListener(m -> {
+                    try {
+                        m.release();
+                    } catch (Exception ignored) {
+                    }
+                    player[0] = null;
+                    play.setText("REPRODUCIR STICKER + AUDIO");
+                });
+                mp.prepare();
+                mp.start();
+                player[0] = mp;
+                play.setText("DETENER AUDIO");
+            } catch (Exception e) {
+                Toast.makeText(this, "No se pudo reproducir el Ogg: " + e.getMessage(),
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+        panel.addView(play, lpMatchWrapTop(dp(6)));
+
+        panel.addView(PackPreview.summary(this, pack), lpMatchWrapTop(dp(6)));
 
         Button sendZip = action("ENVIAR ZIP A CHAT O GRUPO", true,
                 ACCENT, contrastText(ACCENT));
@@ -3586,6 +3659,16 @@ public class MainActivity extends Activity {
         Button close = action("CERRAR", false, STROKE, TEXT);
         close.setOnClickListener(v -> dialog.dismiss());
         panel.addView(close, lpMatchWrapTop(dp(10)));
+
+        dialog.setOnDismissListener(d -> {
+            if (player[0] != null) {
+                try {
+                    player[0].release();
+                } catch (Exception ignored) {
+                }
+                player[0] = null;
+            }
+        });
         showDialogWindow(dialog, panel);
     }
 
