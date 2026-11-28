@@ -65,6 +65,7 @@ public final class VideoTrimmer {
                 }
                 long pts = extractor.getSampleTime();
                 if (pts < 0 || pts >= endUs) break;
+                buffer.clear();
                 int size = extractor.readSampleData(buffer, 0);
                 if (size < 0) break;
                 if (firstPts < 0) firstPts = pts;

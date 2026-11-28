@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.21.0** (versionCode 48)
-- APK: `apk/StickerWhatsappAndroid-2.21.0-debug.apk`
+- Versión actual: **2.23.0** (versionCode 50)
+- APK: `apk/StickerWhatsappAndroid-2.23.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,21 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Sección unificada y marcadores táctiles (2.23.0)
+
+- En FOTOGRAMAS solo se muestra una cosa: si eliges FOTOGRAMA aparecen los fotogramas; si eliges VÍDEO aparece el reproductor y el fragmento.
+- Los marcadores rojos de inicio/fin se arrastran con el dedo; también se pueden ajustar con las barras rojas.
+- El reproductor repite solo el fragmento seleccionado.
+- El menú táctil del vídeo tiene el mismo formato que el menú de un fotograma: miniatura, título, acciones y cancelar.
+- `CORTAR VÍDEO` usa el fragmento seleccionado y conserva la calidad original.
+
+## Marcadores rojos arrastrables (2.22.0)
+
+- Los marcadores rojos de **INICIO** y **FIN** se pueden arrastrar directamente con el dedo sobre la línea de tiempo.
+- El reproductor muestra y repite solo el fragmento seleccionado.
+- En modo VÍDEO se oculta la fila de fotogramas y se muestra el reproductor dentro de la misma tarjeta FOTOGRAMAS, sin crear otro apartado.
+- Al tocar la línea de tiempo se abre el menú con seleccionar fragmento, cortar y eliminar.
 
 ## Reproductor y corte de vídeo (2.21.0)
 

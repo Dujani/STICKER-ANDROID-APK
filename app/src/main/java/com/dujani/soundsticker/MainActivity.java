@@ -128,6 +128,8 @@ public class MainActivity extends Activity {
     private TextView fragmentInfo;
     private VideoView fragmentVideoView;
     private Uri fragmentVideoUri;
+    private HorizontalScrollView framesScroll;
+    private Runnable fragmentLoop;
     private static final int MOTION_TOTAL_SECONDS = 30;
     private static final int MOTION_STICKERS = 30;
     private static final int[] MOTION_SEGMENTS = {5, 10, 20, 30};
@@ -1111,7 +1113,7 @@ public class MainActivity extends Activity {
         framesHint.setTextColor(MUTED);
         framesHint.setText("Selecciona un vídeo para extraer los fotogramas.");
         framesCard.addView(framesHint, lpMatchWrapTop(dp(10)));
-        HorizontalScrollView framesScroll = new HorizontalScrollView(this);
+        framesScroll = new HorizontalScrollView(this);
         framesScroll.setHorizontalScrollBarEnabled(false);
         framesScroll.setClipToPadding(false);
         framesRow = new LinearLayout(this);
@@ -1146,13 +1148,6 @@ public class MainActivity extends Activity {
         fragmentBox = new LinearLayout(this);
         fragmentBox.setOrientation(LinearLayout.VERTICAL);
         fragmentBox.setVisibility(View.GONE);
-        TextView fragmentTitle = new TextView(this);
-        fragmentTitle.setText("FRAGMENTO DE VÍDEO");
-        fragmentTitle.setTextSize(9);
-        fragmentTitle.setLetterSpacing(0.14f);
-        fragmentTitle.setTextColor(MUTED);
-        fragmentBox.addView(fragmentTitle, lpMatchWrapTop(dp(10)));
-
         fragmentVideoView = new VideoView(this);
         fragmentVideoView.setBackground(panelStroke(14));
         fragmentVideoView.setOnLongClickListener(v -> {
@@ -1162,10 +1157,28 @@ public class MainActivity extends Activity {
         MediaController controller = new MediaController(this);
         controller.setAnchorView(fragmentVideoView);
         fragmentVideoView.setMediaController(controller);
+        fragmentLoop = new Runnable() {
+            @Override
+            public void run() {
+                if (fragmentVideoView == null || !stickerModeVideo
+                        || selectedVideo == null) return;
+                int start = (int) Math.max(0, fragmentStartMs);
+                int end = (int) Math.max(start + 300, fragmentEndMs);
+                int position = fragmentVideoView.getCurrentPosition();
+                if (position < start - 250 || position >= end) {
+                    fragmentVideoView.seekTo(start);
+                }
+                fragmentVideoView.postDelayed(this, 100);
+            }
+        };
         fragmentVideoView.setOnPreparedListener(mp -> {
             mp.setLooping(true);
-            if (fragmentStartMs > 0) fragmentVideoView.seekTo((int) fragmentStartMs);
+            fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
             fragmentVideoView.start();
+            if (fragmentLoop != null) {
+                fragmentVideoView.removeCallbacks(fragmentLoop);
+                fragmentVideoView.postDelayed(fragmentLoop, 100);
+            }
         });
         fragmentBox.addView(fragmentVideoView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(190)));
@@ -1181,14 +1194,64 @@ public class MainActivity extends Activity {
         fragmentEndMarker = new View(this);
         fragmentEndMarker.setBackgroundColor(RED);
         fragmentTimeline.addView(fragmentStartMarker,
-                new FrameLayout.LayoutParams(dp(3), FrameLayout.LayoutParams.MATCH_PARENT));
+                new FrameLayout.LayoutParams(dp(9), FrameLayout.LayoutParams.MATCH_PARENT));
         fragmentTimeline.addView(fragmentEndMarker,
-                new FrameLayout.LayoutParams(dp(3), FrameLayout.LayoutParams.MATCH_PARENT));
-        fragmentTimeline.setOnLongClickListener(v -> {
-            showVideoMenu();
-            return true;
+                new FrameLayout.LayoutParams(dp(9), FrameLayout.LayoutParams.MATCH_PARENT));
+        fragmentTimeline.setOnTouchListener(new android.view.View.OnTouchListener() {
+            float downX;
+            boolean moved;
+            int dragMode;
+
+            @Override
+            public boolean onTouch(android.view.View view, android.view.MotionEvent event) {
+                if (sourceDurationMs <= 0) return false;
+                switch (event.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        downX = event.getX();
+                        moved = false;
+                        float startX = fragmentStartMarker.getX() + dp(4);
+                        float endX = fragmentEndMarker.getX() + dp(4);
+                        float ds = Math.abs(downX - startX);
+                        float de = Math.abs(downX - endX);
+                        // Cualquier toque elige el marcador más cercano; si solo
+                        // se toca sin arrastrar se abre el menú al soltar.
+                        dragMode = ds < de ? 1 : 2;
+                        return true;
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        if (dragMode == 0) return true;
+                        if (Math.abs(event.getX() - downX) > dp(4)) moved = true;
+                        int width = fragmentTimeline.getWidth();
+                        if (width > 0) {
+                            long t = (long) (Math.max(0, Math.min(width,
+                                    event.getX())) / (float) width * sourceDurationMs);
+                            if (dragMode == 1) {
+                                fragmentStartMs = Math.max(0,
+                                        Math.min(t, fragmentEndMs - 300));
+                            } else {
+                                fragmentEndMs = Math.min(sourceDurationMs,
+                                        Math.max(t, fragmentStartMs + 300));
+                            }
+                            updateFragmentBars();
+                        }
+                        return true;
+                    case android.view.MotionEvent.ACTION_UP:
+                        if (dragMode != 0 && moved) {
+                            if (fragmentVideoView != null) {
+                                fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
+                                fragmentVideoView.start();
+                            }
+                        } else {
+                            showVideoMenu();
+                        }
+                        dragMode = 0;
+                        return true;
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        dragMode = 0;
+                        return true;
+                }
+                return false;
+            }
         });
-        fragmentTimeline.setOnClickListener(v -> showVideoMenu());
         LinearLayout.LayoutParams timelineLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
         timelineLp.topMargin = dp(6);
@@ -1693,8 +1756,15 @@ public class MainActivity extends Activity {
             addPackButton.setText(video ? "AÑADIR PACK DE VÍDEO (MOVIMIENTO)"
                     : "AÑADIR PACK DE IMÁGENES");
         }
+        if (framesScroll != null) framesScroll.setVisibility(video ? View.GONE : View.VISIBLE);
+        if (framesHint != null) framesHint.setVisibility(video ? View.GONE : View.VISIBLE);
+        if (framesActionBar != null && video) framesActionBar.setVisibility(View.GONE);
         if (fragmentBox != null) {
             fragmentBox.setVisibility(video ? View.VISIBLE : View.GONE);
+        }
+        if (!video && fragmentVideoView != null) {
+            fragmentVideoView.pause();
+            if (fragmentLoop != null) fragmentVideoView.removeCallbacks(fragmentLoop);
         }
         updateFragmentUi();
         if (!exporting) {
@@ -1721,6 +1791,16 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void updateFragmentBars() {
+        if (fragmentStartBar == null || fragmentEndBar == null
+                || sourceDurationMs <= 0) return;
+        fragmentStartBar.setProgress((int) Math.max(0,
+                Math.min(1000, fragmentStartMs * 1000 / sourceDurationMs)));
+        fragmentEndBar.setProgress((int) Math.max(0,
+                Math.min(1000, fragmentEndMs * 1000 / sourceDurationMs)));
+        updateFragmentText();
+    }
+
     private void updateFragmentText() {
         if (fragmentInfo == null || sourceDurationMs <= 0) return;
         fragmentStartMs = Math.max(0, Math.min(fragmentStartMs, sourceDurationMs));
@@ -1737,8 +1817,8 @@ public class MainActivity extends Activity {
                 if (width <= 0) return;
                 float startX = width * (fragmentStartMs / (float) sourceDurationMs);
                 float endX = width * (fragmentEndMs / (float) sourceDurationMs);
-                fragmentStartMarker.setX(Math.max(0, Math.min(width - dp(3), startX)));
-                fragmentEndMarker.setX(Math.max(0, Math.min(width - dp(3), endX - dp(3))));
+                fragmentStartMarker.setX(Math.max(0, Math.min(width - dp(9), startX)));
+                fragmentEndMarker.setX(Math.max(0, Math.min(width - dp(9), endX - dp(9))));
             });
         }
     }
@@ -1757,6 +1837,10 @@ public class MainActivity extends Activity {
             fragmentVideoView.setVideoURI(selectedVideo);
             fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
         }
+        if (fragmentVideoView != null && fragmentLoop != null) {
+            fragmentVideoView.removeCallbacks(fragmentLoop);
+            fragmentVideoView.postDelayed(fragmentLoop, 120);
+        }
         if (fragmentEndMs <= fragmentStartMs) {
             fragmentStartMs = 0;
             fragmentEndMs = sourceDurationMs;
@@ -1771,41 +1855,90 @@ public class MainActivity extends Activity {
 
     private void showVideoMenu() {
         if (selectedVideo == null) return;
+        if (fragmentVideoView != null) fragmentVideoView.pause();
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = dialogPanel();
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView thumb = new ImageView(this);
+        FrameExtractor.Frame nearest = null;
+        long best = Long.MAX_VALUE;
+        for (FrameExtractor.Frame frame : frames) {
+            long diff = Math.abs(frame.timeMs - fragmentStartMs);
+            if (diff < best) {
+                best = diff;
+                nearest = frame;
+            }
+        }
+        if (nearest != null) thumb.setImageBitmap(nearest.bitmap);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.setClipToOutline(true);
+        thumb.setBackground(round(CARD, 14));
+        header.addView(thumb, new LinearLayout.LayoutParams(dp(62), dp(62)));
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams titlesLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        titlesLp.leftMargin = dp(12);
+        header.addView(titles, titlesLp);
         TextView title = new TextView(this);
-        title.setText("VÍDEO");
+        title.setText("VÍDEO · " + formatTime(fragmentStartMs));
         title.setTextSize(13);
+        title.setLetterSpacing(0.1f);
         title.setTextColor(ACCENT);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        panel.addView(title);
-        Button select = action("SELECCIONAR FRAGMENTO", true, ACCENT, contrastText(ACCENT));
-        select.setOnClickListener(v -> {
-            dialog.dismiss();
-            showFragmentDialog();
-        });
-        panel.addView(select, lpMatchWrapTop(dp(8)));
-        Button cut = action("CORTAR VÍDEO", false, AMBER, AMBER);
-        cut.setOnClickListener(v -> {
-            dialog.dismiss();
-            cutVideoFragment();
-        });
-        panel.addView(cut, lpMatchWrapTop(dp(6)));
-        Button remove = action("ELIMINAR VÍDEO", false, RED, RED);
-        remove.setOnClickListener(v -> {
-            dialog.dismiss();
-            removeSelectedVideo();
-        });
-        panel.addView(remove, lpMatchWrapTop(dp(6)));
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        titles.addView(title);
+        TextView hint = new TextView(this);
+        hint.setText("Elige una acción");
+        hint.setTextSize(10);
+        hint.setTextColor(MUTED);
+        titles.addView(hint);
+
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextSize(22);
+        close.setTextColor(MUTED);
+        close.setGravity(Gravity.CENTER);
+        close.setOnClickListener(v -> dialog.dismiss());
+        header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        panel.addView(header);
+
+        View divider = new View(this);
+        divider.setBackgroundColor(withAlpha(ACCENT, 0x44));
+        LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        dividerLp.topMargin = dp(12);
+        panel.addView(divider, dividerLp);
+
+        addFrameMenuRow(panel, "◉", "Seleccionar fragmento",
+                "Elegir inicio y final del vídeo", ACCENT, dialog,
+                this::showFragmentDialog);
+        addFrameMenuRow(panel, "✂", "Cortar vídeo",
+                "Guardar solo el fragmento elegido", AMBER, dialog,
+                this::cutVideoFragment);
+        addFrameMenuRow(panel, "⌫", "Eliminar vídeo",
+                "Quitar el vídeo de la app", RED, dialog,
+                this::removeSelectedVideo);
+
+        Button cancel = action("CANCELAR", false, 0, MUTED);
         cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(6)));
+        panel.addView(cancel, lpMatchWrapTop(dp(12)));
+
+        dialog.setOnDismissListener(d -> {
+            if (stickerModeVideo && selectedVideo != null && fragmentVideoView != null) {
+                fragmentVideoView.start();
+            }
+        });
         showDialogWindow(dialog, panel);
     }
 
     private void showFragmentDialog() {
         if (selectedVideo == null || sourceDurationMs <= 0) return;
+        if (fragmentVideoView != null) fragmentVideoView.pause();
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = dialogPanel();
@@ -1816,7 +1949,23 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         panel.addView(title);
 
+        final VideoView preview = new VideoView(this);
+        preview.setBackground(panelStroke(14));
+        MediaController previewController = new MediaController(this);
+        previewController.setAnchorView(preview);
+        preview.setMediaController(previewController);
+        preview.setVideoURI(selectedVideo);
+        preview.setOnPreparedListener(mp -> {
+            mp.setLooping(true);
+            preview.seekTo((int) Math.max(0, fragmentStartMs));
+            preview.start();
+        });
+        panel.addView(preview, lpMatchWrapTop(dp(6)));
+        preview.getLayoutParams().height = dp(170);
+
         final long[] values = {fragmentStartMs, fragmentEndMs};
+        if (values[0] < 0) values[0] = 0;
+        if (values[1] <= values[0]) values[1] = sourceDurationMs;
         final TextView info = new TextView(this);
         info.setTextSize(9);
         info.setTextColor(MUTED);
@@ -1893,6 +2042,15 @@ public class MainActivity extends Activity {
         Button cancel = action("CANCELAR", false, STROKE, TEXT);
         cancel.setOnClickListener(v -> dialog.dismiss());
         panel.addView(cancel, lpMatchWrapTop(dp(6)));
+        dialog.setOnDismissListener(d -> {
+            try {
+                preview.stopPlayback();
+            } catch (RuntimeException ignored) {
+            }
+            if (stickerModeVideo && selectedVideo != null && fragmentVideoView != null) {
+                fragmentVideoView.start();
+            }
+        });
         showDialogWindow(dialog, panel);
     }
 
@@ -1947,6 +2105,7 @@ public class MainActivity extends Activity {
 
     private void removeSelectedVideo() {
         if (fragmentVideoView != null) {
+            if (fragmentLoop != null) fragmentVideoView.removeCallbacks(fragmentLoop);
             try {
                 fragmentVideoView.stopPlayback();
             } catch (RuntimeException ignored) {
@@ -3635,7 +3794,10 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         releasePlayer();
-        if (fragmentVideoView != null) fragmentVideoView.pause();
+        if (fragmentVideoView != null) {
+            fragmentVideoView.pause();
+            if (fragmentLoop != null) fragmentVideoView.removeCallbacks(fragmentLoop);
+        }
     }
 
     private void installPack() {
@@ -4829,6 +4991,10 @@ public class MainActivity extends Activity {
         }
         if (intent.getBooleanExtra("video_mode", false)) {
             setStickerMode(true);
+            return;
+        }
+        if (intent.getBooleanExtra("frame_mode", false)) {
+            setStickerMode(false);
             return;
         }
         if (intent.getBooleanExtra("video_menu", false)) {
