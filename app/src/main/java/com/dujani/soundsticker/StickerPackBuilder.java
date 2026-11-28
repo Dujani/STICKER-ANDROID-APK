@@ -52,6 +52,7 @@ public final class StickerPackBuilder {
         public String trayFile;
         public final List<StickerFile> stickers = new ArrayList<>();
         public boolean animated;
+        public int segmentSeconds;
         public int imageDataVersion = 1;
         public String sourcePath;
         public String sourceKey;
@@ -434,11 +435,16 @@ public final class StickerPackBuilder {
             if (durationMs < 1200) durationMs = 1200;
 
             pack.id = "com.dujani.soundsticker.pack.anim." + System.currentTimeMillis();
-            int desired = Math.max(1, (totalSeconds + segmentSeconds - 1) / segmentSeconds);
+            // Un sticker nunca debe quedar más corto que el fragmento elegido:
+            // si el fragmento dura menos que el segmento, se usa el fragmento
+            // completo; si dura más, se repiten segmentos completos.
+            int effectiveSegment = Math.max(1, Math.min(segmentSeconds, totalSeconds));
+            int desired = Math.max(1,
+                    (totalSeconds + effectiveSegment - 1) / effectiveSegment);
             int totalSegments = stickerCount > 0
                     ? Math.max(3, stickerCount)
                     : Math.max(3, desired);
-            pack.name = "Movimiento " + totalSegments + "×" + segmentSeconds + " s · "
+            pack.name = "Movimiento " + totalSegments + "×" + effectiveSegment + " s · "
                     + stripExtension(sourceName);
             if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
             pack.publisher = "Stickers para WhatsApp";
@@ -447,6 +453,7 @@ public final class StickerPackBuilder {
             pack.sourceKey = key;
             pack.createdAt = System.currentTimeMillis();
             pack.animated = true;
+            pack.segmentSeconds = effectiveSegment;
 
             File dir = dir(context, pack.id);
             if (!dir.isDirectory() && !dir.mkdirs()) {
@@ -455,9 +462,9 @@ public final class StickerPackBuilder {
 
             long totalUs = Math.min(durationMs * 1000L, totalSeconds * 1_000_000L);
             final int segments = totalSegments;
-            long segmentUs = Math.min(segmentSeconds * 1_000_000L, totalUs);
+            long segmentUs = Math.min(effectiveSegment * 1_000_000L, totalUs);
             final int uniqueSegments = Math.max(1,
-                    (int) Math.ceil(totalUs / (double) Math.max(1L, segmentUs)));
+                    (int) (totalUs / Math.max(1L, segmentUs)));
             int[] bitrates = {400_000, 360_000, 320_000, 280_000, 240_000,
                     200_000, 160_000, 120_000, 80_000, 60_000, 40_000, 30_000};
             for (int i = 0; i < segments; i++) {

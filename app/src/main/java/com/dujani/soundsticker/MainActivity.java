@@ -128,7 +128,7 @@ public class MainActivity extends Activity {
     private TextView fragmentInfo;
     private VideoView fragmentVideoView;
     private Uri fragmentVideoUri;
-    private VideoView entregVideoView;
+    private NativeVideoPlayer entregVideoView;
     private FrameLayout entregVideoFrame;
     private ImageView entregPoster;
     private int entregVideoWidth;
@@ -177,6 +177,7 @@ public class MainActivity extends Activity {
     private Bitmap selectedFrame512;
     boolean pendingPackAnimated;
     private boolean pendingMotionAudio;
+    private boolean pendingSendChat;
 
     @Override
     public void onCreate(Bundle state) {
@@ -1432,7 +1433,7 @@ public class MainActivity extends Activity {
         card1.addView(progressBox, lpMatchWrapTop(dp(8)));
 
         LinearLayout playerCard = card("03", "ENTREGA", "", "");
-        entregVideoView = new VideoView(this);
+        entregVideoView = new NativeVideoPlayer(this);
         entregVideoView.setBackground(panelStroke(14));
 
         FrameLayout playerFrame = new FrameLayout(this);
@@ -1449,17 +1450,30 @@ public class MainActivity extends Activity {
         playerCard.addView(playerFrame, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(300)));
 
-        entregVideoView.setOnPreparedListener(mp -> {
-            mp.setLooping(false);
-            entregVideoWidth = mp.getVideoWidth();
-            entregVideoHeight = mp.getVideoHeight();
-            fitEntregVideo();
-            entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
-        });
-        entregVideoView.setOnCompletionListener(mp -> {
-            if (entregLoop != null) entregVideoView.removeCallbacks(entregLoop);
-            entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
-            if (entregPoster != null) entregPoster.setVisibility(View.VISIBLE);
+        entregVideoView.setListener(new NativeVideoPlayer.Listener() {
+            @Override
+            public void onPrepared(int width, int height) {
+                if (width > 0 && height > 0) {
+                    entregVideoWidth = width;
+                    entregVideoHeight = height;
+                    fitEntregVideo();
+                }
+                entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
+            }
+
+            @Override
+            public void onCompletion() {
+                if (entregLoop != null) entregVideoView.removeCallbacks(entregLoop);
+                entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
+                if (entregPoster != null) entregPoster.setVisibility(View.VISIBLE);
+            }
+
+            @Override
+            public void onError(String message) {
+                if (entregPoster != null) entregPoster.setVisibility(View.VISIBLE);
+                setStatus("No se pudo reproducir este vídeo\n" + message
+                        + "\nPrueba otro formato o vuelve a cargarlo.");
+            }
         });
 
         LinearLayout playerControls = new LinearLayout(this);
@@ -1879,11 +1893,11 @@ public class MainActivity extends Activity {
             int targetH;
             if (aspect >= 1f) {
                 targetW = maxW;
-                targetH = Math.max(dp(160), Math.round(maxW / aspect));
+                targetH = Math.max(1, Math.round(maxW / aspect));
             } else {
-                targetH = Math.min(dp(360),
-                        Math.round(getResources().getDisplayMetrics().heightPixels * 0.45f));
-                targetW = Math.max(dp(120), Math.round(targetH * aspect));
+                targetH = Math.min(dp(420),
+                        Math.round(getResources().getDisplayMetrics().heightPixels * 0.52f));
+                targetW = Math.max(1, Math.round(targetH * aspect));
             }
             android.view.ViewGroup.LayoutParams frameLp = entregVideoFrame.getLayoutParams();
             frameLp.height = targetH;
@@ -3517,23 +3531,25 @@ public class MainActivity extends Activity {
 
     private void updateUi() {
         boolean ready = exportedFile != null && exportedFile.isFile();
+        boolean hasVideo = selectedVideo != null && sourceDurationMs > 0;
+        boolean hasFrames = hasVideo && !frames.isEmpty();
         if (selectedVideo == null) {
             sourceInfo.setText("SIN ARCHIVO\n—");
         }
         exportButton.setEnabled(selectedVideo != null && !exporting);
         playButton.setEnabled(ready && !exporting);
-        addPackButton.setEnabled(selectedVideo != null && !frames.isEmpty() && !exporting);
+        addPackButton.setEnabled(hasFrames && !exporting);
         if (createImageShareButton != null) {
-            createImageShareButton.setEnabled(ready && !exporting);
+            createImageShareButton.setEnabled(hasFrames && !exporting);
         }
         if (createMotionShareButton != null) {
-            createMotionShareButton.setEnabled(ready && !exporting);
+            createMotionShareButton.setEnabled(hasVideo && !exporting);
         }
         if (createMotionAudioShareButton != null) {
-            createMotionAudioShareButton.setEnabled(ready && !exporting);
+            createMotionAudioShareButton.setEnabled(hasVideo && !exporting);
         }
-        sendChatButton.setEnabled(ready && !exporting);
-        animatedButton.setEnabled(ready && !exporting);
+        sendChatButton.setEnabled((hasVideo || ready) && !exporting);
+        animatedButton.setEnabled(hasVideo && !exporting);
         if (addStickerButton != null) {
             addStickerButton.setEnabled(selectedVideo != null && !frames.isEmpty() && !exporting);
         }
@@ -4046,6 +4062,14 @@ public class MainActivity extends Activity {
         if (entregVideoView != null) entregVideoView.pause();
     }
 
+    @Override
+    protected void onDestroy() {
+        if (entregVideoView != null) {
+            entregVideoView.release();
+        }
+        super.onDestroy();
+    }
+
     private void installPack() {
         if (selectedVideo != null && !frames.isEmpty()) {
             addSelectedStickers();
@@ -4055,37 +4079,46 @@ public class MainActivity extends Activity {
     }
 
     private void preparePack(boolean addToTray) {
-        if (exportedFile == null || !exportedFile.isFile()) {
-            Toast.makeText(this, "Crea primero el sticker MP4", Toast.LENGTH_LONG).show();
+        if (selectedVideo == null) {
+            Toast.makeText(this, "Elige un vídeo primero", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final java.util.List<Long> times = selectedFrameTimes();
+        if (times.isEmpty()) {
+            Toast.makeText(this, "Selecciona un fotograma del fragmento",
+                    Toast.LENGTH_LONG).show();
             return;
         }
         final String pkg = whatsAppPackage();
-        if (pkg == null) {
+        if (addToTray && pkg == null) {
             Toast.makeText(this, "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
             return;
         }
-        final File source = exportedFile;
-        final String name = selectedVideo == null ? source.getName() : displayName(selectedVideo);
-        final Bitmap frame = selectedFrame512;
-        final long frameTime = selectedFrameMs;
+        final String name = displayName(selectedVideo);
+        final int count = times.size();
         disablePackButtons(true);
         setStatus("GENERANDO PACK DE IMAGEN\n"
-                + (frame != null ? "Usando el fotograma elegido + 2 más…" : "Extrayendo 3 fotogramas…"));
+                + count + " fotograma" + (count == 1 ? "" : "s")
+                + " del fragmento seleccionado…");
         new Thread(() -> {
             try {
                 final StickerPackBuilder.Pack pack =
-                        StickerPackBuilder.build(this, source, name, frame, frameTime);
+                        StickerPackBuilder.buildFromFrames(this, selectedVideo, times, name);
                 runOnUiThread(() -> {
                     disablePackButtons(false);
                     pendingPackAnimated = false;
                     if (addToTray) {
                         launchAddPack(pack, pkg);
+                    } else if (pendingSendChat) {
+                        pendingSendChat = false;
+                        new PackSendController(this).show(pack);
                     } else {
                         setStatus("PACK DE IMÁGENES LISTO PARA COMPARTIR\n«" + pack.name
                                 + "»\nAhora pulsa ENVIAR PACK A UN CHAT O GRUPO.");
                     }
                 });
             } catch (Exception e) {
+                pendingSendChat = false;
                 final String message = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
                 runOnUiThread(() -> {
@@ -4125,23 +4158,18 @@ public class MainActivity extends Activity {
                     Toast.LENGTH_LONG).show();
             return;
         }
-        if (exportedFile == null || !exportedFile.isFile()) {
-            pendingMotionAudio = false;
-            Toast.makeText(this, "Crea primero el sticker MP4", Toast.LENGTH_LONG).show();
-            return;
-        }
-        final String pkg = whatsAppPackage();
-        if (pkg == null) {
+        final String pkg = addToTray ? whatsAppPackage() : null;
+        if (addToTray && pkg == null) {
             pendingMotionAudio = false;
             Toast.makeText(this, "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
             return;
         }
         final Uri original = selectedVideo;
-        final String name = original == null ? exportedFile.getName() : displayName(original);
+        final String name = displayName(original);
         final int segmentSeconds = Math.min(motionSegmentSeconds,
                 adaptiveStickerSeconds(usableDurationMs()));
         final int stickers = motionStickerCount(segmentSeconds);
-        final int totalSeconds = usableDurationSeconds();
+        final int totalSeconds = Math.min(30, usableDurationSeconds());
         disablePackButtons(true);
         progress.setProgress(0);
         progressBox.setVisibility(View.VISIBLE);
@@ -4186,15 +4214,16 @@ public class MainActivity extends Activity {
                             stage.setText(message.toUpperCase(Locale.US)
                                     + " · " + value + "%");
                         }));
-                if (cleanup != null) cleanup.delete();
+                final boolean audioRequested = pendingMotionAudio;
+                if (!audioRequested && cleanup != null) cleanup.delete();
                 runOnUiThread(() -> {
                     disablePackButtons(false);
                     pendingPackAnimated = true;
                     progress.setProgress(100);
                     stage.setText("MOVIMIENTO LISTO · 100%");
-                    if (pendingMotionAudio) {
+                    if (audioRequested) {
                         pendingMotionAudio = false;
-                        prepareMotionAudioZip(pack);
+                        prepareMotionAudioZip(pack, cleanup);
                     } else if (addToTray) {
                         launchAddPack(pack, pkg);
                     } else {
@@ -4203,6 +4232,7 @@ public class MainActivity extends Activity {
                     }
                 });
             } catch (Exception e) {
+                if (intermediate != null) intermediate.delete();
                 final String message = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
                 pendingMotionAudio = false;
@@ -4258,27 +4288,31 @@ public class MainActivity extends Activity {
     }
 
     private void disablePackButtons(boolean disabled) {
-        addPackButton.setEnabled(!disabled);
-        sendChatButton.setEnabled(!disabled);
-        animatedButton.setEnabled(!disabled);
-        addPackButton.setAlpha(disabled ? 0.3f : 1f);
-        sendChatButton.setAlpha(disabled ? 0.3f : 1f);
-        animatedButton.setAlpha(disabled ? 0.3f : 1f);
+        if (!disabled) {
+            updateUi();
+            return;
+        }
+        addPackButton.setEnabled(false);
+        sendChatButton.setEnabled(false);
+        animatedButton.setEnabled(false);
+        addPackButton.setAlpha(0.3f);
+        sendChatButton.setAlpha(0.3f);
+        animatedButton.setAlpha(0.3f);
         if (addStickerButton != null) {
-            addStickerButton.setEnabled(!disabled);
-            addStickerButton.setAlpha(disabled ? 0.3f : 1f);
+            addStickerButton.setEnabled(false);
+            addStickerButton.setAlpha(0.3f);
         }
         if (createImageShareButton != null) {
-            createImageShareButton.setEnabled(!disabled);
-            createImageShareButton.setAlpha(disabled ? 0.3f : 1f);
+            createImageShareButton.setEnabled(false);
+            createImageShareButton.setAlpha(0.3f);
         }
         if (createMotionShareButton != null) {
-            createMotionShareButton.setEnabled(!disabled);
-            createMotionShareButton.setAlpha(disabled ? 0.3f : 1f);
+            createMotionShareButton.setEnabled(false);
+            createMotionShareButton.setAlpha(0.3f);
         }
         if (createMotionAudioShareButton != null) {
-            createMotionAudioShareButton.setEnabled(!disabled);
-            createMotionAudioShareButton.setAlpha(disabled ? 0.3f : 1f);
+            createMotionAudioShareButton.setEnabled(false);
+            createMotionAudioShareButton.setAlpha(0.3f);
         }
     }
 
@@ -4307,9 +4341,9 @@ public class MainActivity extends Activity {
     }
 
     void createMotionAudioPack() {
-        if (exportedFile == null || !exportedFile.isFile()) {
+        if (selectedVideo == null || sourceDurationMs <= 0) {
             pendingMotionAudio = false;
-            Toast.makeText(this, "Genera primero el MP4 con audio (CARGAR VIDEO)",
+            Toast.makeText(this, "Elige un vídeo y espera a que cargue",
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -4317,7 +4351,8 @@ public class MainActivity extends Activity {
         createAnimatedPack(false);
     }
 
-    private void prepareMotionAudioZip(final StickerPackBuilder.Pack pack) {
+    private void prepareMotionAudioZip(final StickerPackBuilder.Pack pack,
+                                       final File motionMedia) {
         Dialog progress = new Dialog(this);
         progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = dialogPanel();
@@ -4346,15 +4381,15 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             File ogg = null;
             try {
-                File media = exportedFile;
+                File media = motionMedia != null && motionMedia.isFile()
+                        ? motionMedia : exportedFile;
                 SoundStickerWriter.SoundSticker sound = null;
                 if (media != null && media.isFile()) {
                     ogg = new File(getCacheDir(),
                             "motion_audio_" + System.currentTimeMillis() + ".ogg");
-                    int segment = pack.stickers == null || pack.stickers.isEmpty()
-                            ? motionSegmentSeconds
-                            : Math.max(1, Math.min(10,
-                            30 / Math.max(1, pack.stickers.size())));
+                    int segment = pack.segmentSeconds > 0
+                            ? pack.segmentSeconds : motionSegmentSeconds;
+                    segment = Math.max(1, Math.min(10, segment));
                     long maxUs = segment * 1_000_000L;
                     if (OpusEncoder.encode(media, ogg, maxUs)
                             && pack.stickers != null && !pack.stickers.isEmpty()) {
@@ -4381,6 +4416,9 @@ public class MainActivity extends Activity {
                 });
             } finally {
                 if (ogg != null) ogg.delete();
+                if (motionMedia != null && motionMedia != exportedFile) {
+                    motionMedia.delete();
+                }
             }
         }, "motion-audio-zip").start();
     }
@@ -4746,7 +4784,18 @@ public class MainActivity extends Activity {
     }
 
     private void sharePackToChat() {
-        new PackSendController(this).show(StickerPackBuilder.lastPack(this));
+        StickerPackBuilder.Pack last = StickerPackBuilder.lastPack(this);
+        if (last != null) {
+            new PackSendController(this).show(last);
+            return;
+        }
+        if (selectedVideo == null) {
+            Toast.makeText(this, "Elige un vídeo o crea un pack primero",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        pendingSendChat = true;
+        preparePack(false);
     }
 
     private void launchAddPack(StickerPackBuilder.Pack pack, String pkg) {
@@ -5126,6 +5175,29 @@ public class MainActivity extends Activity {
         }, "frame-512").start();
     }
 
+    private java.util.List<Long> selectedFrameTimes() {
+        java.util.List<Integer> indices = new java.util.ArrayList<>(selectedFrames);
+        if (indices.isEmpty() && selectedFrameIndex >= 0) {
+            indices.add(selectedFrameIndex);
+        }
+        java.util.List<Long> times = new java.util.ArrayList<>();
+        long start = fragmentStartMs;
+        long end = fragmentEndMs;
+        boolean hasFragment = end > start;
+        for (int index : indices) {
+            if (index >= 0 && index < frames.size()) {
+                long time = frames.get(index).timeMs;
+                if (!hasFragment || (time >= start - 1 && time <= end + 1)) {
+                    times.add(time);
+                }
+            }
+        }
+        if (times.isEmpty() && hasFragment) {
+            times.add(Math.max(0, Math.min(end - 1, start)));
+        }
+        return times;
+    }
+
     private void addSelectedStickers() {
         if (selectedVideo == null) {
             Toast.makeText(this, "Elige un vídeo primero", Toast.LENGTH_LONG).show();
@@ -5136,20 +5208,10 @@ public class MainActivity extends Activity {
                     Toast.LENGTH_LONG).show();
             return;
         }
-        java.util.List<Integer> indices = new java.util.ArrayList<>(selectedFrames);
-        if (indices.isEmpty() && selectedFrameIndex >= 0) {
-            indices.add(selectedFrameIndex);
-        }
-        if (indices.isEmpty()) {
-            Toast.makeText(this, "Selecciona un fotograma", Toast.LENGTH_LONG).show();
-            return;
-        }
-        java.util.List<Long> times = new java.util.ArrayList<>();
-        for (int index : indices) {
-            if (index >= 0 && index < frames.size()) times.add(frames.get(index).timeMs);
-        }
+        final java.util.List<Long> times = selectedFrameTimes();
         if (times.isEmpty()) {
-            Toast.makeText(this, "Selecciona un fotograma", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Selecciona un fotograma del fragmento",
+                    Toast.LENGTH_LONG).show();
             return;
         }
         final String pkg = whatsAppPackage();
@@ -5262,6 +5324,75 @@ public class MainActivity extends Activity {
         boolean debuggable = (getApplicationInfo().flags
                 & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (!debuggable) return;
+
+        String testAction = intent.getStringExtra("test_action");
+        if (testAction != null && !testAction.isEmpty()) {
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                switch (testAction) {
+                    case "image_share":
+                        preparePack(false);
+                        break;
+                    case "image_add":
+                        preparePack(true);
+                        break;
+                    case "motion_share":
+                        createAnimatedPack(false);
+                        break;
+                    case "motion_audio":
+                        createMotionAudioPack();
+                        break;
+                    case "send_chat":
+                        sharePackToChat();
+                        break;
+                    default:
+                        break;
+                }
+            }, 3000);
+            return;
+        }
+        String testUri = intent.getStringExtra("test_uri");
+        if (testUri != null && !testUri.isEmpty()) {
+            final Uri uri = Uri.parse(testUri);
+            useVideoAsSource(uri);
+            final int testFragStart = intent.getIntExtra("test_frag_start", -1);
+            final int testFragEnd = intent.getIntExtra("test_frag_end", -1);
+            if (testFragStart >= 0 && testFragEnd > testFragStart) {
+                new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                    fragmentStartMs = testFragStart;
+                    fragmentEndMs = testFragEnd;
+                    updateMotionCards();
+                    updateEntregPlayer();
+                    updateUi();
+                }, 2600);
+            }
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (entregVideoView != null) {
+                    updateEntregPlayer();
+                    entregVideoView.start();
+                }
+            }, 1400);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                String text = "NATIVE uri=" + uri
+                        + " pos=" + (entregVideoView == null ? -1
+                        : entregVideoView.getCurrentPosition())
+                        + " dur=" + (entregVideoView == null ? -1
+                        : entregVideoView.getDuration())
+                        + " playing=" + (entregVideoView != null
+                        && entregVideoView.isPlaying())
+                        + " prepared=" + (entregVideoView != null
+                        && entregVideoView.isPrepared())
+                        + " vw=" + entregVideoWidth + " vh=" + entregVideoHeight
+                        + " sourceDur=" + sourceDurationMs;
+                try {
+                    try (java.io.FileOutputStream out = new java.io.FileOutputStream(
+                            new java.io.File(getFilesDir(), "native_play.txt"))) {
+                        out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                } catch (Exception ignored) {
+                }
+            }, 5000);
+            return;
+        }
 
         int setSegment = intent.getIntExtra("set_segment", -1);
         if (isValidMotionSegment(setSegment)) {

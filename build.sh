@@ -20,8 +20,8 @@ OUT="$ROOT/out"
 DOWNLOAD_DIR="${DOWNLOAD_DIR:-/storage/emulated/0/Download}"
 
 PKG="com.dujani.soundsticker"
-VERSION_CODE=60
-VERSION_NAME="2.32.0"
+VERSION_CODE=61
+VERSION_NAME="2.33.0"
 MIN_SDK=31
 TARGET_SDK=37
 APK_NAME="SoundStickerStudio-debug.apk"
@@ -72,6 +72,13 @@ rm -rf "$BUILD"
 step "Preparando directorios"
 mkdir -p "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$OUT"
 
+# Bibliotecas locales (ExoPlayer/Media3 y sus dependencias).
+LIBS_DIR="$ROOT/app/libs"
+LIB_CP=""
+if [[ -d "$LIBS_DIR" ]]; then
+    LIB_CP=$(find "$LIBS_DIR" -name '*.jar' -print | sort | tr '\n' ':')
+fi
+
 # aapt clásico exige el atributo package= en el manifiesto; AGP 8 usa namespace.
 step "Generando manifiesto para aapt"
 python3 - "$ROOT/app/src/main/AndroidManifest.xml" "$BUILD/AndroidManifest.xml" "$PKG" <<'PY'
@@ -88,10 +95,17 @@ open(dst, "w", encoding="utf-8").write(text)
 PY
 
 step "Empaquetando recursos (aapt)"
+# Fusiona los recursos propios con los textos de ExoPlayer (R.string.exo_*).
+rm -rf "$BUILD/res"
+cp -R "$ROOT/app/src/main/res" "$BUILD/res"
+if [[ -f "$LIBS_DIR/media3-exoplayer.jar" && -f "$ROOT/app/libs/media3-exoplayer-res-values.xml" ]]; then
+    cp "$ROOT/app/libs/media3-exoplayer-res-values.xml" \
+        "$BUILD/res/values/media3_exoplayer_strings.xml"
+fi
 aapt package -f -m \
     -J "$BUILD/gen" \
     -M "$BUILD/AndroidManifest.xml" \
-    -S "$ROOT/app/src/main/res" \
+    -S "$BUILD/res" \
     -I "$ANDROID_JAR" \
     -F "$BUILD/base.apk" \
     --min-sdk-version "$MIN_SDK" \
@@ -99,17 +113,49 @@ aapt package -f -m \
     --version-code "$VERSION_CODE" \
     --version-name "$VERSION_NAME"
 
+step "Generando R de ExoPlayer"
+python3 - "$BUILD/gen/com/dujani/soundsticker/R.java" \
+    "$BUILD/gen/androidx/media3/exoplayer/R.java" <<'PYGEN'
+import os
+import re
+import sys
+
+src, dst = sys.argv[1], sys.argv[2]
+if not os.path.exists(src):
+    raise SystemExit("No se generó R.java")
+text = open(src, encoding="utf-8").read()
+match = re.search(r"public static final class string \{(.*?)\}", text, re.S)
+entries = []
+if match:
+    entries = re.findall(
+        r"public static final int (\w+)\s*=\s*(0x[0-9a-fA-F]+);",
+        match.group(1))
+os.makedirs(os.path.dirname(dst), exist_ok=True)
+with open(dst, "w", encoding="utf-8") as out:
+    out.write("package androidx.media3.exoplayer;\n")
+    out.write("public final class R {\n")
+    out.write("    public static final class string {\n")
+    for name, value in entries:
+        out.write("        public static final int %s = %s;\n" % (name, value))
+    out.write("    }\n")
+    out.write("}\n")
+PYGEN
+
 step "Compilando Java"
 find "$BUILD/gen" "$ROOT/app/src/main/java" -name '*.java' > "$BUILD/sources.txt"
 javac --release 17 \
-    -classpath "$ANDROID_JAR" \
+    -classpath "$ANDROID_JAR:$LIB_CP" \
     -d "$BUILD/classes" \
     @"$BUILD/sources.txt"
 
 step "Generando classes.dex (d8)"
 # shellcheck disable=SC2046
+# d8 necesita las clases de las bibliotecas y las propias.
+LIB_CLASSES=$(find "$LIBS_DIR" -name '*.jar' -print 2>/dev/null | sort | tr '\n' ' ')
+# shellcheck disable=SC2086
 d8 --min-api "$MIN_SDK" --lib "$ANDROID_JAR" \
     --output "$BUILD/dex" \
+    $LIB_CLASSES \
     $(find "$BUILD/classes" -name '*.class')
 
 step "Empaquetando classes.dex"

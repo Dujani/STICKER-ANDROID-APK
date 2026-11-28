@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.32.0** (versionCode 60)
-- APK: `apk/StickerWhatsappAndroid-2.32.0-debug.apk`
+- Versión actual: **2.33.0** (versionCode 61)
+- APK: `apk/StickerWhatsappAndroid-2.33.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,45 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Opciones con el vídeo y el fragmento (2.33.0)
+
+- Las últimas opciones usan directamente el vídeo cargado, sin exigir exportar antes un MP4.
+- **FOTOGRAMAS / imágenes sin movimiento**:
+  - `AÑADIR STICKER`, `AÑADIR PACK DE STICKERS` y `CREAR PACK IMAGEN PARA COMPARTIR` usan los fotogramas seleccionados.
+  - Si hay un fragmento INICIO–FIN, solo se usan fotogramas dentro de ese fragmento.
+  - Si no hay fotograma dentro, se usa el inicio del fragmento.
+- **VÍDEO / movimiento**:
+  - `AÑADIR PACK DE MOVIMIENTO`, `CREAR PACK MOVIMIENTO SIN AUDIO` y `CREAR PACK MOVIMIENTO CON AUDIO` transcriben el fragmento elegido.
+  - Se respeta INICIO/FIN y el vídeo recortado.
+  - Un vídeo de 6 s con sticker de 5 s genera 3 stickers completos de 5 s (mínimo de WhatsApp), no un sticker corto de 1 s.
+- **ENVIAR PACK A UN CHAT O GRUPO**:
+  - Si ya existe un pack, lo envía.
+  - Si no existe, crea el pack de imagen con los fotogramas del fragmento y abre el envío.
+- **Movimiento con audio**:
+  - Genera el MP4 con audio del fragmento, el WebP animado y el Ogg/Opus.
+  - La duración del audio coincide con la duración real del sticker.
+
+## Reproductor nativo ExoPlayer (2.33.0)
+
+- Sustituido `VideoView` por **ExoPlayer/Media3 1.4.1** con `SurfaceView`.
+- Reproduce el archivo original sin recodificar ni reducir calidad.
+- Compatible con cualquier formato que el teléfono pueda decodificar:
+  - MP4/H.264/AAC
+  - WebM/VP8/VP9 + Opus/Vorbis
+  - MKV/H.264/HEVC/AAC
+  - AVI/MPEG-4/MP3
+  - MOV/M4V/3GP/TS y otros contenedores habituales
+- Probado en el dispositivo:
+  - MP4 854×480
+  - WebM VP9 720×1280
+  - MKV H.264 1280×720
+  - AVI MPEG-4 640×480
+- Vídeo vertical: centrado y escalado a su proporción real.
+- Vídeo horizontal: ocupa el ancho de ENTREGA y ajusta el alto a su proporción.
+- Sin controles superpuestos; PLAY/STOP al centro y -5/+5 a los lados.
+- Si el formato no se puede abrir, muestra el error y conserva el póster.
+- Se cargan automáticamente los vídeos abiertos o compartidos con la app.
 
 ## Duración adaptada al vídeo (2.32.0)
 
