@@ -46,7 +46,7 @@ public class ImportTestReceiver extends BroadcastReceiver {
         if (viewZip != null && !viewZip.isEmpty()) {
             try {
                 java.io.File file = new java.io.File(viewZip);
-                android.net.Uri uri = StickerPackShare.uriFor(file);
+                android.net.Uri uri = StickerPackShare.uriFor(context, file);
                 android.content.Intent view = new android.content.Intent(
                         android.content.Intent.ACTION_VIEW);
                 String viewType = intent.getStringExtra("view_type");

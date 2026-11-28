@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.33.0** (versionCode 61)
-- APK: `apk/StickerWhatsappAndroid-2.33.0-debug.apk`
+- Versión actual: **2.34.0** (versionCode 62)
+- APK: `apk/StickerWhatsappAndroid-2.34.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -234,9 +234,31 @@ en Android Studio (AGP 8.10.1, JDK 17+).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
 
+## Compartir con otras aplicaciones (2.34.0)
+
+- Sustituido el proveedor propio por **AndroidX FileProvider** (`com.dujani.soundsticker.files`) con `res/xml/file_paths.xml`.
+- Todos los archivos generados (ZIP, .STK, .wastickers, WebP, MP4, OGG) se comparten con URI `content://` y permiso temporal de lectura (`FLAG_GRANT_READ_URI_PERMISSION` + `ClipData`).
+- Se concede lectura temporal a las apps que resuelven el intent para evitar fallos en exploradores de fabricantes.
+- Nuevo **CENTRO DE ARCHIVOS** en la sección STICKERS:
+  - COMPARTIR con cualquier app.
+  - GUARDAR en la carpeta elegida con el selector SAF de Android.
+  - ABRIR con un explorador o visor externo.
+- `GUARDAR COMO…` usa `ACTION_CREATE_DOCUMENT` (SAF) y verifica que la copia tenga el mismo tamaño que el original.
+- Si no hay selector de carpetas, se guarda en `Download/StickerWhatsApp/`.
+- Se validan existencia, tamaño, legibilidad, MIME y nombre antes de compartir.
+- Se corrigió el cierre `BadTokenException` cuando un ZIP termina en segundo plano.
+- Probado:
+  - FileProvider: **80 archivos, 80 OK**, lectura completa y MIME correcto.
+  - Copia SAF: **262144 bytes → 262144 bytes OK**.
+  - Nombres largos, espacios y caracteres especiales incluidos.
+  - Archivos desde 516 B hasta 5.4 MB.
+
 ## Opciones con el vídeo y el fragmento (2.33.0)
 
 - Las últimas opciones usan directamente el vídeo cargado, sin exigir exportar antes un MP4.
+- `AÑADIR STICKER` y `AÑADIR PACK DE STICKERS` detectan el apartado activo:
+  - FOTOGRAMAS: crean stickers estáticos.
+  - VÍDEO: crean stickers animados del fragmento.
 - **FOTOGRAMAS / imágenes sin movimiento**:
   - `AÑADIR STICKER`, `AÑADIR PACK DE STICKERS` y `CREAR PACK IMAGEN PARA COMPARTIR` usan los fotogramas seleccionados.
   - Si hay un fragmento INICIO–FIN, solo se usan fotogramas dentro de ese fragmento.

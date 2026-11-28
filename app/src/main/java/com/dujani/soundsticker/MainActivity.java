@@ -76,6 +76,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_LEGACY_WRITE = 1002;
     private static final int REQUEST_ADD_PACK = 2001;
     private static final int PICK_STICKER_FILE = 1003;
+    private static final int REQUEST_SAVE_DOCUMENT = 3001;
 
     private static final String PREFS = "sound_sticker";
     private static final String PREF_VIDEO = "selected_video";
@@ -101,6 +102,7 @@ public class MainActivity extends Activity {
     private Uri selectedVideo;
     private File exportedFile;
     private Uri publishedUri;
+    private File pendingSaveFile;
 
     private TextView chip;
     private TextView sourceInfo;
@@ -821,6 +823,22 @@ public class MainActivity extends Activity {
                     ACCENT, contrastText(ACCENT));
             pair.setOnClickListener(v -> WhatsAppIntegrationManager.shareSoundFiles(this, item));
             panel.addView(pair, lpMatchWrapTop(dp(6)));
+
+            Button saveWebp = action("GUARDAR WEBP COMO… (ELEGIR CARPETA)",
+                    false, STROKE, TEXT);
+            saveWebp.setOnClickListener(v -> saveFileWithPicker(item.file, "image/webp"));
+            panel.addView(saveWebp, lpMatchWrapTop(dp(6)));
+
+            Button saveOgg = action("GUARDAR OGG COMO… (ELEGIR CARPETA)",
+                    false, STROKE, TEXT);
+            saveOgg.setOnClickListener(v -> saveFileWithPicker(item.audioFile, "audio/ogg"));
+            panel.addView(saveOgg, lpMatchWrapTop(dp(6)));
+
+            Button shareAny = action("COMPARTIR WEBP CON OTRA APP",
+                    false, AMBER, AMBER);
+            shareAny.setOnClickListener(v -> WhatsAppIntegrationManager.shareFileAny(
+                    this, item.file, "image/webp"));
+            panel.addView(shareAny, lpMatchWrapTop(dp(6)));
         } else {
             Button save = action("GUARDAR EN GALERÍA", true, GREEN, contrastText(GREEN));
             save.setOnClickListener(v -> {
@@ -838,6 +856,17 @@ public class MainActivity extends Activity {
             Button share = action("ENVIAR A CHAT O GRUPO", true, ACCENT, contrastText(ACCENT));
             share.setOnClickListener(v -> WhatsAppIntegrationManager.shareVideo(this, item));
             panel.addView(share, lpMatchWrapTop(dp(6)));
+
+            Button shareAny = action("COMPARTIR VÍDEO CON OTRA APP",
+                    false, AMBER, AMBER);
+            shareAny.setOnClickListener(v -> WhatsAppIntegrationManager.shareFileAny(
+                    this, item.file, "video/mp4"));
+            panel.addView(shareAny, lpMatchWrapTop(dp(6)));
+
+            Button saveAs = action("GUARDAR VÍDEO COMO… (ELEGIR CARPETA)",
+                    false, STROKE, TEXT);
+            saveAs.setOnClickListener(v -> saveFileWithPicker(item.file, "video/mp4"));
+            panel.addView(saveAs, lpMatchWrapTop(dp(6)));
         }
 
         Button open = action("ABRIR WHATSAPP", false, STROKE, TEXT);
@@ -1593,7 +1622,7 @@ public class MainActivity extends Activity {
         card3.removeView(playButton);
 
         addStickerButton = action("AÑADIR STICKER", true, ACCENT, 0xFF021018);
-        addStickerButton.setOnClickListener(v -> addSelectedStickers());
+        addStickerButton.setOnClickListener(v -> addStickerFromCurrentMode());
         addHelpRow(card3, addStickerButton, "AÑADIR STICKER SELECCIONADO",
                 "Añade a WhatsApp SOLO los fotogramas seleccionados en FOTOGRAMAS.\n\n"
                         + "Toca un fotograma para elegirlo, o mantén pulsado para elegir "
@@ -1613,7 +1642,7 @@ public class MainActivity extends Activity {
         card3.addView(directLabel, lpMatchWrap());
 
         addPackButton = action("AÑADIR PACK DE STICKERS", true, ACCENT, 0xFF021018);
-        addPackButton.setOnClickListener(v -> addSelectedStickers());
+        addPackButton.setOnClickListener(v -> addStickerFromCurrentMode());
         addHelpRow(card3, addPackButton, "AÑADIR PACK DE STICKERS",
                 "Crea un pack de imágenes con los fotogramas seleccionados en FOTOGRAMAS. "
                         + "Los stickers se añaden como WebP de imagen, no como vídeo. "
@@ -1741,6 +1770,24 @@ public class MainActivity extends Activity {
 
         sendChatButton = action("ENVIAR PACK A UN CHAT O GRUPO", false, 0, ACCENT);
         sendChatButton.setOnClickListener(v -> sharePackToChat());
+
+        TextView externalLabel = new TextView(this);
+        externalLabel.setText("COMPARTIR CON OTRAS APLICACIONES");
+        externalLabel.setTextSize(9);
+        externalLabel.setLetterSpacing(0.12f);
+        externalLabel.setTextColor(MUTED);
+        externalLabel.setPadding(0, dp(16), 0, 0);
+        card3.addView(externalLabel, lpMatchWrap());
+
+        Button shareCenter = action("ABRIR CENTRO DE ARCHIVOS", false, 0, AMBER);
+        shareCenter.setOnClickListener(v -> showShareCenter());
+        addHelpRow(card3, shareCenter, "COMPARTIR CON OTRAS APLICACIONES",
+                "Muestra los archivos generados (ZIP, .STK, WebP, MP4, OGG). "
+                        + "Desde ahí puedes COMPARTIR con cualquier app, GUARDAR en la "
+                        + "carpeta que elijas con el selector de Android (SAF) o ABRIR "
+                        + "con un explorador externo. Se usan URI content:// de "
+                        + "FileProvider con permiso temporal de lectura.", dp(8));
+
         addHelpRow(card3, sendChatButton, "ENVIAR PACK A UN CHAT O GRUPO",
                 "Detecta automáticamente el último pack creado.\n\n"
                         + "Si es de imágenes: enviar un sticker individual o el pack completo "
@@ -2466,9 +2513,26 @@ public class MainActivity extends Activity {
     }
 
     private void showDialogWindow(Dialog dialog, View content) {
-        dialog.setContentView(content);
-        dialog.setCanceledOnTouchOutside(true);
-        dialog.show();
+        if (isFinishing() || isDestroyed()) {
+            try {
+                dialog.dismiss();
+            } catch (RuntimeException ignored) {
+            }
+            return;
+        }
+        try {
+            dialog.setContentView(content);
+            dialog.setCanceledOnTouchOutside(true);
+            dialog.show();
+        } catch (WindowManager.BadTokenException | IllegalStateException e) {
+            // La actividad se cerró o pasó a segundo plano mientras se
+            // preparaba el diálogo (p. ej. al terminar un ZIP en segundo plano).
+            try {
+                dialog.dismiss();
+            } catch (RuntimeException ignored) {
+            }
+            return;
+        }
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -3655,6 +3719,22 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
 
+        if (requestCode == REQUEST_SAVE_DOCUMENT) {
+            final File source = pendingSaveFile;
+            pendingSaveFile = null;
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+                Toast.makeText(this, "Guardado cancelado", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (source == null || !source.isFile() || source.length() <= 0) {
+                Toast.makeText(this, "El archivo original ya no existe",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            saveCopyToUri(source, data.getData());
+            return;
+        }
+
         if (requestCode == PICK_STICKER_FILE) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 importUnknownFile(data.getData());
@@ -4071,7 +4151,11 @@ public class MainActivity extends Activity {
     }
 
     private void installPack() {
-        if (selectedVideo != null && !frames.isEmpty()) {
+        if (stickerModeVideo && selectedVideo != null) {
+            pendingMotionAudio = false;
+            pendingSendChat = false;
+            createAnimatedPack(true);
+        } else if (selectedVideo != null && !frames.isEmpty()) {
             addSelectedStickers();
         } else {
             preparePack(true);
@@ -4224,6 +4308,9 @@ public class MainActivity extends Activity {
                     if (audioRequested) {
                         pendingMotionAudio = false;
                         prepareMotionAudioZip(pack, cleanup);
+                    } else if (pendingSendChat) {
+                        pendingSendChat = false;
+                        new PackSendController(MainActivity.this).show(pack);
                     } else if (addToTray) {
                         launchAddPack(pack, pkg);
                     } else {
@@ -4236,6 +4323,7 @@ public class MainActivity extends Activity {
                 final String message = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
                 pendingMotionAudio = false;
+                pendingSendChat = false;
                 runOnUiThread(() -> {
                     disablePackButtons(false);
                     progressBox.setVisibility(View.GONE);
@@ -4581,6 +4669,11 @@ public class MainActivity extends Activity {
         });
         panel.addView(explorer, lpMatchWrapTop(dp(6)));
 
+        Button saveAs = action("GUARDAR ZIP COMO… (ELEGIR CARPETA)", false,
+                STROKE, TEXT);
+        saveAs.setOnClickListener(v -> saveFileWithPicker(zip, "application/zip"));
+        panel.addView(saveAs, lpMatchWrapTop(dp(6)));
+
         Button saveDownloads = action("GUARDAR ZIP EN DESCARGAS", false, STROKE, TEXT);
         saveDownloads.setOnClickListener(v -> {
             try {
@@ -4638,6 +4731,353 @@ public class MainActivity extends Activity {
             WindowManager.LayoutParams params = window.getAttributes();
             params.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.90f);
             window.setAttributes(params);
+        }
+    }
+
+    /** Abre el selector SAF para guardar una copia en la carpeta que elija el usuario. */
+    void saveFileWithPicker(final File file, final String mime) {
+        if (isFinishing() || isDestroyed()) return;
+        if (!WhatsAppIntegrationManager.validate(this, file)) return;
+        final String safeName = StickerPackShare.safeFileName(file.getName());
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(mime == null || mime.trim().isEmpty()
+                ? StickerPackShare.mimeFor(file) : mime);
+        intent.putExtra(Intent.EXTRA_TITLE, safeName);
+        pendingSaveFile = file;
+        try {
+            startActivityForResult(intent, REQUEST_SAVE_DOCUMENT);
+        } catch (android.content.ActivityNotFoundException e) {
+            pendingSaveFile = null;
+            try {
+                MediaImporter.saveFileToDownloads(this, file,
+                        mime == null ? StickerPackShare.mimeFor(file) : mime);
+                Toast.makeText(this, "No hay selector de carpetas; guardado en Download/"
+                        + "StickerWhatsApp/" + safeName, Toast.LENGTH_LONG).show();
+            } catch (Exception fallback) {
+                Toast.makeText(this, "No se pudo guardar: " + fallback.getMessage(),
+                        Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void saveCopyToUri(final File source, final android.net.Uri destination) {
+        setStatus("GUARDANDO COPIA\n" + source.getName() + "\nNo cierres la app…");
+        new Thread(() -> {
+            String error = null;
+            long written = 0;
+            try {
+                try {
+                    getContentResolver().takePersistableUriPermission(destination,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                } catch (RuntimeException ignored) {
+                }
+                try (InputStream in = new FileInputStream(source);
+                     OutputStream out = getContentResolver()
+                             .openOutputStream(destination, "wt")) {
+                    if (out == null) throw new IOException("El destino no permite escritura");
+                    byte[] buffer = new byte[64 * 1024];
+                    int read;
+                    while ((read = in.read(buffer)) > 0) {
+                        out.write(buffer, 0, read);
+                        written += read;
+                    }
+                    out.flush();
+                }
+                if (written != source.length()) {
+                    error = "La copia quedó incompleta (" + written + " de "
+                            + source.length() + " bytes)";
+                } else {
+                    long size = -1;
+                    try (android.os.ParcelFileDescriptor pfd =
+                                 getContentResolver().openFileDescriptor(destination, "r")) {
+                        if (pfd != null) size = pfd.getStatSize();
+                    } catch (RuntimeException ignored) {
+                    }
+                    if (size >= 0 && size != source.length()) {
+                        error = "El destino informa otro tamaño (" + size + " bytes)";
+                    }
+                }
+            } catch (Exception e) {
+                error = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+            }
+            final String failure = error;
+            final long copied = written;
+            if (failure != null) {
+                try {
+                    getContentResolver().delete(destination, null, null);
+                } catch (RuntimeException ignored) {
+                }
+            }
+            runOnUiThread(() -> {
+                if (failure == null) {
+                    setStatus("COPIA GUARDADA\n" + source.getName()
+                            + "\n" + formatSize(copied));
+                    Toast.makeText(this, "Guardado correctamente: " + source.getName()
+                            + " (" + formatSize(copied) + ")", Toast.LENGTH_LONG).show();
+                } else {
+                    setStatus("ERROR AL GUARDAR\n" + failure);
+                    Toast.makeText(this, "No se pudo guardar: " + failure,
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "saf-copy").start();
+    }
+
+    private void runSafCopyTest() {
+        new Thread(() -> {
+            StringBuilder report = new StringBuilder();
+            File source = new File(getCacheDir(), "saf_test_source.bin");
+            android.net.Uri dest = null;
+            try {
+                byte[] data = new byte[256 * 1024];
+                for (int i = 0; i < data.length; i++) data[i] = (byte) (i * 31);
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(source)) {
+                    out.write(data);
+                }
+                android.content.ContentValues values = new android.content.ContentValues();
+                values.put(android.provider.MediaStore.Downloads.DISPLAY_NAME,
+                        "saf_test_dest.bin");
+                values.put(android.provider.MediaStore.Downloads.MIME_TYPE,
+                        "application/octet-stream");
+                values.put(android.provider.MediaStore.Downloads.RELATIVE_PATH,
+                        android.os.Environment.DIRECTORY_DOWNLOADS
+                                + "/StickerWhatsAppTest");
+                values.put(android.provider.MediaStore.Downloads.IS_PENDING, 1);
+                dest = getContentResolver().insert(
+                        android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        values);
+                if (dest == null) throw new IOException("MediaStore rechazó el destino");
+                saveCopyToUri(source, dest);
+                Thread.sleep(4000);
+                long read = 0;
+                try (InputStream in = getContentResolver().openInputStream(dest)) {
+                    if (in == null) throw new IOException("destino sin lectura");
+                    byte[] buffer = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buffer)) > 0) read += n;
+                }
+                report.append("SAF COPY source=").append(source.length())
+                        .append(" dest=").append(read)
+                        .append(read == source.length() ? " OK" : " BAD")
+                        .append(" uri=").append(dest);
+                android.content.ContentValues done = new android.content.ContentValues();
+                done.put(android.provider.MediaStore.Downloads.IS_PENDING, 0);
+                getContentResolver().update(dest, done, null, null);
+            } catch (Exception e) {
+                report.append("SAF COPY ERROR ").append(e.getClass().getSimpleName())
+                        .append(": ").append(e.getMessage());
+            } finally {
+                source.delete();
+            }
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(
+                    new java.io.File(getFilesDir(), "saf_test.txt"))) {
+                out.write(report.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            } catch (Exception ignored) {
+            }
+        }, "saf-test").start();
+    }
+
+    private void runProviderTest() {
+        new Thread(() -> {
+            List<File> files = collectShareableFiles();
+            StringBuilder report = new StringBuilder("PROVIDER TEST files=")
+                    .append(files.size()).append("\n");
+            int ok = 0;
+            int bad = 0;
+            for (File file : files) {
+                try {
+                    android.net.Uri uri = StickerPackShare.uriFor(this, file);
+                    long total = 0;
+                    try (InputStream in = getContentResolver().openInputStream(uri)) {
+                        if (in == null) throw new IOException("openInputStream null");
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = in.read(buffer)) > 0) total += read;
+                    }
+                    String mime = getContentResolver().getType(uri);
+                    boolean good = total == file.length() && total > 0 && mime != null;
+                    if (good) ok++; else bad++;
+                    report.append(good ? "OK " : "BAD ")
+                            .append(file.getName()).append(" size=").append(file.length())
+                            .append(" read=").append(total).append(" mime=").append(mime)
+                            .append(" uri=").append(uri).append("\n");
+                } catch (Exception e) {
+                    bad++;
+                    report.append("ERR ").append(file.getName()).append(" ")
+                            .append(e.getClass().getSimpleName()).append(": ")
+                            .append(e.getMessage()).append("\n");
+                }
+            }
+            report.append("RESULT ok=").append(ok).append(" bad=").append(bad);
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(
+                    new java.io.File(getFilesDir(), "provider_test.txt"))) {
+                out.write(report.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            } catch (Exception ignored) {
+            }
+        }, "provider-test").start();
+    }
+
+    private void showShareCenter() {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+
+        TextView title = new TextView(this);
+        title.setText("COMPARTIR CON OTRAS APLICACIONES");
+        title.setTextSize(13);
+        title.setTextColor(AMBER);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        final List<File> files = collectShareableFiles();
+        TextView hint = new TextView(this);
+        hint.setText(files.isEmpty()
+                ? "Todavía no hay archivos generados. Crea un pack, un ZIP o un sticker."
+                : files.size() + " archivos generados. Comparte, guarda con el selector "
+                + "de carpetas de Android (SAF) o abre con un explorador externo.");
+        hint.setTextSize(9);
+        hint.setTextColor(MUTED);
+        hint.setPadding(0, dp(6), 0, dp(8));
+        panel.addView(hint);
+
+        if (!files.isEmpty()) {
+            LinearLayout list = new LinearLayout(this);
+            list.setOrientation(LinearLayout.VERTICAL);
+            for (File file : files) {
+                list.addView(shareFileRow(dialog, file), lpMatchWrapTop(dp(6)));
+            }
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(list);
+            LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(430));
+            panel.addView(scroll, scrollLp);
+        }
+
+        Button close = action("CERRAR", false, STROKE, TEXT);
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, lpMatchWrapTop(dp(10)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private LinearLayout shareFileRow(final Dialog dialog, final File file) {
+        final String mime = StickerPackShare.mimeFor(file);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(10), dp(8), dp(10), dp(8));
+        row.setBackground(panelStroke(10));
+
+        TextView name = new TextView(this);
+        name.setText(file.getName());
+        name.setTextSize(10);
+        name.setTextColor(TEXT);
+        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        name.setMaxLines(2);
+        row.addView(name);
+
+        TextView meta = new TextView(this);
+        meta.setText(formatSize(file.length()) + " · " + mime + "\n"
+                + file.getParentFile().getName());
+        meta.setTextSize(8);
+        meta.setTextColor(MUTED);
+        meta.setPadding(0, dp(2), 0, dp(6));
+        row.addView(meta);
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        Button share = action("COMPARTIR", true, ACCENT, contrastText(ACCENT));
+        share.setTextSize(8);
+        share.setOnClickListener(v -> {
+            dialog.dismiss();
+            WhatsAppIntegrationManager.shareFileAny(this, file, mime);
+        });
+        Button save = action("GUARDAR", false, STROKE, TEXT);
+        save.setTextSize(8);
+        save.setOnClickListener(v -> {
+            dialog.dismiss();
+            saveFileWithPicker(file, mime);
+        });
+        Button open = action("ABRIR", false, STROKE, TEXT);
+        open.setTextSize(8);
+        open.setOnClickListener(v -> {
+            dialog.dismiss();
+            WhatsAppIntegrationManager.openFile(this, file, mime);
+        });
+        LinearLayout.LayoutParams third = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        buttons.addView(share, third);
+        LinearLayout.LayoutParams third2 = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        third2.leftMargin = dp(4);
+        buttons.addView(save, third2);
+        LinearLayout.LayoutParams third3 = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        third3.leftMargin = dp(4);
+        buttons.addView(open, third3);
+        row.addView(buttons);
+        return row;
+    }
+
+    private List<File> collectShareableFiles() {
+        List<File> files = new ArrayList<>();
+        addShareableFiles(files, new File(getFilesDir(), "shared"), null);
+        File packs = new File(getFilesDir(), "stickerpacks");
+        File[] packDirs = packs.listFiles();
+        if (packDirs != null) {
+            for (File dir : packDirs) {
+                if (dir.isDirectory()) {
+                    addShareableFiles(files, dir, new String[]{".webp", ".png"});
+                }
+            }
+        }
+        File imported = new File(getFilesDir(), "imported_media");
+        File[] importedDirs = imported.listFiles();
+        if (importedDirs != null) {
+            for (File dir : importedDirs) {
+                if (dir.isDirectory()) {
+                    addShareableFiles(files, dir,
+                            new String[]{".mp4", ".ogg", ".opus", ".webp", ".m4a"});
+                }
+            }
+        }
+        addShareableFiles(files, new File(getFilesDir(), "motion"),
+                new String[]{".mp4"});
+
+        // Quita duplicados y ordena por fecha descendente.
+        List<File> unique = new ArrayList<>();
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (File file : files) {
+            try {
+                String key = file.getCanonicalPath();
+                if (seen.add(key)) unique.add(file);
+            } catch (IOException ignored) {
+                unique.add(file);
+            }
+        }
+        java.util.Collections.sort(unique,
+                (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        return unique.size() > 80 ? new ArrayList<>(unique.subList(0, 80)) : unique;
+    }
+
+    private void addShareableFiles(List<File> out, File dir, String[] extensions) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            if (!file.isFile() || file.length() <= 0) continue;
+            if (extensions != null) {
+                boolean match = false;
+                String name = file.getName().toLowerCase(Locale.US);
+                for (String extension : extensions) {
+                    if (name.endsWith(extension)) {
+                        match = true;
+                        break;
+                    }
+                }
+                if (!match) continue;
+            }
+            out.add(file);
         }
     }
 
@@ -4795,7 +5235,12 @@ public class MainActivity extends Activity {
             return;
         }
         pendingSendChat = true;
-        preparePack(false);
+        if (stickerModeVideo) {
+            pendingMotionAudio = false;
+            createAnimatedPack(false);
+        } else {
+            preparePack(false);
+        }
     }
 
     private void launchAddPack(StickerPackBuilder.Pack pack, String pkg) {
@@ -5198,6 +5643,22 @@ public class MainActivity extends Activity {
         return times;
     }
 
+    /** AÑADIR STICKER/PACK usa el apartado activo: fotogramas o vídeo. */
+    private void addStickerFromCurrentMode() {
+        if (stickerModeVideo) {
+            if (selectedVideo == null || sourceDurationMs <= 0) {
+                Toast.makeText(this, "Elige un vídeo y espera a que cargue",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            pendingMotionAudio = false;
+            pendingSendChat = false;
+            createAnimatedPack(true);
+        } else {
+            addSelectedStickers();
+        }
+    }
+
     private void addSelectedStickers() {
         if (selectedVideo == null) {
             Toast.makeText(this, "Elige un vídeo primero", Toast.LENGTH_LONG).show();
@@ -5343,6 +5804,45 @@ public class MainActivity extends Activity {
                         break;
                     case "send_chat":
                         sharePackToChat();
+                        break;
+                    case "provider_test":
+                        runProviderTest();
+                        break;
+                    case "saf_test":
+                        runSafCopyTest();
+                        break;
+                    case "share_center":
+                        showShareCenter();
+                        break;
+                    case "share_chooser_test": {
+                        File zip = null;
+                        File shared = new File(getFilesDir(), "shared");
+                        File[] sharedFiles = shared.listFiles();
+                        if (sharedFiles != null) {
+                            for (File file : sharedFiles) {
+                                if (file.isFile() && file.getName().endsWith(".zip")) {
+                                    zip = file;
+                                    break;
+                                }
+                            }
+                        }
+                        if (zip != null) {
+                            WhatsAppIntegrationManager.shareFileAny(this, zip,
+                                    "application/zip");
+                        }
+                        break;
+                    }
+                    case "saf_picker_test":
+                        try {
+                            File pickerSource = new File(getCacheDir(), "saf_picker_source.bin");
+                            try (java.io.FileOutputStream out =
+                                         new java.io.FileOutputStream(pickerSource)) {
+                                out.write("SAF PICKER TEST 1234567890".getBytes(
+                                        java.nio.charset.StandardCharsets.UTF_8));
+                            }
+                            saveFileWithPicker(pickerSource, "application/octet-stream");
+                        } catch (Exception ignored) {
+                        }
                         break;
                     default:
                         break;

@@ -393,6 +393,21 @@ public final class PackSendController {
         });
         panel.addView(send, lp(dp(6)));
 
+        Button shareAny = option("COMPARTIR CON OTRA APP", palette.amber, () -> {
+            dialog.dismiss();
+            WhatsAppIntegrationManager.shareFileAny(activity, file, "image/webp");
+        });
+        panel.addView(shareAny, lp(dp(6)));
+
+        Button save = option("GUARDAR STICKER COMO… (ELEGIR CARPETA)",
+                palette.green, () -> {
+            dialog.dismiss();
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).saveFileWithPicker(file, "image/webp");
+            }
+        });
+        panel.addView(save, lp(dp(6)));
+
         Button single = option("CREAR ENLACE DE PACK DE 1 STICKER", palette.green, () -> {
             dialog.dismiss();
             createSinglePack(pack, sticker, video);
@@ -730,15 +745,7 @@ public final class PackSendController {
                 final boolean withSound = sound != null;
                 activity.runOnUiThread(() -> {
                     progress.dismiss();
-                    if (stk) {
-                        WhatsAppIntegrationManager.shareStk(activity, finalFile);
-                    } else {
-                        WhatsAppIntegrationManager.shareZip(activity, finalFile);
-                    }
-                    Toast.makeText(activity, withSound
-                                    ? "ZIP con pack WebP + sound sticker (WebP/Ogg) + vídeo listo"
-                                    : "ZIP con el pack WebP y el vídeo con audio listo",
-                            Toast.LENGTH_LONG).show();
+                    showFileResult(finalFile, stk, withSound);
                 });
             } catch (Exception e) {
                 final String message = e.getMessage() == null
@@ -751,6 +758,67 @@ public final class PackSendController {
                 if (ogg != null) ogg.delete();
             }
         }, "universal-zip").start();
+    }
+
+    private void showFileResult(final File file, final boolean stk,
+                                final boolean withSound) {
+        Dialog dialog = new Dialog(activity);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = panel();
+
+        TextView title = new TextView(activity);
+        title.setText("ARCHIVO LISTO PARA COMPARTIR");
+        title.setTextSize(13);
+        title.setTextColor(palette.green);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        TextView meta = new TextView(activity);
+        meta.setText(file.getName() + "\n" + (file.length() / 1024) + " KB · "
+                + StickerPackShare.mimeFor(file)
+                + (withSound ? "\nIncluye WebP animado + Ogg/Opus + MP4" : ""));
+        meta.setTextSize(9);
+        meta.setTextColor(palette.muted);
+        meta.setPadding(0, dp(6), 0, dp(8));
+        panel.addView(meta);
+
+        Button shareAny = option("COMPARTIR CON OTRA APP", palette.accent, () -> {
+            dialog.dismiss();
+            WhatsAppIntegrationManager.shareFileAny(activity, file,
+                    stk ? "application/octet-stream" : "application/zip");
+        });
+        panel.addView(shareAny, lp(dp(6)));
+
+        Button save = option("GUARDAR EN LA CARPETA QUE ELIJA (SAF)",
+                palette.green, () -> {
+            dialog.dismiss();
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).saveFileWithPicker(file,
+                        stk ? "application/octet-stream" : "application/zip");
+            } else {
+                Toast.makeText(activity, "Selector de carpetas no disponible",
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+        panel.addView(save, lp(dp(6)));
+
+        Button open = option("ABRIR CON OTRA APP", palette.amber, () -> {
+            dialog.dismiss();
+            WhatsAppIntegrationManager.openFile(activity, file,
+                    StickerPackShare.mimeFor(file));
+        });
+        panel.addView(open, lp(dp(6)));
+
+        Button whatsapp = option("ENVIAR A WHATSAPP", palette.muted, () -> {
+            dialog.dismiss();
+            if (stk) WhatsAppIntegrationManager.shareStk(activity, file);
+            else WhatsAppIntegrationManager.shareZip(activity, file);
+        });
+        panel.addView(whatsapp, lp(dp(6)));
+
+        Button close = option("CERRAR", palette.muted, dialog::dismiss);
+        panel.addView(close, lp(dp(10)));
+        show(dialog, panel);
     }
 
     private void confirmUpload(StickerPackBuilder.Pack pack, boolean video) {
@@ -933,9 +1001,24 @@ public final class PackSendController {
     }
 
     private void show(Dialog dialog, LinearLayout panel) {
-        dialog.setContentView(panel);
-        dialog.setCanceledOnTouchOutside(true);
-        dialog.show();
+        if (activity.isFinishing() || activity.isDestroyed()) {
+            try {
+                dialog.dismiss();
+            } catch (RuntimeException ignored) {
+            }
+            return;
+        }
+        try {
+            dialog.setContentView(panel);
+            dialog.setCanceledOnTouchOutside(true);
+            dialog.show();
+        } catch (WindowManager.BadTokenException | IllegalStateException e) {
+            try {
+                dialog.dismiss();
+            } catch (RuntimeException ignored) {
+            }
+            return;
+        }
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
