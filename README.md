@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.30.0** (versionCode 58)
-- APK: `apk/StickerWhatsappAndroid-2.30.0-debug.apk`
+- Versión actual: **2.32.0** (versionCode 60)
+- APK: `apk/StickerWhatsappAndroid-2.32.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,27 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Duración adaptada al vídeo (2.32.0)
+
+- El sticker usa la mayor duración disponible que quepa en el vídeo: 5, 10, 20 o 30 s.
+- Verificado:
+  - 6 s → sticker de **5 s**.
+  - 30 s → sticker de **30 s**.
+  - 31 s → sticker de **30 s**.
+  - 10 s → **10 s**; 20 s → **20 s**.
+- La duración del vídeo se toma con `MediaMetadataRetriever`/extractor y se conserva la mayor lectura entre ambos.
+- El MP4 y el pack de movimiento usan esa duración efectiva.
+- El nombre del MP4 refleja la duración adaptada.
+
+## Reproducción y escala del vídeo (2.31.0)
+
+- El vídeo de ENTREGA se reproduce realmente; verificado con `pos` avanzando y duración del archivo.
+- Vídeo **vertical**: se muestra centrado, a altura limitada, sin deformarse.
+- Vídeo **horizontal**: ocupa el ancho del apartado ENTREGA y ajusta su alto a la escala real del vídeo.
+- El póster también respeta la escala.
+- Se cargan automáticamente como fuente los vídeos abiertos con la app (`ACTION_VIEW`) o compartidos con ella (`ACTION_SEND` / `SEND_MULTIPLE`).
+- Al cargar el vídeo se activan FOTOGRAMAS, packs, duración y envío.
 
 ## Reproductor sin controles superpuestos (2.30.0)
 

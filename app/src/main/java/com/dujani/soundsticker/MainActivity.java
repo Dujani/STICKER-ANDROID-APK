@@ -129,7 +129,10 @@ public class MainActivity extends Activity {
     private VideoView fragmentVideoView;
     private Uri fragmentVideoUri;
     private VideoView entregVideoView;
+    private FrameLayout entregVideoFrame;
     private ImageView entregPoster;
+    private int entregVideoWidth;
+    private int entregVideoHeight;
     private Uri entregVideoUri;
     private String entregPosterKey;
     private Runnable entregLoop;
@@ -212,6 +215,23 @@ public class MainActivity extends Activity {
                 + " type=" + intent.getType());
         Log.i(TAG, "deep link action=" + intent.getAction() + " data=" + intent.getData()
                 + " type=" + intent.getType());
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            android.os.Parcelable extra = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (extra instanceof Uri && intent.getType() != null
+                    && intent.getType().startsWith("video/")) {
+                useVideoAsSource((Uri) extra);
+            }
+            return;
+        }
+        if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+            ClipData clip = intent.getClipData();
+            if (clip != null && clip.getItemCount() > 0
+                    && intent.getType() != null
+                    && intent.getType().startsWith("video/")) {
+                useVideoAsSource(clip.getItemAt(0).getUri());
+            }
+            return;
+        }
         if (!Intent.ACTION_VIEW.equals(intent.getAction())) return;
         Uri data = intent.getData();
         if (data == null) return;
@@ -264,7 +284,7 @@ public class MainActivity extends Activity {
         } else if (webp) {
             importWebpFile(data);
         } else if (video) {
-            importVideoFile(data);
+            useVideoAsSource(data);
         } else if (image) {
             importImageFile(data);
         } else if (stk || unknown) {
@@ -1358,7 +1378,7 @@ public class MainActivity extends Activity {
         card2.addView(specs, lpMatchWrapTop(dp(12)));
 
         loopSwitch = new Switch(this);
-        loopSwitch.setText("Repetir el vídeo si dura menos de 30 s");
+        loopSwitch.setText("Repetir si el vídeo es más corto que el sticker");
         loopSwitch.setTextSize(12);
         loopSwitch.setTextColor(MUTED);
         loopSwitch.setChecked(true);
@@ -1416,6 +1436,7 @@ public class MainActivity extends Activity {
         entregVideoView.setBackground(panelStroke(14));
 
         FrameLayout playerFrame = new FrameLayout(this);
+        entregVideoFrame = playerFrame;
         playerFrame.addView(entregVideoView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
@@ -1430,6 +1451,9 @@ public class MainActivity extends Activity {
 
         entregVideoView.setOnPreparedListener(mp -> {
             mp.setLooping(false);
+            entregVideoWidth = mp.getVideoWidth();
+            entregVideoHeight = mp.getVideoHeight();
+            fitEntregVideo();
             entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
         });
         entregVideoView.setOnCompletionListener(mp -> {
@@ -1454,8 +1478,12 @@ public class MainActivity extends Activity {
         play.setTextSize(9);
         play.setOnClickListener(v -> {
             if (selectedVideo == null || entregVideoView == null) return;
+            if (entregVideoUri == null) updateEntregPlayer();
             int start = (int) Math.max(0, fragmentStartMs);
-            int end = (int) Math.max(start + 300, fragmentEndMs);
+            int end = fragmentEndMs > fragmentStartMs
+                    ? (int) fragmentEndMs
+                    : (entregVideoView.getDuration() > 0
+                    ? entregVideoView.getDuration() : (int) sourceDurationMs);
             if (entregVideoView.getCurrentPosition() < start
                     || entregVideoView.getCurrentPosition() >= end) {
                 entregVideoView.seekTo(start);
@@ -1840,6 +1868,43 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void fitEntregVideo() {
+        if (entregVideoFrame == null || entregVideoView == null
+                || entregVideoWidth <= 0 || entregVideoHeight <= 0) return;
+        entregVideoFrame.post(() -> {
+            int maxW = entregVideoFrame.getWidth();
+            if (maxW <= 0) return;
+            float aspect = entregVideoWidth / (float) entregVideoHeight;
+            int targetW;
+            int targetH;
+            if (aspect >= 1f) {
+                targetW = maxW;
+                targetH = Math.max(dp(160), Math.round(maxW / aspect));
+            } else {
+                targetH = Math.min(dp(360),
+                        Math.round(getResources().getDisplayMetrics().heightPixels * 0.45f));
+                targetW = Math.max(dp(120), Math.round(targetH * aspect));
+            }
+            android.view.ViewGroup.LayoutParams frameLp = entregVideoFrame.getLayoutParams();
+            frameLp.height = targetH;
+            entregVideoFrame.setLayoutParams(frameLp);
+            FrameLayout.LayoutParams videoLp =
+                    (FrameLayout.LayoutParams) entregVideoView.getLayoutParams();
+            videoLp.width = targetW;
+            videoLp.height = targetH;
+            videoLp.gravity = Gravity.CENTER;
+            entregVideoView.setLayoutParams(videoLp);
+            if (entregPoster != null) {
+                FrameLayout.LayoutParams posterLp =
+                        (FrameLayout.LayoutParams) entregPoster.getLayoutParams();
+                posterLp.width = targetW;
+                posterLp.height = targetH;
+                posterLp.gravity = Gravity.CENTER;
+                entregPoster.setLayoutParams(posterLp);
+            }
+        });
+    }
+
     private void updateEntregPlayer() {
         if (entregVideoView == null) return;
         if (selectedVideo == null) {
@@ -1894,7 +1959,11 @@ public class MainActivity extends Activity {
                 public void run() {
                     if (entregVideoView == null || selectedVideo == null) return;
                     int start = (int) Math.max(0, fragmentStartMs);
-                    int end = (int) Math.max(start + 300, fragmentEndMs);
+                    int end = fragmentEndMs > fragmentStartMs
+                            ? (int) fragmentEndMs
+                            : (entregVideoView.getDuration() > 0
+                            ? entregVideoView.getDuration() : (int) sourceDurationMs);
+                    if (end <= start) end = Integer.MAX_VALUE;
                     int pos = entregVideoView.getCurrentPosition();
                     if (pos >= end - 80) {
                         entregVideoView.pause();
@@ -3611,6 +3680,14 @@ public class MainActivity extends Activity {
         autoPack = false;
         autoAnimated = false;
 
+        useVideoAsSource(uri);
+    }
+
+    private void useVideoAsSource(Uri uri) {
+        if (uri == null) return;
+        testMode = false;
+        autoPack = false;
+        autoAnimated = false;
         selectedVideo = uri;
         exportedFile = null;
         publishedUri = null;
@@ -3622,6 +3699,7 @@ public class MainActivity extends Activity {
         preview.setImageDrawable(null);
         clearFrames();
         updateMotionCards();
+        updateEntregPlayer();
         extractFrames(uri);
         try {
             getContentResolver().takePersistableUriPermission(
@@ -3742,9 +3820,11 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (token != probeToken) return;
                 if (finalDurationMs > 0) {
-                    sourceDurationMs = finalDurationMs;
-                    if (fragmentEndMs <= 0 || fragmentEndMs > finalDurationMs) {
-                        fragmentEndMs = finalDurationMs;
+                    if (finalDurationMs > sourceDurationMs) {
+                        sourceDurationMs = finalDurationMs;
+                    }
+                    if (fragmentEndMs <= 0 || fragmentEndMs > sourceDurationMs) {
+                        fragmentEndMs = sourceDurationMs;
                     }
                     updateMotionCards();
                 }
@@ -3811,17 +3891,15 @@ public class MainActivity extends Activity {
                     throw new IOException("No se pudo crear la carpeta de salida");
                 }
                 String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-                out = new File(dir, "sound_sticker_30s_" + stamp + ".mp4");
+                int adaptedSeconds = adaptiveStickerSeconds(usableDurationMs());
+                out = new File(dir, "sound_sticker_" + adaptedSeconds
+                        + "s_" + stamp + ".mp4");
 
                 final File result = out;
                 long startUs = Math.max(0,
                         (fragmentEndMs > fragmentStartMs ? fragmentStartMs : selectedFrameMs)
                                 * 1000L);
-                long maxUs = StickerTranscoder.MAX_DURATION_US;
-                if (fragmentEndMs > fragmentStartMs) {
-                    maxUs = Math.max(500_000L, Math.min(maxUs,
-                            (fragmentEndMs - fragmentStartMs) * 1000L));
-                }
+                long maxUs = adaptedSeconds * 1_000_000L;
                 StickerTranscoder.Result info = StickerTranscoder.transcode(
                         this, input, result, loopSwitch.isChecked(),
                         maxUs, startUs,
@@ -4060,7 +4138,8 @@ public class MainActivity extends Activity {
         }
         final Uri original = selectedVideo;
         final String name = original == null ? exportedFile.getName() : displayName(original);
-        final int segmentSeconds = motionSegmentSeconds;
+        final int segmentSeconds = Math.min(motionSegmentSeconds,
+                adaptiveStickerSeconds(usableDurationMs()));
         final int stickers = motionStickerCount(segmentSeconds);
         final int totalSeconds = usableDurationSeconds();
         disablePackButtons(true);
@@ -4134,6 +4213,16 @@ public class MainActivity extends Activity {
                 });
             }
         }, "animated-pack").start();
+    }
+
+    private int adaptiveStickerSeconds(long durationMs) {
+        if (durationMs <= 0) return 5;
+        double seconds = durationMs / 1000.0;
+        int chosen = 5;
+        for (int candidate : MOTION_SEGMENTS) {
+            if (candidate <= seconds) chosen = candidate;
+        }
+        return chosen;
     }
 
     private long usableDurationMs() {
@@ -4720,9 +4809,11 @@ public class MainActivity extends Activity {
                         multiSelectMode = false;
                         deleteFrameMode = false;
                         framesActionBar.setVisibility(View.GONE);
-                        sourceDurationMs = finalDuration;
+                        if (finalDuration > sourceDurationMs) sourceDurationMs = finalDuration;
                         fragmentStartMs = 0;
-                        fragmentEndMs = finalDuration;
+                        if (fragmentEndMs <= 0 || fragmentEndMs > sourceDurationMs) {
+                            fragmentEndMs = sourceDurationMs;
+                        }
                         updateMotionCards();
                         updateEntregPlayer();
                         if (frames.isEmpty()) {
@@ -5265,6 +5356,44 @@ public class MainActivity extends Activity {
         }
         if (intent.getBooleanExtra("show_theme", false)) {
             showThemeDialog();
+            return;
+        }
+        long testAdapt = intent.getLongExtra("test_adapt", -1);
+        if (testAdapt > 0) {
+            StringBuilder result = new StringBuilder();
+            for (long value : new long[]{6000, 30000, 31000, 10000, 20000}) {
+                result.append(value).append("ms=")
+                        .append(adaptiveStickerSeconds(value)).append("s ");
+            }
+            try {
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(
+                        new java.io.File(getFilesDir(), "adapt_test.txt"))) {
+                    out.write(result.toString().getBytes(
+                            java.nio.charset.StandardCharsets.UTF_8));
+                }
+            } catch (Exception ignored) {
+            }
+            return;
+        }
+        if (intent.getBooleanExtra("test_play", false) && selectedVideo != null) {
+            updateEntregPlayer();
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (entregVideoView != null) entregVideoView.start();
+            }, 800);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                String text = "PLAY pos=" + (entregVideoView == null ? -1
+                                : entregVideoView.getCurrentPosition())
+                        + " dur=" + (entregVideoView == null ? -1
+                                : entregVideoView.getDuration())
+                        + " vw=" + entregVideoWidth + " vh=" + entregVideoHeight;
+                try {
+                    try (java.io.FileOutputStream out = new java.io.FileOutputStream(
+                            new java.io.File(getFilesDir(), "play_test.txt"))) {
+                        out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                } catch (Exception ignored) {
+                }
+            }, 3500);
             return;
         }
         if (intent.getBooleanExtra("motion_audio", false)) {
