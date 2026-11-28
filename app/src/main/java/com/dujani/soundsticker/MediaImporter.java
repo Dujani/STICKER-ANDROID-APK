@@ -21,7 +21,55 @@ public final class MediaImporter {
 
     private static final long MAX_BYTES = 50L * 1024 * 1024;
 
+    public static final class Result {
+        public StickerPackBuilder.Pack pack;
+        public UniversalZip.Content zip;
+        public MediaItem media;
+    }
+
     private MediaImporter() {
+    }
+
+    /** Detecta el contenido real por los bytes, sin depender del nombre/MIME. */
+    public static Result importUnknown(Context context, Uri uri, String name) throws Exception {
+        File temp = copyToCache(context, uri, "unknown", ".bin");
+        try {
+            byte[] header = new byte[16];
+            int read;
+            try (InputStream in = new java.io.FileInputStream(temp)) {
+                read = in.read(header);
+            }
+            Result result = new Result();
+            if (read >= 4 && header[0] == 'P' && header[1] == 'K') {
+                result.zip = UniversalZip.read(context, temp, uri.toString());
+            } else if (read >= 12 && header[0] == 'R' && header[1] == 'I'
+                    && header[2] == 'F' && header[3] == 'F'
+                    && header[8] == 'W' && header[9] == 'E' && header[10] == 'B'
+                    && header[11] == 'P') {
+                result.pack = importWebp(context, Uri.fromFile(temp), name);
+            } else if (read >= 12 && header[4] == 'f' && header[5] == 't'
+                    && header[6] == 'y' && header[7] == 'p') {
+                result.media = importVideo(context, Uri.fromFile(temp), name);
+            } else if (read >= 3 && (header[0] & 0xFF) == 0x89 && header[1] == 'P'
+                    && header[2] == 'N') {
+                result.pack = importImage(context, Uri.fromFile(temp), name);
+            } else if (read >= 3 && (header[0] & 0xFF) == 0xFF && (header[1] & 0xFF) == 0xD8) {
+                result.pack = importImage(context, Uri.fromFile(temp), name);
+            } else {
+                // Último intento: si es un ZIP con otra firma o una imagen decodificable.
+                try {
+                    result.zip = UniversalZip.read(context, temp, uri.toString());
+                } catch (Exception zipError) {
+                    result.pack = importImage(context, Uri.fromFile(temp), name);
+                }
+            }
+            if (result.pack == null && result.zip == null && result.media == null) {
+                throw new IOException("Formato no reconocido");
+            }
+            return result;
+        } finally {
+            temp.delete();
+        }
     }
 
     public static StickerPackBuilder.Pack importWebp(Context context, Uri uri, String name)

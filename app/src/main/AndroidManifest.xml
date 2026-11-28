@@ -64,6 +64,34 @@
                     android:pathPattern=".*\\.wastickers" />
             </intent-filter>
 
+            <!-- Aparecer también para cualquier archivo compartido desde WhatsApp. -->
+            <intent-filter android:priority="100">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*"
+                    android:mimeType="*/*" />
+            </intent-filter>
+
+            <!-- Archivos binarios de WhatsApp sin extensión: se detectan por bytes. -->
+            <intent-filter android:priority="100">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*"
+                    android:mimeType="application/octet-stream" />
+            </intent-filter>
+
+            <!-- Formato exclusivo .stk: esta app va primera en el selector. -->
+            <intent-filter android:priority="999">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*"
+                    android:mimeType="application/x-sticker-whatsapp" />
+                <data android:scheme="content" android:host="*"
+                    android:pathPattern=".*\\.[sS][tT][kK]" />
+                <data android:scheme="file" android:host="*"
+                    android:pathPattern=".*\\.[sS][tT][kK]" />
+            </intent-filter>
+
             <!-- ZIP universal: pack WebP + vídeo/audio; se valida al abrirlo. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

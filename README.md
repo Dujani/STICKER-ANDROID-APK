@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.7.2** (versionCode 29)
-- APK: `apk/StickerWhatsappAndroid-2.7.2-debug.apk`
+- Versión actual: **2.8.1** (versionCode 31)
+- APK: `apk/StickerWhatsappAndroid-2.8.1-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,15 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Abrir ZIP/.stk y seleccionar stickers (2.8.0)
+
+- Al abrir un ZIP desde WhatsApp, la app lo descomprime y muestra la vista previa del pack, una lista de todos los stickers con casilla y botón `VER`, y `AÑADIR SELECCIONADOS`: crea un pack nuevo solo con los elegidos (mínimo 3, repite si hace falta) y abre `ENABLE_STICKER_PACK`.
+- También se listan los MP4 y los sound stickers (`WebP + Ogg`) incluidos; se pueden reproducir, guardar, enviar o abrir el creador.
+- La app se registra para `application/zip`, `.zip`, `application/octet-stream` y `.stk`, y detecta el contenido real por los bytes (ZIP, WebP, PNG/JPEG, MP4), sin depender del nombre.
+- Formato exclusivo `.stk`: mismo ZIP universal, pero solo lo abre esta app; al compartirlo en WhatsApp se abre directamente con vista previa.
+- La app se ofrece para **cualquier archivo** compartido (`content://` + `*/*`), además de ZIP, `.stk`, WebP, imágenes y MP4.
+- Primera vez: si Android muestra «Abrir con», elige **Stickers para WhatsApp** y **Siempre** para que los próximos archivos, ZIP y `.stk` se abran solos. Android no permite a una app autoasignarse como predeterminada sin esa confirmación del usuario.
 
 ## ZIP universal, multi-envío y sonido (2.7.0)
 

@@ -103,9 +103,15 @@ public final class PackSendController {
         Button zip = option("ENVIAR TODO EN ZIP (WEBP + VÍDEO/AUDIO)",
                 palette.amber, () -> {
             dialog.dismiss();
-            shareUniversalZip(pack);
+            shareUniversalZip(pack, false);
         });
         panel.addView(zip, lp(dp(6)));
+
+        Button stk = option("ENVIAR .STK (ABRE SOLO CON LA APP)", palette.muted, () -> {
+            dialog.dismiss();
+            confirmStk(pack);
+        });
+        panel.addView(stk, lp(dp(6)));
 
         Button cancel = option("CANCELAR", palette.muted, dialog::dismiss);
         panel.addView(cancel, lp(dp(12)));
@@ -228,6 +234,11 @@ public final class PackSendController {
         Button cancel = option("CANCELAR", palette.muted, dialog::dismiss);
         panel.addView(cancel, lp(dp(6)));
         show(dialog, panel);
+    }
+
+    public void showSticker(StickerPackBuilder.Pack pack,
+                            StickerPackBuilder.StickerFile sticker) {
+        showStickerPreview(pack, sticker, PackTypeDetector.isAnimated(pack));
     }
 
     private void showStickerPreview(StickerPackBuilder.Pack pack,
@@ -370,9 +381,15 @@ public final class PackSendController {
 
         Button zip = option("ENVIAR TODO EN ZIP (WEBP + VÍDEO/AUDIO)", palette.amber, () -> {
             dialog.dismiss();
-            shareUniversalZip(pack);
+            shareUniversalZip(pack, false);
         });
         panel.addView(zip, lp(dp(6)));
+
+        Button stk = option("ENVIAR .STK (ABRE SOLO CON LA APP)", palette.muted, () -> {
+            dialog.dismiss();
+            confirmStk(pack);
+        });
+        panel.addView(stk, lp(dp(6)));
 
         Button add = option("AÑADIR PACK A MI BANDEJA DE WHATSAPP", palette.green, () -> {
             dialog.dismiss();
@@ -433,9 +450,15 @@ public final class PackSendController {
 
         Button zip = option("ENVIAR TODO EN ZIP (WEBP + VÍDEO/AUDIO)", palette.amber, () -> {
             dialog.dismiss();
-            shareUniversalZip(pack);
+            shareUniversalZip(pack, false);
         });
         panel.addView(zip, lp(dp(6)));
+
+        Button stk = option("ENVIAR .STK (ABRE SOLO CON LA APP)", palette.muted, () -> {
+            dialog.dismiss();
+            confirmStk(pack);
+        });
+        panel.addView(stk, lp(dp(6)));
 
         Button add = option("AÑADIR PACK ANIMADO A MI WHATSAPP", palette.green, () -> {
             dialog.dismiss();
@@ -465,6 +488,40 @@ public final class PackSendController {
     }
 
     private void shareUniversalZip(StickerPackBuilder.Pack pack) {
+        shareUniversalZip(pack, false);
+    }
+
+    private void confirmStk(StickerPackBuilder.Pack pack) {
+        Dialog dialog = new Dialog(activity);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = panel();
+        TextView title = new TextView(activity);
+        title.setText("ABRIR .STK AUTOMÁTICAMENTE");
+        title.setTextSize(13);
+        title.setTextColor(palette.accent);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView body = new TextView(activity);
+        body.setText("El archivo .stk es el mismo ZIP universal, pero con un formato que solo "
+                + "abre esta app.\n\nLa primera vez Android puede mostrar «Abrir con». "
+                + "Elige «Stickers para WhatsApp» y pulsa «Siempre»: los próximos .stk y "
+                + "los ZIP se abrirán directamente con vista previa de los stickers.\n\n"
+                + "El destinatario también debe tener instalada esta app.");
+        body.setTextSize(9);
+        body.setTextColor(palette.text);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+        Button go = option("CREAR Y COMPARTIR .STK", palette.accent, () -> {
+            dialog.dismiss();
+            shareUniversalZip(pack, true);
+        });
+        panel.addView(go, lp(dp(6)));
+        Button cancel = option("CANCELAR", palette.muted, dialog::dismiss);
+        panel.addView(cancel, lp(dp(10)));
+        show(dialog, panel);
+    }
+
+    private void shareUniversalZip(StickerPackBuilder.Pack pack, boolean stk) {
         final File media;
         if (activity instanceof MainActivity) {
             media = ((MainActivity) activity).exportedStickerFile();
@@ -513,12 +570,26 @@ public final class PackSendController {
                                 pack.id, pack.name, pack.publisher);
                     }
                 }
-                final File zip = UniversalZip.write(activity, pack, media,
+                File zip = UniversalZip.write(activity, pack, media,
                         media == null ? null : media.getName(), sound);
+                if (stk) {
+                    File renamed = new File(zip.getParentFile(),
+                            zip.getName().replaceAll("\\.zip$", ".stk"));
+                    if (renamed.exists()) renamed.delete();
+                    if (!zip.renameTo(renamed)) {
+                        throw new java.io.IOException("No se pudo renombrar a .stk");
+                    }
+                    zip = renamed;
+                }
+                final File finalFile = zip;
                 final boolean withSound = sound != null;
                 activity.runOnUiThread(() -> {
                     progress.dismiss();
-                    WhatsAppIntegrationManager.shareZip(activity, zip);
+                    if (stk) {
+                        WhatsAppIntegrationManager.shareStk(activity, finalFile);
+                    } else {
+                        WhatsAppIntegrationManager.shareZip(activity, finalFile);
+                    }
                     Toast.makeText(activity, withSound
                                     ? "ZIP con pack WebP + sound sticker (WebP/Ogg) + vídeo listo"
                                     : "ZIP con el pack WebP y el vídeo con audio listo",

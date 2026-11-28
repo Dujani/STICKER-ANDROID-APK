@@ -92,22 +92,23 @@ public final class PackPreview {
 
     public static void bind(ImageView view, File file, boolean animate, int sizeDp) {
         if (file == null || !file.isFile()) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        int targetPx = Math.max(1, Math.round(sizeDp
+                * view.getResources().getDisplayMetrics().density));
+        if (animate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 ImageDecoder.Source source = ImageDecoder.createSource(file);
                 Drawable drawable = ImageDecoder.decodeDrawable(source, (decoder, info, s) -> {
                     int width = info.getSize().getWidth();
                     int height = info.getSize().getHeight();
                     if (width > 0 && height > 0) {
-                        float scale = Math.min((float) sizeDp / width, (float) sizeDp / height);
-                        int targetW = Math.max(1, Math.round(width * scale));
-                        int targetH = Math.max(1, Math.round(height * scale));
-                        decoder.setTargetSize(targetW, targetH);
+                        float scale = Math.min((float) targetPx / width,
+                                (float) targetPx / height);
+                        decoder.setTargetSize(Math.max(1, Math.round(width * scale)),
+                                Math.max(1, Math.round(height * scale)));
                     }
-                    if (!animate) decoder.setTargetSize(Math.max(1, sizeDp), Math.max(1, sizeDp));
                 });
                 view.setImageDrawable(drawable);
-                if (animate && drawable instanceof AnimatedImageDrawable) {
+                if (drawable instanceof AnimatedImageDrawable) {
                     ((AnimatedImageDrawable) drawable).setRepeatCount(
                             AnimatedImageDrawable.REPEAT_INFINITE);
                     ((AnimatedImageDrawable) drawable).start();
@@ -117,8 +118,16 @@ public final class PackPreview {
             }
         }
         try {
-            Bitmap bitmap = BitmapFactory.decodeFile(file.getAbsolutePath());
-            view.setImageBitmap(bitmap);
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+            int sample = 1;
+            int side = Math.max(options.outWidth, options.outHeight);
+            while (side / (sample * 2) >= targetPx) sample *= 2;
+            options.inJustDecodeBounds = false;
+            options.inSampleSize = sample;
+            Bitmap bitmap = BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+            if (bitmap != null) view.setImageBitmap(bitmap);
         } catch (Exception ignored) {
         }
     }

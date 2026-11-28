@@ -151,6 +151,21 @@ public final class WhatsAppIntegrationManager {
         }
     }
 
+    public static void shareStk(Activity activity, java.io.File stk) {
+        if (stk == null || !stk.isFile()) {
+            Toast.makeText(activity, "No se pudo crear el archivo .stk", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Uri uri = StickerPackShare.uriFor(stk);
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType("application/octet-stream");
+        intent.putExtra(Intent.EXTRA_STREAM, uri);
+        intent.putExtra(Intent.EXTRA_TITLE, stk.getName());
+        intent.putExtra(Intent.EXTRA_SUBJECT, stk.getName());
+        intent.setClipData(ClipData.newRawUri(stk.getName(), uri));
+        share(activity, intent, "Enviar .stk de stickers");
+    }
+
     public static void shareSoundFiles(Activity activity, MediaItem item) {
         if (item == null || item.file == null || item.audioFile == null) return;
         Uri webp = StickerPackShare.uriFor(item.file);

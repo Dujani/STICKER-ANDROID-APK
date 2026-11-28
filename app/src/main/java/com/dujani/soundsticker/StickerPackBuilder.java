@@ -162,6 +162,67 @@ public final class StickerPackBuilder {
         }
     }
 
+    /**
+     * Crea un pack nuevo solo con los stickers seleccionados de otro pack.
+     * Si hay menos de 3, repite los elegidos para cumplir el mínimo de WhatsApp.
+     */
+    public static Pack buildSubset(Context context, Pack source,
+                                   List<StickerFile> chosen) throws IOException {
+        if (source == null || chosen == null || chosen.isEmpty()) {
+            throw new IOException("No hay stickers seleccionados");
+        }
+        File sourceDir = dir(context, source.id);
+        Pack pack = new Pack();
+        pack.id = "com.dujani.soundsticker.pack.subset." + System.currentTimeMillis();
+        pack.name = "Selección " + chosen.size() + " · " + source.name;
+        if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
+        pack.publisher = source.publisher;
+        pack.trayFile = "tray.png";
+        pack.animated = source.animated;
+        pack.sourcePath = source.sourcePath;
+        pack.sourceKey = source.id + "#subset#" + System.currentTimeMillis();
+        pack.createdAt = System.currentTimeMillis();
+
+        File dir = dir(context, pack.id);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException("No se pudo crear la carpeta de la selección");
+        }
+        int index = 1;
+        for (StickerFile sticker : chosen) {
+            File from = new File(sourceDir, sticker.fileName);
+            if (!from.isFile()) throw new IOException("Falta " + sticker.fileName);
+            String name = "sticker_" + index + ".webp";
+            copyFile(from, new File(dir, name));
+            pack.stickers.add(new StickerFile(name, sticker.emoji, sticker.accessibility));
+            index++;
+        }
+        int base = pack.stickers.size();
+        while (pack.stickers.size() < 3) {
+            StickerFile first = pack.stickers.get(pack.stickers.size() % base);
+            String name = "sticker_" + index + ".webp";
+            copyFile(new File(sourceDir, chosen.get((index - 1) % chosen.size()).fileName),
+                    new File(dir, name));
+            pack.stickers.add(new StickerFile(name, first.emoji, first.accessibility));
+            index++;
+        }
+        File tray = new File(sourceDir, source.trayFile == null ? "tray.png" : source.trayFile);
+        if (tray.isFile()) {
+            copyFile(tray, new File(dir, "tray.png"));
+        } else {
+            Bitmap bitmap = BitmapFactory.decodeFile(
+                    new File(sourceDir, chosen.get(0).fileName).getAbsolutePath());
+            if (bitmap == null) throw new IOException("No se pudo crear la portada");
+            Bitmap scaled = Bitmap.createScaledBitmap(bitmap, 96, 96, true);
+            if (scaled != bitmap) bitmap.recycle();
+            try (FileOutputStream out = new FileOutputStream(new File(dir, "tray.png"))) {
+                scaled.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+            scaled.recycle();
+        }
+        save(context, pack);
+        return pack;
+    }
+
     /** Crea un pack de 3 copias a partir de una imagen (JPEG/PNG/WebP). */
     public static Pack buildFromBitmap(Context context, Bitmap bitmap, String name)
             throws IOException {

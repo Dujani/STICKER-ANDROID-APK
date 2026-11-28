@@ -42,6 +42,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.HorizontalScrollView;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -59,7 +60,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -211,7 +215,13 @@ public class MainActivity extends Activity {
         boolean video = contentOrFile
                 && (path.toLowerCase(java.util.Locale.US).endsWith(".mp4")
                 || type.startsWith("video/"));
-        if (!appLink && !custom && !wastickers && !zip && !webp && !image && !video) {
+        boolean stk = contentOrFile
+                && (path.toLowerCase(java.util.Locale.US).endsWith(".stk")
+                || "application/x-sticker-whatsapp".equalsIgnoreCase(type));
+        boolean unknown = contentOrFile
+                && (type.isEmpty() || "application/octet-stream".equalsIgnoreCase(type));
+        if (!appLink && !custom && !wastickers && !zip && !webp && !image && !video
+                && !stk && !unknown) {
             trace("deep link ignorado: scheme=" + scheme + " host=" + host + " path=" + path);
             return;
         }
@@ -231,9 +241,34 @@ public class MainActivity extends Activity {
             importVideoFile(data);
         } else if (image) {
             importImageFile(data);
+        } else if (stk || unknown) {
+            importUnknownFile(data);
         } else {
-            importPackFromUri(data);
+            importUnknownFile(data);
         }
+    }
+
+    private void importUnknownFile(final Uri uri) {
+        final Dialog progress = importProgress("Detectando el archivo…");
+        new Thread(() -> {
+            try {
+                final MediaImporter.Result result = MediaImporter.importUnknown(
+                        this, uri, "archivo compartido");
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    if (result.zip != null) showUniversalContent(result.zip);
+                    else if (result.pack != null) showImportedPack(result.pack);
+                    else if (result.media != null) showMediaDialog(result.media);
+                });
+            } catch (Exception e) {
+                final String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showImportError(message);
+                });
+            }
+        }, "unknown-import").start();
     }
 
     private void importUniversalZip(final Uri uri) {
@@ -483,6 +518,99 @@ public class MainActivity extends Activity {
             info.setTextColor(validation.ok ? MUTED : RED);
             info.setPadding(0, dp(6), 0, dp(6));
             panel.addView(info);
+
+            final LinkedHashSet<StickerPackBuilder.StickerFile> selected =
+                    new LinkedHashSet<>();
+            final Button[] addSelected = new Button[1];
+            LinearLayout selectList = new LinearLayout(this);
+            selectList.setOrientation(LinearLayout.VERTICAL);
+            File packDir = StickerPackBuilder.dir(this, pack.id);
+            for (final StickerPackBuilder.StickerFile sticker : pack.stickers) {
+                File file = new File(packDir, sticker.fileName);
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(8), dp(7), dp(8), dp(7));
+                row.setBackground(panelStroke(12));
+                CheckBox check = new CheckBox(this);
+                check.setClickable(false);
+                check.setFocusable(false);
+                check.setButtonTintList(ColorStateList.valueOf(ACCENT));
+                row.addView(check, new LinearLayout.LayoutParams(dp(32), dp(32)));
+                ImageView thumb = new ImageView(this);
+                PackPreview.bind(thumb, file, false, 46);
+                thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                row.addView(thumb, new LinearLayout.LayoutParams(dp(46), dp(46)));
+                TextView name = new TextView(this);
+                name.setText(sticker.fileName);
+                name.setTextSize(9);
+                name.setTextColor(TEXT);
+                LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                nameLp.leftMargin = dp(8);
+                row.addView(name, nameLp);
+                TextView see = new TextView(this);
+                see.setText("VER");
+                see.setTextSize(8);
+                see.setTextColor(ACCENT);
+                see.setPadding(dp(6), dp(8), dp(4), dp(8));
+                see.setOnClickListener(v -> new PackSendController(this).showSticker(pack, sticker));
+                row.addView(see);
+                row.setOnClickListener(v -> {
+                    if (selected.contains(sticker)) {
+                        selected.remove(sticker);
+                        check.setChecked(false);
+                    } else {
+                        selected.add(sticker);
+                        check.setChecked(true);
+                    }
+                    if (addSelected[0] != null) {
+                        addSelected[0].setText("AÑADIR SELECCIONADOS (" + selected.size() + ")");
+                    }
+                });
+                selectList.addView(row, lpMatchWrapTop(dp(4)));
+            }
+            ScrollView selectScroll = new ScrollView(this);
+            selectScroll.addView(selectList);
+            LinearLayout.LayoutParams selectLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(250));
+            selectLp.topMargin = dp(6);
+            panel.addView(selectScroll, selectLp);
+
+            Button addSelectedButton = action("AÑADIR SELECCIONADOS (0)", true,
+                    validation.ok ? ACCENT : STROKE, contrastText(ACCENT));
+            addSelectedButton.setEnabled(validation.ok);
+            addSelectedButton.setOnClickListener(v -> {
+                if (selected.isEmpty()) {
+                    Toast.makeText(this, "Selecciona al menos un sticker",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                dialog.dismiss();
+                final Dialog progress = importProgress("Preparando selección…");
+                new Thread(() -> {
+                    try {
+                        final StickerPackBuilder.Pack subset =
+                                StickerPackBuilder.buildSubset(this, pack,
+                                        new ArrayList<>(selected));
+                        runOnUiThread(() -> {
+                            progress.dismiss();
+                            pendingPackAnimated = subset.animated;
+                            launchAddPack(subset, whatsAppPackage());
+                        });
+                    } catch (Exception e) {
+                        final String message = e.getMessage() == null
+                                ? e.getClass().getSimpleName() : e.getMessage();
+                        runOnUiThread(() -> {
+                            progress.dismiss();
+                            showImportError(message);
+                        });
+                    }
+                }, "subset-pack").start();
+            });
+            addSelected[0] = addSelectedButton;
+            panel.addView(addSelectedButton, lpMatchWrapTop(dp(6)));
+
             Button add = action("AÑADIR PACK A MI BANDEJA DE WHATSAPP", true,
                     validation.ok ? GREEN : STROKE, contrastText(GREEN));
             add.setEnabled(validation.ok);
@@ -528,7 +656,9 @@ public class MainActivity extends Activity {
         note.setText("El pack WebP se puede añadir a WhatsApp con ENABLE_STICKER_PACK. "
                 + "WhatsApp no permite audio dentro de un pack nativo: el MP4 con audio "
                 + "se abre aquí para guardarlo, enviarlo como vídeo o abrir el creador de "
-                + "stickers de WhatsApp.");
+                + "stickers de WhatsApp.\n\nSi Android muestra «Abrir con», elige "
+                + "«Stickers para WhatsApp» y «Siempre»: los próximos ZIP y .stk se abrirán "
+                + "directamente en la app.");
         note.setTextSize(8);
         note.setTextColor(MUTED);
         note.setPadding(0, dp(8), 0, 0);
@@ -3725,6 +3855,16 @@ public class MainActivity extends Activity {
                 & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (!debuggable) return;
 
+        String zipPath = intent.getStringExtra("zip_path");
+        if (zipPath != null && !zipPath.isEmpty()) {
+            File zip = new File(zipPath);
+            if (zip.isFile()) {
+                importUniversalZip(Uri.fromFile(zip));
+            } else {
+                Toast.makeText(this, "ZIP de prueba no existe", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         String importUrl = intent.getStringExtra("import_url");
         Log.i(TAG, "handleTestIntent import_url=" + importUrl);
         if (importUrl != null && !importUrl.isEmpty()) {

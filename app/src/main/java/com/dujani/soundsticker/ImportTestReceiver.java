@@ -24,6 +24,103 @@ public class ImportTestReceiver extends BroadcastReceiver {
         if ((context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
             return;
         }
+        String stkPack = intent.getStringExtra("stk_pack");
+        if (stkPack != null && !stkPack.isEmpty()) {
+            final PendingResult pendingStk = goAsync();
+            new Thread(() -> {
+                try {
+                    StickerPackBuilder.Pack pack = StickerPackBuilder.load(context, stkPack);
+                    if (pack == null) throw new IllegalStateException("Pack no existe");
+                    java.io.File stk = UniversalZip.writeStk(context, pack, null, null, null);
+                    result(context, "STK " + stk.getAbsolutePath() + " bytes=" + stk.length());
+                } catch (Exception e) {
+                    result(context, "STK ERROR " + e.getClass().getSimpleName() + ": "
+                            + (e.getMessage() == null ? "" : e.getMessage()));
+                } finally {
+                    pendingStk.finish();
+                }
+            }, "stk-test").start();
+            return;
+        }
+        String viewZip = intent.getStringExtra("view_zip");
+        if (viewZip != null && !viewZip.isEmpty()) {
+            try {
+                java.io.File file = new java.io.File(viewZip);
+                android.net.Uri uri = StickerPackShare.uriFor(file);
+                android.content.Intent view = new android.content.Intent(
+                        android.content.Intent.ACTION_VIEW);
+                String viewType = intent.getStringExtra("view_type");
+                view.setDataAndType(uri, viewType == null || viewType.isEmpty()
+                        ? "application/octet-stream" : viewType);
+                view.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(view);
+                result(context, "VIEW_ZIP " + uri);
+            } catch (Exception e) {
+                result(context, "VIEW_ZIP ERROR " + e.getClass().getSimpleName() + ": "
+                        + (e.getMessage() == null ? "" : e.getMessage()));
+            }
+            return;
+        }
+        String unknownPath = intent.getStringExtra("unknown_path");
+        if (unknownPath != null && !unknownPath.isEmpty()) {
+            final PendingResult pendingUnknown = goAsync();
+            new Thread(() -> {
+                try {
+                    MediaImporter.Result result = MediaImporter.importUnknown(
+                            context, android.net.Uri.fromFile(new java.io.File(unknownPath)),
+                            "prueba");
+                    result(context, "UNKNOWN zip=" + (result.zip != null)
+                            + " pack=" + (result.pack == null ? "none" : result.pack.id)
+                            + " media=" + (result.media == null ? "none" : result.media.file));
+                } catch (Exception e) {
+                    result(context, "UNKNOWN ERROR " + e.getClass().getSimpleName() + ": "
+                            + (e.getMessage() == null ? "" : e.getMessage()));
+                } finally {
+                    pendingUnknown.finish();
+                }
+            }, "unknown-test").start();
+            return;
+        }
+        String subsetPack = intent.getStringExtra("subset_pack");
+        if (subsetPack != null && !subsetPack.isEmpty()) {
+            final PendingResult pendingSubset = goAsync();
+            new Thread(() -> {
+                try {
+                    StickerPackBuilder.Pack pack = StickerPackBuilder.load(context, subsetPack);
+                    if (pack == null || pack.stickers.isEmpty()) {
+                        throw new IllegalStateException("Pack no existe");
+                    }
+                    String spec = intent.getStringExtra("subset_indices");
+                    java.util.List<StickerPackBuilder.StickerFile> chosen = new java.util.ArrayList<>();
+                    if (spec == null || spec.isEmpty()) {
+                        chosen.add(pack.stickers.get(0));
+                    } else {
+                        for (String part : spec.split(",")) {
+                            try {
+                                int index = Integer.parseInt(part.trim());
+                                if (index >= 0 && index < pack.stickers.size()) {
+                                    chosen.add(pack.stickers.get(index));
+                                }
+                            } catch (NumberFormatException ignored) {
+                            }
+                        }
+                    }
+                    StickerPackBuilder.Pack subset = StickerPackBuilder.buildSubset(
+                            context, pack, chosen);
+                    PackValidator.Result validation = PackValidator.validate(context, subset);
+                    result(context, "SUBSET " + subset.id + " stickers="
+                            + subset.stickers.size() + " " + validation.ok + " "
+                            + validation.message);
+                } catch (Exception e) {
+                    result(context, "SUBSET ERROR " + e.getClass().getSimpleName() + ": "
+                            + (e.getMessage() == null ? "" : e.getMessage()));
+                } finally {
+                    pendingSubset.finish();
+                }
+            }, "subset-test").start();
+            return;
+        }
         String soundZipPack = intent.getStringExtra("sound_zip");
         if (soundZipPack != null && !soundZipPack.isEmpty()) {
             final PendingResult pendingSound = goAsync();

@@ -136,6 +136,29 @@ public final class UniversalZip {
         return out;
     }
 
+    public static File writeStk(Context context, StickerPackBuilder.Pack pack, File media,
+                                String mediaName,
+                                SoundStickerWriter.SoundSticker sound) throws IOException {
+        File zip = write(context, pack, media, mediaName, sound);
+        File stk = new File(zip.getParentFile(),
+                zip.getName().replaceAll("\\.zip$", ".stk"));
+        if (stk.exists() && !stk.delete()) throw new IOException("No se pudo crear el .stk");
+        if (!zip.renameTo(stk)) {
+            copyFile(zip, stk);
+            zip.delete();
+        }
+        return stk;
+    }
+
+    private static void copyFile(File from, File to) throws IOException {
+        try (InputStream in = new FileInputStream(from);
+             FileOutputStream out = new FileOutputStream(to)) {
+            byte[] buffer = new byte[32 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+        }
+    }
+
     public static Content read(Context context, File zipFile, String source) throws Exception {
         Content content = new Content();
         File mediaDir = new File(new File(context.getFilesDir(), "imported_media"),

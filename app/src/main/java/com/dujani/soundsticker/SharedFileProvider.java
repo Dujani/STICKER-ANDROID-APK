@@ -71,6 +71,7 @@ public class SharedFileProvider extends ContentProvider {
         if (lower.endsWith(".webp")) return "image/webp";
         if (lower.endsWith(".png")) return "image/png";
         if (lower.endsWith(".zip")) return "application/zip";
+        if (lower.endsWith(".stk")) return "application/x-sticker-whatsapp";
         if (lower.endsWith(".mp4")) return "video/mp4";
         if (lower.endsWith(".ogg")) return "audio/ogg";
         return "application/octet-stream";
