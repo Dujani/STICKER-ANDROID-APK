@@ -1737,8 +1737,8 @@ public class MainActivity extends Activity {
         return panel;
     }
 
-    private void showDialogWindow(Dialog dialog, LinearLayout panel) {
-        dialog.setContentView(panel);
+    private void showDialogWindow(Dialog dialog, View content) {
+        dialog.setContentView(content);
         dialog.setCanceledOnTouchOutside(true);
         dialog.show();
         Window window = dialog.getWindow();
@@ -3414,7 +3414,7 @@ public class MainActivity extends Activity {
         return exportedFile != null && exportedFile.isFile() ? exportedFile : null;
     }
 
-    private void createMotionAudioPack() {
+    void createMotionAudioPack() {
         if (exportedFile == null || !exportedFile.isFile()) {
             pendingMotionAudio = false;
             Toast.makeText(this, "Genera primero el MP4 con audio (GENERAR STICKER)",
@@ -3612,13 +3612,34 @@ public class MainActivity extends Activity {
         });
         panel.addView(sendStk, lpMatchWrapTop(dp(6)));
 
-        Button add = action("AÑADIR PACK ANIMADO A MI WHATSAPP", false, GREEN, GREEN);
+        Button add = action("AÑADIR PACK ANIMADO A WHATSAPP (SIN AUDIO)",
+                false, GREEN, GREEN);
         add.setOnClickListener(v -> {
             dialog.dismiss();
-            pendingPackAnimated = true;
-            launchAddPack(pack, whatsAppPackage());
+            confirmSilentPack(pack);
         });
         panel.addView(add, lpMatchWrapTop(dp(6)));
+
+        Button link = action("CREAR ENLACE DE PACK (APP LINK)", true,
+                ACCENT, contrastText(ACCENT));
+        link.setOnClickListener(v -> {
+            dialog.dismiss();
+            confirmZipLink(zip);
+        });
+        panel.addView(link, lpMatchWrapTop(dp(6)));
+
+        Button webps = action("COMPARTIR WEBP ANIMADOS (CUALQUIER APP)", false,
+                AMBER, AMBER);
+        webps.setOnClickListener(v -> WhatsAppIntegrationManager.shareWebpsAny(
+                this, pack, new ArrayList<>(pack.stickers)));
+        panel.addView(webps, lpMatchWrapTop(dp(6)));
+
+        Button explorer = action("BUSCAR ZIP/.STK EN EL TELÉFONO", false, STROKE, TEXT);
+        explorer.setOnClickListener(v -> {
+            dialog.dismiss();
+            openStickerFilePicker();
+        });
+        panel.addView(explorer, lpMatchWrapTop(dp(6)));
 
         Button saveDownloads = action("GUARDAR ZIP EN DESCARGAS", false, STROKE, TEXT);
         saveDownloads.setOnClickListener(v -> {
@@ -3633,8 +3654,8 @@ public class MainActivity extends Activity {
         });
         panel.addView(saveDownloads, lpMatchWrapTop(dp(6)));
 
-        Button baileys = action("COPIAR COMANDO BAILEYS (ENVÍO NATIVO)", false,
-                STROKE, TEXT);
+        Button baileys = action("AÑADIR CON AUDIO (BAILEYS)", true,
+                AMBER, contrastText(AMBER));
         baileys.setOnClickListener(v -> {
             String command = "cd ~/src/SoundStickerStudio/tools/wa-sound-bridge && "
                     + "npm install && node bridge.js --zip /sdcard/Download/StickerWhatsApp/"
@@ -3669,6 +3690,142 @@ public class MainActivity extends Activity {
                 player[0] = null;
             }
         });
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(panel);
+        showDialogWindow(dialog, scroll);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            WindowManager.LayoutParams params = window.getAttributes();
+            params.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.90f);
+            window.setAttributes(params);
+        }
+    }
+
+    private void confirmSilentPack(final StickerPackBuilder.Pack pack) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("AÑADIR PACK A WHATSAPP");
+        title.setTextSize(13);
+        title.setTextColor(AMBER);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView body = new TextView(this);
+        body.setText("El contrato público de packs de WhatsApp solo admite WebP: este pack "
+                + "se añadirá animado pero SIN audio.\n\nPara que se escuche el audio, usa "
+                + "«AÑADIR CON AUDIO (BAILEYS)» o el creador de sound stickers de WhatsApp. "
+                + "El ZIP también conserva el MP4 y el par WebP + Ogg.");
+        body.setTextSize(9);
+        body.setTextColor(TEXT);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+        Button go = action("AÑADIR SIN AUDIO", true, AMBER, contrastText(AMBER));
+        go.setOnClickListener(v -> {
+            dialog.dismiss();
+            pendingPackAnimated = true;
+            launchAddPack(pack, whatsAppPackage());
+        });
+        panel.addView(go, lpMatchWrapTop(dp(6)));
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void confirmZipLink(final File zip) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("CREAR ENLACE DEL PACK CON AUDIO");
+        title.setTextSize(13);
+        title.setTextColor(ACCENT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView body = new TextView(this);
+        body.setText("El ZIP con el pack animado, el MP4 y el sound sticker se subirá a un "
+                + "alojamiento público: Litterbox (72 h) o Catbox si falla. Cualquiera con "
+                + "el enlace podrá descargarlo y abrirlo en esta app.\n\n"
+                + "El destinatario verá la vista previa, podrá añadir el pack animado y "
+                + "reproducir el audio del sound sticker.");
+        body.setTextSize(9);
+        body.setTextColor(TEXT);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+        Button go = action("SUBIR Y CREAR ENLACE", true, ACCENT, contrastText(ACCENT));
+        go.setOnClickListener(v -> {
+            dialog.dismiss();
+            uploadZipLink(zip);
+        });
+        panel.addView(go, lpMatchWrapTop(dp(6)));
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void uploadZipLink(final File zip) {
+        final Dialog progress = importProgress("Subiendo ZIP y creando enlace…");
+        new Thread(() -> {
+            try {
+                String publicUrl = PackUploader.upload(zip);
+                final String link = PackUploader.appLink(publicUrl);
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showZipLinkResult(zip, link);
+                });
+            } catch (Exception e) {
+                final String text = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    Toast.makeText(this, "No se pudo crear el enlace: " + text,
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        }, "zip-link").start();
+    }
+
+    private void showZipLinkResult(File zip, final String link) {
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("Pack con audio", link));
+        }
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("ENLACE DEL PACK CON AUDIO");
+        title.setTextSize(13);
+        title.setTextColor(GREEN);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView body = new TextView(this);
+        body.setText("Copia guardada en el portapapeles. Comparte este enlace: al abrirlo, "
+                + "la app del destinatario descarga el ZIP, muestra la vista previa y le "
+                + "ofrece añadir el pack y reproducir el audio.");
+        body.setTextSize(9);
+        body.setTextColor(TEXT);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+        TextView url = new TextView(this);
+        url.setText(link);
+        url.setTextSize(9);
+        url.setTextColor(ACCENT);
+        url.setTextIsSelectable(true);
+        url.setPadding(dp(10), dp(10), dp(10), dp(10));
+        url.setBackground(panelStroke(12));
+        panel.addView(url);
+        Button send = action("ENVIAR ENLACE POR WHATSAPP", true, ACCENT, contrastText(ACCENT));
+        send.setOnClickListener(v -> WhatsAppIntegrationManager.shareText(this,
+                "Pack de stickers con audio «" + zip.getName() + "»\n\n"
+                        + "Abre este enlace para verlo y añadirlo:\n" + link,
+                "Enviar enlace del pack"));
+        panel.addView(send, lpMatchWrapTop(dp(8)));
+        Button close = action("CERRAR", false, STROKE, TEXT);
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, lpMatchWrapTop(dp(6)));
         showDialogWindow(dialog, panel);
     }
 

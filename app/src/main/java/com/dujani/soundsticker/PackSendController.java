@@ -115,6 +115,17 @@ public final class PackSendController {
         });
         panel.addView(full, lp(dp(6)));
 
+        if (video) {
+            Button videoAudio = option("ENVIAR PACK DE VÍDEO CON AUDIO",
+                    palette.amber, () -> {
+                dialog.dismiss();
+                if (activity instanceof MainActivity) {
+                    ((MainActivity) activity).createMotionAudioPack();
+                }
+            });
+            panel.addView(videoAudio, lp(dp(6)));
+        }
+
         Button zip = option("ENVIAR TODO EN ZIP (WEBP + VÍDEO/AUDIO)",
                 palette.amber, () -> {
             dialog.dismiss();
@@ -887,7 +898,8 @@ public final class PackSendController {
         GradientDrawable background = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{palette.card, palette.bg});
-        background.setCornerRadius(dp(22));
+        background.setCornerRadius(dp(ThemeManager.getUiStyle(activity)
+                == ThemeManager.STYLE_MIUIX ? 30 : 22));
         background.setStroke(dp(1), palette.accent);
         panel.setBackground(background);
         return panel;
@@ -901,6 +913,13 @@ public final class PackSendController {
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            if (ThemeManager.getUiStyle(activity) == ThemeManager.STYLE_GLASS) {
+                try {
+                    window.setBackgroundBlurRadius(dp(
+                            ThemeManager.getGlassBlur(activity)));
+                } catch (RuntimeException ignored) {
+                }
+            }
             WindowManager.LayoutParams params = window.getAttributes();
             params.dimAmount = 0.7f;
             params.width = (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.92f);
@@ -916,21 +935,64 @@ public final class PackSendController {
         button.setAllCaps(false);
         button.setTextSize(11);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        button.setTextColor(color);
         button.setMinHeight(dp(46));
         button.setPadding(dp(12), dp(8), dp(12), dp(8));
+        button.setStateListAnimator(null);
+
+        ThemeManager.OptionStyle style = ThemeManager.optionStyle(activity, "send");
+        int c1 = style.custom ? style.color1 : color;
+        int c2 = style.custom ? style.color2 : (color & 0x00FFFFFF) | 0x33000000;
+        int stroke = style.custom ? style.stroke : color;
+        boolean miuix = ThemeManager.getUiStyle(activity) == ThemeManager.STYLE_MIUIX;
+        float radius = miuix ? 24 : 14;
+        GradientDrawable shape;
+        int textColor;
+        if (style.mode == ThemeManager.OPTION_SOLID) {
+            shape = optionShape(c1, stroke, 1.5f);
+            textColor = contrastText(c1);
+            if (!style.outline) shape.setStroke(0, Color.TRANSPARENT);
+        } else if (style.mode == ThemeManager.OPTION_GRADIENT) {
+            shape = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{c1, c2});
+            shape.setCornerRadius(dp(radius));
+            if (style.outline) shape.setStroke(dp(1.5f), stroke);
+            textColor = contrastText(c1);
+        } else if (style.mode == ThemeManager.OPTION_TRANSPARENT) {
+            shape = optionShape(Color.TRANSPARENT, Color.TRANSPARENT, 0f);
+            textColor = c1;
+        } else {
+            shape = optionShape(miuix ? withAlpha(c1, 0x18) : Color.TRANSPARENT,
+                    stroke, miuix ? 1f : 1.5f);
+            textColor = c1;
+        }
+        button.setTextColor(textColor);
         button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf((color & 0x00FFFFFF) | 0x33000000),
-                optionShape(Color.TRANSPARENT, color, 1.5f), null));
+                ColorStateList.valueOf(withAlpha(textColor, 0x33)), shape, null));
         button.setOnClickListener(v -> action.run());
         return button;
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return (alpha << 24) | (color & 0x00FFFFFF);
+    }
+
+    private static int contrastText(int background) {
+        double r = Color.red(background) / 255.0;
+        double g = Color.green(background) / 255.0;
+        double b = Color.blue(background) / 255.0;
+        r = r <= 0.03928 ? r / 12.92 : Math.pow((r + 0.055) / 1.055, 2.4);
+        g = g <= 0.03928 ? g / 12.92 : Math.pow((g + 0.055) / 1.055, 2.4);
+        b = b <= 0.03928 ? b / 12.92 : Math.pow((b + 0.055) / 1.055, 2.4);
+        double luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        return luminance > 0.5 ? 0xFF07131B : 0xFFFFFFFF;
     }
 
     private GradientDrawable optionShape(int fill, int stroke, float strokeDp) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(fill);
-        shape.setCornerRadius(dp(14));
-        shape.setStroke(dp(strokeDp), stroke);
+        shape.setCornerRadius(dp(ThemeManager.getUiStyle(activity)
+                == ThemeManager.STYLE_MIUIX ? 24 : 14));
+        if (strokeDp > 0) shape.setStroke(dp(strokeDp), stroke);
         return shape;
     }
 

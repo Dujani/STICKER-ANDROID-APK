@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.11.0** (versionCode 35)
-- APK: `apk/StickerWhatsappAndroid-2.11.0-debug.apk`
+- Versión actual: **2.12.0** (versionCode 36)
+- APK: `apk/StickerWhatsappAndroid-2.12.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,13 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Enviar pack de vídeo con audio y temas (2.12.0)
+
+- **ENVIAR PACK A CHAT O GRUPO** muestra para packs animados `ENVIAR PACK DE VÍDEO CON AUDIO`, que crea el pack, el MP4 y el sound sticker, y abre la vista previa con todas las acciones: enlace, ZIP, .STK, WebP animados para cualquier app, explorador, añadir a WhatsApp, guardar y Baileys.
+- `AÑADIR PACK ANIMADO A WHATSAPP (SIN AUDIO)` avisa antes: el contrato público de packs no admite audio. Para audio nativo se usa `AÑADIR CON AUDIO (BAILEYS)` o el creador de WhatsApp.
+- Los diálogos de **enviar pack** ahora aplican el tema global y los fondos de opción (`TEMA → FONDOS DE LAS OPCIONES`), radio MIUIX y desenfoque GLASS, igual que el resto de la interfaz.
+- El audio Ogg/Opus se ajusta a la duración real del primer sticker (5 s o 10 s).
 
 ## Vista previa con audio del pack de vídeo (2.11.0)
 
