@@ -224,6 +224,21 @@ public final class ThemeManager {
         editor.apply();
     }
 
+    public static int getCornerPercent(Context context) {
+        int value = prefs(context).getInt("corner_percent", 50);
+        return Math.max(1, Math.min(100, value));
+    }
+
+    public static void setCornerPercent(Context context, int percent) {
+        prefs(context).edit().putInt("corner_percent",
+                Math.max(1, Math.min(100, percent))).apply();
+    }
+
+    /** Factor de redondeo: 1% ≈ cuadrado, 50% = actual, 100% = píldora. */
+    public static float cornerScale(Context context) {
+        return getCornerPercent(context) / 50f;
+    }
+
     public static int getUiStyle(Context context) {
         return prefs(context).getInt("ui_style", STYLE_M3);
     }

@@ -1730,8 +1730,9 @@ public class MainActivity extends Activity {
                     new int[]{CARD, BG});
             background.setStroke(dp(1), withAlpha(ACCENT, 0x55));
         }
-        background.setCornerRadius(dp(
-                ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX ? 30 : 22));
+        background.setCornerRadius(dp((ThemeManager.getUiStyle(this)
+                == ThemeManager.STYLE_MIUIX ? 30 : 22)
+                * ThemeManager.cornerScale(this)));
         panel.setBackground(background);
         return panel;
     }
@@ -1870,6 +1871,60 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             randomLp.leftMargin = dp(8);
             actions.addView(random, randomLp);
+        }
+
+        TextView cornerLabel = sectionLabel("CONTORNOS");
+        content.addView(cornerLabel, lpMatchWrapTop(dp(14)));
+        final TextView cornerValue = new TextView(this);
+        cornerValue.setText("REDONDEO DE CONTORNOS · " + ThemeManager.getCornerPercent(this) + "%");
+        cornerValue.setTextSize(10);
+        cornerValue.setTextColor(TEXT);
+        content.addView(cornerValue, lpMatchWrapTop(dp(4)));
+        final android.widget.SeekBar cornerBar = new android.widget.SeekBar(this);
+        cornerBar.setMax(100);
+        cornerBar.setMin(1);
+        cornerBar.setProgress(ThemeManager.getCornerPercent(this));
+        cornerBar.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        cornerBar.setProgressBackgroundTintList(ColorStateList.valueOf(STROKE));
+        content.addView(cornerBar, lpMatchWrapTop(dp(2)));
+        cornerBar.setOnSeekBarChangeListener(
+                new android.widget.SeekBar.OnSeekBarChangeListener() {
+                    @Override
+                    public void onProgressChanged(android.widget.SeekBar seekBar, int progress,
+                                                  boolean fromUser) {
+                        cornerValue.setText("REDONDEO DE CONTORNOS · " + progress + "%");
+                    }
+
+                    @Override
+                    public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
+                    }
+
+                    @Override
+                    public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+                        ThemeManager.setCornerPercent(MainActivity.this,
+                                seekBar.getProgress());
+                        dialog.dismiss();
+                        recreate();
+                    }
+                });
+        LinearLayout presets = new LinearLayout(this);
+        presets.setOrientation(LinearLayout.HORIZONTAL);
+        content.addView(presets, lpMatchWrapTop(dp(6)));
+        String[] names = {"CUADRADO 1%", "SUAVE 25%", "REDONDEADO 50%", "PÍLDORA 100%"};
+        int[] values = {1, 25, 50, 100};
+        for (int i = 0; i < names.length; i++) {
+            final int value = values[i];
+            Button preset = action(names[i], false, 0, ACCENT);
+            preset.setTextSize(9);
+            preset.setOnClickListener(v -> {
+                ThemeManager.setCornerPercent(this, value);
+                dialog.dismiss();
+                recreate();
+            });
+            LinearLayout.LayoutParams presetLp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) presetLp.leftMargin = dp(4);
+            presets.addView(preset, presetLp);
         }
 
         ScrollView themeScroll = new ScrollView(this);
@@ -2660,7 +2715,7 @@ public class MainActivity extends Activity {
         } else if (mode == ThemeManager.OPTION_GRADIENT) {
             shape = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                     new int[]{c1, c2});
-            shape.setCornerRadius(dp(radius));
+            shape.setCornerRadius(dp(radius * ThemeManager.cornerScale(this)));
             textColorFinal = contrastText(c1);
             if (style.outline) shape.setStroke(dp(1.5f), stroke);
         } else if (mode == ThemeManager.OPTION_TRANSPARENT) {
@@ -2689,7 +2744,7 @@ public class MainActivity extends Activity {
     private GradientDrawable round(int color, float radiusDp) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(color);
-        drawable.setCornerRadius(dp(radiusDp));
+        drawable.setCornerRadius(dp(radiusDp * ThemeManager.cornerScale(this)));
         return drawable;
     }
 
@@ -3275,11 +3330,13 @@ public class MainActivity extends Activity {
 
     private void createAnimatedPack(boolean addToTray) {
         if (exportedFile == null || !exportedFile.isFile()) {
+            pendingMotionAudio = false;
             Toast.makeText(this, "Crea primero el sticker MP4", Toast.LENGTH_LONG).show();
             return;
         }
         final String pkg = whatsAppPackage();
         if (pkg == null) {
+            pendingMotionAudio = false;
             Toast.makeText(this, "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
             return;
         }
@@ -4352,6 +4409,16 @@ public class MainActivity extends Activity {
         if (intent.getBooleanExtra("report_segment", false)) {
             Toast.makeText(this, "Duración restaurada: " + motionSegmentSeconds + " s",
                     Toast.LENGTH_LONG).show();
+            return;
+        }
+        int setCorner = intent.getIntExtra("set_corner", -1);
+        if (setCorner >= 1 && setCorner <= 100) {
+            ThemeManager.setCornerPercent(this, setCorner);
+            recreate();
+            return;
+        }
+        if (intent.getBooleanExtra("show_theme", false)) {
+            showThemeDialog();
             return;
         }
         if (intent.getBooleanExtra("motion_audio", false)) {

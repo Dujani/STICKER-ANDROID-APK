@@ -239,7 +239,7 @@ public final class PackSendController {
                     check.setChecked(true);
                 }
                 if (sendSelected[0] != null) {
-                    sendSelected[0].setText("ENVIAR SELECCIONADOS (" + selected.size() + ")");
+                    sendSelected[0].setText("ENVIAR SELECCIONADOS A WHATSAPP (" + selected.size() + ")");
                 }
             });
             list.addView(row, lp(dp(5)));
@@ -928,8 +928,9 @@ public final class PackSendController {
         GradientDrawable background = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{palette.card, palette.bg});
-        background.setCornerRadius(dp(ThemeManager.getUiStyle(activity)
-                == ThemeManager.STYLE_MIUIX ? 30 : 22));
+        background.setCornerRadius(dp((ThemeManager.getUiStyle(activity)
+                == ThemeManager.STYLE_MIUIX ? 30 : 22)
+                * ThemeManager.cornerScale(activity)));
         background.setStroke(dp(1), palette.accent);
         panel.setBackground(background);
         return panel;
@@ -984,7 +985,7 @@ public final class PackSendController {
         } else if (style.mode == ThemeManager.OPTION_GRADIENT) {
             shape = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                     new int[]{c1, c2});
-            shape.setCornerRadius(dp(radius));
+            shape.setCornerRadius(dp(radius * ThemeManager.cornerScale(activity)));
             if (style.outline) shape.setStroke(dp(1.5f), stroke);
             textColor = contrastText(c1);
         } else if (style.mode == ThemeManager.OPTION_TRANSPARENT) {
@@ -1020,8 +1021,9 @@ public final class PackSendController {
     private GradientDrawable optionShape(int fill, int stroke, float strokeDp) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(fill);
-        shape.setCornerRadius(dp(ThemeManager.getUiStyle(activity)
-                == ThemeManager.STYLE_MIUIX ? 24 : 14));
+        shape.setCornerRadius(dp((ThemeManager.getUiStyle(activity)
+                == ThemeManager.STYLE_MIUIX ? 24 : 14)
+                * ThemeManager.cornerScale(activity)));
         if (strokeDp > 0) shape.setStroke(dp(strokeDp), stroke);
         return shape;
     }

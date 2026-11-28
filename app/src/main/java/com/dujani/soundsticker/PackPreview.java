@@ -135,7 +135,8 @@ public final class PackPreview {
     public static GradientDrawable rounded(Activity activity, int color, float radiusDp) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(color);
-        shape.setCornerRadius(dp(activity, radiusDp));
+        shape.setCornerRadius(dp(activity,
+                radiusDp * ThemeManager.cornerScale(activity)));
         return shape;
     }
 
