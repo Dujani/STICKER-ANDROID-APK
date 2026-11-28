@@ -1148,41 +1148,6 @@ public class MainActivity extends Activity {
         fragmentBox = new LinearLayout(this);
         fragmentBox.setOrientation(LinearLayout.VERTICAL);
         fragmentBox.setVisibility(View.GONE);
-        fragmentVideoView = new VideoView(this);
-        fragmentVideoView.setBackground(panelStroke(14));
-        fragmentVideoView.setOnLongClickListener(v -> {
-            showVideoMenu();
-            return true;
-        });
-        MediaController controller = new MediaController(this);
-        controller.setAnchorView(fragmentVideoView);
-        fragmentVideoView.setMediaController(controller);
-        fragmentLoop = new Runnable() {
-            @Override
-            public void run() {
-                if (fragmentVideoView == null || !stickerModeVideo
-                        || selectedVideo == null) return;
-                int start = (int) Math.max(0, fragmentStartMs);
-                int end = (int) Math.max(start + 300, fragmentEndMs);
-                int position = fragmentVideoView.getCurrentPosition();
-                if (position < start - 250 || position >= end) {
-                    fragmentVideoView.seekTo(start);
-                }
-                fragmentVideoView.postDelayed(this, 100);
-            }
-        };
-        fragmentVideoView.setOnPreparedListener(mp -> {
-            mp.setLooping(true);
-            fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
-            fragmentVideoView.start();
-            if (fragmentLoop != null) {
-                fragmentVideoView.removeCallbacks(fragmentLoop);
-                fragmentVideoView.postDelayed(fragmentLoop, 100);
-            }
-        });
-        fragmentBox.addView(fragmentVideoView, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(190)));
-
         fragmentTimeline = new FrameLayout(this);
         fragmentStrip = new LinearLayout(this);
         fragmentStrip.setOrientation(LinearLayout.HORIZONTAL);
@@ -1949,20 +1914,6 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         panel.addView(title);
 
-        final VideoView preview = new VideoView(this);
-        preview.setBackground(panelStroke(14));
-        MediaController previewController = new MediaController(this);
-        previewController.setAnchorView(preview);
-        preview.setMediaController(previewController);
-        preview.setVideoURI(selectedVideo);
-        preview.setOnPreparedListener(mp -> {
-            mp.setLooping(true);
-            preview.seekTo((int) Math.max(0, fragmentStartMs));
-            preview.start();
-        });
-        panel.addView(preview, lpMatchWrapTop(dp(6)));
-        preview.getLayoutParams().height = dp(170);
-
         final long[] values = {fragmentStartMs, fragmentEndMs};
         if (values[0] < 0) values[0] = 0;
         if (values[1] <= values[0]) values[1] = sourceDurationMs;
@@ -2043,15 +1994,25 @@ public class MainActivity extends Activity {
         cancel.setOnClickListener(v -> dialog.dismiss());
         panel.addView(cancel, lpMatchWrapTop(dp(6)));
         dialog.setOnDismissListener(d -> {
-            try {
-                preview.stopPlayback();
-            } catch (RuntimeException ignored) {
-            }
             if (stickerModeVideo && selectedVideo != null && fragmentVideoView != null) {
                 fragmentVideoView.start();
             }
         });
         showDialogWindow(dialog, panel);
+    }
+
+    private void cutToFile(File output, long startMs, long endMs) throws Exception {
+        long maxUs = Math.max(300_000L, (endMs - startMs) * 1000L);
+        try {
+            // Corte exacto y reproducible en 512×512 con audio.
+            StickerTranscoder.transcode(this, selectedVideo, output, false,
+                    maxUs, startMs * 1000L, null);
+        } catch (Exception first) {
+            // Si el vídeo no tiene audio o el transcodificador falla,
+            // se copia el fragmento original sin recodificar.
+            VideoTrimmer.trim(this, selectedVideo, output, startMs * 1000L,
+                    endMs * 1000L);
+        }
     }
 
     private void cutVideoFragment() {
@@ -2068,13 +2029,20 @@ public class MainActivity extends Activity {
             try {
                 temp = new File(getCacheDir(),
                         "cut_" + System.currentTimeMillis() + ".mp4");
-                VideoTrimmer.trim(this, selectedVideo, temp, start * 1000L, end * 1000L);
+                cutToFile(temp, start, end);
                 publishedUri = null;
                 final Uri cutUri = publishToGallery(temp);
                 final File finalTemp = temp;
                 final Uri finalCut = cutUri;
                 runOnUiThread(() -> {
                     progress.dismiss();
+                    if (fragmentVideoView != null) {
+                        if (fragmentLoop != null) fragmentVideoView.removeCallbacks(fragmentLoop);
+                        try {
+                            fragmentVideoView.stopPlayback();
+                        } catch (RuntimeException ignored) {
+                        }
+                    }
                     selectedVideo = finalCut;
                     exportedFile = null;
                     publishedUri = finalCut;
@@ -2082,6 +2050,7 @@ public class MainActivity extends Activity {
                     fragmentEndMs = 0;
                     sourceDurationMs = 0;
                     fragmentVideoUri = null;
+                    clearFrames();
                     prefs.edit().putString(PREF_VIDEO, finalCut.toString())
                             .remove(PREF_EXPORTED).apply();
                     probeSource(finalCut);
@@ -4995,6 +4964,44 @@ public class MainActivity extends Activity {
         }
         if (intent.getBooleanExtra("frame_mode", false)) {
             setStickerMode(false);
+            return;
+        }
+        if (intent.getBooleanExtra("test_cut", false) && selectedVideo != null) {
+            new Thread(() -> {
+                try {
+                    long duration = FrameExtractor.durationMs(this, selectedVideo);
+                    long start = Math.min(1000, Math.max(0, duration / 4));
+                    long end = Math.min(duration, start + 2000);
+                    File out = new File(getCacheDir(), "test_cut.mp4");
+                    cutToFile(out, start, end);
+                    MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+                    retriever.setDataSource(out.getAbsolutePath());
+                    String d = retriever.extractMetadata(
+                            MediaMetadataRetriever.METADATA_KEY_DURATION);
+                    retriever.release();
+                    final String text = "CORTE OK " + start + "-" + end + " ms · "
+                            + (d == null ? "?" : d) + " ms · " + out.length() + " bytes";
+                    try {
+                        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(
+                                new java.io.File(getFilesDir(), "cut_test.txt"))) {
+                            fos.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
+                } catch (Exception e) {
+                    final String text = "CORTE ERROR " + e.getClass().getSimpleName()
+                            + ": " + e.getMessage();
+                    try {
+                        try (java.io.FileOutputStream out = new java.io.FileOutputStream(
+                                new java.io.File(getFilesDir(), "cut_test.txt"))) {
+                            out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
+                }
+            }, "test-cut").start();
             return;
         }
         if (intent.getBooleanExtra("video_menu", false)) {

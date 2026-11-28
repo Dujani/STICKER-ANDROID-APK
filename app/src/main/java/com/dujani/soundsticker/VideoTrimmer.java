@@ -10,10 +10,8 @@ import android.net.Uri;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.util.ArrayList;
-import java.util.List;
 
-/** Corta un fragmento sin recodificar, conservando la calidad original. */
+/** Corta un fragmento sin recodificar, conservando los tracks originales. */
 public final class VideoTrimmer {
 
     private VideoTrimmer() {
@@ -22,59 +20,80 @@ public final class VideoTrimmer {
     public static void trim(Context context, Uri input, File output,
                             long startUs, long endUs) throws IOException {
         if (endUs <= startUs) throw new IOException("Fragmento inválido");
-        MediaExtractor extractor = new MediaExtractor();
+        MediaExtractor videoEx = new MediaExtractor();
+        MediaExtractor audioEx = new MediaExtractor();
         MediaMuxer muxer = null;
         try {
-            extractor.setDataSource(context, input, null);
-            int videoTrack = -1;
-            int audioTrack = -1;
-            List<Integer> tracks = new ArrayList<>();
-            for (int i = 0; i < extractor.getTrackCount(); i++) {
-                String mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
-                if (mime == null) continue;
-                if (mime.startsWith("video/") && videoTrack < 0) {
-                    videoTrack = i;
-                    tracks.add(i);
-                } else if (mime.startsWith("audio/") && audioTrack < 0) {
-                    audioTrack = i;
-                    tracks.add(i);
-                }
-            }
+            videoEx.setDataSource(context, input, null);
+            audioEx.setDataSource(context, input, null);
+            int videoTrack = find(videoEx, "video/");
+            int audioTrack = find(audioEx, "audio/");
             if (videoTrack < 0) throw new IOException("El vídeo no tiene pista de vídeo");
 
             muxer = new MediaMuxer(output.getAbsolutePath(),
                     MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            int[] muxTracks = new int[extractor.getTrackCount()];
-            java.util.Arrays.fill(muxTracks, -1);
-            for (int track : tracks) {
-                muxTracks[track] = muxer.addTrack(extractor.getTrackFormat(track));
-                extractor.selectTrack(track);
+            int muxVideo = muxer.addTrack(videoEx.getTrackFormat(videoTrack));
+            int muxAudio = -1;
+            if (audioTrack >= 0) {
+                muxAudio = muxer.addTrack(audioEx.getTrackFormat(audioTrack));
             }
-            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+            videoEx.selectTrack(videoTrack);
+            if (audioTrack >= 0) audioEx.selectTrack(audioTrack);
+            videoEx.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+            if (audioTrack >= 0) {
+                audioEx.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+            }
             muxer.start();
 
+            ByteBuffer videoBuffer = ByteBuffer.allocateDirect(8 * 1024 * 1024);
+            ByteBuffer audioBuffer = ByteBuffer.allocateDirect(2 * 1024 * 1024);
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            ByteBuffer buffer = ByteBuffer.allocateDirect(8 * 1024 * 1024);
+            long videoPts = nextPts(videoEx, videoBuffer);
+            long audioPts = audioTrack >= 0 ? nextPts(audioEx, audioBuffer) : -1;
             long firstPts = -1;
-            while (true) {
-                int track = extractor.getSampleTrackIndex();
-                if (track < 0) break;
-                if (muxTracks[track] < 0) {
-                    extractor.advance();
+            long written = 0;
+            int videoWritten = 0;
+
+            while (videoPts >= 0 || audioPts >= 0) {
+                boolean useVideo;
+                if (videoPts < 0) useVideo = false;
+                else if (audioPts < 0) useVideo = true;
+                else useVideo = videoPts <= audioPts;
+
+                long pts = useVideo ? videoPts : audioPts;
+                if (pts < 0 || pts >= endUs) {
+                    if (useVideo) videoPts = -1; else audioPts = -1;
                     continue;
                 }
-                long pts = extractor.getSampleTime();
-                if (pts < 0 || pts >= endUs) break;
-                buffer.clear();
-                int size = extractor.readSampleData(buffer, 0);
-                if (size < 0) break;
+                if (pts < startUs) {
+                    if (useVideo) videoPts = nextPts(videoEx, videoBuffer);
+                    else audioPts = nextPts(audioEx, audioBuffer);
+                    continue;
+                }
                 if (firstPts < 0) firstPts = pts;
-                long outPts = Math.max(0, pts - firstPts);
-                info.set(0, size, outPts, extractor.getSampleFlags());
-                muxer.writeSampleData(muxTracks[track], buffer, info);
-                extractor.advance();
+                int size = useVideo ? videoBuffer.limit() : audioBuffer.limit();
+                if (size <= 0) {
+                    if (useVideo) videoPts = nextPts(videoEx, videoBuffer);
+                    else audioPts = nextPts(audioEx, audioBuffer);
+                    continue;
+                }
+                info.set(0, size, Math.max(0, pts - firstPts),
+                        useVideo ? videoEx.getSampleFlags() : audioEx.getSampleFlags());
+                muxer.writeSampleData(useVideo ? muxVideo : muxAudio,
+                        useVideo ? videoBuffer : audioBuffer, info);
+                written++;
+                if (useVideo) {
+                    videoWritten++;
+                    videoPts = nextPts(videoEx, videoBuffer);
+                }
+                else audioPts = nextPts(audioEx, audioBuffer);
             }
-            if (firstPts < 0) throw new IOException("No se pudo cortar el fragmento");
+            if (firstPts < 0 || written == 0 || videoWritten == 0) {
+                throw new IOException("El corte no contiene vídeo");
+            }
+            muxer.stop();
+            muxer.release();
+            muxer = null;
         } finally {
             if (muxer != null) {
                 try {
@@ -86,7 +105,28 @@ public final class VideoTrimmer {
                 } catch (Exception ignored) {
                 }
             }
-            extractor.release();
+            videoEx.release();
+            audioEx.release();
         }
+    }
+
+    private static int find(MediaExtractor extractor, String prefix) {
+        for (int i = 0; i < extractor.getTrackCount(); i++) {
+            MediaFormat format = extractor.getTrackFormat(i);
+            String mime = format.getString(MediaFormat.KEY_MIME);
+            if (mime != null && mime.startsWith(prefix)) return i;
+        }
+        return -1;
+    }
+
+    private static long nextPts(MediaExtractor extractor, ByteBuffer buffer) {
+        buffer.clear();
+        int size = extractor.readSampleData(buffer, 0);
+        if (size < 0) return -1;
+        buffer.position(0);
+        buffer.limit(size);
+        long pts = extractor.getSampleTime();
+        extractor.advance();
+        return pts;
     }
 }
