@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.9.0** (versionCode 32)
-- APK: `apk/StickerWhatsappAndroid-2.9.0-debug.apk`
+- Versión actual: **2.10.0** (versionCode 33)
+- APK: `apk/StickerWhatsappAndroid-2.10.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,16 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## WebP + Ogg + protobuf y envío nativo (2.10.0)
+
+- El ZIP de `CREAR PACK MOVIMIENTO CON AUDIO` incluye:
+  - `sound_sticker.webp` con EXIF `0x5741` y `sound-sha256`.
+  - `sound_sticker.ogg` Ogg/Opus 48 kHz mono.
+  - `sound_sticker.json` con hashes y el descriptor del campo `134`.
+  - `sound_sticker.proto` con el esquema `audioStickerMessage → message → stickerMessage.audioMessage`.
+- La app **no puede enviar** el mensaje nativo por intents públicos: WhatsApp exige una sesión cifrada y el protobuf privado. Para el envío nativo real se incluye `tools/wa-sound-bridge/bridge.js` (Baileys + `wa-sound-sticker`), que lee el ZIP y envía el par WebP+Ogg como sound sticker nativo.
+- En el resultado de movimiento con audio: `GUARDAR ZIP EN DESCARGAS` y `COPIAR COMANDO BAILEYS`; el comando queda listo para Termux.
 
 ## Opciones individuales, explorador y movimiento con audio (2.9.0)
 

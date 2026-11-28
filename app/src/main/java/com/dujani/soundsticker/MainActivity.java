@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -362,12 +363,15 @@ public class MainActivity extends Activity {
         final Dialog progress = importProgress("Descargando pack…");
         new Thread(() -> {
             try {
-                final StickerPackBuilder.Pack pack = PackImporter.importFromUrl(this, url);
-                trace("pack importado: " + pack.id + " stickers=" + pack.stickers.size());
-                Log.i(TAG, "pack importado: " + pack.id + " stickers=" + pack.stickers.size());
+                final MediaImporter.Result result = MediaImporter.importFromUrl(this, url);
+                trace("enlace importado: zip=" + (result.zip != null)
+                        + " pack=" + (result.pack == null ? "none" : result.pack.id)
+                        + " media=" + (result.media == null ? "none" : result.media.file));
                 runOnUiThread(() -> {
                     progress.dismiss();
-                    showImportedPack(pack);
+                    if (result.zip != null) showUniversalContent(result.zip);
+                    else if (result.pack != null) showImportedPack(result.pack);
+                    else if (result.media != null) showMediaDialog(result.media);
                 });
             } catch (Exception e) {
                 final String message = e.getMessage() == null
@@ -3547,6 +3551,35 @@ public class MainActivity extends Activity {
             launchAddPack(pack, whatsAppPackage());
         });
         panel.addView(add, lpMatchWrapTop(dp(6)));
+
+        Button saveDownloads = action("GUARDAR ZIP EN DESCARGAS", false, STROKE, TEXT);
+        saveDownloads.setOnClickListener(v -> {
+            try {
+                MediaImporter.saveFileToDownloads(this, zip, "application/zip");
+                Toast.makeText(this, "Guardado en Download/StickerWhatsApp/"
+                        + zip.getName(), Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "No se pudo guardar: " + e.getMessage(),
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+        panel.addView(saveDownloads, lpMatchWrapTop(dp(6)));
+
+        Button baileys = action("COPIAR COMANDO BAILEYS (ENVÍO NATIVO)", false,
+                STROKE, TEXT);
+        baileys.setOnClickListener(v -> {
+            String command = "cd ~/src/SoundStickerStudio/tools/wa-sound-bridge && "
+                    + "npm install && node bridge.js --zip /sdcard/Download/StickerWhatsApp/"
+                    + zip.getName() + " --to <NUMERO>";
+            ClipboardManager clipboard = (ClipboardManager)
+                    getSystemService(CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText("Baileys", command));
+                Toast.makeText(this, "Comando copiado. Guarda el ZIP en Descargas y "
+                        + "ejecútalo en Termux.", Toast.LENGTH_LONG).show();
+            }
+        });
+        panel.addView(baileys, lpMatchWrapTop(dp(6)));
 
         Button options = action("VER TODAS LAS OPCIONES", false, STROKE, TEXT);
         options.setOnClickListener(v -> {

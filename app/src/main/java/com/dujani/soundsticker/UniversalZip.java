@@ -127,6 +127,12 @@ public final class UniversalZip {
             if (sound != null) {
                 addFile(zip, sound.webp, "sound_sticker.webp");
                 addFile(zip, sound.ogg, "sound_sticker.ogg");
+                zip.putNextEntry(new ZipEntry("sound_sticker.json"));
+                zip.write(soundJson(sound).getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+                zip.putNextEntry(new ZipEntry("sound_sticker.proto"));
+                zip.write(SOUND_PROTO.getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
             }
 
             zip.putNextEntry(new ZipEntry("README.txt"));
@@ -251,6 +257,59 @@ public final class UniversalZip {
         prefs.edit().putInt("counter", counter).apply();
         return out;
     }
+
+    private static String soundJson(SoundStickerWriter.SoundSticker sound) {
+        JSONObject json = new JSONObject();
+        try {
+            json.put("format", "whatsapp-sound-sticker");
+            json.put("field", 134);
+            json.put("message", "audioStickerMessage");
+            JSONObject sticker = new JSONObject();
+            sticker.put("file", "sound_sticker.webp");
+            sticker.put("mimetype", "image/webp");
+            sticker.put("sha256", sound.stickerSha256 == null ? "" : sound.stickerSha256);
+            json.put("sticker", sticker);
+            JSONObject audio = new JSONObject();
+            audio.put("file", "sound_sticker.ogg");
+            audio.put("mimetype", "audio/ogg; codecs=opus");
+            audio.put("sha256", sound.sha256 == null ? "" : sound.sha256);
+            audio.put("bytes", sound.audioBytes);
+            json.put("audio", audio);
+            json.put("emojis", new JSONArray().put("🔊"));
+            json.put("note", "El mensaje nativo audioStickerMessage (campo 134) requiere "
+                    + "una sesión de WhatsApp. Usa tools/wa-sound-bridge.js con Baileys.");
+        } catch (Exception ignored) {
+        }
+        return json.toString();
+    }
+
+    private static final String SOUND_PROTO = "syntax = \"proto2\";\n"
+            + "// Esquema de referencia del mensaje nativo de sound sticker.\n"
+            + "message Message {\n"
+            + "  optional AudioStickerMessage audioStickerMessage = 134;\n"
+            + "}\n"
+            + "message AudioStickerMessage {\n"
+            + "  optional FutureProofMessage message = 1;\n"
+            + "}\n"
+            + "message FutureProofMessage {\n"
+            + "  optional InnerMessage message = 1;\n"
+            + "}\n"
+            + "message InnerMessage {\n"
+            + "  optional StickerMessage stickerMessage = 26;\n"
+            + "}\n"
+            + "message StickerMessage {\n"
+            + "  // campos 1..22: mediaKey, fileSha256, fileEncSha256, url, directPath...\n"
+            + "  optional uint32 premium = 24;\n"
+            + "  optional string emojis = 25;\n"
+            + "  optional AudioMessage audioMessage = 26;\n"
+            + "}\n"
+            + "message AudioMessage {\n"
+            + "  optional string mimetype = 1;\n"
+            + "  optional bytes fileSha256 = 2;\n"
+            + "  optional uint64 fileLength = 3;\n"
+            + "  optional uint32 seconds = 4;\n"
+            + "  optional bool ptt = 5;\n"
+            + "}\n";
 
     private static String readme(StickerPackBuilder.Pack pack, File media) {
         StringBuilder text = new StringBuilder();

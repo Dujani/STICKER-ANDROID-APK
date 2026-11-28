@@ -34,6 +34,8 @@ public final class SoundStickerWriter {
         public File ogg;
         public String name;
         public String sha256;
+        public String stickerSha256;
+        public long audioBytes;
     }
 
     private SoundStickerWriter() {
@@ -72,6 +74,8 @@ public final class SoundStickerWriter {
         sticker.ogg = outOgg;
         sticker.name = packName;
         sticker.sha256 = sha;
+        sticker.stickerSha256 = sha256Base64(outWebp);
+        sticker.audioBytes = outOgg.length();
         return sticker;
     }
 

@@ -15,6 +15,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 /** Importa archivos individuales (WebP, imagen, MP4, ZIP) compartidos con la app. */
 public final class MediaImporter {
@@ -28,6 +30,60 @@ public final class MediaImporter {
     }
 
     private MediaImporter() {
+    }
+
+    public static Result importFromUrl(Context context, String url) throws Exception {
+        File temp = download(context, url);
+        try {
+            return importUnknown(context, Uri.fromFile(temp), "enlace");
+        } finally {
+            temp.delete();
+        }
+    }
+
+    private static File download(Context context, String url) throws IOException {
+        IOException last = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            File temp = new File(context.getCacheDir(),
+                    "link_" + System.currentTimeMillis() + ".bin");
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(url).openConnection();
+                connection.setConnectTimeout(20000);
+                connection.setReadTimeout(60000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("User-Agent",
+                        "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36");
+                connection.setRequestProperty("Accept-Encoding", "identity");
+                int code = connection.getResponseCode();
+                if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+                long total = 0;
+                try (InputStream in = connection.getInputStream();
+                     FileOutputStream out = new FileOutputStream(temp)) {
+                    byte[] buffer = new byte[32 * 1024];
+                    int read;
+                    while ((read = in.read(buffer)) > 0) {
+                        total += read;
+                        if (total > MAX_BYTES) throw new IOException("Archivo demasiado grande");
+                        out.write(buffer, 0, read);
+                    }
+                }
+                if (total == 0) throw new IOException("El servidor devolvió un archivo vacío");
+                return temp;
+            } catch (IOException e) {
+                last = e;
+                temp.delete();
+                try {
+                    Thread.sleep(1500L * (attempt + 1));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }
+        throw last == null ? new IOException("No se pudo descargar el archivo") : last;
     }
 
     /** Detecta el contenido real por los bytes, sin depender del nombre/MIME. */
@@ -157,6 +213,31 @@ public final class MediaImporter {
                 stream.write(buffer, 0, read);
             }
         }
+    }
+
+    public static Uri saveFileToDownloads(Context context, File file, String mime)
+            throws IOException {
+        if (file == null || !file.isFile()) throw new IOException("El archivo no existe");
+        ContentResolver resolver = context.getContentResolver();
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.Downloads.DISPLAY_NAME, file.getName());
+        values.put(MediaStore.Downloads.MIME_TYPE, mime);
+        values.put(MediaStore.Downloads.RELATIVE_PATH,
+                Environment.DIRECTORY_DOWNLOADS + "/StickerWhatsApp");
+        values.put(MediaStore.Downloads.IS_PENDING, 1);
+        Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+        if (uri == null) throw new IOException("MediaStore rechazó el archivo");
+        try (InputStream in = new java.io.FileInputStream(file);
+             OutputStream out = resolver.openOutputStream(uri)) {
+            if (out == null) throw new IOException("No se pudo abrir Descargas");
+            byte[] buffer = new byte[32 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+        }
+        values.clear();
+        values.put(MediaStore.Downloads.IS_PENDING, 0);
+        resolver.update(uri, values, null, null);
+        return uri;
     }
 
     public static Uri saveToGallery(Context context, MediaItem item) throws IOException {

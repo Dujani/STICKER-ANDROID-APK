@@ -28,6 +28,62 @@ public final class WhatsAppIntegrationManager {
         return null;
     }
 
+    /** Comparte con cualquier app, sin limitar el paquete a WhatsApp. */
+    public static void shareAny(Activity activity, Intent intent, String title) {
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            Intent chooser = Intent.createChooser(intent, title);
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            activity.startActivity(chooser);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(activity, "No hay ninguna app para compartir",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    public static void shareZipAny(Activity activity, java.io.File zip) {
+        if (zip == null || !zip.isFile()) return;
+        Uri uri = StickerPackShare.uriFor(zip);
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType("application/zip");
+        intent.putExtra(Intent.EXTRA_STREAM, uri);
+        intent.putExtra(Intent.EXTRA_TITLE, zip.getName());
+        intent.setClipData(ClipData.newRawUri(zip.getName(), uri));
+        shareAny(activity, intent, "Compartir ZIP de stickers");
+    }
+
+    public static void shareStkAny(Activity activity, java.io.File stk) {
+        if (stk == null || !stk.isFile()) return;
+        Uri uri = StickerPackShare.uriFor(stk);
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType("application/octet-stream");
+        intent.putExtra(Intent.EXTRA_STREAM, uri);
+        intent.putExtra(Intent.EXTRA_TITLE, stk.getName());
+        intent.setClipData(ClipData.newRawUri(stk.getName(), uri));
+        shareAny(activity, intent, "Compartir .stk de stickers");
+    }
+
+    public static void shareWebpsAny(Activity activity, StickerPackBuilder.Pack pack,
+                                     List<StickerPackBuilder.StickerFile> stickers) {
+        if (stickers == null || stickers.isEmpty()) return;
+        ArrayList<Uri> uris = new ArrayList<>();
+        for (StickerPackBuilder.StickerFile sticker : stickers) {
+            uris.add(StickerPackShare.stickerUris(pack, sticker));
+        }
+        Intent intent = new Intent(uris.size() == 1
+                ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
+        intent.setType("image/webp");
+        if (uris.size() == 1) intent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+        else intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+        ClipData clip = null;
+        for (Uri uri : uris) {
+            if (clip == null) clip = ClipData.newRawUri(pack.name, uri);
+            else clip.addItem(new ClipData.Item(uri));
+        }
+        if (clip != null) intent.setClipData(clip);
+        shareAny(activity, intent, "Compartir stickers WebP");
+    }
+
     public static void share(Activity activity, Intent intent, String title) {
         String pkg = packageName(activity);
         if (pkg != null) intent.setPackage(pkg);
