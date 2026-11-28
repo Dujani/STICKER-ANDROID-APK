@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.28.0** (versionCode 56)
-- APK: `apk/StickerWhatsappAndroid-2.28.0-debug.apk`
+- Versión actual: **2.29.0** (versionCode 57)
+- APK: `apk/StickerWhatsappAndroid-2.29.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,18 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Secciones simplificadas y reproductor (2.29.0)
+
+- Eliminada la tarjeta **PROCESO** de la pantalla.
+- `CARGAR VIDEO`, el interruptor de repetición y el progreso pasan a **FUENTE**.
+- **ENTREGA** queda solo para reproducir el vídeo/fragmento seleccionado o cortado, con:
+  - **▶ PLAY**
+  - **■ STOP**
+  - **⏪ -5 s**
+  - **+5 s ⏩**
+- El reproductor empieza en INICIO y se detiene al llegar a FIN.
+- Los packs, duración y envío pasan a la sección **STICKERS**.
 
 ## Contador exacto por duración (2.28.0)
 

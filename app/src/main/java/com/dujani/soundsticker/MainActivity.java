@@ -128,6 +128,9 @@ public class MainActivity extends Activity {
     private TextView fragmentInfo;
     private VideoView fragmentVideoView;
     private Uri fragmentVideoUri;
+    private VideoView entregVideoView;
+    private Uri entregVideoUri;
+    private Runnable entregLoop;
     private HorizontalScrollView framesScroll;
     private Runnable fragmentLoop;
     private static final int MOTION_TOTAL_SECONDS = 30;
@@ -1397,10 +1400,93 @@ public class MainActivity extends Activity {
         progressLp.topMargin = dp(8);
         progressBox.addView(progress, progressLp);
         card2.addView(progressBox, lpMatchWrapTop(dp(14)));
-        root.addView(card2, lpMatchWrapTop(dp(14)));
+        // El antiguo apartado PROCESO se elimina de la pantalla. Sus controles
+        // imprescindibles pasan a FUENTE; ENTREGA queda solo para el reproductor.
+        card2.removeView(exportButton);
+        card2.removeView(loopSwitch);
+        card2.removeView(progressBox);
+        card1.addView(exportButton, lpMatchWrapTop(dp(8)));
+        card1.addView(loopSwitch, lpMatchWrapTop(dp(8)));
+        card1.addView(progressBox, lpMatchWrapTop(dp(8)));
+
+        LinearLayout playerCard = card("03", "ENTREGA", "", "");
+        entregVideoView = new VideoView(this);
+        entregVideoView.setBackground(panelStroke(14));
+        MediaController playerController = new MediaController(this);
+        playerController.setAnchorView(entregVideoView);
+        entregVideoView.setMediaController(playerController);
+        entregVideoView.setOnPreparedListener(mp -> {
+            mp.setLooping(false);
+            int start = (int) Math.max(0, fragmentStartMs);
+            entregVideoView.seekTo(start);
+        });
+        entregVideoView.setOnCompletionListener(mp -> {
+            int start = (int) Math.max(0, fragmentStartMs);
+            entregVideoView.seekTo(start);
+        });
+        playerCard.addView(entregVideoView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(220)));
+
+        LinearLayout playerControls = new LinearLayout(this);
+        playerControls.setOrientation(LinearLayout.HORIZONTAL);
+        playerCard.addView(playerControls, lpMatchWrapTop(dp(8)));
+        Button play = action("▶ PLAY", true, GREEN, contrastText(GREEN));
+        play.setOnClickListener(v -> {
+            if (selectedVideo == null || entregVideoView == null) return;
+            int start = (int) Math.max(0, fragmentStartMs);
+            int end = (int) Math.max(start + 300, fragmentEndMs);
+            if (entregVideoView.getCurrentPosition() < start
+                    || entregVideoView.getCurrentPosition() >= end) {
+                entregVideoView.seekTo(start);
+            }
+            entregVideoView.start();
+            if (entregLoop != null) {
+                entregVideoView.removeCallbacks(entregLoop);
+                entregVideoView.postDelayed(entregLoop, 100);
+            }
+        });
+        Button stop = action("■ STOP", false, RED, RED);
+        stop.setOnClickListener(v -> {
+            if (entregVideoView != null) {
+                if (entregLoop != null) entregVideoView.removeCallbacks(entregLoop);
+                entregVideoView.pause();
+                entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
+            }
+        });
+        Button back = action("⏪ -5 s", false, STROKE, TEXT);
+        back.setOnClickListener(v -> {
+            if (entregVideoView != null) {
+                entregVideoView.seekTo((int) Math.max(fragmentStartMs,
+                        entregVideoView.getCurrentPosition() - 5000));
+            }
+        });
+        Button forward = action("+5 s ⏩", false, STROKE, TEXT);
+        forward.setOnClickListener(v -> {
+            if (entregVideoView != null) {
+                entregVideoView.seekTo((int) Math.min(
+                        Math.max(fragmentStartMs, fragmentEndMs - 300),
+                        entregVideoView.getCurrentPosition() + 5000));
+            }
+        });
+        LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        playerControls.addView(play, pcLp);
+        LinearLayout.LayoutParams pc2 = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        pc2.leftMargin = dp(4);
+        playerControls.addView(stop, pc2);
+        LinearLayout.LayoutParams pc3 = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        pc3.leftMargin = dp(4);
+        playerControls.addView(back, pc3);
+        LinearLayout.LayoutParams pc4 = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        pc4.leftMargin = dp(4);
+        playerControls.addView(forward, pc4);
+        root.addView(playerCard, lpMatchWrapTop(dp(14)));
 
         // Tarjeta 3: entrega
-        LinearLayout card3 = card("04", "ENTREGA",
+        LinearLayout card3 = card("04", "STICKERS",
                 "Crea packs WebP y envíalos desde WhatsApp.",
                 "Hay tres salidas:\n\n"
                         + "1) MP4 con audio: se puede importar manualmente con el creador de "
@@ -1440,6 +1526,10 @@ public class MainActivity extends Activity {
                         + "que se ve el vídeo y se oye el audio.\n\n"
                         + "El audio va dentro del MP4 (AAC 48 kHz mono) y se verificó al "
                         + "crearlo; el registro muestra el pico de audio en dB.", dp(12));
+
+        card3.removeView(previewCaption);
+        card3.removeView(preview);
+        card3.removeView(playButton);
 
         addStickerButton = action("AÑADIR STICKER", true, ACCENT, 0xFF021018);
         addStickerButton.setOnClickListener(v -> addSelectedStickers());
@@ -1731,6 +1821,40 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void updateEntregPlayer() {
+        if (entregVideoView == null) return;
+        if (selectedVideo == null) {
+            try {
+                entregVideoView.stopPlayback();
+            } catch (RuntimeException ignored) {
+            }
+            entregVideoUri = null;
+            return;
+        }
+        if (entregVideoUri == null || !entregVideoUri.equals(selectedVideo)) {
+            entregVideoUri = selectedVideo;
+            entregVideoView.setVideoURI(selectedVideo);
+        }
+        entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
+        if (entregLoop == null) {
+            entregLoop = new Runnable() {
+                @Override
+                public void run() {
+                    if (entregVideoView == null || selectedVideo == null) return;
+                    int start = (int) Math.max(0, fragmentStartMs);
+                    int end = (int) Math.max(start + 300, fragmentEndMs);
+                    int pos = entregVideoView.getCurrentPosition();
+                    if (pos >= end - 80) {
+                        entregVideoView.pause();
+                        entregVideoView.seekTo(start);
+                    } else {
+                        entregVideoView.postDelayed(this, 100);
+                    }
+                }
+            };
+        }
+    }
+
     private void updateFragmentStrip() {
         if (fragmentStrip == null) return;
         fragmentStrip.removeAllViews();
@@ -1981,6 +2105,7 @@ public class MainActivity extends Activity {
                 fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
                 fragmentVideoView.start();
             }
+            updateEntregPlayer();
             dialog.dismiss();
         });
         panel.addView(apply, lpMatchWrapTop(dp(8)));
@@ -2044,6 +2169,7 @@ public class MainActivity extends Activity {
                     fragmentEndMs = 0;
                     sourceDurationMs = 0;
                     fragmentVideoUri = null;
+                    entregVideoUri = null;
                     clearFrames();
                     updateMotionCards();
                     prefs.edit().putString(PREF_VIDEO, finalCut.toString())
@@ -2083,6 +2209,13 @@ public class MainActivity extends Activity {
         fragmentStartMs = 0;
         fragmentEndMs = 0;
         selectedFrameMs = 0;
+        entregVideoUri = null;
+        if (entregVideoView != null) {
+            try {
+                entregVideoView.stopPlayback();
+            } catch (RuntimeException ignored) {
+            }
+        }
         updateMotionCards();
         prefs.edit().remove(PREF_VIDEO).remove(PREF_EXPORTED)
                 .remove(PREF_PUBLISHED).apply();
@@ -3431,6 +3564,7 @@ public class MainActivity extends Activity {
         sourceDurationMs = 0;
         fragmentStartMs = 0;
         fragmentEndMs = 0;
+        entregVideoUri = null;
         previewPath = null;
         preview.setImageDrawable(null);
         clearFrames();
@@ -3778,6 +3912,7 @@ public class MainActivity extends Activity {
             fragmentVideoView.pause();
             if (fragmentLoop != null) fragmentVideoView.removeCallbacks(fragmentLoop);
         }
+        if (entregVideoView != null) entregVideoView.pause();
     }
 
     private void installPack() {
@@ -4536,6 +4671,7 @@ public class MainActivity extends Activity {
                         fragmentStartMs = 0;
                         fragmentEndMs = finalDuration;
                         updateMotionCards();
+                        updateEntregPlayer();
                         if (frames.isEmpty()) {
                             framesHint.setText("No hay fotogramas.");
                         } else {
