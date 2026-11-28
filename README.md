@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.17.1** (versionCode 43)
-- APK: `apk/StickerWhatsappAndroid-2.17.1-debug.apk`
+- Versión actual: **2.17.2** (versionCode 44)
+- APK: `apk/StickerWhatsappAndroid-2.17.2-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -234,16 +234,17 @@ en Android Studio (AGP 8.10.1, JDK 17+).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
 
-## Lista de datos del dispositivo (2.17.1)
+## Lista de datos del dispositivo (2.17.2)
 
 Encima de `◐ TEMA` se muestra una lista:
 
-- Fabricante y modelo (`nubia NX789J`).
-- Versión de Android y API (`Android 16 · API 36`).
-- **Root**: `Sí detectado` o `No detectado` (binarios `su` y `test-keys`).
-- **Shizuku**: `Instalado` o `No instalado` (paquete `moe.shizuku.privileged.api`).
-- **APP**: solo la versión (`v2.17.1`).
-- `Android 12–17` (compatibilidad, sin etiqueta).
+- Texto en la misma tipografía monoespaciada, tamaño 10 y mayúsculas que `GUÍA RÁPIDA`.
+- Fabricante y modelo (`NUBIA NX789J`).
+- Versión de Android y API (`ANDROID 16 · API 36`).
+- **ROOT**: `SÍ DETECTADO` o `NO DETECTADO` (binarios `su` y `test-keys`).
+- **SHIZUKU**: `INSTALADO` o `NO INSTALADO` (paquete `moe.shizuku.privileged.api`).
+- **APP**: solo la versión (`V2.17.2`).
+- `ANDROID 12–17` (compatibilidad, sin etiqueta).
 
 Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
 

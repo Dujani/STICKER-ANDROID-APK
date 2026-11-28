@@ -820,10 +820,12 @@ public class MainActivity extends Activity {
     private TextView infoLine(String text) {
         TextView line = new TextView(this);
         line.setText(text);
-        line.setTextSize(8);
+        line.setTextSize(10);
+        line.setLetterSpacing(0.08f);
         line.setTextColor(MUTED);
         line.setGravity(Gravity.START);
         line.setTypeface(Typeface.MONOSPACE);
+        line.setAllCaps(true);
         line.setMaxLines(1);
         line.setPadding(0, dp(1), 0, dp(1));
         return line;
