@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.14.0** (versionCode 38)
-- APK: `apk/StickerWhatsappAndroid-2.14.0-debug.apk`
+- Versión actual: **2.14.1** (versionCode 39)
+- APK: `apk/StickerWhatsappAndroid-2.14.1-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -39,7 +39,7 @@ Android 12–17 (API 31–37), compilable y depurable desde Termux sin Android S
 11. **AÑADIR STICKER**: añade a WhatsApp solo los fotogramas seleccionados. Si eliges 1 o 2, WhatsApp exige un mínimo de 3 y se completan con stickers transparentes.
 12. **Duración persistente**: la opción elegida en `DURACIÓN DE CADA STICKER` (5, 10, 20 o 30 s) se guarda en preferencias y se restaura al cerrar o reiniciar la app.
 13. **Temas**: Personalizado (color de fondo, tarjetas, borde, texto, secundario, acento, botones y color de cada sección), Material AMOLED (negro puro) y Material You (colores dinámicos). Incluye restablecer y paleta aleatoria. Los diálogos y menús usan el tema.
-14. **Crear pack para compartir**: botones separados “CREAR PACK IMAGEN PARA COMPARTIR” y “CREAR PACK MOVIMIENTO PARA COMPARTIR” encima de “ENVIAR PACK A UN CHAT O GRUPO”. El pack creado (imagen o movimiento) se envía después como `.wastickers`.
+14. **Crear pack para compartir**: botones separados “CREAR PACK IMAGEN PARA COMPARTIR” y “CREAR PACK MOVIMIENTO SIN AUDIO PARA COMPARTIR” encima de “ENVIAR PACK A UN CHAT O GRUPO”. El pack creado (imagen o movimiento) se envía después como `.wastickers`.
 15. **Estilos de interfaz**: Material 3, Liquid Glass (tarjetas translúcidas y fondo desenfocado) y MIUIX (esquinas muy redondeadas y sombras suaves), con opacidad y desenfoque.
 16. **Fondos de las opciones**: contorno por defecto y personalización por opción con SÓLIDO, DEGRADADO, CONTORNO o SIN FONDO, colores principal/secundario/borde y contorno opcional.
 17. **Versión de la app** debajo de la versión de WhatsApp.
@@ -252,14 +252,14 @@ en Android Studio (AGP 8.10.1, JDK 17+).
 
 ## Vista previa con audio del pack de vídeo (2.11.0)
 
-- `AÑADIR VIDEO CON AUDIO` abre el menú de añadir (pack animado, ZIP con audio o vídeo con audio) y `CREAR PACK MOVIMIENTO CON AUDIO` abre la vista previa real: WebP animado + botón `REPRODUCIR STICKER + AUDIO`.
+- `AÑADIR VIDEO CON AUDIO` abre el menú de añadir (pack animado, ZIP con audio o vídeo con audio) y `CREAR PACK MOVIMIENTO CON AUDIO PARA COMPARTIR…` abre la vista previa real: WebP animado + botón `REPRODUCIR STICKER + AUDIO`.
 - El Ogg/Opus se recorta a la duración real del primer sticker (5 s o 10 s), no a 10 s fijos; así el audio coincide con la animación.
 - Se muestra el nombre del ZIP, tamaño del audio, hash y todas las acciones: enviar ZIP, enviar .STK, añadir pack animado, guardar en Descargas, comando Baileys y opciones completas.
 - El pack que WhatsApp añade con `ENABLE_STICKER_PACK` es animado y silencioso; el audio pertenece al sound sticker WebP+Ogg y al MP4 del ZIP. La app lo indica en la vista previa para no confundir.
 
 ## WebP + Ogg + protobuf y envío nativo (2.10.0)
 
-- El ZIP de `CREAR PACK MOVIMIENTO CON AUDIO` incluye:
+- El ZIP de `CREAR PACK MOVIMIENTO CON AUDIO PARA COMPARTIR…` incluye:
   - `sound_sticker.webp` con EXIF `0x5741` y `sound-sha256`.
   - `sound_sticker.ogg` Ogg/Opus 48 kHz mono.
   - `sound_sticker.json` con hashes y el descriptor del campo `134`.
@@ -271,7 +271,7 @@ en Android Studio (AGP 8.10.1, JDK 17+).
 
 - **Enviar sticker individual** ahora tiene las mismas funciones que el pack completo: además de `ENVIAR SELECCIONADOS`, el botón `MÁS OPCIONES: PACK/ENLACE/ZIP/.STK` crea un pack con los stickers marcados (1 o varios) y abre enlace App Link, ZIP, .STK, añadir a WhatsApp y envío de todos los .webp.
 - **Explorador de archivos** (`ACTION_OPEN_DOCUMENT`) en el menú principal de envío, en `ENVIAR STICKER INDIVIDUAL`, en `PACK COMPLETO` y al abrir un ZIP importado. Busca `.zip` y `.stk` en el teléfono; al elegirlos se descomprimen, detectan por bytes y muestran la vista previa y la selección.
-- **CREAR PACK MOVIMIENTO CON AUDIO** en `PREPARAR PARA COMPARTIR`: genera el pack WebP animado, el MP4 con audio y el par sound sticker (WebP con EXIF 0x5741 + Ogg/Opus 48 kHz), y deja un ZIP listo con botones para enviar ZIP, enviar .STK, añadir el pack o ver todas las opciones.
+- **CREAR PACK MOVIMIENTO CON AUDIO PARA COMPARTIR…** en `PREPARAR PARA COMPARTIR`: genera el pack WebP animado, el MP4 con audio y el par sound sticker (WebP con EXIF 0x5741 + Ogg/Opus 48 kHz), y deja un ZIP listo con botones para enviar ZIP, enviar .STK, añadir el pack o ver todas las opciones.
 - El ZIP resultante se llama `STK_PK-AAAAMMDD-WA####.zip`; el contador y la fecha se actualizan.
 
 ## Abrir ZIP/.stk y seleccionar stickers (2.8.0)

@@ -1424,16 +1424,24 @@ public class MainActivity extends Activity {
                         + "para enviarlo. No lo añade a tu bandeja; solo lo genera para "
                         + "compartirlo. Después pulsa ENVIAR PACK A UN CHAT O GRUPO.", dp(8));
 
-        createMotionShareButton = action("CREAR PACK MOVIMIENTO PARA COMPARTIR", false, 0, GREEN);
+        createMotionShareButton = action("CREAR PACK MOVIMIENTO SIN AUDIO PARA COMPARTIR",
+                false, 0, GREEN);
+        createMotionShareButton.setSingleLine(false);
+        createMotionShareButton.setMaxLines(2);
         createMotionShareButton.setOnClickListener(v -> createAnimatedPack(false));
-        addHelpRow(card3, createMotionShareButton, "CREAR PACK MOVIMIENTO PARA COMPARTIR",
+        addHelpRow(card3, createMotionShareButton,
+                "CREAR PACK MOVIMIENTO SIN AUDIO PARA COMPARTIR",
                 "Crea el pack WebP animado con la duración elegida y lo deja preparado para "
                         + "compartirlo (no lo añade a tu bandeja). Después pulsa ENVIAR PACK A "
                         + "UN CHAT O GRUPO.", dp(8));
 
-        createMotionAudioShareButton = action("CREAR PACK MOVIMIENTO CON AUDIO", false, 0, AMBER);
+        createMotionAudioShareButton = action(
+                "CREAR PACK MOVIMIENTO CON AUDIO PARA COMPARTIR…", false, 0, AMBER);
+        createMotionAudioShareButton.setSingleLine(false);
+        createMotionAudioShareButton.setMaxLines(2);
         createMotionAudioShareButton.setOnClickListener(v -> createMotionAudioPack());
-        addHelpRow(card3, createMotionAudioShareButton, "CREAR PACK MOVIMIENTO CON AUDIO",
+        addHelpRow(card3, createMotionAudioShareButton,
+                "CREAR PACK MOVIMIENTO CON AUDIO PARA COMPARTIR…",
                 "Crea el pack WebP animado y un ZIP universal que incluye, además del pack, "
                         + "el MP4 con audio y el par sound sticker (WebP con EXIF 0x5741 + "
                         + "Ogg/Opus 48 kHz).\n\n"
