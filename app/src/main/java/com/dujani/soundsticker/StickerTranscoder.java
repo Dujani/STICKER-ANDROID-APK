@@ -31,7 +31,8 @@ import java.util.List;
 
 /**
  * Convierte cualquier vídeo en el MP4 que espera el editor de stickers de
- * WhatsApp: cuadrado de 512×512, H.264 + AAC, como máximo 10 segundos.
+ * WhatsApp: cuadrado de 512×512, H.264 + AAC. La app permite hasta 30 s;
+ * el creador nativo de WhatsApp puede limitar el sticker final a 10 s.
  *
  * El vídeo se decodifica con MediaCodec, se escala/recorta en la GPU
  * (EGL + OpenGL ES) y se vuelve a codificar; el audio se decodifica a PCM,
@@ -40,8 +41,8 @@ import java.util.List;
 public final class StickerTranscoder {
 
     public static final int SIZE = 512;
-    /** Unos 10 s, pero por debajo del límite para que WhatsApp no lo rechace. */
-    public static final long MAX_DURATION_US = 9_950_000L;
+    /** Hasta 30 s para el MP4; el creador de WhatsApp puede recortarlo a 10 s. */
+    public static final long MAX_DURATION_US = 29_950_000L;
 
     private static final int TIMEOUT_US = 10_000;
     private static final int VIDEO_BITRATE = 2_500_000;
@@ -558,7 +559,7 @@ public final class StickerTranscoder {
                             }
                         } else {
                             // Fin de una pasada: si el vídeo es corto, se repite
-                            // hasta llenar los ~10 s del sticker.
+                            // hasta llenar los ~30 s del MP4.
                             long passUs = inputDurationUs;
                             if (passUs <= 0 && firstPts != Long.MIN_VALUE
                                     && lastRawPts != Long.MIN_VALUE) {

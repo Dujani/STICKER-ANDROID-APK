@@ -976,7 +976,7 @@ public class MainActivity extends Activity {
         root.addView(chip, chipLp);
 
         TextView guide = new TextView(this);
-        guide.setText("?  GUÍA RÁPIDA");
+        guide.setText("GUÍA RÁPIDA");
         guide.setTextSize(10);
         guide.setLetterSpacing(0.08f);
         guide.setTypeface(Typeface.MONOSPACE);
@@ -986,7 +986,7 @@ public class MainActivity extends Activity {
                 "1. FUENTE: elige un vídeo. La app solo guarda permiso de lectura.\n\n"
                         + "2. FOTOGRAMAS: toca una miniatura para usarla como sticker "
                         + "estático y portada.\n\n"
-                        + "3. PROCESO: genera el MP4 512×512 con audio (hasta 10 s) y lo "
+                        + "3. PROCESO: genera el MP4 512×512 con audio (hasta 30 s) y lo "
                         + "publica en la galería.\n\n"
                         + "4. MODO: en FOTOGRAMAS elige FOTOGRAMA (imagen fija) o VÍDEO "
                         + "(sticker animado).\n\n"
@@ -1050,13 +1050,13 @@ public class MainActivity extends Activity {
         // Tarjeta 1: fuente
         LinearLayout card1 = card("01", "FUENTE",
                 "Elige el vídeo de origen. La fuente no tiene límite de duración; "
-                        + "el sticker usa hasta 10 s desde el fotograma elegido.",
+                        + "el sticker usa hasta 30 s desde el fotograma elegido.",
                 "Abre el selector de documentos del sistema (SAF) y guarda un permiso de "
                         + "lectura, sin copiar el archivo. Se aceptan MP4, MOV, WebM o MKV con "
                         + "vídeo H.264/HEVC/VP8/VP9 y audio AAC/Opus/MP3.\n\n"
                         + "El vídeo se procesa en el teléfono: se recorta el centro en cuadrado. "
                         + "La fuente puede durar cualquier tiempo; el MP4 del sticker usa hasta "
-                        + "10 s desde el fotograma elegido. Para movimiento se generan hasta "
+                        + "30 s desde el fotograma elegido. Para movimiento se generan hasta "
                         + "30 s repartidos en stickers de 5 o 10 s, porque WhatsApp limita cada "
                         + "sticker animado a 10 s y 500 KB.");
         sourceInfo = new TextView(this);
@@ -1073,7 +1073,7 @@ public class MainActivity extends Activity {
                         + "lectura persistente, sin copiar el archivo.\n\n"
                         + "Se aceptan MP4, MOV, WebM o MKV con vídeo H.264/HEVC/VP8/VP9 y "
                         + "audio AAC/Opus/MP3. El vídeo se recorta al centro en cuadrado. "
-                        + "La fuente no tiene límite de duración: el MP4 usa hasta 10 s desde "
+                        + "La fuente no tiene límite de duración: el MP4 usa hasta 30 s desde "
                         + "el fotograma elegido y el movimiento puede generar hasta 30 s "
                         + "repartidos en 3 stickers de 10 s o 6 de 5 s.", dp(12));
         root.addView(card1, lpMatchWrapTop(dp(14)));
@@ -1106,31 +1106,9 @@ public class MainActivity extends Activity {
                 HorizontalScrollView.LayoutParams.WRAP_CONTENT));
         framesCard.addView(framesScroll, lpMatchWrap());
 
-        TextView modeLabel = new TextView(this);
-        modeLabel.setText("¿QUÉ QUIERES CREAR?");
-        modeLabel.setTextSize(9);
-        modeLabel.setLetterSpacing(0.14f);
-        modeLabel.setTextColor(MUTED);
-        modeLabel.setPadding(0, dp(12), 0, 0);
-        LinearLayout modeLabelRow = new LinearLayout(this);
-        modeLabelRow.setOrientation(LinearLayout.HORIZONTAL);
-        modeLabelRow.setGravity(Gravity.CENTER_VERTICAL);
-        modeLabelRow.addView(modeLabel, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams modeDotLp = new LinearLayout.LayoutParams(dp(12), dp(12));
-        modeDotLp.leftMargin = dp(6);
-        modeLabelRow.addView(helpDot("FOTOGRAMA O VÍDEO",
-                "Elige qué quieres crear:\n\n"
-                        + "• FOTOGRAMA: usa la imagen seleccionada arriba como sticker fijo. "
-                        + "Se envía en el pack de imágenes.\n\n"
-                        + "• VÍDEO: usa el vídeo completo como sticker animado (WebP con "
-                        + "movimiento, sin audio). La duración se elige en ENTREGA: 5 s "
-                        + "(6 stickers) o 10 s (3 stickers)."), modeDotLp);
-        framesCard.addView(modeLabelRow);
-
         LinearLayout modeRow = new LinearLayout(this);
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
-        framesCard.addView(modeRow, lpMatchWrapTop(dp(8)));
+        framesCard.addView(modeRow, lpMatchWrapTop(dp(12)));
 
         modeFrameChip = modeChip("FOTOGRAMA", true);
         modeFrameChip.setOnClickListener(v -> setStickerMode(false));
@@ -1144,14 +1122,6 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         videoChipLp.leftMargin = dp(8);
         modeRow.addView(modeVideoChip, videoChipLp);
-
-        TextView modeHint = new TextView(this);
-        modeHint.setText("FOTOGRAMA: imagen fija elegida arriba. "
-                + "VÍDEO: el vídeo completo como sticker animado (sin audio, hasta 30 s).");
-        modeHint.setTextSize(10);
-        modeHint.setTextColor(MUTED);
-        modeHint.setPadding(0, dp(8), 0, 0);
-        framesCard.addView(modeHint);
 
         framesActionBar = new LinearLayout(this);
         framesActionBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -1188,7 +1158,7 @@ public class MainActivity extends Activity {
                 "Convierte el vídeo a un MP4 de sticker: 512×512, H.264 y AAC 48 kHz mono. "
                         + "MediaCodec decodifica, OpenGL ES recorta/escala en la GPU, MediaCodec "
                         + "vuelve a codificar y MediaMuxer empaqueta.\n\n"
-                        + "El interruptor «Repetir» hace bucle si el vídeo dura menos de 10 s. "
+                        + "El interruptor «Repetir» hace bucle si el vídeo dura menos de 30 s. "
                         + "El resultado se guarda en la galería (Movies/SoundStickerStudio) y se "
                         + "verifica que tenga pistas de vídeo y muestras de audio. PROBAR AUDIO "
                         + "lo reproduce dentro de la app.");
@@ -1197,11 +1167,11 @@ public class MainActivity extends Activity {
         specs.setTypeface(Typeface.MONOSPACE);
         specs.setTextColor(MUTED);
         specs.setLineSpacing(dp(3), 1f);
-        specs.setText("SALIDA    MP4 · 512×512\nVÍDEO     H.264 · 30 fps\nAUDIO     AAC · 48 kHz · mono\nDURACIÓN  hasta 10 s");
+        specs.setText("SALIDA    MP4 · 512×512\nVÍDEO     H.264 · 30 fps\nAUDIO     AAC · 48 kHz · mono\nDURACIÓN  hasta 30 s");
         card2.addView(specs, lpMatchWrapTop(dp(12)));
 
         loopSwitch = new Switch(this);
-        loopSwitch.setText("Repetir el vídeo si dura menos de 10 s");
+        loopSwitch.setText("Repetir el vídeo si dura menos de 30 s");
         loopSwitch.setTextSize(12);
         loopSwitch.setTextColor(MUTED);
         loopSwitch.setChecked(true);
@@ -1210,7 +1180,7 @@ public class MainActivity extends Activity {
             loopSwitch.setTrackTintList(ColorStateList.valueOf(withAlpha(ACCENT, 0x44)));
         }
         addHelpRow(card2, loopSwitch, "REPETIR EL VÍDEO",
-                "Si el vídeo dura menos de 10 s, lo repite en bucle hasta completar ~9,95 s, "
+                "Si el vídeo dura menos de 30 s, lo repite en bucle hasta completar ~29,95 s, "
                         + "que es el límite de WhatsApp para un sticker con sonido.\n\n"
                         + "El MP4 final conserva el audio y se puede usar en el creador "
                         + "nativo. Si lo desactivas, el sticker dura lo que dure el vídeo.", dp(10));
@@ -1328,14 +1298,6 @@ public class MainActivity extends Activity {
         animatedLabel.setPadding(0, dp(16), 0, 0);
         card3.addView(animatedLabel, lpMatchWrap());
 
-        TextView hdQuality = new TextView(this);
-        hdQuality.setText("CALIDAD HD · WebP máxima (sin pérdida si cabe, ≤100 KB) · "
-                + "animados ≤500 KB · MP4 2,5 Mbps · audio 96 kbps");
-        hdQuality.setTextSize(9);
-        hdQuality.setTextColor(GREEN);
-        hdQuality.setPadding(0, dp(6), 0, 0);
-        card3.addView(hdQuality, lpMatchWrap());
-
         LinearLayout durationHeader = new LinearLayout(this);
         durationHeader.setOrientation(LinearLayout.HORIZONTAL);
         durationHeader.setGravity(Gravity.CENTER_VERTICAL);
@@ -1346,18 +1308,6 @@ public class MainActivity extends Activity {
         durationTitle.setTextColor(MUTED);
         durationHeader.addView(durationTitle, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams durationDotLp = new LinearLayout.LayoutParams(dp(12), dp(12));
-        durationDotLp.leftMargin = dp(6);
-        durationHeader.addView(helpDot("DURACIÓN DE CADA STICKER",
-                "WhatsApp admite como máximo 10 s por sticker animado. El pack cubre "
-                        + "hasta 30 s:\n\n"
-                        + "• 5 s → 6 stickers\n"
-                        + "• 10 s → 3 stickers\n"
-                        + "• 20 s → 2 segmentos de 10 s + 1 repetido\n"
-                        + "• 30 s → 3 segmentos de 10 s\n\n"
-                        + "Cada sticker es WebP animado 512×512 de ≤500 KB y sin audio. "
-                        + "El pack exige mínimo 3 stickers."),
-                durationDotLp);
         card3.addView(durationHeader, lpMatchWrapTop(dp(8)));
 
         LinearLayout durationRow = new LinearLayout(this);
@@ -1397,15 +1347,6 @@ public class MainActivity extends Activity {
             card.setTag(small);
         }
         updateMotionCards();
-
-        TextView motionNote = new TextView(this);
-        motionNote.setText("WhatsApp admite como máximo 10 s y 500 KB por sticker animado. "
-                + "5 s → 6 stickers · 10 s → 3 stickers · 20/30 s se dividen en segmentos "
-                + "de 10 s (mínimo 3 stickers). Cada sticker es WebP animado 512×512 sin audio.");
-        motionNote.setTextSize(9);
-        motionNote.setTextColor(MUTED);
-        motionNote.setPadding(0, dp(6), 0, 0);
-        card3.addView(motionNote);
 
         animatedButton = action("AÑADIR PACK DE MOVIMIENTO", true, GREEN, 0xFF052014);
         animatedButton.setOnClickListener(v -> createAnimatedPack(true));
@@ -1491,20 +1432,8 @@ public class MainActivity extends Activity {
         logLabel.setLetterSpacing(0.22f);
         logLabel.setTextColor(ACCENT);
         logLabel.setTypeface(Typeface.MONOSPACE);
-        LinearLayout logRow = new LinearLayout(this);
-        logRow.setOrientation(LinearLayout.HORIZONTAL);
-        logRow.setGravity(Gravity.CENTER_VERTICAL);
-        logRow.addView(logLabel, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams logDotLp = new LinearLayout.LayoutParams(dp(12), dp(12));
-        logDotLp.leftMargin = dp(6);
-        logRow.addView(helpDot("REGISTRO",
-                "Aquí se muestran los mensajes de estado: fuente cargada, progreso de "
-                        + "conversión, resultado de añadir un pack, errores y verificaciones "
-                        + "de audio.\n\n"
-                        + "El texto se puede seleccionar y copiar. En builds de depuración "
-                        + "también se escribe en files/debug.log."), logDotLp);
-        logCard.addView(logRow);
+        logCard.addView(logLabel);
+
         status = new TextView(this);
         status.setTextSize(11);
         status.setTypeface(Typeface.MONOSPACE);
@@ -1684,43 +1613,12 @@ public class MainActivity extends Activity {
         label.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         texts.addView(label);
 
-        TextView desc = new TextView(this);
-        desc.setText(description);
-        desc.setTextSize(11);
-        desc.setTextColor(MUTED);
-        desc.setPadding(0, dp(3), 0, 0);
-        texts.addView(desc);
-
-        LinearLayout.LayoutParams helpLp = new LinearLayout.LayoutParams(dp(14), dp(14));
-        helpLp.leftMargin = dp(6);
-        heading.addView(helpDot(title, help), helpLp);
         return card;
-    }
-
-    private TextView helpDot(String title, String message) {
-        TextView dot = new TextView(this);
-        dot.setText("?");
-        dot.setTextSize(8);
-        dot.setTypeface(Typeface.DEFAULT_BOLD);
-        dot.setTextColor(ACCENT);
-        dot.setGravity(Gravity.CENTER);
-        dot.setBackground(panelStroke(20));
-        dot.setOnClickListener(v -> showHelp(title, message));
-        return dot;
     }
 
     private void addHelpRow(LinearLayout parent, View view, String title, String help,
                             int topMargin) {
-        FrameLayout frame = new FrameLayout(this);
-        frame.addView(view, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT));
-        FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(15), dp(15),
-                Gravity.TOP | Gravity.END);
-        dotLp.topMargin = dp(4);
-        dotLp.rightMargin = dp(4);
-        frame.addView(helpDot(title, help), dotLp);
-        parent.addView(frame, lpMatchWrapTop(topMargin));
+        parent.addView(view, lpMatchWrapTop(topMargin));
     }
 
     private LinearLayout dialogPanel() {
@@ -2609,7 +2507,7 @@ public class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView badge = new TextView(this);
-        badge.setText("?");
+        badge.setText("i");
         badge.setTextSize(16);
         badge.setTypeface(Typeface.DEFAULT_BOLD);
         badge.setTextColor(contrastText(ACCENT));
@@ -3036,7 +2934,7 @@ public class MainActivity extends Activity {
                     sb.append(width).append('×').append(height);
                     if (rotation != 0) sb.append(" · ").append(rotation).append('°');
                 } else {
-                    sb.append("dimensiones ?");
+                    sb.append("dimensiones desconocidas");
                 }
                 long ms = durationUs / 1000;
                 if (ms <= 0) {
@@ -3128,7 +3026,7 @@ public class MainActivity extends Activity {
                     throw new IOException("No se pudo crear la carpeta de salida");
                 }
                 String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-                out = new File(dir, "sound_sticker_10s_" + stamp + ".mp4");
+                out = new File(dir, "sound_sticker_30s_" + stamp + ".mp4");
 
                 final File result = out;
                 long startUs = Math.max(0, selectedFrameMs * 1000L);
