@@ -20,7 +20,7 @@ public final class OpusEncoder {
 
     private static final int TIMEOUT_US = 10_000;
     private static final int RATE = 48_000;
-    private static final int BITRATE = 32_000;
+    private static final int BITRATE = 64_000;
 
     private OpusEncoder() {
     }

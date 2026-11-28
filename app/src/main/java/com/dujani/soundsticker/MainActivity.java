@@ -386,26 +386,6 @@ public class MainActivity extends Activity {
         }, "pack-import-url").start();
     }
 
-    private void importPackFromUri(final Uri uri) {
-        final Dialog progress = importProgress("Importando pack…");
-        new Thread(() -> {
-            try {
-                final StickerPackBuilder.Pack pack = PackImporter.importFromUri(this, uri);
-                runOnUiThread(() -> {
-                    progress.dismiss();
-                    showImportedPack(pack);
-                });
-            } catch (Exception e) {
-                final String message = e.getMessage() == null
-                        ? e.getClass().getSimpleName() : e.getMessage();
-                runOnUiThread(() -> {
-                    progress.dismiss();
-                    showImportError(message);
-                });
-            }
-        }, "pack-import-uri").start();
-    }
-
     private Dialog importProgress(String text) {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -1027,15 +1007,37 @@ public class MainActivity extends Activity {
         topActions.setGravity(Gravity.CENTER_VERTICAL);
         topActions.addView(guide, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout themeColumn = new LinearLayout(this);
+        themeColumn.setOrientation(LinearLayout.VERTICAL);
+        themeColumn.setGravity(Gravity.END);
+        TextView deviceInfo = new TextView(this);
+        String manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
+        String model = Build.MODEL == null ? "" : Build.MODEL.trim();
+        if (!manufacturer.isEmpty() && model.toLowerCase(java.util.Locale.US)
+                .startsWith(manufacturer.toLowerCase(java.util.Locale.US))) {
+            manufacturer = "";
+        }
+        String deviceLine = (manufacturer + " " + model).trim();
+        if (deviceLine.isEmpty()) deviceLine = "Dispositivo Android";
+        deviceInfo.setText(deviceLine + "\nAndroid " + Build.VERSION.RELEASE
+                + " · API " + Build.VERSION.SDK_INT);
+        deviceInfo.setTextSize(8);
+        deviceInfo.setTextColor(MUTED);
+        deviceInfo.setGravity(Gravity.END);
+        deviceInfo.setTypeface(Typeface.MONOSPACE);
+        deviceInfo.setMaxLines(2);
+        deviceInfo.setPadding(0, dp(6), 0, 0);
+        themeColumn.addView(deviceInfo);
         TextView themeEntry = new TextView(this);
         themeEntry.setText("◐ TEMA");
         themeEntry.setTextSize(10);
         themeEntry.setLetterSpacing(0.10f);
         themeEntry.setTypeface(Typeface.MONOSPACE);
         themeEntry.setTextColor(ACCENT);
-        themeEntry.setPadding(dp(8), dp(8), 0, 0);
+        themeEntry.setPadding(dp(8), dp(4), 0, 0);
         themeEntry.setOnClickListener(v -> showThemeDialog());
-        topActions.addView(themeEntry);
+        themeColumn.addView(themeEntry);
+        topActions.addView(themeColumn);
         root.addView(topActions);
 
         // Entradilla
@@ -1325,6 +1327,14 @@ public class MainActivity extends Activity {
         animatedLabel.setTextColor(MUTED);
         animatedLabel.setPadding(0, dp(16), 0, 0);
         card3.addView(animatedLabel, lpMatchWrap());
+
+        TextView hdQuality = new TextView(this);
+        hdQuality.setText("CALIDAD HD · WebP máxima (sin pérdida si cabe, ≤100 KB) · "
+                + "animados ≤500 KB · MP4 2,5 Mbps · audio 96 kbps");
+        hdQuality.setTextSize(9);
+        hdQuality.setTextColor(GREEN);
+        hdQuality.setPadding(0, dp(6), 0, 0);
+        card3.addView(hdQuality, lpMatchWrap());
 
         LinearLayout durationHeader = new LinearLayout(this);
         durationHeader.setOrientation(LinearLayout.HORIZONTAL);
@@ -1623,7 +1633,7 @@ public class MainActivity extends Activity {
                     GradientDrawable.Orientation.TL_BR,
                     new int[]{blend(CARD, 0xFFFFFFFF, 0.04f),
                             blend(CARD, BG, 0.10f)});
-            miuix.setCornerRadius(dp(30));
+            miuix.setCornerRadius(dp(30 * ThemeManager.cornerScale(this)));
             miuix.setStroke(dp(1), withAlpha(0xFFFFFFFF, 0x55));
             return miuix;
         }
@@ -1632,7 +1642,7 @@ public class MainActivity extends Activity {
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{withAlpha(CARD, cardOpacity),
                         withAlpha(blend(CARD, BG, 0.35f), cardOpacity)});
-        glass.setCornerRadius(dp(22));
+        glass.setCornerRadius(dp(22 * ThemeManager.cornerScale(this)));
         glass.setStroke(dp(1), withAlpha(0xFFFFFFFF, 0x66));
         return glass;
     }
@@ -3658,22 +3668,32 @@ public class MainActivity extends Activity {
         sendStk.setOnClickListener(v -> {
             dialog.dismiss();
             try {
-                File stk = new File(zip.getParentFile(),
-                        zip.getName().replaceAll("\\.zip$", ".stk"));
-                java.io.FileInputStream in = new java.io.FileInputStream(zip);
-                java.io.FileOutputStream out = new java.io.FileOutputStream(stk);
-                byte[] buffer = new byte[32 * 1024];
-                int read;
-                while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
-                in.close();
-                out.close();
-                WhatsAppIntegrationManager.shareStk(this, stk);
+                WhatsAppIntegrationManager.shareStk(this, ensureStk(zip));
             } catch (Exception e) {
                 Toast.makeText(this, "No se pudo crear .stk: " + e.getMessage(),
                         Toast.LENGTH_LONG).show();
             }
         });
         panel.addView(sendStk, lpMatchWrapTop(dp(6)));
+
+        Button zipAny = action("COMPARTIR ZIP CON OTRA APP", false, AMBER, AMBER);
+        zipAny.setOnClickListener(v -> {
+            dialog.dismiss();
+            WhatsAppIntegrationManager.shareZipAny(this, zip);
+        });
+        panel.addView(zipAny, lpMatchWrapTop(dp(6)));
+
+        Button stkAny = action("COMPARTIR .STK CON OTRA APP", false, STROKE, TEXT);
+        stkAny.setOnClickListener(v -> {
+            dialog.dismiss();
+            try {
+                WhatsAppIntegrationManager.shareStkAny(this, ensureStk(zip));
+            } catch (Exception e) {
+                Toast.makeText(this, "No se pudo crear .stk: " + e.getMessage(),
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+        panel.addView(stkAny, lpMatchWrapTop(dp(6)));
 
         Button add = action("AÑADIR PACK ANIMADO A WHATSAPP (SIN AUDIO)",
                 false, GREEN, GREEN);
@@ -3762,6 +3782,20 @@ public class MainActivity extends Activity {
             params.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.90f);
             window.setAttributes(params);
         }
+    }
+
+    private File ensureStk(File zip) throws java.io.IOException {
+        File stk = new File(zip.getParentFile(),
+                zip.getName().replaceAll("\\.zip$", ".stk"));
+        if (stk.isFile() && stk.length() == zip.length()) return stk;
+        java.io.FileInputStream in = new java.io.FileInputStream(zip);
+        java.io.FileOutputStream out = new java.io.FileOutputStream(stk);
+        byte[] buffer = new byte[32 * 1024];
+        int read;
+        while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+        in.close();
+        out.close();
+        return stk;
     }
 
     private void confirmSilentPack(final StickerPackBuilder.Pack pack) {

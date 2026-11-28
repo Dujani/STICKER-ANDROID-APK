@@ -76,7 +76,8 @@ public class DebugActivity extends Activity {
         button.setAllCaps(false);
         GradientDrawable background = new GradientDrawable();
         background.setColor(palette.card);
-        background.setCornerRadius(14 * getResources().getDisplayMetrics().density);
+        background.setCornerRadius(14 * getResources().getDisplayMetrics().density
+                * ThemeManager.cornerScale(this));
         background.setStroke((int) getResources().getDisplayMetrics().density, palette.stroke);
         button.setBackground(background);
         return button;

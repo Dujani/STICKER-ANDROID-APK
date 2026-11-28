@@ -191,20 +191,20 @@ public final class WhatsAppIntegrationManager {
         share(activity, intent, "Enviar stickers WebP");
     }
 
-    public static void shareWastickers(Activity activity, StickerPackBuilder.Pack pack) {
-        try {
-            java.io.File file = StickerPackShare.write(activity, pack);
-            Uri uri = StickerPackShare.uriFor(file);
-            Intent intent = new Intent(Intent.ACTION_SEND);
-            intent.setType("application/octet-stream");
-            intent.putExtra(Intent.EXTRA_STREAM, uri);
-            intent.putExtra(Intent.EXTRA_TITLE, file.getName());
-            intent.setClipData(ClipData.newRawUri(pack.name, uri));
-            share(activity, intent, "Enviar pack de stickers");
-        } catch (Exception e) {
-            Toast.makeText(activity, "No se pudo crear el pack: " + e.getMessage(),
-                    Toast.LENGTH_LONG).show();
-        }
+    public static void shareSoundFiles(Activity activity, MediaItem item) {
+        if (item == null || item.file == null || item.audioFile == null) return;
+        Uri webp = StickerPackShare.uriFor(item.file);
+        Uri ogg = StickerPackShare.uriFor(item.audioFile);
+        Intent intent = new Intent(Intent.ACTION_SEND_MULTIPLE);
+        intent.setType("*/*");
+        ArrayList<Uri> uris = new ArrayList<>();
+        uris.add(webp);
+        uris.add(ogg);
+        intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+        ClipData clip = ClipData.newRawUri(item.name, webp);
+        clip.addItem(new ClipData.Item(ogg));
+        intent.setClipData(clip);
+        share(activity, intent, "Enviar WebP + Ogg");
     }
 
     public static void shareStk(Activity activity, java.io.File stk) {
@@ -220,22 +220,6 @@ public final class WhatsAppIntegrationManager {
         intent.putExtra(Intent.EXTRA_SUBJECT, stk.getName());
         intent.setClipData(ClipData.newRawUri(stk.getName(), uri));
         share(activity, intent, "Enviar .stk de stickers");
-    }
-
-    public static void shareSoundFiles(Activity activity, MediaItem item) {
-        if (item == null || item.file == null || item.audioFile == null) return;
-        Uri webp = StickerPackShare.uriFor(item.file);
-        Uri ogg = StickerPackShare.uriFor(item.audioFile);
-        Intent intent = new Intent(Intent.ACTION_SEND_MULTIPLE);
-        intent.setType("*/*");
-        ArrayList<Uri> uris = new ArrayList<>();
-        uris.add(webp);
-        uris.add(ogg);
-        intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
-        ClipData clip = ClipData.newRawUri(item.name, webp);
-        clip.addItem(new ClipData.Item(ogg));
-        intent.setClipData(clip);
-        share(activity, intent, "Enviar WebP + Ogg");
     }
 
     public static void shareZip(Activity activity, java.io.File zip) {

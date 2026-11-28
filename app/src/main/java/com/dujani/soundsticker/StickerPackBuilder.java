@@ -31,7 +31,7 @@ public final class StickerPackBuilder {
     public static final String AUTHORITY = "com.dujani.soundsticker.stickercontentprovider";
     private static final String PREFS = "sticker_packs";
     private static final int STICKER_SIZE = 512;
-    private static final int STATIC_LIMIT_BYTES = 95_000;
+    private static final int STATIC_LIMIT_BYTES = 99_000;
 
     public static final class StickerFile {
         public final String fileName;
@@ -446,7 +446,8 @@ public final class StickerPackBuilder {
             long totalUs = Math.min(durationMs * 1000L, totalSeconds * 1_000_000L);
             final int segments = Math.max(3, desired);
             long segmentUs = Math.min(segmentSeconds * 1_000_000L, totalUs);
-            int[] bitrates = {260_000, 160_000, 100_000, 60_000};
+            int[] bitrates = {400_000, 360_000, 320_000, 280_000, 240_000,
+                    200_000, 160_000, 120_000, 80_000, 60_000};
             for (int i = 0; i < segments; i++) {
                 long startUs = i * segmentUs;
                 if (startUs >= totalUs) startUs = i % 2 == 0 ? 0 : Math.max(0, totalUs - segmentUs);
@@ -551,16 +552,25 @@ public final class StickerPackBuilder {
     }
 
     private static void writeWebp(Bitmap bitmap, File out) throws IOException {
+        // Calidad HD: primero intenta sin pérdida; si no cabe en 100 KB,
+        // baja la calidad lossy desde 100 hasta 30 manteniendo la máxima posible.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try (FileOutputStream stream = new FileOutputStream(out)) {
+                bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, stream);
+            }
+            if (out.length() <= STATIC_LIMIT_BYTES) return;
+        }
         Bitmap.CompressFormat format = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                 ? Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.WEBP;
-        for (int quality = 90; quality >= 40; quality -= 10) {
+        for (int quality = 100; quality >= 30; quality -= 5) {
             try (FileOutputStream stream = new FileOutputStream(out)) {
                 bitmap.compress(format, quality, stream);
             }
             if (out.length() <= STATIC_LIMIT_BYTES) return;
         }
-        if (out.length() > 500_000) {
-            throw new IOException("El sticker WebP supera el límite de WhatsApp");
+        if (out.length() > 100_000) {
+            throw new IOException("El sticker WebP HD ocupa " + out.length()
+                    + " bytes y WhatsApp admite 100000");
         }
     }
 

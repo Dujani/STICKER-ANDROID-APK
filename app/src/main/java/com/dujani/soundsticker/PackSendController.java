@@ -636,10 +636,6 @@ public final class PackSendController {
         show(dialog, panel);
     }
 
-    private void shareUniversalZip(StickerPackBuilder.Pack pack) {
-        shareUniversalZip(pack, false);
-    }
-
     private void confirmStk(StickerPackBuilder.Pack pack) {
         Dialog dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);

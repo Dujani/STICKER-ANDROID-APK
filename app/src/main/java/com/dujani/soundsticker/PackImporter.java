@@ -93,29 +93,6 @@ public final class PackImporter {
         }
     }
 
-    public static StickerPackBuilder.Pack importFromUri(Context context, Uri uri)
-            throws Exception {
-        File temp = new File(context.getCacheDir(),
-                "import_" + System.currentTimeMillis() + ".wastickers");
-        try (InputStream in = context.getContentResolver().openInputStream(uri);
-             FileOutputStream out = new FileOutputStream(temp)) {
-            if (in == null) throw new IOException("No se pudo abrir el archivo");
-            byte[] buffer = new byte[32 * 1024];
-            int read;
-            long total = 0;
-            while ((read = in.read(buffer)) > 0) {
-                total += read;
-                if (total > MAX_BYTES) throw new IOException("Archivo demasiado grande");
-                out.write(buffer, 0, read);
-            }
-        }
-        try {
-            return importZip(context, temp, uri.toString());
-        } finally {
-            temp.delete();
-        }
-    }
-
     public static StickerPackBuilder.Pack importZip(Context context, File zip,
                                                     String sourceUrl) throws Exception {
         if (zip == null || !zip.isFile()) throw new IOException("Archivo no encontrado");

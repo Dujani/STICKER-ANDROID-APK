@@ -44,9 +44,9 @@ public final class StickerTranscoder {
     public static final long MAX_DURATION_US = 9_950_000L;
 
     private static final int TIMEOUT_US = 10_000;
-    private static final int VIDEO_BITRATE = 1_200_000;
+    private static final int VIDEO_BITRATE = 2_500_000;
     private static final int VIDEO_FPS = 30;
-    private static final int AUDIO_BITRATE = 64_000;
+    private static final int AUDIO_BITRATE = 96_000;
     private static final int AUDIO_RATE = 48_000;
 
     public interface Listener {

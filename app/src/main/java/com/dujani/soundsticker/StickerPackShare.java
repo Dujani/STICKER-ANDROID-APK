@@ -14,6 +14,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import java.util.zip.Deflater;
 
 /**
  * Empaqueta un pack en el formato .wastickers (ZIP con manifest.json, tray.png
@@ -66,6 +67,7 @@ public final class StickerPackShare {
 
         File packDir = StickerPackBuilder.dir(context, pack.id);
         try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(out))) {
+            zip.setLevel(Deflater.NO_COMPRESSION);
             zip.putNextEntry(new ZipEntry("manifest.json"));
             zip.write(manifest.toString().getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
