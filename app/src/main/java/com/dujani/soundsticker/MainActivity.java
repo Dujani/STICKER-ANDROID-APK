@@ -5032,6 +5032,94 @@ public class MainActivity extends Activity {
         }, "trash-test").start();
     }
 
+    private void runTrashMediaTest() {
+        new Thread(() -> {
+            StringBuilder report = new StringBuilder();
+            File shared = new File(getFilesDir(), "shared");
+            try {
+                File webpSource = findFirst(new File(getFilesDir(), "stickerpacks"),
+                        ".webp", 2);
+                File videoSource = findFirst(new File(getFilesDir(), "motion"),
+                        ".mp4", 2);
+                report.append(testTrashMedia(shared, webpSource, "webp"));
+                report.append("\n");
+                report.append(testTrashMedia(shared, videoSource, "mp4"));
+            } catch (Exception e) {
+                report.append("MEDIA TRASH ERROR ").append(e.getClass().getSimpleName())
+                        .append(": ").append(e.getMessage());
+            }
+            writeTestReport("trash_media_test.txt", report.toString());
+        }, "trash-media-test").start();
+    }
+
+    private String testTrashMedia(File shared, File source, String label) {
+        if (source == null || !source.isFile()) return label + ": no source";
+        File test = new File(shared, "media_test." + label);
+        try {
+            copyFile(source, test);
+            String before = sha256(test);
+            long size = test.length();
+            TrashManager.Entry entry = TrashManager.moveToTrash(this, test);
+            String inTrash = sha256(entry.trashFile(this));
+            TrashManager.Result restore = TrashManager.restore(this,
+                    java.util.Collections.singletonList(entry),
+                    TrashManager.ConflictPolicy.KEEP_BOTH);
+            File restored = entry.targetFile(this);
+            String after = sha256(restored);
+            boolean ok = before.equals(inTrash) && before.equals(after)
+                    && restored.length() == size && restore.ok == 1;
+            return label + " size=" + size + " ok=" + ok
+                    + " before=" + shortHash(before) + " trash=" + shortHash(inTrash)
+                    + " after=" + shortHash(after);
+        } catch (Exception e) {
+            return label + " ERROR " + e.getClass().getSimpleName() + ": " + e.getMessage();
+        } finally {
+            test.delete();
+            new File(shared, "media_test." + label).delete();
+        }
+    }
+
+    private File findFirst(File dir, String extension, int depth) {
+        if (dir == null || depth < 0) return null;
+        File[] files = dir.listFiles();
+        if (files == null) return null;
+        for (File file : files) {
+            if (file.isFile() && file.getName().endsWith(extension)) return file;
+        }
+        for (File file : files) {
+            if (file.isDirectory()) {
+                File found = findFirst(file, extension, depth - 1);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private void copyFile(File from, File to) throws IOException {
+        try (InputStream in = new FileInputStream(from);
+             OutputStream out = new java.io.FileOutputStream(to)) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+        }
+    }
+
+    private String sha256(File file) throws Exception {
+        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) digest.update(buffer, 0, read);
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte b : digest.digest()) hex.append(String.format(Locale.US, "%02x", b));
+        return hex.toString();
+    }
+
+    private String shortHash(String hash) {
+        return hash == null ? "null" : hash.substring(0, Math.min(12, hash.length()));
+    }
+
     private void runTrashConflictTest() {
         new Thread(() -> {
             StringBuilder report = new StringBuilder();
@@ -6981,6 +7069,9 @@ public class MainActivity extends Activity {
                         break;
                     case "trash_persist_read":
                         runTrashPersistRead();
+                        break;
+                    case "trash_media_test":
+                        runTrashMediaTest();
                         break;
                     case "trash_conflict_test":
                         runTrashConflictTest();
