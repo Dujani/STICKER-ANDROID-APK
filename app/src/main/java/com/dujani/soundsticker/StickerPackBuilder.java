@@ -410,7 +410,7 @@ public final class StickerPackBuilder {
                                      int segmentSeconds, int totalSeconds, int stickerCount,
                                      AnimatedWebpEncoder.Listener listener) throws IOException {
         segmentSeconds = Math.max(1, Math.min(30, segmentSeconds));
-        totalSeconds = Math.max(1, Math.min(30, totalSeconds));
+        totalSeconds = Math.max(1, Math.min(900, totalSeconds));
         String key = source.getAbsolutePath() + "#animated#" + segmentSeconds + "#"
                 + totalSeconds + "#" + stickerCount;
         Pack existing = findBySource(context, key);

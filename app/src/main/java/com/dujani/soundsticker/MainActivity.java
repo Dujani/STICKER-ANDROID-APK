@@ -131,7 +131,6 @@ public class MainActivity extends Activity {
     private HorizontalScrollView framesScroll;
     private Runnable fragmentLoop;
     private static final int MOTION_TOTAL_SECONDS = 30;
-    private static final int MOTION_STICKERS = 30;
     private static final int[] MOTION_SEGMENTS = {5, 10, 20, 30};
     private ImageView preview;
     private TextView previewCaption;
@@ -1498,7 +1497,7 @@ public class MainActivity extends Activity {
         card3.addView(durationRow, lpMatchWrapTop(dp(8)));
         for (int i = 0; i < MOTION_SEGMENTS.length; i++) {
             final int seconds = MOTION_SEGMENTS[i];
-            final int count = MOTION_STICKERS;
+            final int count = motionStickerCount(seconds);
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setGravity(Gravity.CENTER);
@@ -1776,6 +1775,7 @@ public class MainActivity extends Activity {
         fragmentInfo.setText("INICIO " + formatTime(fragmentStartMs) + " · FIN "
                 + formatTime(fragmentEndMs) + " · FRAGMENTO "
                 + formatTime(fragmentEndMs - fragmentStartMs));
+        updateMotionCards();
         if (fragmentTimeline != null) {
             fragmentTimeline.post(() -> {
                 int width = fragmentTimeline.getWidth();
@@ -3831,6 +3831,10 @@ public class MainActivity extends Activity {
             if (title != null) title.setTextColor(selected ? ACCENT : TEXT);
             View small = (View) card.getTag();
             if (small instanceof TextView) {
+                int seconds = MOTION_SEGMENTS[i];
+                int count = motionStickerCount(seconds);
+                ((TextView) small).setText(count + " stickers"
+                        + (rawMotionStickerCount(seconds) < 3 ? " (mín.)" : ""));
                 ((TextView) small).setTextColor(selected ? ACCENT : MUTED);
             }
         }
@@ -3851,11 +3855,8 @@ public class MainActivity extends Activity {
         final Uri original = selectedVideo;
         final String name = original == null ? exportedFile.getName() : displayName(original);
         final int segmentSeconds = motionSegmentSeconds;
-        final int stickers = MOTION_STICKERS;
-        final int totalSeconds = fragmentEndMs > fragmentStartMs
-                ? Math.max(1, Math.min(30,
-                (int) ((fragmentEndMs - fragmentStartMs) / 1000L)))
-                : MOTION_TOTAL_SECONDS;
+        final int stickers = motionStickerCount(segmentSeconds);
+        final int totalSeconds = usableDurationSeconds();
         disablePackButtons(true);
         progress.setProgress(0);
         progressBox.setVisibility(View.VISIBLE);
@@ -3893,7 +3894,7 @@ public class MainActivity extends Activity {
                 final File cleanup = intermediate;
                 StickerPackBuilder.Pack pack = StickerPackBuilder.buildAnimated(
                         this, motionSource, name, segmentSeconds, totalSeconds,
-                        MOTION_STICKERS,
+                        stickers,
                         (percent, message) -> runOnUiThread(() -> {
                             int value = 55 + percent * 45 / 100;
                             progress.setProgress(value);
@@ -3927,6 +3928,27 @@ public class MainActivity extends Activity {
                 });
             }
         }, "animated-pack").start();
+    }
+
+    private long usableDurationMs() {
+        if (fragmentEndMs > fragmentStartMs) return fragmentEndMs - fragmentStartMs;
+        return sourceDurationMs;
+    }
+
+    private int usableDurationSeconds() {
+        long ms = usableDurationMs();
+        if (ms <= 0) return MOTION_TOTAL_SECONDS;
+        return Math.max(1, (int) (ms / 1000L));
+    }
+
+    private int rawMotionStickerCount(int seconds) {
+        long ms = usableDurationMs();
+        if (ms <= 0) return 3;
+        return Math.max(1, (int) (ms / 1000L / Math.max(1, seconds)));
+    }
+
+    private int motionStickerCount(int seconds) {
+        return Math.max(3, Math.min(30, rawMotionStickerCount(seconds)));
     }
 
     private static boolean isValidMotionSegment(int seconds) {
