@@ -3473,6 +3473,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             String details = "no se pudieron leer los metadatos";
             boolean hasAudio = false;
+            long probedDurationMs = 0;
             android.media.MediaExtractor extractor = new android.media.MediaExtractor();
             try {
                 extractor.setDataSource(this, uri, null);
@@ -3530,6 +3531,7 @@ public class MainActivity extends Activity {
                         retriever.release();
                     }
                 }
+                probedDurationMs = ms;
                 if (ms > 0) {
                     sb.append(" · ").append(String.format(Locale.US, "%d:%02d",
                             (ms / 1000) / 60, (ms / 1000) % 60));
@@ -3549,8 +3551,16 @@ public class MainActivity extends Activity {
             }
             final String finalDetails = details;
             final boolean finalHasAudio = hasAudio;
+            final long finalDurationMs = probedDurationMs;
             runOnUiThread(() -> {
                 if (token != probeToken) return;
+                if (finalDurationMs > 0) {
+                    sourceDurationMs = finalDurationMs;
+                    if (fragmentEndMs <= 0 || fragmentEndMs > finalDurationMs) {
+                        fragmentEndMs = finalDurationMs;
+                    }
+                    updateMotionCards();
+                }
                 String sizeText = size > 0 ? " · " + formatSize(size) : "";
                 sourceInfo.setText(name + "\n" + finalDetails + sizeText
                         + "\nORIGINAL · SIN RECOMPRIMIR");
@@ -3953,7 +3963,8 @@ public class MainActivity extends Activity {
         if (selectedVideo == null || sourceDurationMs <= 0) return 0;
         long ms = usableDurationMs();
         if (ms <= 0) return 0;
-        return Math.max(0, (int) (ms / 1000L / Math.max(1, seconds)));
+        return Math.max(0, (int) Math.floor(
+                (ms / 1000.0) / Math.max(1, seconds)));
     }
 
     private int motionStickerCount(int seconds) {
@@ -5036,6 +5047,27 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
                 }
             }, "test-cut").start();
+            return;
+        }
+        int testDuration = intent.getIntExtra("test_duration", -1);
+        if (testDuration > 0) {
+            sourceDurationMs = testDuration * 1000L;
+            fragmentStartMs = 0;
+            fragmentEndMs = sourceDurationMs;
+            updateMotionCards();
+            StringBuilder counts = new StringBuilder("COUNTS");
+            for (int seconds : MOTION_SEGMENTS) {
+                counts.append(" ").append(seconds).append("s=")
+                        .append(motionStickerCount(seconds));
+            }
+            try {
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(
+                        new java.io.File(getFilesDir(), "count_test.txt"))) {
+                    out.write(counts.toString().getBytes(
+                            java.nio.charset.StandardCharsets.UTF_8));
+                }
+            } catch (Exception ignored) {
+            }
             return;
         }
         if (intent.getBooleanExtra("video_menu", false)) {

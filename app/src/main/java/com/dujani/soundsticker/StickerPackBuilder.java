@@ -435,7 +435,9 @@ public final class StickerPackBuilder {
 
             pack.id = "com.dujani.soundsticker.pack.anim." + System.currentTimeMillis();
             int desired = Math.max(1, (totalSeconds + segmentSeconds - 1) / segmentSeconds);
-            int totalSegments = Math.max(3, Math.max(desired, stickerCount));
+            int totalSegments = stickerCount > 0
+                    ? Math.max(3, stickerCount)
+                    : Math.max(3, desired);
             pack.name = "Movimiento " + totalSegments + "×" + segmentSeconds + " s · "
                     + stripExtension(sourceName);
             if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
