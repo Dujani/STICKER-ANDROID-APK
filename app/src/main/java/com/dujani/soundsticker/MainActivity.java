@@ -129,7 +129,9 @@ public class MainActivity extends Activity {
     private VideoView fragmentVideoView;
     private Uri fragmentVideoUri;
     private VideoView entregVideoView;
+    private ImageView entregPoster;
     private Uri entregVideoUri;
+    private String entregPosterKey;
     private Runnable entregLoop;
     private HorizontalScrollView framesScroll;
     private Runnable fragmentLoop;
@@ -1412,25 +1414,44 @@ public class MainActivity extends Activity {
         LinearLayout playerCard = card("03", "ENTREGA", "", "");
         entregVideoView = new VideoView(this);
         entregVideoView.setBackground(panelStroke(14));
-        MediaController playerController = new MediaController(this);
-        playerController.setAnchorView(entregVideoView);
-        entregVideoView.setMediaController(playerController);
+
+        FrameLayout playerFrame = new FrameLayout(this);
+        playerFrame.addView(entregVideoView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        entregPoster = new ImageView(this);
+        entregPoster.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        entregPoster.setBackground(panelStroke(14));
+        playerFrame.addView(entregPoster, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        playerCard.addView(playerFrame, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(300)));
+
         entregVideoView.setOnPreparedListener(mp -> {
             mp.setLooping(false);
-            int start = (int) Math.max(0, fragmentStartMs);
-            entregVideoView.seekTo(start);
+            entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
         });
         entregVideoView.setOnCompletionListener(mp -> {
-            int start = (int) Math.max(0, fragmentStartMs);
-            entregVideoView.seekTo(start);
+            if (entregLoop != null) entregVideoView.removeCallbacks(entregLoop);
+            entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
+            if (entregPoster != null) entregPoster.setVisibility(View.VISIBLE);
         });
-        playerCard.addView(entregVideoView, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(220)));
 
         LinearLayout playerControls = new LinearLayout(this);
         playerControls.setOrientation(LinearLayout.HORIZONTAL);
         playerCard.addView(playerControls, lpMatchWrapTop(dp(8)));
+        Button back = action("⏪ -5 s", false, STROKE, TEXT);
+        back.setTextSize(9);
+        back.setOnClickListener(v -> {
+            if (entregVideoView != null) {
+                if (entregPoster != null) entregPoster.setVisibility(View.GONE);
+                entregVideoView.seekTo((int) Math.max(fragmentStartMs,
+                        entregVideoView.getCurrentPosition() - 5000));
+            }
+        });
         Button play = action("▶ PLAY", true, GREEN, contrastText(GREEN));
+        play.setTextSize(9);
         play.setOnClickListener(v -> {
             if (selectedVideo == null || entregVideoView == null) return;
             int start = (int) Math.max(0, fragmentStartMs);
@@ -1439,6 +1460,7 @@ public class MainActivity extends Activity {
                     || entregVideoView.getCurrentPosition() >= end) {
                 entregVideoView.seekTo(start);
             }
+            if (entregPoster != null) entregPoster.setVisibility(View.GONE);
             entregVideoView.start();
             if (entregLoop != null) {
                 entregVideoView.removeCallbacks(entregLoop);
@@ -1446,23 +1468,20 @@ public class MainActivity extends Activity {
             }
         });
         Button stop = action("■ STOP", false, RED, RED);
+        stop.setTextSize(9);
         stop.setOnClickListener(v -> {
             if (entregVideoView != null) {
                 if (entregLoop != null) entregVideoView.removeCallbacks(entregLoop);
                 entregVideoView.pause();
                 entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
-            }
-        });
-        Button back = action("⏪ -5 s", false, STROKE, TEXT);
-        back.setOnClickListener(v -> {
-            if (entregVideoView != null) {
-                entregVideoView.seekTo((int) Math.max(fragmentStartMs,
-                        entregVideoView.getCurrentPosition() - 5000));
+                if (entregPoster != null) entregPoster.setVisibility(View.VISIBLE);
             }
         });
         Button forward = action("+5 s ⏩", false, STROKE, TEXT);
+        forward.setTextSize(9);
         forward.setOnClickListener(v -> {
             if (entregVideoView != null) {
+                if (entregPoster != null) entregPoster.setVisibility(View.GONE);
                 entregVideoView.seekTo((int) Math.min(
                         Math.max(fragmentStartMs, fragmentEndMs - 300),
                         entregVideoView.getCurrentPosition() + 5000));
@@ -1470,15 +1489,15 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        playerControls.addView(play, pcLp);
+        playerControls.addView(back, pcLp);
         LinearLayout.LayoutParams pc2 = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         pc2.leftMargin = dp(4);
-        playerControls.addView(stop, pc2);
+        playerControls.addView(play, pc2);
         LinearLayout.LayoutParams pc3 = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         pc3.leftMargin = dp(4);
-        playerControls.addView(back, pc3);
+        playerControls.addView(stop, pc3);
         LinearLayout.LayoutParams pc4 = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         pc4.leftMargin = dp(4);
@@ -1833,9 +1852,42 @@ public class MainActivity extends Activity {
         }
         if (entregVideoUri == null || !entregVideoUri.equals(selectedVideo)) {
             entregVideoUri = selectedVideo;
+            entregPosterKey = null;
             entregVideoView.setVideoURI(selectedVideo);
         }
         entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
+        if (entregPoster != null) {
+            final String key = selectedVideo + "#" + fragmentStartMs;
+            if (!key.equals(entregPosterKey)) {
+                entregPosterKey = key;
+                FrameExtractor.Frame nearest = null;
+                long best = Long.MAX_VALUE;
+                for (FrameExtractor.Frame frame : frames) {
+                    long diff = Math.abs(frame.timeMs - fragmentStartMs);
+                    if (diff < best) {
+                        best = diff;
+                        nearest = frame;
+                    }
+                }
+                if (nearest != null) entregPoster.setImageBitmap(nearest.bitmap);
+                entregPoster.setVisibility(View.VISIBLE);
+                final long posterTime = fragmentStartMs;
+                new Thread(() -> {
+                    try {
+                        Bitmap bitmap = FrameExtractor.frameAt(this, selectedVideo,
+                                posterTime, 768);
+                        runOnUiThread(() -> {
+                            if (key.equals(entregPosterKey) && !entregVideoView.isPlaying()) {
+                                entregPoster.setImageBitmap(bitmap);
+                            } else {
+                                bitmap.recycle();
+                            }
+                        });
+                    } catch (Exception ignored) {
+                    }
+                }, "entreg-poster").start();
+            }
+        }
         if (entregLoop == null) {
             entregLoop = new Runnable() {
                 @Override
@@ -1847,6 +1899,7 @@ public class MainActivity extends Activity {
                     if (pos >= end - 80) {
                         entregVideoView.pause();
                         entregVideoView.seekTo(start);
+                        if (entregPoster != null) entregPoster.setVisibility(View.VISIBLE);
                     } else {
                         entregVideoView.postDelayed(this, 100);
                     }
