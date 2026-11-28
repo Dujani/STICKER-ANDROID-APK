@@ -632,7 +632,7 @@ public class MainActivity extends Activity {
         panel.addView(play, lpMatchWrapTop(dp(6)));
 
         if (sound) {
-            Button add = action("AÑADIR STICKER ANIMADO A WHATSAPP (SIN AUDIO)",
+            Button add = action("AÑADIR STICKER A WHATSAPP (SIN AUDIO)",
                     true, GREEN, contrastText(GREEN));
             add.setOnClickListener(v -> {
                 try {

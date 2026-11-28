@@ -505,7 +505,7 @@ public final class PackSendController {
                     ogg = new File(activity.getCacheDir(),
                             "sound_" + System.currentTimeMillis() + ".ogg");
                     boolean opus = OpusEncoder.encode(media, ogg, 10_000_000L);
-                    if (opus && pack.animated && !pack.stickers.isEmpty()) {
+                    if (opus && !pack.stickers.isEmpty()) {
                         File webp = new File(StickerPackBuilder.dir(activity, pack.id),
                                 pack.stickers.get(0).fileName);
                         sound = SoundStickerWriter.create(activity, webp, ogg,

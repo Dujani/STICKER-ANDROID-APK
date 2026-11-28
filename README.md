@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.7.0** (versionCode 27)
-- APK: `apk/StickerWhatsappAndroid-2.7.0-debug.apk`
+- Versión actual: **2.7.1** (versionCode 28)
+- APK: `apk/StickerWhatsappAndroid-2.7.1-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -243,7 +243,7 @@ en Android Studio (AGP 8.10.1, JDK 17+).
 - **Pack completo**: vista previa, enlace App Link, `AÑADIR A MI BANDEJA DE WHATSAPP` y envío del `.wastickers`.
 - **Validación previa** (`PackValidator`): 3–30 stickers, 512×512, WebP estático ≤100 KB, animado ≤500 KB, sin mezclar tipos, portada PNG 96×96 ≤50 KB. Si algo no cumple, se explica y no se envía.
 - **Importación**: normaliza la portada a 96×96, comprueba tamaños/dimensiones y detecta el tipo real por los chunks RIFF/WebP. El pack importado muestra la misma vista previa y el botón `AÑADIR A MI BANDEJA DE WHATSAPP`.
-- **ZIP universal**: `STK_PK-AAAAMMDD-WA####.zip` con MIME `application/zip` y nombre de archivo visible. Contiene el pack WebP, el MP4 con audio, el par sound sticker (`sound_sticker.webp` con EXIF 0x5741 + `sound_sticker.ogg` Opus 48 kHz) y `README.txt`. Se comparte con ACTION_SEND; el destinatario lo abre con la app.
+- **ZIP universal**: `STK_PK-AAAAMMDD-WA####.zip` con contador persistente (WA0001, WA0002…) y fecha actual en cada envío con MIME `application/zip` y nombre de archivo visible. Contiene el pack WebP, el MP4 con audio, el par sound sticker (`sound_sticker.webp` con EXIF 0x5741 + `sound_sticker.ogg` Opus 48 kHz) y `README.txt`. Se comparte con ACTION_SEND; el destinatario lo abre con la app.
 - **Multi-envío**: en «ENVIAR PACK» puedes marcar varios stickers WebP y enviarlos a la vez con ACTION_SEND_MULTIPLE, además del envío individual.
 - **Archivos sueltos**: la app acepta WebP (crea pack de 3 copias), PNG/JPG (convierte a WebP 512×512) y MP4 (guardar, enviar o abrir el creador de WhatsApp).
 - **20/30 s**: las tarjetas muestran 2 y 1 stickers como las demás opciones; internamente se dividen en segmentos de 10 s porque WhatsApp rechaza stickers animados mayores.
