@@ -164,6 +164,531 @@ public class MainActivity extends Activity {
         }
         maybeRequestLegacyStoragePermission();
         handleTestIntent(getIntent());
+        handleDeepLink(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleTestIntent(intent);
+        handleDeepLink(intent);
+    }
+
+    /** App Links / enlaces de pack y archivos .wastickers abiertos desde WhatsApp. */
+    private void handleDeepLink(Intent intent) {
+        if (intent == null) return;
+        trace("deep link action=" + intent.getAction() + " data=" + intent.getData()
+                + " type=" + intent.getType());
+        Log.i(TAG, "deep link action=" + intent.getAction() + " data=" + intent.getData()
+                + " type=" + intent.getType());
+        if (!Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        Uri data = intent.getData();
+        if (data == null) return;
+        String scheme = data.getScheme() == null ? "" : data.getScheme();
+        String host = data.getHost() == null ? "" : data.getHost();
+        String path = data.getPath() == null ? "" : data.getPath();
+        boolean appLink = "https".equalsIgnoreCase(scheme)
+                && "dujani.github.io".equalsIgnoreCase(host)
+                && path.startsWith("/sticker-pack");
+        boolean custom = "stickerapp".equalsIgnoreCase(scheme);
+        String type = intent.getType() == null ? "" : intent.getType();
+        boolean contentOrFile = "content".equalsIgnoreCase(scheme)
+                || "file".equalsIgnoreCase(scheme);
+        boolean wastickers = contentOrFile
+                && (path.endsWith(".wastickers") || "application/wastickers".equalsIgnoreCase(type));
+        boolean zip = contentOrFile
+                && (path.toLowerCase(java.util.Locale.US).endsWith(".zip")
+                || type.contains("zip"));
+        boolean webp = contentOrFile
+                && (path.toLowerCase(java.util.Locale.US).endsWith(".webp")
+                || "image/webp".equalsIgnoreCase(type));
+        boolean image = contentOrFile
+                && (path.toLowerCase(java.util.Locale.US).endsWith(".png")
+                || path.toLowerCase(java.util.Locale.US).endsWith(".jpg")
+                || path.toLowerCase(java.util.Locale.US).endsWith(".jpeg")
+                || type.startsWith("image/"));
+        boolean video = contentOrFile
+                && (path.toLowerCase(java.util.Locale.US).endsWith(".mp4")
+                || type.startsWith("video/"));
+        if (!appLink && !custom && !wastickers && !zip && !webp && !image && !video) {
+            trace("deep link ignorado: scheme=" + scheme + " host=" + host + " path=" + path);
+            return;
+        }
+
+        if (appLink || custom) {
+            String url = data.getQueryParameter("url");
+            if (url == null || url.isEmpty()) {
+                Toast.makeText(this, "El enlace no contiene un pack", Toast.LENGTH_LONG).show();
+                return;
+            }
+            importPackFromLink(url);
+        } else if (zip) {
+            importUniversalZip(data);
+        } else if (webp) {
+            importWebpFile(data);
+        } else if (video) {
+            importVideoFile(data);
+        } else if (image) {
+            importImageFile(data);
+        } else {
+            importPackFromUri(data);
+        }
+    }
+
+    private void importUniversalZip(final Uri uri) {
+        final Dialog progress = importProgress("Abriendo ZIP de stickers…");
+        new Thread(() -> {
+            try {
+                final UniversalZip.Content content = MediaImporter.importZip(this, uri);
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showUniversalContent(content);
+                });
+            } catch (Exception e) {
+                final String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showImportError(message);
+                });
+            }
+        }, "zip-import").start();
+    }
+
+    private void importWebpFile(final Uri uri) {
+        final Dialog progress = importProgress("Importando sticker WebP…");
+        new Thread(() -> {
+            try {
+                final StickerPackBuilder.Pack pack = MediaImporter.importWebp(this, uri,
+                        "archivo compartido");
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showImportedPack(pack);
+                });
+            } catch (Exception e) {
+                final String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showImportError(message);
+                });
+            }
+        }, "webp-import").start();
+    }
+
+    private void importImageFile(final Uri uri) {
+        final Dialog progress = importProgress("Convirtiendo imagen en sticker…");
+        new Thread(() -> {
+            try {
+                final StickerPackBuilder.Pack pack = MediaImporter.importImage(this, uri,
+                        "imagen compartida");
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showImportedPack(pack);
+                });
+            } catch (Exception e) {
+                final String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showImportError(message);
+                });
+            }
+        }, "image-import").start();
+    }
+
+    private void importVideoFile(final Uri uri) {
+        final Dialog progress = importProgress("Importando vídeo con audio…");
+        new Thread(() -> {
+            try {
+                final MediaItem item = MediaImporter.importVideo(this, uri, "video compartido");
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showMediaDialog(item);
+                });
+            } catch (Exception e) {
+                final String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showImportError(message);
+                });
+            }
+        }, "video-import").start();
+    }
+
+    private void importPackFromLink(final String url) {
+        trace("importando pack desde enlace: " + url);
+        Log.i(TAG, "importando pack desde enlace: " + url);
+        final Dialog progress = importProgress("Descargando pack…");
+        new Thread(() -> {
+            try {
+                final StickerPackBuilder.Pack pack = PackImporter.importFromUrl(this, url);
+                trace("pack importado: " + pack.id + " stickers=" + pack.stickers.size());
+                Log.i(TAG, "pack importado: " + pack.id + " stickers=" + pack.stickers.size());
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showImportedPack(pack);
+                });
+            } catch (Exception e) {
+                final String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                Log.e(TAG, "error importando pack", e);
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showImportError(message);
+                });
+            }
+        }, "pack-import-url").start();
+    }
+
+    private void importPackFromUri(final Uri uri) {
+        final Dialog progress = importProgress("Importando pack…");
+        new Thread(() -> {
+            try {
+                final StickerPackBuilder.Pack pack = PackImporter.importFromUri(this, uri);
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showImportedPack(pack);
+                });
+            } catch (Exception e) {
+                final String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    showImportError(message);
+                });
+            }
+        }, "pack-import-uri").start();
+    }
+
+    private Dialog importProgress(String text) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("PACK RECIBIDO");
+        title.setTextSize(14);
+        title.setTextColor(ACCENT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView body = new TextView(this);
+        body.setText(text);
+        body.setTextSize(10);
+        body.setTextColor(TEXT);
+        body.setPadding(0, dp(10), 0, dp(4));
+        panel.addView(body);
+        ProgressBar bar = new ProgressBar(this);
+        bar.setIndeterminate(true);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        barLp.topMargin = dp(8);
+        barLp.gravity = Gravity.CENTER_HORIZONTAL;
+        panel.addView(bar, barLp);
+        dialog.setCancelable(false);
+        dialog.setCanceledOnTouchOutside(false);
+        showDialogWindow(dialog, panel);
+        return dialog;
+    }
+
+    private void showImportedPack(final StickerPackBuilder.Pack pack) {
+        pendingPackAnimated = pack.animated;
+        setStatus("PACK RECIBIDO\n" + pack.name + " · " + pack.stickers.size()
+                + (pack.animated ? " WebP animados" : " stickers de imagen")
+                + ".\nAñádelo a tu WhatsApp o envíalo a un chat.");
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("PACK RECIBIDO");
+        title.setTextSize(14);
+        title.setTextColor(ACCENT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        panel.addView(PackPreview.summary(this, pack), lpMatchWrapTop(dp(6)));
+        PackValidator.Result validation = PackValidator.validate(this, pack);
+        TextView body = new TextView(this);
+        body.setText(validation.message + "\n\n"
+                + (pack.animated
+                ? "Pack animado sin audio. WhatsApp lo mostrará como stickers en movimiento."
+                : "Pack de imágenes WebP 512×512 con transparencia."));
+        body.setTextSize(9);
+        body.setTextColor(validation.ok ? MUTED : RED);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+        Button add = action("AÑADIR A MI BANDEJA DE WHATSAPP", true,
+                validation.ok ? GREEN : STROKE, contrastText(GREEN));
+        add.setEnabled(validation.ok);
+        add.setAlpha(validation.ok ? 1f : 0.4f);
+        add.setOnClickListener(v -> {
+            if (!validation.ok) return;
+            dialog.dismiss();
+            pendingPackAnimated = pack.animated;
+            launchAddPack(pack, whatsAppPackage());
+        });
+        panel.addView(add, lpMatchWrapTop(dp(6)));
+        Button send = action("VER OPCIONES DE ENVÍO", true, ACCENT, contrastText(ACCENT));
+        send.setOnClickListener(v -> {
+            dialog.dismiss();
+            new PackSendController(this).show(pack);
+        });
+        panel.addView(send, lpMatchWrapTop(dp(6)));
+        Button close = action("CERRAR", false, STROKE, TEXT);
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, lpMatchWrapTop(dp(10)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void showImportError(String message) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("NO SE PUDO IMPORTAR EL PACK");
+        title.setTextSize(14);
+        title.setTextColor(RED);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView body = new TextView(this);
+        body.setText(message + "\n\nComprueba que el enlace sea público y que el archivo "
+                + ".wastickers tenga portada y stickers WebP 512×512.");
+        body.setTextSize(10);
+        body.setTextColor(TEXT);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+        Button close = action("CERRAR", true, ACCENT, contrastText(ACCENT));
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, lpMatchWrapTop(dp(8)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void showUniversalContent(final UniversalZip.Content content) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("ZIP DE STICKERS RECIBIDO");
+        title.setTextSize(14);
+        title.setTextColor(ACCENT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        if (content.pack != null) {
+            final StickerPackBuilder.Pack pack = content.pack;
+            panel.addView(PackPreview.summary(this, pack), lpMatchWrapTop(dp(6)));
+            final PackValidator.Result validation = PackValidator.validate(this, pack);
+            TextView info = new TextView(this);
+            info.setText(validation.message);
+            info.setTextSize(9);
+            info.setTextColor(validation.ok ? MUTED : RED);
+            info.setPadding(0, dp(6), 0, dp(6));
+            panel.addView(info);
+            Button add = action("AÑADIR PACK A MI BANDEJA DE WHATSAPP", true,
+                    validation.ok ? GREEN : STROKE, contrastText(GREEN));
+            add.setEnabled(validation.ok);
+            add.setAlpha(validation.ok ? 1f : 0.4f);
+            add.setOnClickListener(v -> {
+                if (!validation.ok) return;
+                dialog.dismiss();
+                pendingPackAnimated = pack.animated;
+                launchAddPack(pack, whatsAppPackage());
+            });
+            panel.addView(add, lpMatchWrapTop(dp(6)));
+            Button options = action("VER OPCIONES DE ENVÍO", true, ACCENT, contrastText(ACCENT));
+            options.setOnClickListener(v -> {
+                dialog.dismiss();
+                new PackSendController(this).show(pack);
+            });
+            panel.addView(options, lpMatchWrapTop(dp(6)));
+        }
+
+        if (!content.media.isEmpty()) {
+            TextView mediaLabel = new TextView(this);
+            mediaLabel.setText(content.pack == null
+                    ? "VÍDEO CON AUDIO" : "VÍDEOS CON AUDIO INCLUIDOS");
+            mediaLabel.setTextSize(9);
+            mediaLabel.setLetterSpacing(0.1f);
+            mediaLabel.setTextColor(AMBER);
+            mediaLabel.setPadding(0, dp(12), 0, dp(4));
+            panel.addView(mediaLabel);
+            for (final MediaItem item : content.media) {
+                Button open = action(item.name + " · "
+                                + String.format(Locale.US, "%.1f s", item.durationMs / 1000.0)
+                                + (item.hasAudio ? " · audio" : ""),
+                        false, STROKE, TEXT);
+                open.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    showMediaDialog(item);
+                });
+                panel.addView(open, lpMatchWrapTop(dp(5)));
+            }
+        }
+
+        TextView note = new TextView(this);
+        note.setText("El pack WebP se puede añadir a WhatsApp con ENABLE_STICKER_PACK. "
+                + "WhatsApp no permite audio dentro de un pack nativo: el MP4 con audio "
+                + "se abre aquí para guardarlo, enviarlo como vídeo o abrir el creador de "
+                + "stickers de WhatsApp.");
+        note.setTextSize(8);
+        note.setTextColor(MUTED);
+        note.setPadding(0, dp(8), 0, 0);
+        panel.addView(note);
+
+        Button close = action("CERRAR", false, STROKE, TEXT);
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, lpMatchWrapTop(dp(10)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void showMediaDialog(final MediaItem item) {
+        final boolean sound = item.soundSticker;
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText(sound ? "SOUND STICKER · WEBP + OGG"
+                : (item.hasAudio ? "STICKER CON VÍDEO Y AUDIO" : "VÍDEO IMPORTADO"));
+        title.setTextSize(14);
+        title.setTextColor(sound ? ACCENT : AMBER);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        ImageView preview = new ImageView(this);
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        preview.setBackground(panelStroke(14));
+        if (sound) {
+            PackPreview.bind(preview, item.file, true, 230);
+        } else {
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            try {
+                retriever.setDataSource(item.file.getAbsolutePath());
+                Bitmap frame = retriever.getFrameAtTime(0);
+                if (frame != null) preview.setImageBitmap(frame);
+            } catch (Exception ignored) {
+            } finally {
+                try {
+                    retriever.release();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(dp(230), dp(230));
+        previewLp.gravity = Gravity.CENTER_HORIZONTAL;
+        previewLp.topMargin = dp(8);
+        panel.addView(preview, previewLp);
+
+        TextView meta = new TextView(this);
+        meta.setText(item.name + "\n"
+                + (sound ? "WebP animado + Ogg/Opus 48 kHz mono" :
+                String.format(Locale.US, "%.2f s", item.durationMs / 1000.0)
+                        + " · " + (item.hasAudio ? "con audio" : "sin audio")
+                        + " · " + (item.file.length() / 1024) + " KB") + "\n"
+                + (sound
+                ? "El WebP lleva EXIF 0x5741 con sound-sha256. WhatsApp enlaza el WebP "
+                + "y el Ogg en su mensaje nativo (protobuf privado): una app externa no "
+                + "puede enviar ese mensaje, pero el par es el formato correcto."
+                : "WhatsApp no permite audio dentro de un pack nativo. Puedes guardarlo "
+                + "en la galería y usar el creador de stickers, o enviarlo como vídeo."));
+        meta.setTextSize(9);
+        meta.setTextColor(MUTED);
+        meta.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(meta);
+
+        final MediaPlayer[] player = new MediaPlayer[1];
+        Button play = action(sound ? "REPRODUCIR WEBP + AUDIO" : "REPRODUCIR CON AUDIO",
+                false, AMBER, AMBER);
+        play.setOnClickListener(v -> {
+            if (player[0] != null) {
+                try {
+                    player[0].stop();
+                } catch (Exception ignored) {
+                }
+                player[0].release();
+                player[0] = null;
+                play.setText(sound ? "REPRODUCIR WEBP + AUDIO" : "REPRODUCIR CON AUDIO");
+                return;
+            }
+            try {
+                MediaPlayer mp = new MediaPlayer();
+                mp.setDataSource(sound ? item.audioFile.getAbsolutePath()
+                        : item.file.getAbsolutePath());
+                mp.setOnCompletionListener(m -> {
+                    try {
+                        m.release();
+                    } catch (Exception ignored) {
+                    }
+                    player[0] = null;
+                    play.setText(sound ? "REPRODUCIR WEBP + AUDIO" : "REPRODUCIR CON AUDIO");
+                });
+                mp.prepare();
+                mp.start();
+                player[0] = mp;
+                play.setText("DETENER");
+            } catch (Exception e) {
+                Toast.makeText(this, "No se pudo reproducir: " + e.getMessage(),
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+        panel.addView(play, lpMatchWrapTop(dp(6)));
+
+        if (sound) {
+            Button add = action("AÑADIR STICKER ANIMADO A WHATSAPP (SIN AUDIO)",
+                    true, GREEN, contrastText(GREEN));
+            add.setOnClickListener(v -> {
+                try {
+                    StickerPackBuilder.Pack pack = StickerPackBuilder.buildFromWebpFile(
+                            this, item.file, item.name);
+                    dialog.dismiss();
+                    pendingPackAnimated = true;
+                    launchAddPack(pack, whatsAppPackage());
+                } catch (Exception e) {
+                    Toast.makeText(this, "No se pudo preparar el sticker: "
+                            + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+            panel.addView(add, lpMatchWrapTop(dp(6)));
+
+            Button pair = action("ENVIAR WEBP + OGG A UN CHAT", true,
+                    ACCENT, contrastText(ACCENT));
+            pair.setOnClickListener(v -> WhatsAppIntegrationManager.shareSoundFiles(this, item));
+            panel.addView(pair, lpMatchWrapTop(dp(6)));
+        } else {
+            Button save = action("GUARDAR EN GALERÍA", true, GREEN, contrastText(GREEN));
+            save.setOnClickListener(v -> {
+                try {
+                    MediaImporter.saveToGallery(this, item);
+                    Toast.makeText(this, "Vídeo guardado en Movies/SoundStickerStudio",
+                            Toast.LENGTH_LONG).show();
+                } catch (Exception e) {
+                    Toast.makeText(this, "No se pudo guardar: " + e.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+            panel.addView(save, lpMatchWrapTop(dp(6)));
+
+            Button share = action("ENVIAR A CHAT O GRUPO", true, ACCENT, contrastText(ACCENT));
+            share.setOnClickListener(v -> WhatsAppIntegrationManager.shareVideo(this, item));
+            panel.addView(share, lpMatchWrapTop(dp(6)));
+        }
+
+        Button open = action("ABRIR WHATSAPP", false, STROKE, TEXT);
+        open.setOnClickListener(v -> WhatsAppIntegrationManager.openWhatsApp(this));
+        panel.addView(open, lpMatchWrapTop(dp(6)));
+
+        Button close = action("CERRAR", false, STROKE, TEXT);
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, lpMatchWrapTop(dp(10)));
+
+        dialog.setOnDismissListener(d -> {
+            if (player[0] != null) {
+                try {
+                    player[0].release();
+                } catch (Exception ignored) {
+                }
+                player[0] = null;
+            }
+        });
+        showDialogWindow(dialog, panel);
     }
 
     private void configureWindow() {
@@ -342,9 +867,9 @@ public class MainActivity extends Activity {
                         + "a la bandeja de WhatsApp y envíalos desde un chat o grupo.\n\n"
                         + "AUDIO: los sound stickers solo se pueden crear con el creador de "
                         + "WhatsApp y dependen de su despliegue por cuenta. Los packs WebP "
-                        + "no admiten audio; el movimiento se reparte en 3, 4 o 6 stickers de "
-                        + "hasta 5 s (10, 20 o 30 s) porque WhatsApp no acepta más de 10 s "
-                        + "ni 500 KB por sticker animado.\n\n"
+                        + "no admiten audio; el movimiento se reparte en 3 o 6 stickers de "
+                        + "5 o 10 s porque WhatsApp no acepta más de 10 s ni 500 KB por "
+                        + "sticker animado.\n\n"
                         + "ENVIAR A UN CHAT: WhatsApp bloquea SEND_STICKER a apps externas "
                         + "sin firma autorizada; por eso se abre WhatsApp y eliges el chat y "
                         + "el sticker en la bandeja."));
@@ -398,7 +923,8 @@ public class MainActivity extends Activity {
                         + "Se aceptan MP4, MOV, WebM o MKV con vídeo H.264/HEVC/VP8/VP9 y "
                         + "audio AAC/Opus/MP3. El vídeo se recorta al centro en cuadrado y se "
                         + "limita a ~10 s para el sticker con sonido; para movimiento se "
-                        + "pueden generar hasta 30 s repartidos en 3, 4 o 6 stickers.", dp(12));
+                        + "pueden generar hasta 30 s repartidos en 3 stickers de 10 s o "
+                        + "6 de 5 s.", dp(12));
         root.addView(card1, lpMatchWrapTop(dp(14)));
 
         // Tarjeta 2: proceso
@@ -411,7 +937,7 @@ public class MainActivity extends Activity {
                         + "del pack. Debajo puedes cambiar el modo: FOTOGRAMA usa la imagen "
                         + "elegida; VÍDEO usa el vídeo completo como sticker animado "
                         + "(sin audio). La duración del modo VÍDEO se elige en ENTREGA: "
-                        + "10 s (3 stickers), 20 s (4) o 30 s (6).");
+                        + "5 s (6 stickers), 10 s (3) o 20/30 s (3 segmentos de 10 s).");
         framesHint = new TextView(this);
         framesHint.setTextSize(11);
         framesHint.setTypeface(Typeface.MONOSPACE);
@@ -447,8 +973,8 @@ public class MainActivity extends Activity {
                         + "• FOTOGRAMA: usa la imagen seleccionada arriba como sticker fijo. "
                         + "Se envía en el pack de imágenes.\n\n"
                         + "• VÍDEO: usa el vídeo completo como sticker animado (WebP con "
-                        + "movimiento, sin audio). La duración se elige en ENTREGA: 10 s "
-                        + "(3 stickers), 20 s (4) o 30 s (6)."), modeDotLp);
+                        + "movimiento, sin audio). La duración se elige en ENTREGA: 5 s "
+                        + "(6 stickers) o 10 s (3 stickers)."), modeDotLp);
         framesCard.addView(modeLabelRow);
 
         LinearLayout modeRow = new LinearLayout(this);
@@ -583,9 +1109,10 @@ public class MainActivity extends Activity {
                         + "ENABLE_STICKER_PACK. Es silencioso porque el contrato de packs de "
                         + "WhatsApp no tiene audio.\n\n"
                         + "3) MODO VÍDEO / AÑADIR PACK DE MOVIMIENTO: genera WebP animados de "
-                        + "hasta 5 s cada uno y los instala en la bandeja. La duración se "
-                        + "elige entre 10 s (3 stickers), 20 s (4) y 30 s (6); WhatsApp "
-                        + "limita a 10 s y 500 KB por sticker. También es silencioso.\n\n"
+                        + "hasta 10 s cada uno y los instala en la bandeja. La duración se "
+                        + "elige entre 5, 10, 20 o 30 s; 20/30 s se dividen en segmentos de "
+                        + "10 s. WhatsApp limita a 10 s y 500 KB por sticker. También es "
+                        + "silencioso.\n\n"
                         + "ENVIAR PACK A UN CHAT O GRUPO: WhatsApp solo permite SEND_STICKER "
                         + "a apps con firma autorizada; por eso se abre WhatsApp para que "
                         + "elijas el chat o grupo y envíes el sticker desde la bandeja.");
@@ -681,14 +1208,14 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams durationDotLp = new LinearLayout.LayoutParams(dp(12), dp(12));
         durationDotLp.leftMargin = dp(6);
         durationHeader.addView(helpDot("DURACIÓN DE CADA STICKER",
-                "Elige cuánto dura cada sticker animado. El pack cubre 30 s en total:\n\n"
-                        + "• 5 s por sticker → 6 stickers\n"
-                        + "• 10 s por sticker → 3 stickers\n"
-                        + "• 20 s por sticker → 2 stickers\n"
-                        + "• 30 s por sticker → 1 sticker\n\n"
-                        + "Cuantos más segundos dura cada sticker, menos stickers se crean. "
-                        + "WhatsApp recomienda 512×512, 500 KB y 10 s por sticker; 20/30 s "
-                        + "pueden ser rechazados. El pack exige mínimo 3, así que se repiten."),
+                "WhatsApp admite como máximo 10 s por sticker animado. El pack cubre "
+                        + "hasta 30 s:\n\n"
+                        + "• 5 s → 6 stickers\n"
+                        + "• 10 s → 3 stickers\n"
+                        + "• 20 s → 2 segmentos de 10 s + 1 repetido\n"
+                        + "• 30 s → 3 segmentos de 10 s\n\n"
+                        + "Cada sticker es WebP animado 512×512 de ≤500 KB y sin audio. "
+                        + "El pack exige mínimo 3 stickers."),
                 durationDotLp);
         card3.addView(durationHeader, lpMatchWrapTop(dp(8)));
 
@@ -716,8 +1243,8 @@ public class MainActivity extends Activity {
             card.setOnClickListener(v -> {
                 motionSegmentSeconds = seconds;
                 updateMotionCards();
-                setStatus("MOVIMIENTO: " + seconds + " s por sticker\n"
-                        + "Se crearán " + count + " stickers.");
+                setStatus("MOVIMIENTO: " + seconds + " s\n"
+                        + "Se crearán " + count + " stickers de hasta 10 s (512×512 WebP).");
             });
             motionOptionCards[i] = card;
             motionOptionTitles[i] = big;
@@ -730,10 +1257,9 @@ public class MainActivity extends Activity {
         updateMotionCards();
 
         TextView motionNote = new TextView(this);
-        motionNote.setText("A mayor duración por sticker, menos stickers se crean: "
-                + "5 s → 6 · 10 s → 3 · 20 s → 2 · 30 s → 1. WhatsApp recomienda máximo 10 s y "
-                + "500 KB por sticker animado; con 20/30 s el pack puede ser rechazado por "
-                + "WhatsApp. El pack exige mínimo 3: en 20/30 s se repiten stickers.");
+        motionNote.setText("WhatsApp admite como máximo 10 s y 500 KB por sticker animado. "
+                + "5 s → 6 stickers · 10 s → 3 stickers · 20/30 s se dividen en segmentos "
+                + "de 10 s (mínimo 3 stickers). Cada sticker es WebP animado 512×512 sin audio.");
         motionNote.setTextSize(9);
         motionNote.setTextColor(MUTED);
         motionNote.setPadding(0, dp(6), 0, 0);
@@ -744,9 +1270,9 @@ public class MainActivity extends Activity {
         addHelpRow(card3, animatedButton, "AÑADIR PACK DE MOVIMIENTO",
                 "Convierte el vídeo en WebP animados reales (VP8 dentro de un contenedor "
                         + "RIFF/WebP): no son fotogramas sueltos ni imágenes.\n\n"
-                        + "Se crean 3, 4 o 6 stickers animados de hasta 5 s según la duración "
-                        + "elegida, se validan (512×512, ≤500 KB, decodificación real) y se "
-                        + "instalan en la bandeja con ENABLE_STICKER_PACK.\n\n"
+                        + "Se crean 6 stickers de 5 s o 3 de 10 s según la duración elegida, "
+                        + "se validan (512×512, ≤500 KB, decodificación real) y se instalan "
+                        + "en la bandeja con ENABLE_STICKER_PACK.\n\n"
                         + "Es un pack silencioso: los packs de WhatsApp no tienen campo de "
                         + "audio. La vista previa de WhatsApp los muestra como stickers "
                         + "animados, no como fotos.", dp(8));
@@ -2594,9 +3120,9 @@ public class MainActivity extends Activity {
         }
         final Uri original = selectedVideo;
         final String name = original == null ? exportedFile.getName() : displayName(original);
-        final int totalSeconds = MOTION_TOTAL_SECONDS;
-        final int segmentSeconds = motionSegmentSeconds;
-        final int stickers = Math.max(3, totalSeconds / segmentSeconds);
+        final int totalSeconds = motionSegmentSeconds == 20 ? 20 : MOTION_TOTAL_SECONDS;
+        final int segmentSeconds = Math.min(10, motionSegmentSeconds);
+        final int stickers = motionStickerCount(motionSegmentSeconds);
         disablePackButtons(true);
         progress.setProgress(0);
         progressBox.setVisibility(View.VISIBLE);
@@ -2663,6 +3189,12 @@ public class MainActivity extends Activity {
         }, "animated-pack").start();
     }
 
+    private static int motionStickerCount(int seconds) {
+        if (seconds <= 5) return 6;
+        if (seconds <= 10) return 3;
+        return 3;
+    }
+
     private void disablePackButtons(boolean disabled) {
         addPackButton.setEnabled(!disabled);
         sendChatButton.setEnabled(!disabled);
@@ -2682,6 +3214,10 @@ public class MainActivity extends Activity {
             createMotionShareButton.setEnabled(!disabled);
             createMotionShareButton.setAlpha(disabled ? 0.3f : 1f);
         }
+    }
+
+    File exportedStickerFile() {
+        return exportedFile != null && exportedFile.isFile() ? exportedFile : null;
     }
 
     private void sharePackToChat() {
@@ -3188,6 +3724,18 @@ public class MainActivity extends Activity {
         boolean debuggable = (getApplicationInfo().flags
                 & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (!debuggable) return;
+
+        String importUrl = intent.getStringExtra("import_url");
+        Log.i(TAG, "handleTestIntent import_url=" + importUrl);
+        if (importUrl != null && !importUrl.isEmpty()) {
+            if (selectedVideo == null) {
+                new Handler(Looper.getMainLooper()).postDelayed(
+                        () -> importPackFromLink(importUrl), 300);
+            } else {
+                importPackFromLink(importUrl);
+            }
+            return;
+        }
 
         String makeWastickers = intent.getStringExtra("make_wastickers");
         if (makeWastickers != null && !makeWastickers.isEmpty()) {

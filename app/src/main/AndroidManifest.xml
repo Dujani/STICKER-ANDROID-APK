@@ -5,6 +5,7 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Necesario en Android 11+ para detectar y abrir WhatsApp. -->
     <queries>
@@ -23,16 +24,103 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:configChanges="orientation|screenSize|keyboardHidden">
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- App Links: https://dujani.github.io/sticker-pack/?url=...
+                 El archivo assetlinks.json se publica en la raíz del sitio. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="dujani.github.io"
+                    android:pathPrefix="/sticker-pack" />
+            </intent-filter>
+
+            <!-- Enlace propio de respaldo si la verificación web no está disponible. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="stickerapp" android:host="pack" />
+            </intent-filter>
+
+            <!-- Abrir archivos .wastickers descargados desde WhatsApp. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*"
+                    android:mimeType="application/wastickers" />
+                <data android:scheme="content" android:host="*"
+                    android:pathPattern=".*\\.wastickers" />
+                <data android:scheme="content" android:host="*"
+                    android:mimeType="application/octet-stream"
+                    android:pathPattern=".*\\.wastickers" />
+                <data android:scheme="file" android:host="*"
+                    android:pathPattern=".*\\.wastickers" />
+            </intent-filter>
+
+            <!-- ZIP universal: pack WebP + vídeo/audio; se valida al abrirlo. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*"
+                    android:mimeType="application/zip" />
+                <data android:scheme="file" android:host="*"
+                    android:pathPattern=".*\\.zip" />
+            </intent-filter>
+
+            <!-- Stickers WebP individuales compartidos como archivo. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*"
+                    android:mimeType="image/webp" />
+                <data android:scheme="file" android:host="*"
+                    android:pathPattern=".*\\.webp" />
+            </intent-filter>
+
+            <!-- Imágenes sueltas: se convierten a WebP 512×512 al importar. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*"
+                    android:mimeType="image/png" />
+                <data android:scheme="content" android:host="*"
+                    android:mimeType="image/jpeg" />
+                <data android:scheme="file" android:host="*"
+                    android:pathPattern=".*\\.png" />
+                <data android:scheme="file" android:host="*"
+                    android:pathPattern=".*\\.jpg" />
+            </intent-filter>
+
+            <!-- Vídeo con audio: se guarda, se envía o se abre el creador. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*"
+                    android:mimeType="video/mp4" />
+                <data android:scheme="file" android:host="*"
+                    android:pathPattern=".*\\.mp4" />
             </intent-filter>
         </activity>
 
         <activity
             android:name=".DebugActivity"
             android:exported="false" />
+
+        <!-- Sólo responde en builds debug: prueba de importación desde Termux. -->
+        <receiver
+            android:name=".ImportTestReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.dujani.soundsticker.TEST_IMPORT" />
+            </intent-filter>
+        </receiver>
 
         <!-- Contrato de packs de stickers de WhatsApp: permite añadir el pack
              directamente a la bandeja sin pasar por el creador nativo. -->

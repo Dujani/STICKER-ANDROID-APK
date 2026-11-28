@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.4.0** (versionCode 24)
-- APK: `apk/StickerWhatsappAndroid-2.4.0-debug.apk`
+- Versión actual: **2.7.0** (versionCode 27)
+- APK: `apk/StickerWhatsappAndroid-2.7.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -31,9 +31,10 @@ Android 12–17 (API 31–37), compilable y depurable desde Termux sin Android S
 8. **Pack de imágenes**: 3 WebP 512×512 (fotograma + 2) añadidos a la bandeja
    con `ENABLE_STICKER_PACK`, sin creador nativo. Verificado en WhatsApp
    2.26.47.10.
-9. **Pack de vídeo (movimiento)**: WebP animados reales (VP8 + RIFF/WebP)
-   empaquetados en 3, 4 o 6 stickers de hasta 5 s para cubrir 10, 20 o 30 s.
-   La duración se elige con el selector de ENTREGA.
+9. **Pack de vídeo (movimiento)**: WebP animados reales (VP8 + RIFF/WebP).
+   El selector de ENTREGA ofrece 5, 10, 20 y 30 s: 5 s → 6 stickers, 10 s → 3,
+   y 20/30 s se dividen en segmentos de 10 s (mínimo 3) porque WhatsApp no
+   acepta stickers animados de más de 10 s ni 500 KB.
 10. **Fotogramas seleccionables**: toca una imagen o mantén pulsado para abrir un menú con Elegir imagen, Elegir varias imágenes, Eliminar imagen y Eliminar varias imágenes.
 11. **AÑADIR STICKER**: añade a WhatsApp solo los fotogramas seleccionados. Si eliges 1 o 2, WhatsApp exige un mínimo de 3 y se completan con stickers transparentes.
 12. **AGREGAR PACK DE VIDEO CON AUDIO (PRÓXIMAMENTE)**: opción informativa; el contrato de packs de WhatsApp no admite audio.
@@ -113,7 +114,7 @@ sticker saldrá sin sonido; no hay forma de forzarlo desde una app externa.
 
 1. PROBAR AUDIO
 2. AÑADIR PACK DE IMÁGENES
-3. AÑADIR PACK DE MOVIMIENTO (con selector 10/20/30 s)
+3. AÑADIR PACK DE MOVIMIENTO (con selector 5/10 s)
 4. ENVIAR PACK A UN CHAT O GRUPO (al final)
 
 Cada acción tiene su propio “?” con la explicación detallada.
@@ -220,7 +221,7 @@ en Android Studio (AGP 8.10.1, JDK 17+).
 - Tema aplicado a toda la interfaz: fondo con degradado, tarjetas, textos, botones, chips, barra de progreso, interruptor, diálogos de ayuda/tema/color, menú de fotogramas, panel de diagnóstico y barras del sistema (iconos claros/oscuros según luminancia).
 - Personalización completa: fondo, tarjetas, borde, texto, secundario, acento, botones verde/ámbar/rojo y color de cada sección 01–04.
 - Fotogramas con borde ROJO cuando están seleccionados y VERDE cuando no lo están (con relleno interior para que el borde se vea).
-- Selector de duración por sticker: 5 s → 6, 10 s → 3, 20 s → 2, 30 s → 1. Cuantos más segundos dura cada sticker, menos stickers se crean. WhatsApp recomienda 10 s y 500 KB por sticker animado: con 20/30 s el pack puede ser rechazado; el pack exige mínimo 3 y se repiten stickers.
+- Selector de duración: 5 s → 6 stickers, 10 s → 3, 20/30 s → 3 segmentos de 10 s (con repetición si hace falta). WhatsApp limita cada sticker animado a 10 s y 500 KB; el pack exige mínimo 3.
 - Ayuda “?” reducida un 50 % y colocada dentro de cada opción en la esquina superior derecha.
 - Optimizado el encoder animado: cada segmento hace seek a su inicio y deja de decodificar al terminar, para que 15 stickers no tarden minutos.
 - Menú de fotogramas convertido en diálogo temático futurista con miniatura, iconos y colores por acción.
@@ -230,8 +231,33 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   rechazaba con `handleStickerPackPreviewResult/failed`).
 - Ajuste automático de bitrate y 6 stickers de 5 s para no superar los 500 KB
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
-- Selector de duración del movimiento: 10 s (3 stickers), 20 s (4), 30 s (6).
+- Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## ZIP universal, multi-envío y sonido (2.7.0)
+
+- **Vista previa real** antes de enviar: portada, nombre, autor, número de stickers y miniaturas. Los WebP animados se reproducen con `ImageDecoder`/`AnimatedImageDrawable`; los estáticos muestran su transparencia.
+- **Sticker individual**: al elegir uno se abre una vista previa grande con reproducción. Desde ahí:
+  - `ACTION_SEND` con `image/webp` y URI de contenido con permiso temporal.
+  - `CREAR ENLACE DE PACK DE 1 STICKER`: crea 3 copias del sticker (mínimo de WhatsApp), las sube y comparte un App Link para que el destinatario las añada con `ENABLE_STICKER_PACK`.
+- **Pack completo**: vista previa, enlace App Link, `AÑADIR A MI BANDEJA DE WHATSAPP` y envío del `.wastickers`.
+- **Validación previa** (`PackValidator`): 3–30 stickers, 512×512, WebP estático ≤100 KB, animado ≤500 KB, sin mezclar tipos, portada PNG 96×96 ≤50 KB. Si algo no cumple, se explica y no se envía.
+- **Importación**: normaliza la portada a 96×96, comprueba tamaños/dimensiones y detecta el tipo real por los chunks RIFF/WebP. El pack importado muestra la misma vista previa y el botón `AÑADIR A MI BANDEJA DE WHATSAPP`.
+- **ZIP universal**: `STK_PK-AAAAMMDD-WA####.zip` con MIME `application/zip` y nombre de archivo visible. Contiene el pack WebP, el MP4 con audio, el par sound sticker (`sound_sticker.webp` con EXIF 0x5741 + `sound_sticker.ogg` Opus 48 kHz) y `README.txt`. Se comparte con ACTION_SEND; el destinatario lo abre con la app.
+- **Multi-envío**: en «ENVIAR PACK» puedes marcar varios stickers WebP y enviarlos a la vez con ACTION_SEND_MULTIPLE, además del envío individual.
+- **Archivos sueltos**: la app acepta WebP (crea pack de 3 copias), PNG/JPG (convierte a WebP 512×512) y MP4 (guardar, enviar o abrir el creador de WhatsApp).
+- **20/30 s**: las tarjetas muestran 2 y 1 stickers como las demás opciones; internamente se dividen en segmentos de 10 s porque WhatsApp rechaza stickers animados mayores.
+
+## App Links + envío completo (2.5.0)
+
+- `https://dujani.github.io/sticker-pack/?url=<archivo.wastickers>` es un App Link verificado con `assetlinks.json` en `https://dujani.github.io/.well-known/assetlinks.json`.
+- El remitente crea el enlace desde «ENVIAR PACK COMPLETO»: el `.wastickers` se sube a un alojamiento público temporal y se comparte el enlace por WhatsApp.
+- El destinatario abre el enlace, la app descarga e importa el pack, y le ofrece **AÑADIR A MI BANDEJA DE WHATSAPP** mediante `ENABLE_STICKER_PACK`.
+- También se acepta el esquema de respaldo `stickerapp://pack?url=...` y archivos `.wastickers` abiertos desde WhatsApp.
+- El sticker individual se envía con `ACTION_SEND` (`image/webp` + URI con permiso temporal). WhatsApp decide si lo muestra como imagen o sticker; no existe un intent público para forzar un mensaje de sticker individual. Por eso se ofrece también el pack de 1 sticker (3 copias) con App Link + `ENABLE_STICKER_PACK`.
+- Formatos: WebP 512×512; estático ≤100 KB; animado ≤500 KB y ≤10 s; 3–30 stickers por pack; portada PNG 96×96 ≤50 KB; sin mezclar estáticos y animados.
+- **Sound stickers**: el par WebP (EXIF 0x5741 con `sound-sha256`) + Ogg/Opus 48 kHz mono es el formato correcto. WhatsApp los envía como dos adjuntos enlazados por un protobuf privado (`audioStickerMessage`, campo 134); ninguna app externa puede enviar ese mensaje nativo sin la sesión de WhatsApp. La app genera el par, lo reproduce, lo guarda y lo comparte; para publicarlo como sound sticker nativo hay que usar WhatsApp o una librería de sesión (Baileys).
+- Alternativas reales: Sticker Maker y Sticker.ly usan `.wastickers` + `ENABLE_STICKER_PACK`; ninguna app externa puede enviar el mensaje nativo de pack ni `SEND_STICKER` sin firma autorizada.
 
 ## Controlador de envío (2.1.0)
 

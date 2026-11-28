@@ -55,6 +55,7 @@ public final class StickerPackBuilder {
         public int imageDataVersion = 1;
         public String sourcePath;
         public String sourceKey;
+        public String publicUrl;
         public long createdAt;
     }
 
@@ -161,6 +162,122 @@ public final class StickerPackBuilder {
         }
     }
 
+    /** Crea un pack de 3 copias a partir de una imagen (JPEG/PNG/WebP). */
+    public static Pack buildFromBitmap(Context context, Bitmap bitmap, String name)
+            throws IOException {
+        if (bitmap == null) throw new IOException("La imagen no se pudo decodificar");
+        Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+        Bitmap square = square(bitmap, paint);
+        Pack pack = new Pack();
+        pack.id = "com.dujani.soundsticker.pack.file." + System.currentTimeMillis();
+        pack.name = "Sticker " + (name == null ? "importado" : name);
+        if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
+        pack.publisher = "Stickers para WhatsApp";
+        pack.trayFile = "tray.png";
+        pack.animated = false;
+        pack.createdAt = System.currentTimeMillis();
+        File dir = dir(context, pack.id);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException("No se pudo crear la carpeta del pack");
+        }
+        for (int i = 1; i <= 3; i++) {
+            String fileName = "sticker_" + i + ".webp";
+            writeWebp(square, new File(dir, fileName));
+            pack.stickers.add(new StickerFile(fileName, "🖼️",
+                    "Sticker importado desde un archivo"));
+        }
+        Bitmap tray = Bitmap.createScaledBitmap(square, 96, 96, true);
+        try (FileOutputStream out = new FileOutputStream(new File(dir, "tray.png"))) {
+            tray.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+        if (tray != square) tray.recycle();
+        square.recycle();
+        save(context, pack);
+        return pack;
+    }
+
+    /** Crea un pack de 3 copias a partir de un WebP 512×512 ya existente. */
+    public static Pack buildFromWebpFile(Context context, File file, String name)
+            throws IOException {
+        validateWebp(file);
+        Pack pack = new Pack();
+        pack.id = "com.dujani.soundsticker.pack.file." + System.currentTimeMillis();
+        pack.name = "Sticker " + (name == null ? "importado" : name);
+        if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
+        pack.publisher = "Stickers para WhatsApp";
+        pack.trayFile = "tray.png";
+        pack.animated = PackValidator.isAnimatedWebp(file);
+        pack.createdAt = System.currentTimeMillis();
+        File dir = dir(context, pack.id);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException("No se pudo crear la carpeta del pack");
+        }
+        for (int i = 1; i <= 3; i++) {
+            String fileName = "sticker_" + i + ".webp";
+            copyFile(file, new File(dir, fileName));
+            pack.stickers.add(new StickerFile(fileName, "🖼️",
+                    "Sticker importado desde un archivo"));
+        }
+        Bitmap source = BitmapFactory.decodeFile(file.getAbsolutePath());
+        if (source == null) throw new IOException("No se pudo leer el WebP");
+        Bitmap tray = Bitmap.createScaledBitmap(source, 96, 96, true);
+        if (tray != source) source.recycle();
+        try (FileOutputStream out = new FileOutputStream(new File(dir, "tray.png"))) {
+            tray.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+        tray.recycle();
+        save(context, pack);
+        return pack;
+    }
+
+    /**
+     * Crea un pack de 3 copias de un sticker concreto. WhatsApp exige mínimo 3
+     * stickers, así que esta es la vía para que un sticker individual pueda
+     * añadirse a la bandeja del destinatario mediante ENABLE_STICKER_PACK.
+     */
+    public static Pack buildSingle(Context context, Pack source, StickerFile sticker)
+            throws IOException {
+        File sourceDir = dir(context, source.id);
+        File sourceSticker = new File(sourceDir, sticker.fileName);
+        if (!sourceSticker.isFile()) throw new IOException("Falta el sticker de origen");
+        Pack pack = new Pack();
+        pack.id = "com.dujani.soundsticker.pack.single." + System.currentTimeMillis();
+        pack.name = "Sticker individual · " + source.name;
+        if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
+        pack.publisher = source.publisher;
+        pack.trayFile = "tray.png";
+        pack.animated = source.animated;
+        pack.sourcePath = source.sourcePath;
+        pack.sourceKey = source.id + "#single#" + sticker.fileName;
+        pack.publicUrl = source.publicUrl;
+        pack.createdAt = System.currentTimeMillis();
+
+        File dir = dir(context, pack.id);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException("No se pudo crear la carpeta del pack individual");
+        }
+        for (int i = 1; i <= 3; i++) {
+            String name = "sticker_" + i + ".webp";
+            copyFile(sourceSticker, new File(dir, name));
+            pack.stickers.add(new StickerFile(name, sticker.emoji, sticker.accessibility));
+        }
+        File tray = new File(sourceDir, source.trayFile == null ? "tray.png" : source.trayFile);
+        if (tray.isFile()) {
+            copyFile(tray, new File(dir, "tray.png"));
+        } else {
+            Bitmap bitmap = BitmapFactory.decodeFile(sourceSticker.getAbsolutePath());
+            if (bitmap == null) throw new IOException("No se pudo crear la portada");
+            Bitmap scaled = Bitmap.createScaledBitmap(bitmap, 96, 96, true);
+            if (scaled != bitmap) bitmap.recycle();
+            try (FileOutputStream out = new FileOutputStream(new File(dir, "tray.png"))) {
+                scaled.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+            scaled.recycle();
+        }
+        save(context, pack);
+        return pack;
+    }
+
     /** Crea un pack solo con los fotogramas elegidos (rellena a 3 con transparentes). */
     public static Pack buildFromFrames(Context context, android.net.Uri videoUri,
                                        java.util.List<Long> times, String sourceName)
@@ -224,6 +341,8 @@ public final class StickerPackBuilder {
     public static Pack buildAnimated(Context context, File source, String sourceName,
                                      int segmentSeconds, int totalSeconds,
                                      AnimatedWebpEncoder.Listener listener) throws IOException {
+        segmentSeconds = Math.max(1, Math.min(10, segmentSeconds));
+        totalSeconds = Math.max(1, Math.min(30, totalSeconds));
         String key = source.getAbsolutePath() + "#animated#" + segmentSeconds + "#" + totalSeconds;
         Pack existing = findBySource(context, key);
         if (existing != null) {
@@ -490,6 +609,7 @@ public final class StickerPackBuilder {
             object.put("version", pack.imageDataVersion);
             object.put("source", pack.sourcePath == null ? "" : pack.sourcePath);
             object.put("sourceKey", pack.sourceKey == null ? "" : pack.sourceKey);
+            object.put("publicUrl", pack.publicUrl == null ? "" : pack.publicUrl);
             object.put("createdAt", pack.createdAt);
             JSONArray array = new JSONArray();
             for (StickerFile sticker : pack.stickers) {
@@ -516,6 +636,7 @@ public final class StickerPackBuilder {
         pack.imageDataVersion = object.optInt("version", 1);
         pack.sourcePath = object.optString("source", "");
         pack.sourceKey = object.optString("sourceKey", pack.sourcePath);
+        pack.publicUrl = object.optString("publicUrl", "");
         pack.createdAt = object.optLong("createdAt", 0);
         JSONArray array = object.optJSONArray("stickers");
         if (array != null) {

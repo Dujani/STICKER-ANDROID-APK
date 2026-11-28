@@ -2,6 +2,9 @@ package com.dujani.soundsticker;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -14,13 +17,18 @@ import android.view.Gravity;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 
 /**
  * Controlador único de "Enviar pack a chat o grupo".
@@ -48,6 +56,14 @@ public final class PackSendController {
             message("PACK VACÍO", "El pack no contiene stickers. Vuelve a crearlo.");
             return;
         }
+        PackValidator.Result validation = PackValidator.validate(activity, pack);
+        if (!validation.ok) {
+            message("PACK NO COMPATIBLE CON WHATSAPP",
+                    validation.message + "\n\nCorrige el pack y vuelve a intentarlo. "
+                            + "WhatsApp exige 3–30 stickers, 512×512, WebP estático ≤100 KB "
+                            + "o animado ≤500 KB y portada PNG 96×96 ≤50 KB.");
+            return;
+        }
         boolean video = PackTypeDetector.isAnimated(pack);
         Dialog dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -62,11 +78,12 @@ public final class PackSendController {
         panel.addView(title);
 
         TextView name = new TextView(activity);
-        name.setText(pack.name + "\n" + PackTypeDetector.label(pack));
-        name.setTextSize(10);
+        name.setText(PackTypeDetector.label(pack));
+        name.setTextSize(9);
         name.setTextColor(palette.muted);
-        name.setPadding(0, dp(6), 0, dp(6));
+        name.setPadding(0, dp(5), 0, dp(3));
         panel.addView(name);
+        panel.addView(PackPreview.summary(activity, pack), lp(dp(4)));
 
         Button individual = option(video ? "ENVIAR VÍDEO INDIVIDUAL"
                 : "ENVIAR STICKER INDIVIDUAL", palette.accent, () -> {
@@ -83,6 +100,13 @@ public final class PackSendController {
         });
         panel.addView(full, lp(dp(6)));
 
+        Button zip = option("ENVIAR TODO EN ZIP (WEBP + VÍDEO/AUDIO)",
+                palette.amber, () -> {
+            dialog.dismiss();
+            shareUniversalZip(pack);
+        });
+        panel.addView(zip, lp(dp(6)));
+
         Button cancel = option("CANCELAR", palette.muted, dialog::dismiss);
         panel.addView(cancel, lp(dp(12)));
 
@@ -96,22 +120,22 @@ public final class PackSendController {
         LinearLayout panel = panel();
 
         TextView title = new TextView(activity);
-        title.setText(video ? "SELECCIONA UN VÍDEO" : "SELECCIONA UN STICKER");
+        title.setText(video ? "SELECCIONA STICKERS ANIMADOS" : "SELECCIONA STICKERS");
         title.setTextSize(13);
         title.setTextColor(palette.accent);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         panel.addView(title);
 
         TextView note = new TextView(activity);
-        note.setText(video
-                ? "Se enviará el WebP animado seleccionado. Los packs de movimiento no "
-                + "incluyen audio; para audio usa el MP4 con el creador de WhatsApp."
-                : "Se enviará el WebP 512×512 seleccionado, conservando transparencia y "
-                + "formato de sticker.");
+        note.setText("Toca un sticker para marcarlo y enviar varios a la vez. Pulsa VER "
+                + "para la vista previa individual. Se envían los WebP 512×512 reales.");
         note.setTextSize(9);
         note.setTextColor(palette.muted);
         note.setPadding(0, dp(6), 0, dp(6));
         panel.addView(note);
+
+        final LinkedHashSet<StickerPackBuilder.StickerFile> selected = new LinkedHashSet<>();
+        final Button[] sendSelected = new Button[1];
 
         LinearLayout list = new LinearLayout(activity);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -121,20 +145,24 @@ public final class PackSendController {
             LinearLayout row = new LinearLayout(activity);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(10), dp(8), dp(10), dp(8));
+            row.setPadding(dp(8), dp(8), dp(8), dp(8));
             row.setBackground(optionShape(palette.card, palette.stroke, 1));
+
+            CheckBox check = new CheckBox(activity);
+            check.setClickable(false);
+            check.setFocusable(false);
+            check.setButtonTintList(ColorStateList.valueOf(palette.accent));
+            row.addView(check, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
             ImageView thumb = new ImageView(activity);
-            BitmapFactory.Options options = new BitmapFactory.Options();
-            options.inSampleSize = 2;
-            Bitmap bitmap = BitmapFactory.decodeFile(file.getAbsolutePath(), options);
-            if (bitmap != null) thumb.setImageBitmap(bitmap);
-            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            PackPreview.bind(thumb, file, false, 52);
+            thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
             row.addView(thumb, new LinearLayout.LayoutParams(dp(52), dp(52)));
             LinearLayout texts = new LinearLayout(activity);
             texts.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            textsLp.leftMargin = dp(10);
+            textsLp.leftMargin = dp(8);
             row.addView(texts, textsLp);
             TextView name = new TextView(activity);
             name.setText(sticker.fileName);
@@ -146,31 +174,170 @@ public final class PackSendController {
             meta.setTextSize(8);
             meta.setTextColor(palette.muted);
             texts.addView(meta);
-            row.setOnClickListener(v -> {
-                dialog.dismiss();
+
+            TextView preview = new TextView(activity);
+            preview.setText("VER");
+            preview.setTextSize(9);
+            preview.setTextColor(palette.accent);
+            preview.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            preview.setPadding(dp(8), dp(8), dp(4), dp(8));
+            preview.setOnClickListener(v -> {
                 if (!file.isFile()) {
                     Toast.makeText(activity, "El sticker no existe en disco",
                             Toast.LENGTH_LONG).show();
                     return;
                 }
-                WhatsAppIntegrationManager.shareOneWebp(activity, pack, sticker);
-                Toast.makeText(activity, video
-                        ? "Enviando el WebP animado seleccionado"
-                        : "Enviando el sticker WebP seleccionado",
-                        Toast.LENGTH_SHORT).show();
+                showStickerPreview(pack, sticker, video);
+            });
+            row.addView(preview);
+
+            row.setOnClickListener(v -> {
+                if (selected.contains(sticker)) {
+                    selected.remove(sticker);
+                    check.setChecked(false);
+                } else {
+                    selected.add(sticker);
+                    check.setChecked(true);
+                }
+                if (sendSelected[0] != null) {
+                    sendSelected[0].setText("ENVIAR SELECCIONADOS (" + selected.size() + ")");
+                }
             });
             list.addView(row, lp(dp(5)));
         }
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(list);
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(360));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(330));
         scrollLp.topMargin = dp(6);
         panel.addView(scroll, scrollLp);
+
+        Button send = option("ENVIAR SELECCIONADOS (0)", palette.green, () -> {
+            if (selected.isEmpty()) {
+                Toast.makeText(activity, "Selecciona al menos un sticker",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            dialog.dismiss();
+            List<StickerPackBuilder.StickerFile> stickers = new ArrayList<>(selected);
+            WhatsAppIntegrationManager.shareWebps(activity, pack, stickers);
+        });
+        sendSelected[0] = send;
+        panel.addView(send, lp(dp(8)));
+
+        Button cancel = option("CANCELAR", palette.muted, dialog::dismiss);
+        panel.addView(cancel, lp(dp(6)));
+        show(dialog, panel);
+    }
+
+    private void showStickerPreview(StickerPackBuilder.Pack pack,
+                                    StickerPackBuilder.StickerFile sticker,
+                                    boolean video) {
+        File file = new File(StickerPackBuilder.dir(activity, pack.id), sticker.fileName);
+        Dialog dialog = new Dialog(activity);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = panel();
+
+        TextView title = new TextView(activity);
+        title.setText("VISTA PREVIA DEL STICKER");
+        title.setTextSize(13);
+        title.setTextColor(palette.accent);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        ImageView preview = new ImageView(activity);
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        preview.setBackground(optionShape(palette.bg, palette.stroke, 1));
+        PackPreview.bind(preview, file, true, 240);
+        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(dp(240), dp(240));
+        previewLp.gravity = Gravity.CENTER_HORIZONTAL;
+        previewLp.topMargin = dp(10);
+        panel.addView(preview, previewLp);
+
+        TextView meta = new TextView(activity);
+        meta.setText(sticker.fileName + "\n" + (file.length() / 1024) + " KB · 512×512 · "
+                + (video ? "WebP animado sin audio" : "WebP estático con transparencia"));
+        meta.setTextSize(9);
+        meta.setTextColor(palette.muted);
+        meta.setGravity(Gravity.CENTER);
+        meta.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(meta);
+
+        Button send = option("ENVIAR A UN CHAT O GRUPO", palette.accent, () -> {
+            dialog.dismiss();
+            WhatsAppIntegrationManager.shareOneWebp(activity, pack, sticker);
+            Toast.makeText(activity, "WhatsApp abrirá el selector de chat",
+                    Toast.LENGTH_SHORT).show();
+        });
+        panel.addView(send, lp(dp(6)));
+
+        Button single = option("CREAR ENLACE DE PACK DE 1 STICKER", palette.green, () -> {
+            dialog.dismiss();
+            createSinglePack(pack, sticker, video);
+        });
+        panel.addView(single, lp(dp(6)));
+
+        TextView note = new TextView(activity);
+        note.setText("ENVIAR A UN CHAT usa ACTION_SEND con el WebP real. WhatsApp puede "
+                + "mostrarlo como imagen o sticker según tu versión; si no aparece "
+                + "«Añadir a stickers», el destinatario puede usar el enlace de pack de "
+                + "1 sticker. WhatsApp exige mínimo 3, así que el enlace crea 3 copias "
+                + "del mismo sticker y le ofrece AÑADIR A MI WHATSAPP.");
+        note.setTextSize(8);
+        note.setTextColor(palette.muted);
+        note.setPadding(0, dp(8), 0, 0);
+        panel.addView(note);
 
         Button cancel = option("CANCELAR", palette.muted, dialog::dismiss);
         panel.addView(cancel, lp(dp(10)));
         show(dialog, panel);
+    }
+
+    private void createSinglePack(StickerPackBuilder.Pack pack,
+                                  StickerPackBuilder.StickerFile sticker, boolean video) {
+        Dialog progress = new Dialog(activity);
+        progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = panel();
+        TextView title = new TextView(activity);
+        title.setText("PREPARANDO PACK DE 1 STICKER");
+        title.setTextSize(12);
+        title.setTextColor(palette.accent);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView hint = new TextView(activity);
+        hint.setText("Se crearán 3 copias para cumplir el mínimo de WhatsApp…");
+        hint.setTextSize(9);
+        hint.setTextColor(palette.muted);
+        hint.setPadding(0, dp(8), 0, dp(4));
+        panel.addView(hint);
+        ProgressBar bar = new ProgressBar(activity);
+        bar.setIndeterminate(true);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        barLp.topMargin = dp(10);
+        barLp.gravity = Gravity.CENTER_HORIZONTAL;
+        panel.addView(bar, barLp);
+        progress.setCancelable(false);
+        progress.setCanceledOnTouchOutside(false);
+        show(progress, panel);
+
+        new Thread(() -> {
+            try {
+                final StickerPackBuilder.Pack single = StickerPackBuilder.buildSingle(
+                        activity, pack, sticker);
+                StickerPackBuilder.save(activity, pack);
+                activity.runOnUiThread(() -> {
+                    progress.dismiss();
+                    confirmUpload(single, video);
+                });
+            } catch (Exception e) {
+                final String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                activity.runOnUiThread(() -> {
+                    progress.dismiss();
+                    message("NO SE PUDO CREAR EL PACK INDIVIDUAL", message);
+                });
+            }
+        }, "single-pack").start();
     }
 
     private void showFullImage(StickerPackBuilder.Pack pack) {
@@ -184,33 +351,47 @@ public final class PackSendController {
         title.setTextColor(palette.accent);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         panel.addView(title);
+        panel.addView(PackPreview.summary(activity, pack), lp(dp(6)));
 
         TextView desc = new TextView(activity);
         desc.setText("Incluye portada, nombre, autor y los " + pack.stickers.size()
-                + " stickers. WhatsApp no permite a apps externas enviar el mensaje nativo "
-                + "de pack; estas son las dos vías oficiales disponibles.");
+                + " stickers. Para que otra persona lo reciba completo, comparte el "
+                + "enlace de pack: su app lo descarga y lo añade a su WhatsApp.");
         desc.setTextSize(9);
         desc.setTextColor(palette.muted);
         desc.setPadding(0, dp(6), 0, dp(6));
         panel.addView(desc);
 
-        Button add = option("AÑADIR PACK A MI BANDEJA DE WHATSAPP", palette.accent, () -> {
+        Button link = option("CREAR ENLACE DE PACK (APP LINK)", palette.accent, () -> {
+            dialog.dismiss();
+            confirmUpload(pack, false);
+        });
+        panel.addView(link, lp(dp(6)));
+
+        Button zip = option("ENVIAR TODO EN ZIP (WEBP + VÍDEO/AUDIO)", palette.amber, () -> {
+            dialog.dismiss();
+            shareUniversalZip(pack);
+        });
+        panel.addView(zip, lp(dp(6)));
+
+        Button add = option("AÑADIR PACK A MI BANDEJA DE WHATSAPP", palette.green, () -> {
             dialog.dismiss();
             WhatsAppIntegrationManager.addPackToWhatsApp(activity, pack);
         });
         panel.addView(add, lp(dp(6)));
 
-        Button share = option("ENVIAR PACK AL CHAT (.wastickers)", palette.green, () -> {
+        Button share = option("ENVIAR ARCHIVO .wastickers", palette.muted, () -> {
             dialog.dismiss();
             WhatsAppIntegrationManager.shareWastickers(activity, pack);
         });
         panel.addView(share, lp(dp(6)));
 
         TextView note = new TextView(activity);
-        note.setText("El archivo .wastickers contiene portada, nombre, autor y todos los "
-                + "WebP. Se envía al chat o grupo y el destinatario lo abre con Sticker Maker "
-                + "para añadirlo. WhatsApp no ofrece un intent público para enviar un pack "
-                + "nativo a un chat.");
+        note.setText("Formato validado: 512×512 WebP estático ≤100 KB, 3–30 stickers y "
+                + "portada PNG 96×96 ≤50 KB. El enlace es la vía oficial para el pack "
+                + "completo: se abre con esta app (App Links), importa el pack y ofrece "
+                + "AÑADIR A WHATSAPP mediante ENABLE_STICKER_PACK. WhatsApp no permite a "
+                + "una app externa enviar la tarjeta nativa de pack directamente al chat.");
         note.setTextSize(8);
         note.setTextColor(palette.muted);
         note.setPadding(0, dp(8), 0, 0);
@@ -232,24 +413,268 @@ public final class PackSendController {
         title.setTextColor(palette.accent);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         panel.addView(title);
+        panel.addView(PackPreview.summary(activity, pack), lp(dp(6)));
 
         TextView desc = new TextView(activity);
-        desc.setText("Se enviarán los " + pack.stickers.size() + " WebP animados del pack, "
-                + "en orden y con sus nombres. Los packs de movimiento son WebP sin audio; "
-                + "WhatsApp no permite audio en el contrato de packs. Para audio usa el MP4 "
-                + "y el creador nativo.");
+        desc.setText("Se enviarán los " + pack.stickers.size() + " WebP animados del pack. "
+                + "Los packs de movimiento son WebP sin audio; WhatsApp no permite audio "
+                + "en el contrato de packs. Para audio usa el MP4 y el creador nativo.");
         desc.setTextSize(9);
         desc.setTextColor(palette.muted);
         desc.setPadding(0, dp(6), 0, dp(6));
         panel.addView(desc);
 
-        Button share = option("COMPARTIR TODOS LOS VÍDEOS", palette.green, () -> {
+        Button link = option("CREAR ENLACE DE PACK (APP LINK)", palette.accent, () -> {
+            dialog.dismiss();
+            confirmUpload(pack, true);
+        });
+        panel.addView(link, lp(dp(6)));
+
+        Button zip = option("ENVIAR TODO EN ZIP (WEBP + VÍDEO/AUDIO)", palette.amber, () -> {
+            dialog.dismiss();
+            shareUniversalZip(pack);
+        });
+        panel.addView(zip, lp(dp(6)));
+
+        Button add = option("AÑADIR PACK ANIMADO A MI WHATSAPP", palette.green, () -> {
+            dialog.dismiss();
+            WhatsAppIntegrationManager.addPackToWhatsApp(activity, pack);
+        });
+        panel.addView(add, lp(dp(6)));
+
+        Button share = option("COMPARTIR TODOS LOS WEBP ANIMADOS", palette.muted, () -> {
             dialog.dismiss();
             WhatsAppIntegrationManager.shareAllWebps(activity, pack);
         });
         panel.addView(share, lp(dp(6)));
 
+        TextView note = new TextView(activity);
+        note.setText("Formato validado: 512×512 WebP animado ≤500 KB y ≤10 s por sticker, "
+                + "3–30 stickers, portada PNG 96×96 ≤50 KB. El enlace importa el pack en "
+                + "el teléfono del destinatario y le ofrece añadirlo a WhatsApp con "
+                + "ENABLE_STICKER_PACK. No se envía ningún MP4 como pack nativo.");
+        note.setTextSize(8);
+        note.setTextColor(palette.muted);
+        note.setPadding(0, dp(8), 0, 0);
+        panel.addView(note);
+
         Button cancel = option("CANCELAR", palette.muted, dialog::dismiss);
+        panel.addView(cancel, lp(dp(10)));
+        show(dialog, panel);
+    }
+
+    private void shareUniversalZip(StickerPackBuilder.Pack pack) {
+        final File media;
+        if (activity instanceof MainActivity) {
+            media = ((MainActivity) activity).exportedStickerFile();
+        } else {
+            media = null;
+        }
+        Dialog progress = new Dialog(activity);
+        progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = panel();
+        TextView title = new TextView(activity);
+        title.setText("CREANDO ZIP DE STICKERS");
+        title.setTextSize(12);
+        title.setTextColor(palette.amber);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView hint = new TextView(activity);
+        hint.setText(media == null
+                ? "Empaquetando el pack WebP…"
+                : "Empaquetando el pack WebP y el vídeo con audio (Ogg/Opus)…");
+        hint.setTextSize(9);
+        hint.setTextColor(palette.muted);
+        hint.setPadding(0, dp(8), 0, dp(4));
+        panel.addView(hint);
+        ProgressBar bar = new ProgressBar(activity);
+        bar.setIndeterminate(true);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        barLp.topMargin = dp(10);
+        barLp.gravity = Gravity.CENTER_HORIZONTAL;
+        panel.addView(bar, barLp);
+        progress.setCancelable(false);
+        progress.setCanceledOnTouchOutside(false);
+        show(progress, panel);
+
+        new Thread(() -> {
+            File ogg = null;
+            try {
+                SoundStickerWriter.SoundSticker sound = null;
+                if (media != null) {
+                    ogg = new File(activity.getCacheDir(),
+                            "sound_" + System.currentTimeMillis() + ".ogg");
+                    boolean opus = OpusEncoder.encode(media, ogg, 10_000_000L);
+                    if (opus && pack.animated && !pack.stickers.isEmpty()) {
+                        File webp = new File(StickerPackBuilder.dir(activity, pack.id),
+                                pack.stickers.get(0).fileName);
+                        sound = SoundStickerWriter.create(activity, webp, ogg,
+                                pack.id, pack.name, pack.publisher);
+                    }
+                }
+                final File zip = UniversalZip.write(activity, pack, media,
+                        media == null ? null : media.getName(), sound);
+                final boolean withSound = sound != null;
+                activity.runOnUiThread(() -> {
+                    progress.dismiss();
+                    WhatsAppIntegrationManager.shareZip(activity, zip);
+                    Toast.makeText(activity, withSound
+                                    ? "ZIP con pack WebP + sound sticker (WebP/Ogg) + vídeo listo"
+                                    : "ZIP con el pack WebP y el vídeo con audio listo",
+                            Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                final String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                activity.runOnUiThread(() -> {
+                    progress.dismiss();
+                    message("NO SE PUDO CREAR EL ZIP", message);
+                });
+            } finally {
+                if (ogg != null) ogg.delete();
+            }
+        }, "universal-zip").start();
+    }
+
+    private void confirmUpload(StickerPackBuilder.Pack pack, boolean video) {
+        Dialog dialog = new Dialog(activity);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = panel();
+
+        TextView title = new TextView(activity);
+        title.setText("CREAR ENLACE DE PACK");
+        title.setTextSize(13);
+        title.setTextColor(palette.accent);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        TextView body = new TextView(activity);
+        body.setText("Para que otra persona reciba el pack completo, el archivo "
+                + ".wastickers se subirá a un alojamiento público: Litterbox (se borra a "
+                + "las 72 h) o, si falla, Catbox. Cualquiera que tenga el enlace podrá "
+                + "descargar el pack.\n\n"
+                + "El destinatario abre el enlace, la app importa el pack y le ofrece "
+                + "añadirlo a su WhatsApp. No se comparte ningún dato de tu cuenta.");
+        body.setTextSize(9);
+        body.setTextColor(palette.text);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+
+        Button upload = option("SUBIR Y CREAR ENLACE", palette.accent, () -> {
+            dialog.dismiss();
+            uploadAndShareLink(pack, video);
+        });
+        panel.addView(upload, lp(dp(6)));
+
+        Button cancel = option("CANCELAR", palette.muted, dialog::dismiss);
+        panel.addView(cancel, lp(dp(10)));
+        show(dialog, panel);
+    }
+
+    private void uploadAndShareLink(StickerPackBuilder.Pack pack, boolean video) {
+        Dialog progress = new Dialog(activity);
+        progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = panel();
+        TextView title = new TextView(activity);
+        title.setText("SUBIENDO PACK…");
+        title.setTextSize(12);
+        title.setTextColor(palette.accent);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        ProgressBar bar = new ProgressBar(activity);
+        bar.setIndeterminate(true);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        barLp.topMargin = dp(12);
+        barLp.gravity = Gravity.CENTER_HORIZONTAL;
+        panel.addView(bar, barLp);
+        TextView hint = new TextView(activity);
+        hint.setText("Preparando el enlace público del pack…");
+        hint.setTextSize(9);
+        hint.setTextColor(palette.muted);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(10), 0, dp(4));
+        panel.addView(hint);
+        progress.setCanceledOnTouchOutside(false);
+        progress.setCancelable(false);
+        show(progress, panel);
+
+        new Thread(() -> {
+            try {
+                File file = StickerPackShare.write(activity, pack);
+                String publicUrl = PackUploader.upload(file);
+                String link = PackUploader.appLink(publicUrl);
+                activity.runOnUiThread(() -> {
+                    progress.dismiss();
+                    showLinkResult(pack, link, video);
+                });
+            } catch (Exception e) {
+                String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                activity.runOnUiThread(() -> {
+                    progress.dismiss();
+                    message("NO SE PUDO CREAR EL ENLACE",
+                            message + "\n\nPuedes enviar el archivo .wastickers directamente "
+                                    + "o añadir el pack a tu WhatsApp.");
+                });
+            }
+        }, "pack-upload").start();
+    }
+
+    private void showLinkResult(StickerPackBuilder.Pack pack, String link, boolean video) {
+        ClipboardManager clipboard = (ClipboardManager)
+                activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("Pack de stickers", link));
+        }
+        Dialog dialog = new Dialog(activity);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = panel();
+
+        TextView title = new TextView(activity);
+        title.setText("ENLACE DE PACK LISTO");
+        title.setTextSize(13);
+        title.setTextColor(palette.green);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        panel.addView(PackPreview.summary(activity, pack), lp(dp(6)));
+
+        TextView body = new TextView(activity);
+        body.setText("Copia guardada en el portapapeles. Compártela con el chat o grupo. "
+                + "Al abrirla, la app del destinatario importa «" + pack.name + "» y le "
+                + "ofrece añadirlo a WhatsApp.");
+        body.setTextSize(9);
+        body.setTextColor(palette.text);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+
+        TextView linkView = new TextView(activity);
+        linkView.setText(link);
+        linkView.setTextSize(9);
+        linkView.setTextColor(palette.accent);
+        linkView.setPadding(dp(10), dp(10), dp(10), dp(10));
+        linkView.setBackground(optionShape(palette.bg, palette.stroke, 1));
+        linkView.setTextIsSelectable(true);
+        panel.addView(linkView);
+
+        Button send = option("ENVIAR ENLACE POR WHATSAPP", palette.accent, () -> {
+            dialog.dismiss();
+            WhatsAppIntegrationManager.shareText(activity,
+                    "Pack de stickers «" + pack.name + "»\n\n"
+                            + "Abre este enlace para añadirlo a tu WhatsApp:\n" + link,
+                    "Enviar enlace de pack");
+        });
+        panel.addView(send, lp(dp(8)));
+
+        Button copy = option("COPIAR ENLACE OTRA VEZ", palette.green, () -> {
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText("Pack de stickers", link));
+            }
+            Toast.makeText(activity, "Enlace copiado", Toast.LENGTH_SHORT).show();
+        });
+        panel.addView(copy, lp(dp(6)));
+
+        Button cancel = option("CERRAR", palette.muted, dialog::dismiss);
         panel.addView(cancel, lp(dp(10)));
         show(dialog, panel);
     }
