@@ -185,7 +185,7 @@ public class MainActivity extends Activity {
             extractFrames(selectedVideo);
             setStatus(exportedFile != null
                     ? "SESIÓN RESTAURADA\nSticker listo en la galería.\nPuedes probarlo o abrir WhatsApp."
-                    : "SESIÓN RESTAURADA\nVídeo cargado. Pulsa CARGAR VIDEO.");
+                    : "SESIÓN RESTAURADA\nVídeo cargado. Pulsa CARGAR VIDEO");
         }
         maybeRequestLegacyStoragePermission();
         handleTestIntent(getIntent());
@@ -1367,12 +1367,12 @@ public class MainActivity extends Activity {
                         + "El MP4 final conserva el audio y se puede usar en el creador "
                         + "nativo. Si lo desactivas, el sticker dura lo que dure el vídeo.", dp(10));
 
-        exportButton = action("CARGAR VIDEO.", true, ACCENT, 0xFF021018);
+        exportButton = action("CARGAR VIDEO", true, ACCENT, 0xFF021018);
         exportButton.setOnClickListener(v -> {
             testMode = false;
             exportSticker();
         });
-        addHelpRow(card2, exportButton, "CARGAR VIDEO.",
+        addHelpRow(card2, exportButton, "CARGAR VIDEO",
                 "Convierte el vídeo a un MP4 de sticker: 512×512, H.264 y AAC 48 kHz mono.\n\n"
                         + "MediaCodec decodifica, OpenGL ES recorta y escala en la GPU, "
                         + "MediaCodec vuelve a codificar y MediaMuxer empaqueta. Al terminar "
@@ -1454,7 +1454,7 @@ public class MainActivity extends Activity {
                         + "pack de imágenes (sin sonido).", dp(8));
 
         TextView directLabel = new TextView(this);
-        directLabel.setText("DIRECTO · PACK WEBP SIN CREADOR NATIVO (SIN SONIDO)");
+        directLabel.setText("PACK WEBP SIN CREADOR NATIVO");
         directLabel.setTextSize(9);
         directLabel.setLetterSpacing(0.12f);
         directLabel.setTextColor(MUTED);
@@ -4944,7 +4944,7 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode != REQUEST_LEGACY_WRITE) return;
         if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            setStatus("PERMISO CONCEDIDO\nPulsa de nuevo CARGAR VIDEO.");
+            setStatus("PERMISO CONCEDIDO\nPulsa de nuevo CARGAR VIDEO");
         } else {
             Toast.makeText(this, "Se necesita permiso de almacenamiento para guardar el sticker",
                     Toast.LENGTH_LONG).show();
