@@ -402,9 +402,17 @@ public final class StickerPackBuilder {
     public static Pack buildAnimated(Context context, File source, String sourceName,
                                      int segmentSeconds, int totalSeconds,
                                      AnimatedWebpEncoder.Listener listener) throws IOException {
-        segmentSeconds = Math.max(1, Math.min(10, segmentSeconds));
+        return buildAnimated(context, source, sourceName, segmentSeconds, totalSeconds,
+                0, listener);
+    }
+
+    public static Pack buildAnimated(Context context, File source, String sourceName,
+                                     int segmentSeconds, int totalSeconds, int stickerCount,
+                                     AnimatedWebpEncoder.Listener listener) throws IOException {
+        segmentSeconds = Math.max(1, Math.min(30, segmentSeconds));
         totalSeconds = Math.max(1, Math.min(30, totalSeconds));
-        String key = source.getAbsolutePath() + "#animated#" + segmentSeconds + "#" + totalSeconds;
+        String key = source.getAbsolutePath() + "#animated#" + segmentSeconds + "#"
+                + totalSeconds + "#" + stickerCount;
         Pack existing = findBySource(context, key);
         if (existing != null) {
             save(context, existing);
@@ -427,7 +435,7 @@ public final class StickerPackBuilder {
 
             pack.id = "com.dujani.soundsticker.pack.anim." + System.currentTimeMillis();
             int desired = Math.max(1, (totalSeconds + segmentSeconds - 1) / segmentSeconds);
-            int totalSegments = Math.max(3, desired);
+            int totalSegments = Math.max(3, Math.max(desired, stickerCount));
             pack.name = "Movimiento " + totalSegments + "×" + segmentSeconds + " s · "
                     + stripExtension(sourceName);
             if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
@@ -444,20 +452,34 @@ public final class StickerPackBuilder {
             }
 
             long totalUs = Math.min(durationMs * 1000L, totalSeconds * 1_000_000L);
-            final int segments = Math.max(3, desired);
+            final int segments = totalSegments;
             long segmentUs = Math.min(segmentSeconds * 1_000_000L, totalUs);
+            final int uniqueSegments = Math.max(1,
+                    (int) Math.ceil(totalUs / (double) Math.max(1L, segmentUs)));
             int[] bitrates = {400_000, 360_000, 320_000, 280_000, 240_000,
-                    200_000, 160_000, 120_000, 80_000, 60_000};
+                    200_000, 160_000, 120_000, 80_000, 60_000, 40_000, 30_000};
             for (int i = 0; i < segments; i++) {
+                String fileName = "sticker_" + (i + 1) + ".webp";
+                File out = new File(dir, fileName);
+                if (i >= uniqueSegments) {
+                    int sourceIndex = i % uniqueSegments;
+                    File previous = new File(dir, "sticker_" + (sourceIndex + 1) + ".webp");
+                    copyFile(previous, out);
+                    validateWebp(out);
+                    pack.stickers.add(new StickerFile(fileName, "🎬",
+                            "Sticker animado de Stickers para WhatsApp"));
+                    if (listener != null) {
+                        listener.onProgress((i + 1) * 100 / segments,
+                                "Sticker " + (i + 1) + "/" + segments + " · repetido");
+                    }
+                    continue;
+                }
                 long startUs = i * segmentUs;
-                if (startUs >= totalUs) startUs = i % 2 == 0 ? 0 : Math.max(0, totalUs - segmentUs);
                 long endUs = Math.min(startUs + segmentUs, totalUs);
                 if (endUs - startUs < 300_000L) {
                     startUs = Math.max(0, totalUs - segmentUs);
                     endUs = totalUs;
                 }
-                String fileName = "sticker_" + (i + 1) + ".webp";
-                File out = new File(dir, fileName);
                 IOException lastError = null;
                 boolean ok = false;
                 for (int bitrate : bitrates) {

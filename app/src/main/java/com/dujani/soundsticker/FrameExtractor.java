@@ -82,6 +82,21 @@ public final class FrameExtractor {
         }
     }
 
+    public static long durationMs(Context context, Uri uri) {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(context, uri);
+            return durationMs(retriever);
+        } catch (Exception e) {
+            return 0;
+        } finally {
+            try {
+                retriever.release();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     private static long durationMs(MediaMetadataRetriever retriever) {
         String value = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
         if (value == null) return 0;

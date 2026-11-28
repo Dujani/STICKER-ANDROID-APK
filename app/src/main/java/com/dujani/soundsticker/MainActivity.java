@@ -113,7 +113,19 @@ public class MainActivity extends Activity {
     private final TextView[] motionOptionTitles =
             new TextView[MOTION_SEGMENTS.length];
     private int motionSegmentSeconds = 5;
+    private long sourceDurationMs;
+    private long fragmentStartMs;
+    private long fragmentEndMs;
+    private LinearLayout fragmentBox;
+    private FrameLayout fragmentTimeline;
+    private LinearLayout fragmentStrip;
+    private View fragmentStartMarker;
+    private View fragmentEndMarker;
+    private android.widget.SeekBar fragmentStartBar;
+    private android.widget.SeekBar fragmentEndBar;
+    private TextView fragmentInfo;
     private static final int MOTION_TOTAL_SECONDS = 30;
+    private static final int MOTION_STICKERS = 30;
     private static final int[] MOTION_SEGMENTS = {5, 10, 20, 30};
     private ImageView preview;
     private TextView previewCaption;
@@ -1118,6 +1130,10 @@ public class MainActivity extends Activity {
 
         modeVideoChip = modeChip("VÍDEO", false);
         modeVideoChip.setOnClickListener(v -> setStickerMode(true));
+        modeVideoChip.setOnLongClickListener(v -> {
+            showVideoMenu();
+            return true;
+        });
         LinearLayout.LayoutParams videoChipLp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         videoChipLp.leftMargin = dp(8);
@@ -1315,7 +1331,7 @@ public class MainActivity extends Activity {
         card3.addView(durationRow, lpMatchWrapTop(dp(8)));
         for (int i = 0; i < MOTION_SEGMENTS.length; i++) {
             final int seconds = MOTION_SEGMENTS[i];
-            final int count = (MOTION_TOTAL_SECONDS + seconds - 1) / seconds;
+            final int count = MOTION_STICKERS;
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setGravity(Gravity.CENTER);
@@ -1538,12 +1554,124 @@ public class MainActivity extends Activity {
             addPackButton.setText(video ? "AÑADIR PACK DE VÍDEO (MOVIMIENTO)"
                     : "AÑADIR PACK DE IMÁGENES");
         }
+        if (fragmentBox != null) {
+            fragmentBox.setVisibility(video ? View.VISIBLE : View.GONE);
+        }
+        updateFragmentUi();
         if (!exporting) {
             setStatus(video
-                    ? "MODO VÍDEO\nSe creará un sticker animado con el vídeo completo "
-                    + "(sin audio). Elige la duración en ENTREGA."
+                    ? "MODO VÍDEO\nAjusta el fragmento con los marcadores rojos."
                     : "MODO FOTOGRAMA\nSe usará el fotograma elegido como sticker fijo.");
         }
+    }
+
+    private void updateFragmentStrip() {
+        if (fragmentStrip == null) return;
+        fragmentStrip.removeAllViews();
+        if (frames.isEmpty()) return;
+        int max = Math.min(12, frames.size());
+        int step = Math.max(1, frames.size() / max);
+        for (int i = 0; i < frames.size() && fragmentStrip.getChildCount() < max;
+             i += step) {
+            ImageView image = new ImageView(this);
+            image.setImageBitmap(frames.get(i).bitmap);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setPadding(dp(1), 0, dp(1), 0);
+            fragmentStrip.addView(image, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        }
+    }
+
+    private void updateFragmentText() {
+        if (fragmentInfo == null || sourceDurationMs <= 0) return;
+        fragmentStartMs = Math.max(0, Math.min(fragmentStartMs, sourceDurationMs));
+        fragmentEndMs = Math.max(300, Math.min(fragmentEndMs, sourceDurationMs));
+        if (fragmentStartMs > fragmentEndMs - 300) {
+            fragmentStartMs = Math.max(0, fragmentEndMs - 300);
+        }
+        fragmentInfo.setText("INICIO " + formatTime(fragmentStartMs) + " · FIN "
+                + formatTime(fragmentEndMs) + " · FRAGMENTO "
+                + formatTime(fragmentEndMs - fragmentStartMs));
+        if (fragmentTimeline != null) {
+            fragmentTimeline.post(() -> {
+                int width = fragmentTimeline.getWidth();
+                if (width <= 0) return;
+                float startX = width * (fragmentStartMs / (float) sourceDurationMs);
+                float endX = width * (fragmentEndMs / (float) sourceDurationMs);
+                fragmentStartMarker.setX(Math.max(0, Math.min(width - dp(3), startX)));
+                fragmentEndMarker.setX(Math.max(0, Math.min(width - dp(3), endX - dp(3))));
+            });
+        }
+    }
+
+    private void updateFragmentUi() {
+        if (fragmentBox == null) return;
+        boolean visible = stickerModeVideo && selectedVideo != null && sourceDurationMs > 0;
+        fragmentBox.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible) return;
+        if (fragmentEndMs <= fragmentStartMs) {
+            fragmentStartMs = 0;
+            fragmentEndMs = sourceDurationMs;
+        }
+        fragmentStartBar.setProgress((int) Math.max(0,
+                Math.min(1000, fragmentStartMs * 1000 / sourceDurationMs)));
+        fragmentEndBar.setProgress((int) Math.max(0,
+                Math.min(1000, fragmentEndMs * 1000 / sourceDurationMs)));
+        updateFragmentStrip();
+        updateFragmentText();
+    }
+
+    private void showVideoMenu() {
+        if (selectedVideo == null) return;
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("VÍDEO");
+        title.setTextSize(13);
+        title.setTextColor(ACCENT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        Button select = action("SELECCIONAR FRAGMENTO", true, ACCENT, contrastText(ACCENT));
+        select.setOnClickListener(v -> {
+            dialog.dismiss();
+            setStickerMode(true);
+            updateFragmentUi();
+            Toast.makeText(this, "Ajusta los marcadores rojos del fragmento",
+                    Toast.LENGTH_LONG).show();
+        });
+        panel.addView(select, lpMatchWrapTop(dp(8)));
+        Button remove = action("ELIMINAR VÍDEO", false, RED, RED);
+        remove.setOnClickListener(v -> {
+            dialog.dismiss();
+            removeSelectedVideo();
+        });
+        panel.addView(remove, lpMatchWrapTop(dp(6)));
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void removeSelectedVideo() {
+        selectedVideo = null;
+        exportedFile = null;
+        publishedUri = null;
+        sourceDurationMs = 0;
+        fragmentStartMs = 0;
+        fragmentEndMs = 0;
+        selectedFrameMs = 0;
+        prefs.edit().remove(PREF_VIDEO).remove(PREF_EXPORTED)
+                .remove(PREF_PUBLISHED).apply();
+        clearFrames();
+        updateFragmentUi();
+        sourceInfo.setText("SIN ARCHIVO\n—");
+        sourceInfo.setTextColor(MUTED);
+        framesHint.setTextColor(MUTED);
+        framesHint.setText("Selecciona un vídeo para extraer los fotogramas.");
+        updateUi();
+        updateChip();
+        setStatus("VÍDEO ELIMINADO\nElige otro vídeo en FUENTE.");
     }
 
     private int panelColor() {
@@ -2892,6 +3020,24 @@ public class MainActivity extends Activity {
         setStatus("FUENTE CARGADA\n" + displayName(uri) + "\nLeyendo metadatos…");
     }
 
+    private void openOriginalVideo() {
+        if (selectedVideo == null) {
+            Toast.makeText(this, "Elige primero un vídeo", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent view = new Intent(Intent.ACTION_VIEW);
+        view.setDataAndType(selectedVideo, "video/*");
+        view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            Intent chooser = Intent.createChooser(view, "Reproducir vídeo original");
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(chooser);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No hay reproductor de vídeo instalado",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void probeSource(Uri uri) {
         final int token = ++probeToken;
         final String name = displayName(uri);
@@ -2905,6 +3051,7 @@ public class MainActivity extends Activity {
                 int width = 0;
                 int height = 0;
                 int rotation = 0;
+                int bitrate = 0;
                 long durationUs = 0;
                 for (int i = 0; i < extractor.getTrackCount(); i++) {
                     android.media.MediaFormat f = extractor.getTrackFormat(i);
@@ -2926,6 +3073,12 @@ public class MainActivity extends Activity {
                         }
                         if (f.containsKey(android.media.MediaFormat.KEY_DURATION)) {
                             durationUs = f.getLong(android.media.MediaFormat.KEY_DURATION);
+                        }
+                        if (f.containsKey(android.media.MediaFormat.KEY_BIT_RATE)) {
+                            try {
+                                bitrate = f.getInteger(android.media.MediaFormat.KEY_BIT_RATE);
+                            } catch (RuntimeException ignored) {
+                            }
                         }
                     }
                 }
@@ -2953,6 +3106,12 @@ public class MainActivity extends Activity {
                     sb.append(" · ").append(String.format(Locale.US, "%d:%02d",
                             (ms / 1000) / 60, (ms / 1000) % 60));
                 }
+                if (bitrate > 0) {
+                    sb.append(" · ").append(String.format(Locale.US, "%.1f Mbps",
+                            bitrate / 1_000_000f));
+                }
+                if (height >= 1080) sb.append(" · FULL HD");
+                else if (height >= 720) sb.append(" · HD");
                 sb.append(" · ").append(hasAudio ? "con audio" : "SIN pista de audio");
                 details = sb.toString();
             } catch (Exception e) {
@@ -2965,7 +3124,8 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (token != probeToken) return;
                 String sizeText = size > 0 ? " · " + formatSize(size) : "";
-                sourceInfo.setText(name + "\n" + finalDetails + sizeText);
+                sourceInfo.setText(name + "\n" + finalDetails + sizeText
+                        + "\nORIGINAL · SIN RECOMPRIMIR");
                 if (!finalHasAudio) {
                     sourceInfo.setTextColor(AMBER);
                 } else {
@@ -3029,10 +3189,17 @@ public class MainActivity extends Activity {
                 out = new File(dir, "sound_sticker_30s_" + stamp + ".mp4");
 
                 final File result = out;
-                long startUs = Math.max(0, selectedFrameMs * 1000L);
+                long startUs = Math.max(0,
+                        (fragmentEndMs > fragmentStartMs ? fragmentStartMs : selectedFrameMs)
+                                * 1000L);
+                long maxUs = StickerTranscoder.MAX_DURATION_US;
+                if (fragmentEndMs > fragmentStartMs) {
+                    maxUs = Math.max(500_000L, Math.min(maxUs,
+                            (fragmentEndMs - fragmentStartMs) * 1000L));
+                }
                 StickerTranscoder.Result info = StickerTranscoder.transcode(
                         this, input, result, loopSwitch.isChecked(),
-                        StickerTranscoder.MAX_DURATION_US, startUs,
+                        maxUs, startUs,
                         new StickerTranscoder.Listener() {
                             @Override
                             public void onProgress(int percent, String message) {
@@ -3252,9 +3419,12 @@ public class MainActivity extends Activity {
         }
         final Uri original = selectedVideo;
         final String name = original == null ? exportedFile.getName() : displayName(original);
-        final int totalSeconds = motionSegmentSeconds == 20 ? 20 : MOTION_TOTAL_SECONDS;
-        final int segmentSeconds = Math.min(10, motionSegmentSeconds);
-        final int stickers = motionStickerCount(motionSegmentSeconds);
+        final int segmentSeconds = motionSegmentSeconds;
+        final int stickers = MOTION_STICKERS;
+        final int totalSeconds = fragmentEndMs > fragmentStartMs
+                ? Math.max(1, Math.min(30,
+                (int) ((fragmentEndMs - fragmentStartMs) / 1000L)))
+                : MOTION_TOTAL_SECONDS;
         disablePackButtons(true);
         progress.setProgress(0);
         progressBox.setVisibility(View.VISIBLE);
@@ -3275,7 +3445,8 @@ public class MainActivity extends Activity {
                     final File temp = intermediate;
                     StickerTranscoder.transcode(this, original, temp, true,
                             totalSeconds * 1_000_000L,
-                            Math.max(0, selectedFrameMs * 1000L),
+                            Math.max(0, (fragmentEndMs > fragmentStartMs
+                                    ? fragmentStartMs : selectedFrameMs) * 1000L),
                             new StickerTranscoder.Listener() {
                                 @Override
                                 public void onProgress(int percent, String stageText) {
@@ -3291,6 +3462,7 @@ public class MainActivity extends Activity {
                 final File cleanup = intermediate;
                 StickerPackBuilder.Pack pack = StickerPackBuilder.buildAnimated(
                         this, motionSource, name, segmentSeconds, totalSeconds,
+                        MOTION_STICKERS,
                         (percent, message) -> runOnUiThread(() -> {
                             int value = 55 + percent * 45 / 100;
                             progress.setProgress(value);
@@ -3331,12 +3503,6 @@ public class MainActivity extends Activity {
             if (value == seconds) return true;
         }
         return false;
-    }
-
-    private static int motionStickerCount(int seconds) {
-        if (seconds <= 5) return 6;
-        if (seconds <= 10) return 3;
-        return 3;
     }
 
     private void disablePackButtons(boolean disabled) {
@@ -3870,11 +4036,16 @@ public class MainActivity extends Activity {
 
     private void extractFrames(final Uri uri) {
         framesHint.setTextColor(MUTED);
-        framesHint.setText("Extrayendo 8 fotogramas…");
+        framesHint.setText("Extrayendo fotogramas…");
         new Thread(() -> {
             try {
+                long duration = FrameExtractor.durationMs(this, uri);
+                int count = Math.max(8, Math.min(120,
+                        (int) Math.max(1, duration / 500L)));
                 final java.util.List<FrameExtractor.Frame> extracted =
-                        FrameExtractor.extract(this, uri, 8, 200);
+                        FrameExtractor.extract(this, uri, count, 160);
+                final long finalDuration = duration > 0 ? duration
+                        : (extracted.isEmpty() ? 0 : extracted.get(extracted.size() - 1).timeMs);
                 runOnUiThread(() -> {
                     if (uri.equals(selectedVideo)) {
                         for (FrameExtractor.Frame frame : frames) {
@@ -3886,12 +4057,16 @@ public class MainActivity extends Activity {
                         multiSelectMode = false;
                         deleteFrameMode = false;
                         framesActionBar.setVisibility(View.GONE);
+                        sourceDurationMs = finalDuration;
+                        fragmentStartMs = 0;
+                        fragmentEndMs = finalDuration;
                         if (frames.isEmpty()) {
                             framesHint.setText("No hay fotogramas.");
                         } else {
                             framesHint.setText("Toca un fotograma o mantén pulsado para más opciones.");
                             populateFrames();
                             selectSingleFrame(frames.size() / 2);
+                            updateFragmentUi();
                             updateUi();
                         }
                     }
@@ -4350,6 +4525,14 @@ public class MainActivity extends Activity {
         if (setCorner >= 1 && setCorner <= 100) {
             ThemeManager.setCornerPercent(this, setCorner);
             recreate();
+            return;
+        }
+        if (intent.getBooleanExtra("video_mode", false)) {
+            setStickerMode(true);
+            return;
+        }
+        if (intent.getBooleanExtra("video_menu", false)) {
+            showVideoMenu();
             return;
         }
         if (intent.getBooleanExtra("show_theme", false)) {
