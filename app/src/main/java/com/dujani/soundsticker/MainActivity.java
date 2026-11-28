@@ -79,6 +79,7 @@ public class MainActivity extends Activity {
     private static final String PREF_VIDEO = "selected_video";
     private static final String PREF_EXPORTED = "exported_path";
     private static final String PREF_PUBLISHED = "published_uri";
+    private static final String PREF_MOTION_SEGMENT = "motion_segment_seconds";
 
     private int BG;
     private int CARD;
@@ -896,6 +897,8 @@ public class MainActivity extends Activity {
             File candidate = new File(exported);
             if (candidate.isFile() && candidate.length() > 0) exportedFile = candidate;
         }
+        motionSegmentSeconds = prefs.getInt(PREF_MOTION_SEGMENT, 5);
+        if (!isValidMotionSegment(motionSegmentSeconds)) motionSegmentSeconds = 5;
         String published = prefs.getString(PREF_PUBLISHED, null);
         if (published != null && !published.isEmpty()) {
             try {
@@ -1284,18 +1287,6 @@ public class MainActivity extends Activity {
                         + "El audio va dentro del MP4 (AAC 48 kHz mono) y se verificó al "
                         + "crearlo; el registro muestra el pico de audio en dB.", dp(12));
 
-        Button videoAudioPack = action("AÑADIR VIDEO CON AUDIO", false, 0, AMBER);
-        videoAudioPack.setSingleLine(false);
-        videoAudioPack.setMaxLines(2);
-        videoAudioPack.setOnClickListener(v -> showAddVideoAudioDialog());
-        addHelpRow(card3, videoAudioPack, "AÑADIR VIDEO CON AUDIO",
-                "La misma función que AÑADIR STICKER, pero con el vídeo en movimiento: "
-                        + "instala el pack animado con ENABLE_STICKER_PACK.\n\n"
-                        + "WhatsApp no admite audio dentro del contrato público de packs: "
-                        + "el pack nativo es animado y silencioso. Para conservar el audio "
-                        + "la app ofrece el ZIP con MP4 + WebP/Ogg, el envío del vídeo con "
-                        + "audio y el puente Baileys para el sound sticker nativo.", dp(8));
-
         addStickerButton = action("AÑADIR STICKER", true, ACCENT, 0xFF021018);
         addStickerButton.setOnClickListener(v -> addSelectedStickers());
         addHelpRow(card3, addStickerButton, "AÑADIR STICKER SELECCIONADO",
@@ -1382,6 +1373,7 @@ public class MainActivity extends Activity {
             card.addView(small);
             card.setOnClickListener(v -> {
                 motionSegmentSeconds = seconds;
+                prefs.edit().putInt(PREF_MOTION_SEGMENT, seconds).apply();
                 updateMotionCards();
                 setStatus("MOVIMIENTO: " + seconds + " s\n"
                         + "Se crearán " + count + " stickers de hasta 10 s (512×512 WebP).");
@@ -3358,6 +3350,13 @@ public class MainActivity extends Activity {
         }, "animated-pack").start();
     }
 
+    private static boolean isValidMotionSegment(int seconds) {
+        for (int value : MOTION_SEGMENTS) {
+            if (value == seconds) return true;
+        }
+        return false;
+    }
+
     private static int motionStickerCount(int seconds) {
         if (seconds <= 5) return 6;
         if (seconds <= 10) return 3;
@@ -3411,88 +3410,6 @@ public class MainActivity extends Activity {
 
     File exportedStickerFile() {
         return exportedFile != null && exportedFile.isFile() ? exportedFile : null;
-    }
-
-    private void showAddVideoAudioDialog() {
-        if (exportedFile == null || !exportedFile.isFile()) {
-            Toast.makeText(this, "Genera primero el MP4 con audio (GENERAR STICKER)",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("AÑADIR VIDEO CON AUDIO");
-        title.setTextSize(14);
-        title.setTextColor(AMBER);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        panel.addView(title);
-        TextView body = new TextView(this);
-        body.setText("Elige cómo añadirlo:\n\n"
-                + "• Igual que AÑADIR STICKER: instala el pack animado con "
-                + "ENABLE_STICKER_PACK. WhatsApp lo añade SIN audio porque el contrato de "
-                + "packs solo admite WebP.\n\n"
-                + "• Con audio: crea el ZIP con el MP4 y el sound sticker WebP + Ogg para "
-                + "reproducirlo o enviarlo con Baileys/WhatsApp.");
-        body.setTextSize(9);
-        body.setTextColor(TEXT);
-        body.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(body);
-
-        Button addPack = action("AÑADIR PACK ANIMADO (SIN AUDIO)", true,
-                GREEN, contrastText(GREEN));
-        addPack.setOnClickListener(v -> {
-            dialog.dismiss();
-            pendingMotionAudio = false;
-            createAnimatedPack(true);
-        });
-        panel.addView(addPack, lpMatchWrapTop(dp(6)));
-
-        Button createZip = action("CREAR ZIP CON AUDIO (MP4 + WEBP/OGG)", true,
-                AMBER, contrastText(AMBER));
-        createZip.setOnClickListener(v -> {
-            dialog.dismiss();
-            createMotionAudioPack();
-        });
-        panel.addView(createZip, lpMatchWrapTop(dp(6)));
-
-        Button sendVideo = action("ENVIAR VÍDEO CON AUDIO A CHAT", false, STROKE, TEXT);
-        sendVideo.setOnClickListener(v -> {
-            dialog.dismiss();
-            shareExportedVideo();
-        });
-        panel.addView(sendVideo, lpMatchWrapTop(dp(6)));
-
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
-    }
-
-    private void shareExportedVideo() {
-        File file = exportedFile;
-        if (file == null || !file.isFile()) {
-            Toast.makeText(this, "No hay vídeo exportado", Toast.LENGTH_LONG).show();
-            return;
-        }
-        long duration = 0;
-        boolean hasAudio = true;
-        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
-        try {
-            retriever.setDataSource(file.getAbsolutePath());
-            String value = retriever.extractMetadata(
-                    MediaMetadataRetriever.METADATA_KEY_DURATION);
-            if (value != null) duration = Long.parseLong(value);
-        } catch (Exception ignored) {
-        } finally {
-            try {
-                retriever.release();
-            } catch (Exception ignored) {
-            }
-        }
-        MediaItem item = new MediaItem(file, file.getName(), "video/mp4", duration, hasAudio);
-        WhatsAppIntegrationManager.shareVideo(this, item);
     }
 
     void createMotionAudioPack() {
@@ -4415,8 +4332,18 @@ public class MainActivity extends Activity {
                 & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (!debuggable) return;
 
-        if (intent.getBooleanExtra("add_video_dialog", false)) {
-            showAddVideoAudioDialog();
+        int setSegment = intent.getIntExtra("set_segment", -1);
+        if (isValidMotionSegment(setSegment)) {
+            motionSegmentSeconds = setSegment;
+            prefs.edit().putInt(PREF_MOTION_SEGMENT, setSegment).apply();
+            updateMotionCards();
+            Toast.makeText(this, "Duración guardada: " + setSegment + " s",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (intent.getBooleanExtra("report_segment", false)) {
+            Toast.makeText(this, "Duración restaurada: " + motionSegmentSeconds + " s",
+                    Toast.LENGTH_LONG).show();
             return;
         }
         if (intent.getBooleanExtra("motion_audio", false)) {

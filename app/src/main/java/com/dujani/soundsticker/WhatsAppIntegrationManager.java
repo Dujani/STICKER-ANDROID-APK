@@ -72,7 +72,7 @@ public final class WhatsAppIntegrationManager {
         }
         Intent intent = new Intent(uris.size() == 1
                 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
-        intent.setType("image/webp");
+        intent.setType("image/*");
         if (uris.size() == 1) intent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
         else intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
         ClipData clip = null;

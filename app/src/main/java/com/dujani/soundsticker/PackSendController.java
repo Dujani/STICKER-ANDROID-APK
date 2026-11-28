@@ -251,7 +251,7 @@ public final class PackSendController {
         scrollLp.topMargin = dp(6);
         panel.addView(scroll, scrollLp);
 
-        Button send = option("ENVIAR SELECCIONADOS (0)", palette.green, () -> {
+        Button send = option("ENVIAR SELECCIONADOS A WHATSAPP (0)", palette.green, () -> {
             if (selected.isEmpty()) {
                 Toast.makeText(activity, "Selecciona al menos un sticker",
                         Toast.LENGTH_SHORT).show();
@@ -263,6 +263,18 @@ public final class PackSendController {
         });
         sendSelected[0] = send;
         panel.addView(send, lp(dp(8)));
+
+        Button otherApp = option("COMPARTIR SELECCIONADOS CON OTRA APP", palette.amber, () -> {
+            if (selected.isEmpty()) {
+                Toast.makeText(activity, "Selecciona al menos un sticker",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            dialog.dismiss();
+            WhatsAppIntegrationManager.shareWebpsAny(activity, pack,
+                    new ArrayList<>(selected));
+        });
+        panel.addView(otherApp, lp(dp(6)));
 
         Button more = option("MÁS OPCIONES: PACK/ENLACE/ZIP/.STK", palette.amber, () -> {
             if (selected.isEmpty()) {
@@ -510,11 +522,20 @@ public final class PackSendController {
         });
         panel.addView(add, lp(dp(6)));
 
-        Button share = option("ENVIAR TODOS LOS STICKERS .WEBP", palette.muted, () -> {
+        Button share = option("ENVIAR TODOS LOS STICKERS .WEBP A WHATSAPP",
+                palette.muted, () -> {
             dialog.dismiss();
             WhatsAppIntegrationManager.shareAllWebps(activity, pack);
         });
         panel.addView(share, lp(dp(6)));
+
+        Button shareOther = option("COMPARTIR TODOS LOS .WEBP CON OTRA APP",
+                palette.amber, () -> {
+            dialog.dismiss();
+            WhatsAppIntegrationManager.shareWebpsAny(activity, pack,
+                    new ArrayList<>(pack.stickers));
+        });
+        panel.addView(shareOther, lp(dp(6)));
 
         TextView note = new TextView(activity);
         note.setText("El archivo saliente son los " + pack.stickers.size()
@@ -585,11 +606,20 @@ public final class PackSendController {
         });
         panel.addView(add, lp(dp(6)));
 
-        Button share = option("COMPARTIR TODOS LOS WEBP ANIMADOS", palette.muted, () -> {
+        Button share = option("COMPARTIR TODOS LOS WEBP ANIMADOS A WHATSAPP",
+                palette.muted, () -> {
             dialog.dismiss();
             WhatsAppIntegrationManager.shareAllWebps(activity, pack);
         });
         panel.addView(share, lp(dp(6)));
+
+        Button shareOther = option("COMPARTIR TODOS LOS WEBP CON OTRA APP",
+                palette.amber, () -> {
+            dialog.dismiss();
+            WhatsAppIntegrationManager.shareWebpsAny(activity, pack,
+                    new ArrayList<>(pack.stickers));
+        });
+        panel.addView(shareOther, lp(dp(6)));
 
         TextView note = new TextView(activity);
         note.setText("Formato validado: 512×512 WebP animado ≤500 KB y ≤10 s por sticker, "

@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.13.0** (versionCode 37)
-- APK: `apk/StickerWhatsappAndroid-2.13.0-debug.apk`
+- Versión actual: **2.14.0** (versionCode 38)
+- APK: `apk/StickerWhatsappAndroid-2.14.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -37,7 +37,7 @@ Android 12–17 (API 31–37), compilable y depurable desde Termux sin Android S
    acepta stickers animados de más de 10 s ni 500 KB.
 10. **Fotogramas seleccionables**: toca una imagen o mantén pulsado para abrir un menú con Elegir imagen, Elegir varias imágenes, Eliminar imagen y Eliminar varias imágenes.
 11. **AÑADIR STICKER**: añade a WhatsApp solo los fotogramas seleccionados. Si eliges 1 o 2, WhatsApp exige un mínimo de 3 y se completan con stickers transparentes.
-12. **AÑADIR VIDEO CON AUDIO**: mismo flujo que AÑADIR STICKER, pero para el vídeo en movimiento. Abre un menú para añadir el pack animado con ENABLE_STICKER_PACK, crear el ZIP con MP4 + WebP/Ogg o enviar el vídeo con audio. El pack nativo es silencioso porque el contrato público no admite audio; el audio se conserva en el ZIP, el vídeo y el sound sticker.
+12. **Duración persistente**: la opción elegida en `DURACIÓN DE CADA STICKER` (5, 10, 20 o 30 s) se guarda en preferencias y se restaura al cerrar o reiniciar la app.
 13. **Temas**: Personalizado (color de fondo, tarjetas, borde, texto, secundario, acento, botones y color de cada sección), Material AMOLED (negro puro) y Material You (colores dinámicos). Incluye restablecer y paleta aleatoria. Los diálogos y menús usan el tema.
 14. **Crear pack para compartir**: botones separados “CREAR PACK IMAGEN PARA COMPARTIR” y “CREAR PACK MOVIMIENTO PARA COMPARTIR” encima de “ENVIAR PACK A UN CHAT O GRUPO”. El pack creado (imagen o movimiento) se envía después como `.wastickers`.
 15. **Estilos de interfaz**: Material 3, Liquid Glass (tarjetas translúcidas y fondo desenfocado) y MIUIX (esquinas muy redondeadas y sombras suaves), con opacidad y desenfoque.
@@ -233,6 +233,15 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Compartir WebP con otras apps y duración persistente (2.14.0)
+
+- `ENVIAR SELECCIONADOS A WHATSAPP` mantiene el envío directo.
+- `COMPARTIR SELECCIONADOS CON OTRA APP` abre el selector del sistema con todas las apps instaladas.
+- `ENVIAR TODOS LOS STICKERS .WEBP A WHATSAPP` y `COMPARTIR TODOS LOS .WEBP CON OTRA APP` hacen lo mismo para el pack completo.
+- `COMPARTIR TODOS LOS WEBP ANIMADOS` también ofrece la variante para cualquier app.
+- La **duración de cada sticker** (5/10/20/30 s) se guarda en `sound_sticker` y se restaura al reiniciar; ya no vuelve a 5 s.
+- Se eliminó por completo la opción **AÑADIR VIDEO CON AUDIO** y su menú.
 
 ## Enviar pack de vídeo con audio y temas (2.12.0)
 
