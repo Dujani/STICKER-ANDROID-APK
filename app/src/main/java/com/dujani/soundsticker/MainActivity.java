@@ -52,8 +52,10 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.Switch;
+import android.widget.MediaController;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.VideoView;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -124,6 +126,8 @@ public class MainActivity extends Activity {
     private android.widget.SeekBar fragmentStartBar;
     private android.widget.SeekBar fragmentEndBar;
     private TextView fragmentInfo;
+    private VideoView fragmentVideoView;
+    private Uri fragmentVideoUri;
     private static final int MOTION_TOTAL_SECONDS = 30;
     private static final int MOTION_STICKERS = 30;
     private static final int[] MOTION_SEGMENTS = {5, 10, 20, 30};
@@ -1139,6 +1143,141 @@ public class MainActivity extends Activity {
         videoChipLp.leftMargin = dp(8);
         modeRow.addView(modeVideoChip, videoChipLp);
 
+        fragmentBox = new LinearLayout(this);
+        fragmentBox.setOrientation(LinearLayout.VERTICAL);
+        fragmentBox.setVisibility(View.GONE);
+        TextView fragmentTitle = new TextView(this);
+        fragmentTitle.setText("FRAGMENTO DE VÍDEO");
+        fragmentTitle.setTextSize(9);
+        fragmentTitle.setLetterSpacing(0.14f);
+        fragmentTitle.setTextColor(MUTED);
+        fragmentBox.addView(fragmentTitle, lpMatchWrapTop(dp(10)));
+
+        fragmentVideoView = new VideoView(this);
+        fragmentVideoView.setBackground(panelStroke(14));
+        fragmentVideoView.setOnLongClickListener(v -> {
+            showVideoMenu();
+            return true;
+        });
+        MediaController controller = new MediaController(this);
+        controller.setAnchorView(fragmentVideoView);
+        fragmentVideoView.setMediaController(controller);
+        fragmentVideoView.setOnPreparedListener(mp -> {
+            mp.setLooping(true);
+            if (fragmentStartMs > 0) fragmentVideoView.seekTo((int) fragmentStartMs);
+            fragmentVideoView.start();
+        });
+        fragmentBox.addView(fragmentVideoView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(190)));
+
+        fragmentTimeline = new FrameLayout(this);
+        fragmentStrip = new LinearLayout(this);
+        fragmentStrip.setOrientation(LinearLayout.HORIZONTAL);
+        fragmentTimeline.addView(fragmentStrip, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        fragmentStartMarker = new View(this);
+        fragmentStartMarker.setBackgroundColor(RED);
+        fragmentEndMarker = new View(this);
+        fragmentEndMarker.setBackgroundColor(RED);
+        fragmentTimeline.addView(fragmentStartMarker,
+                new FrameLayout.LayoutParams(dp(3), FrameLayout.LayoutParams.MATCH_PARENT));
+        fragmentTimeline.addView(fragmentEndMarker,
+                new FrameLayout.LayoutParams(dp(3), FrameLayout.LayoutParams.MATCH_PARENT));
+        fragmentTimeline.setOnLongClickListener(v -> {
+            showVideoMenu();
+            return true;
+        });
+        fragmentTimeline.setOnClickListener(v -> showVideoMenu());
+        LinearLayout.LayoutParams timelineLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
+        timelineLp.topMargin = dp(6);
+        fragmentBox.addView(fragmentTimeline, timelineLp);
+
+        TextView startLabel = new TextView(this);
+        startLabel.setText("INICIO");
+        startLabel.setTextSize(8);
+        startLabel.setTextColor(RED);
+        startLabel.setTypeface(Typeface.MONOSPACE);
+        fragmentBox.addView(startLabel, lpMatchWrapTop(dp(4)));
+        fragmentStartBar = new android.widget.SeekBar(this);
+        fragmentStartBar.setMax(1000);
+        fragmentStartBar.setProgressTintList(ColorStateList.valueOf(RED));
+        fragmentStartBar.setThumbTintList(ColorStateList.valueOf(RED));
+        fragmentStartBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar seekBar, int progress,
+                                          boolean fromUser) {
+                if (!fromUser || sourceDurationMs <= 0) return;
+                fragmentStartMs = sourceDurationMs * progress / 1000L;
+                if (fragmentStartMs > fragmentEndMs - 300) {
+                    fragmentStartMs = Math.max(0, fragmentEndMs - 300);
+                }
+                updateFragmentText();
+            }
+
+            @Override
+            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+                if (fragmentVideoView != null && stickerModeVideo) {
+                    fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
+                    fragmentVideoView.start();
+                }
+            }
+        });
+        fragmentBox.addView(fragmentStartBar, lpMatchWrap());
+
+        TextView endLabel = new TextView(this);
+        endLabel.setText("FIN");
+        endLabel.setTextSize(8);
+        endLabel.setTextColor(RED);
+        endLabel.setTypeface(Typeface.MONOSPACE);
+        fragmentBox.addView(endLabel, lpMatchWrapTop(dp(2)));
+        fragmentEndBar = new android.widget.SeekBar(this);
+        fragmentEndBar.setMax(1000);
+        fragmentEndBar.setProgress(1000);
+        fragmentEndBar.setProgressTintList(ColorStateList.valueOf(RED));
+        fragmentEndBar.setThumbTintList(ColorStateList.valueOf(RED));
+        fragmentEndBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar seekBar, int progress,
+                                          boolean fromUser) {
+                if (!fromUser || sourceDurationMs <= 0) return;
+                fragmentEndMs = Math.max(300, sourceDurationMs * progress / 1000L);
+                if (fragmentEndMs < fragmentStartMs + 300) {
+                    fragmentEndMs = Math.min(sourceDurationMs, fragmentStartMs + 300);
+                }
+                updateFragmentText();
+            }
+
+            @Override
+            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+                if (fragmentVideoView != null && stickerModeVideo) {
+                    fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
+                    fragmentVideoView.start();
+                }
+            }
+        });
+        fragmentBox.addView(fragmentEndBar, lpMatchWrap());
+
+        fragmentInfo = new TextView(this);
+        fragmentInfo.setTextSize(9);
+        fragmentInfo.setTextColor(MUTED);
+        fragmentInfo.setTypeface(Typeface.MONOSPACE);
+        fragmentBox.addView(fragmentInfo, lpMatchWrapTop(dp(2)));
+        fragmentBox.setOnLongClickListener(v -> {
+            showVideoMenu();
+            return true;
+        });
+        framesCard.addView(fragmentBox, lpMatchWrapTop(dp(4)));
+
         framesActionBar = new LinearLayout(this);
         framesActionBar.setOrientation(LinearLayout.HORIZONTAL);
         framesActionBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -1608,7 +1747,16 @@ public class MainActivity extends Activity {
         if (fragmentBox == null) return;
         boolean visible = stickerModeVideo && selectedVideo != null && sourceDurationMs > 0;
         fragmentBox.setVisibility(visible ? View.VISIBLE : View.GONE);
-        if (!visible) return;
+        if (!visible) {
+            if (fragmentVideoView != null) fragmentVideoView.pause();
+            return;
+        }
+        if (fragmentVideoView != null
+                && (fragmentVideoUri == null || !fragmentVideoUri.equals(selectedVideo))) {
+            fragmentVideoUri = selectedVideo;
+            fragmentVideoView.setVideoURI(selectedVideo);
+            fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
+        }
         if (fragmentEndMs <= fragmentStartMs) {
             fragmentStartMs = 0;
             fragmentEndMs = sourceDurationMs;
@@ -1635,12 +1783,15 @@ public class MainActivity extends Activity {
         Button select = action("SELECCIONAR FRAGMENTO", true, ACCENT, contrastText(ACCENT));
         select.setOnClickListener(v -> {
             dialog.dismiss();
-            setStickerMode(true);
-            updateFragmentUi();
-            Toast.makeText(this, "Ajusta los marcadores rojos del fragmento",
-                    Toast.LENGTH_LONG).show();
+            showFragmentDialog();
         });
         panel.addView(select, lpMatchWrapTop(dp(8)));
+        Button cut = action("CORTAR VÍDEO", false, AMBER, AMBER);
+        cut.setOnClickListener(v -> {
+            dialog.dismiss();
+            cutVideoFragment();
+        });
+        panel.addView(cut, lpMatchWrapTop(dp(6)));
         Button remove = action("ELIMINAR VÍDEO", false, RED, RED);
         remove.setOnClickListener(v -> {
             dialog.dismiss();
@@ -1653,7 +1804,155 @@ public class MainActivity extends Activity {
         showDialogWindow(dialog, panel);
     }
 
+    private void showFragmentDialog() {
+        if (selectedVideo == null || sourceDurationMs <= 0) return;
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("SELECCIONAR FRAGMENTO");
+        title.setTextSize(13);
+        title.setTextColor(ACCENT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        final long[] values = {fragmentStartMs, fragmentEndMs};
+        final TextView info = new TextView(this);
+        info.setTextSize(9);
+        info.setTextColor(MUTED);
+        info.setTypeface(Typeface.MONOSPACE);
+        final Runnable refresh = () -> {
+            if (values[0] > values[1] - 300) values[0] = Math.max(0, values[1] - 300);
+            info.setText("INICIO " + formatTime(values[0]) + " · FIN "
+                    + formatTime(values[1]) + " · FRAGMENTO "
+                    + formatTime(values[1] - values[0]));
+        };
+        refresh.run();
+        panel.addView(info, lpMatchWrapTop(dp(6)));
+
+        final android.widget.SeekBar start = new android.widget.SeekBar(this);
+        start.setMax(1000);
+        start.setProgress((int) (values[0] * 1000 / sourceDurationMs));
+        start.setProgressTintList(ColorStateList.valueOf(RED));
+        start.setThumbTintList(ColorStateList.valueOf(RED));
+        start.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar seekBar, int progress,
+                                          boolean fromUser) {
+                if (!fromUser) return;
+                values[0] = sourceDurationMs * progress / 1000L;
+                refresh.run();
+            }
+
+            @Override
+            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+            }
+        });
+        panel.addView(start, lpMatchWrapTop(dp(4)));
+
+        final android.widget.SeekBar end = new android.widget.SeekBar(this);
+        end.setMax(1000);
+        end.setProgress((int) (values[1] * 1000 / sourceDurationMs));
+        end.setProgressTintList(ColorStateList.valueOf(RED));
+        end.setThumbTintList(ColorStateList.valueOf(RED));
+        end.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar seekBar, int progress,
+                                          boolean fromUser) {
+                if (!fromUser) return;
+                values[1] = Math.max(300, sourceDurationMs * progress / 1000L);
+                refresh.run();
+            }
+
+            @Override
+            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+            }
+        });
+        panel.addView(end, lpMatchWrapTop(dp(2)));
+
+        Button apply = action("APLICAR FRAGMENTO", true, ACCENT, contrastText(ACCENT));
+        apply.setOnClickListener(v -> {
+            fragmentStartMs = values[0];
+            fragmentEndMs = values[1];
+            updateFragmentUi();
+            if (fragmentVideoView != null) {
+                fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
+                fragmentVideoView.start();
+            }
+            dialog.dismiss();
+        });
+        panel.addView(apply, lpMatchWrapTop(dp(8)));
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void cutVideoFragment() {
+        if (selectedVideo == null || sourceDurationMs <= 0) return;
+        final long start = Math.max(0, fragmentStartMs);
+        final long end = Math.min(sourceDurationMs, fragmentEndMs);
+        if (end - start < 300) {
+            Toast.makeText(this, "Selecciona un fragmento válido", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final Dialog progress = importProgress("Cortando vídeo…");
+        new Thread(() -> {
+            File temp = null;
+            try {
+                temp = new File(getCacheDir(),
+                        "cut_" + System.currentTimeMillis() + ".mp4");
+                VideoTrimmer.trim(this, selectedVideo, temp, start * 1000L, end * 1000L);
+                publishedUri = null;
+                final Uri cutUri = publishToGallery(temp);
+                final File finalTemp = temp;
+                final Uri finalCut = cutUri;
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    selectedVideo = finalCut;
+                    exportedFile = null;
+                    publishedUri = finalCut;
+                    fragmentStartMs = 0;
+                    fragmentEndMs = 0;
+                    sourceDurationMs = 0;
+                    fragmentVideoUri = null;
+                    prefs.edit().putString(PREF_VIDEO, finalCut.toString())
+                            .remove(PREF_EXPORTED).apply();
+                    probeSource(finalCut);
+                    extractFrames(finalCut);
+                    updateUi();
+                    setStatus("VÍDEO CORTADO\n" + formatTime(end - start)
+                            + " · guardado en la galería.");
+                    finalTemp.delete();
+                });
+            } catch (Exception e) {
+                final String text = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    Toast.makeText(this, "No se pudo cortar: " + text,
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        }, "video-cut").start();
+    }
+
     private void removeSelectedVideo() {
+        if (fragmentVideoView != null) {
+            try {
+                fragmentVideoView.stopPlayback();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        fragmentVideoUri = null;
         selectedVideo = null;
         exportedFile = null;
         publishedUri = null;
@@ -3336,6 +3635,7 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         releasePlayer();
+        if (fragmentVideoView != null) fragmentVideoView.pause();
     }
 
     private void installPack() {
