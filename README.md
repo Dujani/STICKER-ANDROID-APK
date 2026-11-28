@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.7.1** (versionCode 28)
-- APK: `apk/StickerWhatsappAndroid-2.7.1-debug.apk`
+- Versión actual: **2.7.2** (versionCode 29)
+- APK: `apk/StickerWhatsappAndroid-2.7.2-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -240,7 +240,7 @@ en Android Studio (AGP 8.10.1, JDK 17+).
 - **Sticker individual**: al elegir uno se abre una vista previa grande con reproducción. Desde ahí:
   - `ACTION_SEND` con `image/webp` y URI de contenido con permiso temporal.
   - `CREAR ENLACE DE PACK DE 1 STICKER`: crea 3 copias del sticker (mínimo de WhatsApp), las sube y comparte un App Link para que el destinatario las añada con `ENABLE_STICKER_PACK`.
-- **Pack completo**: vista previa, enlace App Link, `AÑADIR A MI BANDEJA DE WHATSAPP` y envío del `.wastickers`.
+- **Pack completo**: vista previa, enlace App Link, `AÑADIR A MI BANDEJA DE WHATSAPP` y `ENVIAR TODOS LOS STICKERS .WEBP` (los archivos salientes son WebP reales, no un ZIP).
 - **Validación previa** (`PackValidator`): 3–30 stickers, 512×512, WebP estático ≤100 KB, animado ≤500 KB, sin mezclar tipos, portada PNG 96×96 ≤50 KB. Si algo no cumple, se explica y no se envía.
 - **Importación**: normaliza la portada a 96×96, comprueba tamaños/dimensiones y detecta el tipo real por los chunks RIFF/WebP. El pack importado muestra la misma vista previa y el botón `AÑADIR A MI BANDEJA DE WHATSAPP`.
 - **ZIP universal**: `STK_PK-AAAAMMDD-WA####.zip` con contador persistente (WA0001, WA0002…) y fecha actual en cada envío con MIME `application/zip` y nombre de archivo visible. Contiene el pack WebP, el MP4 con audio, el par sound sticker (`sound_sticker.webp` con EXIF 0x5741 + `sound_sticker.ogg` Opus 48 kHz) y `README.txt`. Se comparte con ACTION_SEND; el destinatario lo abre con la app.

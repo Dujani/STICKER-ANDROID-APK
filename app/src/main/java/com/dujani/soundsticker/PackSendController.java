@@ -380,18 +380,19 @@ public final class PackSendController {
         });
         panel.addView(add, lp(dp(6)));
 
-        Button share = option("ENVIAR ARCHIVO .wastickers", palette.muted, () -> {
+        Button share = option("ENVIAR TODOS LOS STICKERS .WEBP", palette.muted, () -> {
             dialog.dismiss();
-            WhatsAppIntegrationManager.shareWastickers(activity, pack);
+            WhatsAppIntegrationManager.shareAllWebps(activity, pack);
         });
         panel.addView(share, lp(dp(6)));
 
         TextView note = new TextView(activity);
-        note.setText("Formato validado: 512×512 WebP estático ≤100 KB, 3–30 stickers y "
-                + "portada PNG 96×96 ≤50 KB. El enlace es la vía oficial para el pack "
-                + "completo: se abre con esta app (App Links), importa el pack y ofrece "
-                + "AÑADIR A WHATSAPP mediante ENABLE_STICKER_PACK. WhatsApp no permite a "
-                + "una app externa enviar la tarjeta nativa de pack directamente al chat.");
+        note.setText("El archivo saliente son los " + pack.stickers.size()
+                + " stickers .webp reales (no un ZIP): WhatsApp los abre como imágenes o "
+                + "stickers. Formato validado: 512×512 WebP estático ≤100 KB, 3–30 stickers "
+                + "y portada PNG 96×96 ≤50 KB. Para el pack completo con metadatos usa el "
+                + "enlace App Link o el ZIP; WhatsApp no permite a una app externa enviar "
+                + "la tarjeta nativa de pack directamente al chat.");
         note.setTextSize(8);
         note.setTextColor(palette.muted);
         note.setPadding(0, dp(8), 0, 0);
