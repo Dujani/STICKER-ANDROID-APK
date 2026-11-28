@@ -1284,23 +1284,18 @@ public class MainActivity extends Activity {
                         + "El audio va dentro del MP4 (AAC 48 kHz mono) y se verificó al "
                         + "crearlo; el registro muestra el pico de audio en dB.", dp(12));
 
-        Button videoAudioPack = action("AGREGAR PACK DE VIDEO CON AUDIO (PRÓXIMAMENTE)",
-                false, 0, AMBER);
+        Button videoAudioPack = action("AGREGAR PACK DE VIDEO CON AUDIO", false, 0, AMBER);
         videoAudioPack.setSingleLine(false);
         videoAudioPack.setMaxLines(2);
-        videoAudioPack.setOnClickListener(v -> showHelp("PACK DE VÍDEO CON AUDIO · PRÓXIMAMENTE",
-                "Esta opción creará un pack de stickers de vídeo que conserve el audio "
-                        + "dentro del propio pack.\n\n"
-                        + "Todavía no es posible: WhatsApp no incluye audio en el contrato "
-                        + "público de packs (solo WebP de imagen o animados) y el sonido de "
-                        + "los sound stickers viaja por un campo interno que solo rellena el "
-                        + "cliente de WhatsApp.\n\n"
-                        + "Mientras tanto: usa el MP4 con audio y el creador nativo de "
-                        + "WhatsApp, o envía packs WebP (imágenes o movimiento) sin sonido."));
-        addHelpRow(card3, videoAudioPack, "PACK DE VÍDEO CON AUDIO",
-                "Opción en preparación. Explicará cómo agrupar varios vídeos con su audio "
-                        + "en un solo pack cuando WhatsApp publique una API que lo permita. "
-                        + "Hoy el contrato de packs no admite audio.", dp(8));
+        videoAudioPack.setOnClickListener(v -> createMotionAudioPack());
+        addHelpRow(card3, videoAudioPack, "AGREGAR PACK DE VIDEO CON AUDIO",
+                "Crea el pack WebP animado y un ZIP universal con el MP4 que conserva el "
+                        + "audio y el par sound sticker (WebP con EXIF 0x5741 + Ogg/Opus "
+                        + "48 kHz).\n\n"
+                        + "Desde el resultado puedes añadir el pack animado a WhatsApp, "
+                        + "enviar el ZIP/.STK o usar el comando Baileys para el sound sticker "
+                        + "nativo. WhatsApp no admite audio dentro del contrato público de "
+                        + "packs; el audio viaja en el MP4 y en el Ogg del sound sticker.", dp(8));
 
         addStickerButton = action("AÑADIR STICKER", true, ACCENT, 0xFF021018);
         addStickerButton.setOnClickListener(v -> addSelectedStickers());
