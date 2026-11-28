@@ -1,0 +1,3332 @@
+package com.dujani.soundsticker;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.media.MediaMetadataRetriever;
+import android.media.MediaPlayer;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.HorizontalScrollView;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+    private static final String TAG = "SoundStickerStudio";
+
+    private static final int PICK_VIDEO = 1001;
+    private static final int REQUEST_LEGACY_WRITE = 1002;
+    private static final int REQUEST_ADD_PACK = 2001;
+
+    private static final String PREFS = "sound_sticker";
+    private static final String PREF_VIDEO = "selected_video";
+    private static final String PREF_EXPORTED = "exported_path";
+    private static final String PREF_PUBLISHED = "published_uri";
+
+    private int BG;
+    private int CARD;
+    private int STROKE;
+    private int TEXT;
+    private int MUTED;
+    private int ACCENT;
+    private int GREEN;
+    private int AMBER;
+    private int RED;
+    private int[] SECTION = new int[4];
+    private boolean glassStyle;
+    private int cardOpacity;
+    private int glassBlur;
+    private int bottomStyle;
+    private ScrollView mainScroll;
+    private View sectionSource;
+    private View sectionFrames;
+    private View sectionProcess;
+    private View sectionDelivery;
+
+    private Uri selectedVideo;
+    private File exportedFile;
+    private Uri publishedUri;
+
+    private TextView chip;
+    private TextView sourceInfo;
+    private TextView status;
+    private TextView stage;
+    private TextView specs;
+    private LinearLayout progressBox;
+    private ProgressBar progress;
+    private Switch loopSwitch;
+    private final LinearLayout[] motionOptionCards =
+            new LinearLayout[MOTION_SEGMENTS.length];
+    private final TextView[] motionOptionTitles =
+            new TextView[MOTION_SEGMENTS.length];
+    private int motionSegmentSeconds = 5;
+    private static final int MOTION_TOTAL_SECONDS = 30;
+    private static final int[] MOTION_SEGMENTS = {5, 10, 20, 30};
+    private ImageView preview;
+    private TextView previewCaption;
+
+    private Button exportButton;
+    private Button playButton;
+    private Button addPackButton;
+    private Button createImageShareButton;
+    private Button createMotionShareButton;
+    private Button sendChatButton;
+    private Button animatedButton;
+    private LinearLayout framesRow;
+    private TextView framesHint;
+    private TextView modeFrameChip;
+    private TextView modeVideoChip;
+    private LinearLayout framesActionBar;
+    private Button framesActionButton;
+    private Button addStickerButton;
+    private boolean stickerModeVideo;
+    private final java.util.LinkedHashSet<Integer> selectedFrames = new java.util.LinkedHashSet<>();
+    private boolean multiSelectMode;
+    private boolean deleteFrameMode;
+
+    private SharedPreferences prefs;
+    private volatile boolean exporting;
+    private MediaPlayer player;
+    private boolean testMode;
+    private boolean autoPack;
+    private boolean autoAnimated;
+    private String previewPath;
+    private int probeToken;
+    private final java.util.List<FrameExtractor.Frame> frames = new java.util.ArrayList<>();
+    private int selectedFrameIndex = -1;
+    private long selectedFrameMs;
+    private Bitmap selectedFrame512;
+    boolean pendingPackAnimated;
+
+    @Override
+    public void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        applyPalette(ThemeManager.load(this));
+        configureWindow();
+        restoreState();
+        buildUi();
+        updateUi();
+        updateChip();
+        if (selectedVideo != null) {
+            probeSource(selectedVideo);
+            extractFrames(selectedVideo);
+            setStatus(exportedFile != null
+                    ? "SESIÓN RESTAURADA\nSticker listo en la galería.\nPuedes probarlo o abrir WhatsApp."
+                    : "SESIÓN RESTAURADA\nVídeo cargado. Pulsa GENERAR STICKER.");
+        }
+        maybeRequestLegacyStoragePermission();
+        handleTestIntent(getIntent());
+    }
+
+    private void configureWindow() {
+        Window window = getWindow();
+        window.setStatusBarColor(BG);
+        window.setNavigationBarColor(BG);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
+        window.setBackgroundDrawable(new ColorDrawable(BG));
+        int flags = luminance(BG) > 0.5
+                ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                : 0;
+        window.getDecorView().setSystemUiVisibility(flags);
+    }
+
+    private void applyPalette(ThemeManager.Palette palette) {
+        BG = palette.bg;
+        CARD = palette.card;
+        STROKE = palette.stroke;
+        TEXT = palette.text;
+        MUTED = palette.muted;
+        ACCENT = palette.accent;
+        GREEN = palette.green;
+        AMBER = palette.amber;
+        RED = palette.red;
+        SECTION = palette.section.clone();
+        glassStyle = ThemeManager.getUiStyle(this) == ThemeManager.STYLE_GLASS;
+        cardOpacity = Math.max(80, Math.min(255, ThemeManager.getCardOpacity(this)));
+        glassBlur = Math.max(0, Math.min(30, ThemeManager.getGlassBlur(this)));
+        bottomStyle = ThemeManager.getBottomStyle(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateChip();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString(PREF_VIDEO, selectedVideo == null ? null : selectedVideo.toString());
+        out.putString(PREF_EXPORTED, exportedFile == null ? null : exportedFile.getAbsolutePath());
+    }
+
+    private void restoreState() {
+        String video = prefs.getString(PREF_VIDEO, null);
+        if (video != null && !video.isEmpty()) {
+            try {
+                selectedVideo = Uri.parse(video);
+            } catch (Exception ignored) {
+                selectedVideo = null;
+            }
+        }
+        String exported = prefs.getString(PREF_EXPORTED, null);
+        if (exported != null && !exported.isEmpty()) {
+            File candidate = new File(exported);
+            if (candidate.isFile() && candidate.length() > 0) exportedFile = candidate;
+        }
+        String published = prefs.getString(PREF_PUBLISHED, null);
+        if (published != null && !published.isEmpty()) {
+            try {
+                publishedUri = Uri.parse(published);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------- UI
+
+    private void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(20), dp(20), dp(28));
+        boolean dark = luminance(BG) < 0.5;
+        GradientDrawable background = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{blend(BG, ACCENT, 0.07f), BG,
+                        dark ? blend(BG, 0xFF000000, 0.30f) : blend(BG, 0xFFFFFFFF, 0.45f)});
+        if (glassStyle) {
+            root.setBackgroundColor(Color.TRANSPARENT);
+        } else {
+            root.setBackground(background);
+        }
+
+        // Cabecera
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        root.addView(header, lpMatchWrap());
+
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setClipToOutline(true);
+        logo.setBackground(round(CARD, 14));
+        header.addView(logo, new LinearLayout.LayoutParams(dp(48), dp(48)));
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setPadding(dp(14), 0, 0, 0);
+        header.addView(titles, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView title = new TextView(this);
+        title.setText("STICKERS");
+        title.setTextSize(20);
+        title.setMaxLines(1);
+        title.setLetterSpacing(0.1f);
+        title.setTextColor(TEXT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setOnLongClickListener(v -> {
+            startActivity(new Intent(this, DebugActivity.class));
+            return true;
+        });
+        titles.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("PARA WHATSAPP · 512 × 512");
+        subtitle.setTextSize(10);
+        subtitle.setLetterSpacing(0.22f);
+        subtitle.setTextColor(ACCENT);
+        titles.addView(subtitle);
+
+        TextView chip = new TextView(this);
+        this.chip = chip;
+        chip.setTextSize(10);
+        chip.setLetterSpacing(0.08f);
+        chip.setTypeface(Typeface.MONOSPACE);
+        chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+        chip.setBackground(roundStroke(panelColor(), 20, withAlpha(ACCENT, 0x66)));
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        chipLp.topMargin = dp(12);
+        chip.setOnClickListener(v -> showHelp("WHATSAPP",
+                "La app detecta si WhatsApp (o WhatsApp Business) está instalado y muestra "
+                        + "su versión.\n\n"
+                        + "Los packs WebP se añaden a la bandeja de stickers y son "
+                        + "silenciosos. Los stickers con sonido solo se crean con el creador "
+                        + "nativo de WhatsApp y Meta los habilita por cuenta desde el "
+                        + "servidor: ninguna app externa puede forzarlos ni insertarlos "
+                        + "directamente."));
+        root.addView(chip, chipLp);
+
+        TextView appVersion = new TextView(this);
+        String version = "";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        appVersion.setText("APP v" + version + " · Android 12–17");
+        appVersion.setTextSize(8);
+        appVersion.setLetterSpacing(0.10f);
+        appVersion.setTypeface(Typeface.MONOSPACE);
+        appVersion.setTextColor(MUTED);
+        appVersion.setPadding(0, dp(4), 0, 0);
+        root.addView(appVersion);
+
+        TextView guide = new TextView(this);
+        guide.setText("?  GUÍA RÁPIDA");
+        guide.setTextSize(10);
+        guide.setLetterSpacing(0.08f);
+        guide.setTypeface(Typeface.MONOSPACE);
+        guide.setTextColor(ACCENT);
+        guide.setPadding(0, dp(8), 0, 0);
+        guide.setOnClickListener(v -> showHelp("GUÍA RÁPIDA",
+                "1. FUENTE: elige un vídeo. La app solo guarda permiso de lectura.\n\n"
+                        + "2. FOTOGRAMAS: toca una miniatura para usarla como sticker "
+                        + "estático y portada.\n\n"
+                        + "3. PROCESO: genera el MP4 512×512 con audio (hasta 10 s) y lo "
+                        + "publica en la galería.\n\n"
+                        + "4. MODO: en FOTOGRAMAS elige FOTOGRAMA (imagen fija) o VÍDEO "
+                        + "(sticker animado).\n\n"
+                        + "5. ENTREGA: crea packs WebP (imágenes o movimiento), añádelos "
+                        + "a la bandeja de WhatsApp y envíalos desde un chat o grupo.\n\n"
+                        + "AUDIO: los sound stickers solo se pueden crear con el creador de "
+                        + "WhatsApp y dependen de su despliegue por cuenta. Los packs WebP "
+                        + "no admiten audio; el movimiento se reparte en 3, 4 o 6 stickers de "
+                        + "hasta 5 s (10, 20 o 30 s) porque WhatsApp no acepta más de 10 s "
+                        + "ni 500 KB por sticker animado.\n\n"
+                        + "ENVIAR A UN CHAT: WhatsApp bloquea SEND_STICKER a apps externas "
+                        + "sin firma autorizada; por eso se abre WhatsApp y eliges el chat y "
+                        + "el sticker en la bandeja."));
+        LinearLayout topActions = new LinearLayout(this);
+        topActions.setOrientation(LinearLayout.HORIZONTAL);
+        topActions.setGravity(Gravity.CENTER_VERTICAL);
+        topActions.addView(guide, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView themeEntry = new TextView(this);
+        themeEntry.setText("◐ TEMA");
+        themeEntry.setTextSize(10);
+        themeEntry.setLetterSpacing(0.10f);
+        themeEntry.setTypeface(Typeface.MONOSPACE);
+        themeEntry.setTextColor(ACCENT);
+        themeEntry.setPadding(dp(8), dp(8), 0, 0);
+        themeEntry.setOnClickListener(v -> showThemeDialog());
+        topActions.addView(themeEntry);
+        root.addView(topActions);
+
+        // Entradilla
+        TextView heroSub = new TextView(this);
+        heroSub.setText("VIDEO A STICKER");
+        heroSub.setTextSize(15);
+        heroSub.setLetterSpacing(0.14f);
+        heroSub.setTextColor(MUTED);
+        heroSub.setPadding(0, dp(20), 0, dp(18));
+        root.addView(heroSub, lpMatchWrap());
+
+        // Tarjeta 1: fuente
+        LinearLayout card1 = card("01", "FUENTE",
+                "Elige el vídeo de origen. Se recorta al centro y se limita a ~10 s.",
+                "Abre el selector de documentos del sistema (SAF) y guarda un permiso de "
+                        + "lectura, sin copiar el archivo. Se aceptan MP4, MOV, WebM o MKV con "
+                        + "vídeo H.264/HEVC/VP8/VP9 y audio AAC/Opus/MP3.\n\n"
+                        + "El vídeo se procesa en el teléfono: se recorta el centro en cuadrado "
+                        + "y se limita a 10 s para el sticker con sonido. Para movimiento se "
+                        + "generan hasta 30 s repartidos en 6 stickers de 5 s, porque WhatsApp "
+                        + "limita cada sticker animado a 10 s y 500 KB.");
+        sourceInfo = new TextView(this);
+        sourceInfo.setTextSize(11);
+        sourceInfo.setTypeface(Typeface.MONOSPACE);
+        sourceInfo.setTextColor(MUTED);
+        sourceInfo.setLineSpacing(dp(2), 1f);
+        sourceInfo.setText("SIN ARCHIVO\n—");
+        card1.addView(sourceInfo, lpMatchWrapTop(dp(12)));
+        Button pick = action("ELEGIR VÍDEO", false, 0, ACCENT);
+        pick.setOnClickListener(v -> pickVideo());
+        addHelpRow(card1, pick, "ELEGIR VÍDEO",
+                "Abre el selector de documentos del sistema (SAF) y guarda un permiso de "
+                        + "lectura persistente, sin copiar el archivo.\n\n"
+                        + "Se aceptan MP4, MOV, WebM o MKV con vídeo H.264/HEVC/VP8/VP9 y "
+                        + "audio AAC/Opus/MP3. El vídeo se recorta al centro en cuadrado y se "
+                        + "limita a ~10 s para el sticker con sonido; para movimiento se "
+                        + "pueden generar hasta 30 s repartidos en 3, 4 o 6 stickers.", dp(12));
+        sectionSource = card1;
+        root.addView(card1, lpMatchWrapTop(dp(14)));
+
+        // Tarjeta 2: proceso
+        LinearLayout framesCard = card("02", "FOTOGRAMAS",
+                "Extrae 8 imágenes del vídeo y elige la que quieres como sticker.",
+                "Al elegir un vídeo se extraen 8 imágenes equidistantes con "
+                        + "MediaMetadataRetriever. Cada imagen se recorta al centro a 512×512 y "
+                        + "se muestra en miniatura.\n\n"
+                        + "Toca una miniatura para usarla como sticker estático y como portada "
+                        + "del pack. Debajo puedes cambiar el modo: FOTOGRAMA usa la imagen "
+                        + "elegida; VÍDEO usa el vídeo completo como sticker animado "
+                        + "(sin audio). La duración del modo VÍDEO se elige en ENTREGA: "
+                        + "10 s (3 stickers), 20 s (4) o 30 s (6).");
+        framesHint = new TextView(this);
+        framesHint.setTextSize(11);
+        framesHint.setTypeface(Typeface.MONOSPACE);
+        framesHint.setTextColor(MUTED);
+        framesHint.setText("Selecciona un vídeo para extraer los fotogramas.");
+        framesCard.addView(framesHint, lpMatchWrapTop(dp(10)));
+        HorizontalScrollView framesScroll = new HorizontalScrollView(this);
+        framesScroll.setHorizontalScrollBarEnabled(false);
+        framesScroll.setClipToPadding(false);
+        framesRow = new LinearLayout(this);
+        framesRow.setOrientation(LinearLayout.HORIZONTAL);
+        framesRow.setPadding(0, dp(10), 0, dp(2));
+        framesScroll.addView(framesRow, new HorizontalScrollView.LayoutParams(
+                HorizontalScrollView.LayoutParams.WRAP_CONTENT,
+                HorizontalScrollView.LayoutParams.WRAP_CONTENT));
+        framesCard.addView(framesScroll, lpMatchWrap());
+
+        TextView modeLabel = new TextView(this);
+        modeLabel.setText("¿QUÉ QUIERES CREAR?");
+        modeLabel.setTextSize(9);
+        modeLabel.setLetterSpacing(0.14f);
+        modeLabel.setTextColor(MUTED);
+        modeLabel.setPadding(0, dp(12), 0, 0);
+        LinearLayout modeLabelRow = new LinearLayout(this);
+        modeLabelRow.setOrientation(LinearLayout.HORIZONTAL);
+        modeLabelRow.setGravity(Gravity.CENTER_VERTICAL);
+        modeLabelRow.addView(modeLabel, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams modeDotLp = new LinearLayout.LayoutParams(dp(12), dp(12));
+        modeDotLp.leftMargin = dp(6);
+        modeLabelRow.addView(helpDot("FOTOGRAMA O VÍDEO",
+                "Elige qué quieres crear:\n\n"
+                        + "• FOTOGRAMA: usa la imagen seleccionada arriba como sticker fijo. "
+                        + "Se envía en el pack de imágenes.\n\n"
+                        + "• VÍDEO: usa el vídeo completo como sticker animado (WebP con "
+                        + "movimiento, sin audio). La duración se elige en ENTREGA: 10 s "
+                        + "(3 stickers), 20 s (4) o 30 s (6)."), modeDotLp);
+        framesCard.addView(modeLabelRow);
+
+        LinearLayout modeRow = new LinearLayout(this);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        framesCard.addView(modeRow, lpMatchWrapTop(dp(8)));
+
+        modeFrameChip = modeChip("FOTOGRAMA", true);
+        modeFrameChip.setOnClickListener(v -> setStickerMode(false));
+        LinearLayout.LayoutParams frameChipLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        modeRow.addView(modeFrameChip, frameChipLp);
+
+        modeVideoChip = modeChip("VÍDEO", false);
+        modeVideoChip.setOnClickListener(v -> setStickerMode(true));
+        LinearLayout.LayoutParams videoChipLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        videoChipLp.leftMargin = dp(8);
+        modeRow.addView(modeVideoChip, videoChipLp);
+
+        TextView modeHint = new TextView(this);
+        modeHint.setText("FOTOGRAMA: imagen fija elegida arriba. "
+                + "VÍDEO: el vídeo completo como sticker animado (sin audio, hasta 30 s).");
+        modeHint.setTextSize(10);
+        modeHint.setTextColor(MUTED);
+        modeHint.setPadding(0, dp(8), 0, 0);
+        framesCard.addView(modeHint);
+
+        framesActionBar = new LinearLayout(this);
+        framesActionBar.setOrientation(LinearLayout.HORIZONTAL);
+        framesActionBar.setGravity(Gravity.CENTER_VERTICAL);
+        framesActionBar.setVisibility(View.GONE);
+        framesActionButton = action("AÑADIR STICKERS SELECCIONADOS", true, ACCENT, 0xFF021018);
+        framesActionButton.setOnClickListener(v -> {
+            if (deleteFrameMode) {
+                removeSelectedFrames();
+            } else {
+                addSelectedStickers();
+            }
+        });
+        framesActionBar.addView(framesActionButton, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView cancelFrames = new TextView(this);
+        cancelFrames.setText("CANCELAR");
+        cancelFrames.setTextSize(10);
+        cancelFrames.setLetterSpacing(0.08f);
+        cancelFrames.setTextColor(MUTED);
+        cancelFrames.setGravity(Gravity.CENTER);
+        cancelFrames.setPadding(dp(10), dp(10), dp(10), dp(10));
+        cancelFrames.setOnClickListener(v -> exitFrameSelectionMode());
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        cancelLp.leftMargin = dp(8);
+        framesActionBar.addView(cancelFrames, cancelLp);
+        framesCard.addView(framesActionBar, lpMatchWrapTop(dp(8)));
+        sectionFrames = framesCard;
+        root.addView(framesCard, lpMatchWrapTop(dp(14)));
+
+        LinearLayout card2 = card("03", "PROCESO",
+                "Conversión en el dispositivo, sin recodificar a ciegas.",
+                "Convierte el vídeo a un MP4 de sticker: 512×512, H.264 y AAC 48 kHz mono. "
+                        + "MediaCodec decodifica, OpenGL ES recorta/escala en la GPU, MediaCodec "
+                        + "vuelve a codificar y MediaMuxer empaqueta.\n\n"
+                        + "El interruptor «Repetir» hace bucle si el vídeo dura menos de 10 s. "
+                        + "El resultado se guarda en la galería (Movies/SoundStickerStudio) y se "
+                        + "verifica que tenga pistas de vídeo y muestras de audio. PROBAR AUDIO "
+                        + "lo reproduce dentro de la app.");
+        specs = new TextView(this);
+        specs.setTextSize(10);
+        specs.setTypeface(Typeface.MONOSPACE);
+        specs.setTextColor(MUTED);
+        specs.setLineSpacing(dp(3), 1f);
+        specs.setText("SALIDA    MP4 · 512×512\nVÍDEO     H.264 · 30 fps\nAUDIO     AAC · 48 kHz · mono\nDURACIÓN  hasta 10 s");
+        card2.addView(specs, lpMatchWrapTop(dp(12)));
+
+        loopSwitch = new Switch(this);
+        loopSwitch.setText("Repetir el vídeo si dura menos de 10 s");
+        loopSwitch.setTextSize(12);
+        loopSwitch.setTextColor(MUTED);
+        loopSwitch.setChecked(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            loopSwitch.setThumbTintList(ColorStateList.valueOf(ACCENT));
+            loopSwitch.setTrackTintList(ColorStateList.valueOf(withAlpha(ACCENT, 0x44)));
+        }
+        addHelpRow(card2, loopSwitch, "REPETIR EL VÍDEO",
+                "Si el vídeo dura menos de 10 s, lo repite en bucle hasta completar ~9,95 s, "
+                        + "que es el límite de WhatsApp para un sticker con sonido.\n\n"
+                        + "El MP4 final conserva el audio y se puede usar en el creador "
+                        + "nativo. Si lo desactivas, el sticker dura lo que dure el vídeo.", dp(10));
+
+        exportButton = action("GENERAR STICKER", true, ACCENT, 0xFF021018);
+        exportButton.setOnClickListener(v -> {
+            testMode = false;
+            exportSticker();
+        });
+        addHelpRow(card2, exportButton, "GENERAR STICKER",
+                "Convierte el vídeo a un MP4 de sticker: 512×512, H.264 y AAC 48 kHz mono.\n\n"
+                        + "MediaCodec decodifica, OpenGL ES recorta y escala en la GPU, "
+                        + "MediaCodec vuelve a codificar y MediaMuxer empaqueta. Al terminar "
+                        + "se comprueba que el MP4 tenga pista de vídeo, muestras de audio y "
+                        + "se guarda una copia en la galería (Movies/SoundStickerStudio).\n\n"
+                        + "Puedes comprobar el resultado con PROBAR AUDIO.", dp(14));
+
+        progressBox = new LinearLayout(this);
+        progressBox.setOrientation(LinearLayout.VERTICAL);
+        progressBox.setVisibility(View.GONE);
+        stage = new TextView(this);
+        stage.setTextSize(11);
+        stage.setTypeface(Typeface.MONOSPACE);
+        stage.setTextColor(ACCENT);
+        progressBox.addView(stage);
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);
+        progress.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(STROKE));
+        LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(6));
+        progressLp.topMargin = dp(8);
+        progressBox.addView(progress, progressLp);
+        card2.addView(progressBox, lpMatchWrapTop(dp(14)));
+        sectionProcess = card2;
+        root.addView(card2, lpMatchWrapTop(dp(14)));
+
+        // Tarjeta 3: entrega
+        LinearLayout card3 = card("04", "ENTREGA",
+                "Crea packs WebP y envíalos desde WhatsApp.",
+                "Hay tres salidas:\n\n"
+                        + "1) MP4 con audio: se puede importar manualmente con el creador de "
+                        + "WhatsApp (stickers → Crear +). Es la única forma de conservar el "
+                        + "sonido; depende de que tu cuenta tenga activados los sound "
+                        + "stickers.\n\n"
+                        + "2) AÑADIR PACK A STICKERS: crea 3 WebP de 512×512 (el fotograma "
+                        + "elegido + 2) y los instala en la bandeja mediante "
+                        + "ENABLE_STICKER_PACK. Es silencioso porque el contrato de packs de "
+                        + "WhatsApp no tiene audio.\n\n"
+                        + "3) MODO VÍDEO / AÑADIR PACK DE MOVIMIENTO: genera WebP animados de "
+                        + "hasta 5 s cada uno y los instala en la bandeja. La duración se "
+                        + "elige entre 10 s (3 stickers), 20 s (4) y 30 s (6); WhatsApp "
+                        + "limita a 10 s y 500 KB por sticker. También es silencioso.\n\n"
+                        + "ENVIAR PACK A UN CHAT O GRUPO: WhatsApp solo permite SEND_STICKER "
+                        + "a apps con firma autorizada; por eso se abre WhatsApp para que "
+                        + "elijas el chat o grupo y envíes el sticker desde la bandeja.");
+        previewCaption = new TextView(this);
+        previewCaption.setText("PORTADA DEL STICKER");
+        previewCaption.setTextSize(9);
+        previewCaption.setLetterSpacing(0.16f);
+        previewCaption.setTextColor(MUTED);
+        card3.addView(previewCaption, lpMatchWrapTop(dp(10)));
+
+        preview = new ImageView(this);
+        preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        preview.setBackground(round(panelColor(), 14));
+        preview.setClipToOutline(true);
+        card3.addView(preview, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(150)));
+
+        playButton = action("PROBAR AUDIO", false, 0, GREEN);
+        playButton.setOnClickListener(v -> playSticker());
+        addHelpRow(card3, playButton, "PROBAR AUDIO",
+                "Reproduce dentro de la app el MP4 que acabas de generar para comprobar "
+                        + "que se ve el vídeo y se oye el audio.\n\n"
+                        + "El audio va dentro del MP4 (AAC 48 kHz mono) y se verificó al "
+                        + "crearlo; el registro muestra el pico de audio en dB.", dp(12));
+
+        Button videoAudioPack = action("AGREGAR PACK DE VIDEO CON AUDIO (PRÓXIMAMENTE)",
+                false, 0, AMBER);
+        videoAudioPack.setSingleLine(false);
+        videoAudioPack.setMaxLines(2);
+        videoAudioPack.setOnClickListener(v -> showHelp("PACK DE VÍDEO CON AUDIO · PRÓXIMAMENTE",
+                "Esta opción creará un pack de stickers de vídeo que conserve el audio "
+                        + "dentro del propio pack.\n\n"
+                        + "Todavía no es posible: WhatsApp no incluye audio en el contrato "
+                        + "público de packs (solo WebP de imagen o animados) y el sonido de "
+                        + "los sound stickers viaja por un campo interno que solo rellena el "
+                        + "cliente de WhatsApp.\n\n"
+                        + "Mientras tanto: usa el MP4 con audio y el creador nativo de "
+                        + "WhatsApp, o envía packs WebP (imágenes o movimiento) sin sonido."));
+        addHelpRow(card3, videoAudioPack, "PACK DE VÍDEO CON AUDIO",
+                "Opción en preparación. Explicará cómo agrupar varios vídeos con su audio "
+                        + "en un solo pack cuando WhatsApp publique una API que lo permita. "
+                        + "Hoy el contrato de packs no admite audio.", dp(8));
+
+        addStickerButton = action("AÑADIR STICKER", true, ACCENT, 0xFF021018);
+        addStickerButton.setOnClickListener(v -> addSelectedStickers());
+        addHelpRow(card3, addStickerButton, "AÑADIR STICKER SELECCIONADO",
+                "Añade a WhatsApp SOLO los fotogramas seleccionados en FOTOGRAMAS.\n\n"
+                        + "Toca un fotograma para elegirlo, o mantén pulsado para elegir "
+                        + "varios. Si eliges 3 o más, el pack tendrá exactamente esos "
+                        + "stickers. WhatsApp exige un mínimo de 3 por pack, así que con 1 o "
+                        + "2 seleccionados se añaden stickers transparentes de relleno para "
+                        + "completar el mínimo.\n\n"
+                        + "El pack se instala en la bandeja con ENABLE_STICKER_PACK. Es un "
+                        + "pack de imágenes (sin sonido).", dp(8));
+
+        TextView directLabel = new TextView(this);
+        directLabel.setText("DIRECTO · PACK WEBP SIN CREADOR NATIVO (SIN SONIDO)");
+        directLabel.setTextSize(9);
+        directLabel.setLetterSpacing(0.12f);
+        directLabel.setTextColor(MUTED);
+        directLabel.setPadding(0, dp(16), 0, 0);
+        card3.addView(directLabel, lpMatchWrap());
+
+        addPackButton = action("AÑADIR PACK DE IMÁGENES", true, ACCENT, 0xFF021018);
+        addPackButton.setOnClickListener(v -> installPack());
+        addHelpRow(card3, addPackButton, "PACK DE IMÁGENES",
+                "Crea un pack con 3 stickers WebP de 512×512: el fotograma que elegiste en "
+                        + "FOTOGRAMAS y dos fotogramas más del vídeo. Usa el contrato público "
+                        + "de packs de WhatsApp (ENABLE_STICKER_PACK + ContentProvider) y "
+                        + "aparece directamente en la bandeja de stickers, sin el creador "
+                        + "nativo.\n\n"
+                        + "El contrato de packs no admite audio, así que este pack es "
+                        + "silencioso. WhatsApp exige entre 3 y 30 stickers por pack.", dp(8));
+
+        TextView animatedLabel = new TextView(this);
+        animatedLabel.setText("MOVIMIENTO · WEBP ANIMADO (SIN AUDIO)");
+        animatedLabel.setTextSize(9);
+        animatedLabel.setLetterSpacing(0.12f);
+        animatedLabel.setTextColor(MUTED);
+        animatedLabel.setPadding(0, dp(16), 0, 0);
+        card3.addView(animatedLabel, lpMatchWrap());
+
+        LinearLayout durationHeader = new LinearLayout(this);
+        durationHeader.setOrientation(LinearLayout.HORIZONTAL);
+        durationHeader.setGravity(Gravity.CENTER_VERTICAL);
+        TextView durationTitle = new TextView(this);
+        durationTitle.setText("DURACIÓN DE CADA STICKER");
+        durationTitle.setTextSize(9);
+        durationTitle.setLetterSpacing(0.14f);
+        durationTitle.setTextColor(MUTED);
+        durationHeader.addView(durationTitle, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams durationDotLp = new LinearLayout.LayoutParams(dp(12), dp(12));
+        durationDotLp.leftMargin = dp(6);
+        durationHeader.addView(helpDot("DURACIÓN DE CADA STICKER",
+                "Elige cuánto dura cada sticker animado. El pack cubre 30 s en total:\n\n"
+                        + "• 5 s por sticker → 6 stickers\n"
+                        + "• 10 s por sticker → 3 stickers\n"
+                        + "• 20 s por sticker → 2 stickers\n"
+                        + "• 30 s por sticker → 1 sticker\n\n"
+                        + "Cuantos más segundos dura cada sticker, menos stickers se crean. "
+                        + "WhatsApp recomienda 512×512, 500 KB y 10 s por sticker; 20/30 s "
+                        + "pueden ser rechazados. El pack exige mínimo 3, así que se repiten."),
+                durationDotLp);
+        card3.addView(durationHeader, lpMatchWrapTop(dp(8)));
+
+        LinearLayout durationRow = new LinearLayout(this);
+        durationRow.setOrientation(LinearLayout.HORIZONTAL);
+        card3.addView(durationRow, lpMatchWrapTop(dp(8)));
+        for (int i = 0; i < MOTION_SEGMENTS.length; i++) {
+            final int seconds = MOTION_SEGMENTS[i];
+            final int count = (MOTION_TOTAL_SECONDS + seconds - 1) / seconds;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER);
+            card.setPadding(dp(8), dp(11), dp(8), dp(11));
+            TextView big = new TextView(this);
+            big.setText(seconds + " s");
+            big.setTextSize(18);
+            big.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            big.setGravity(Gravity.CENTER);
+            card.addView(big);
+            TextView small = new TextView(this);
+            small.setText(count + " stickers");
+            small.setTextSize(10);
+            small.setGravity(Gravity.CENTER);
+            card.addView(small);
+            card.setOnClickListener(v -> {
+                motionSegmentSeconds = seconds;
+                updateMotionCards();
+                setStatus("MOVIMIENTO: " + seconds + " s por sticker\n"
+                        + "Se crearán " + count + " stickers.");
+            });
+            motionOptionCards[i] = card;
+            motionOptionTitles[i] = big;
+            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            cardLp.rightMargin = dp(i < MOTION_SEGMENTS.length - 1 ? 6 : 0);
+            durationRow.addView(card, cardLp);
+            card.setTag(small);
+        }
+        updateMotionCards();
+
+        TextView motionNote = new TextView(this);
+        motionNote.setText("A mayor duración por sticker, menos stickers se crean: "
+                + "5 s → 6 · 10 s → 3 · 20 s → 2 · 30 s → 1. WhatsApp recomienda máximo 10 s y "
+                + "500 KB por sticker animado; con 20/30 s el pack puede ser rechazado por "
+                + "WhatsApp. El pack exige mínimo 3: en 20/30 s se repiten stickers.");
+        motionNote.setTextSize(9);
+        motionNote.setTextColor(MUTED);
+        motionNote.setPadding(0, dp(6), 0, 0);
+        card3.addView(motionNote);
+
+        animatedButton = action("AÑADIR PACK DE MOVIMIENTO", true, GREEN, 0xFF052014);
+        animatedButton.setOnClickListener(v -> createAnimatedPack(true));
+        addHelpRow(card3, animatedButton, "AÑADIR PACK DE MOVIMIENTO",
+                "Convierte el vídeo en WebP animados reales (VP8 dentro de un contenedor "
+                        + "RIFF/WebP): no son fotogramas sueltos ni imágenes.\n\n"
+                        + "Se crean 3, 4 o 6 stickers animados de hasta 5 s según la duración "
+                        + "elegida, se validan (512×512, ≤500 KB, decodificación real) y se "
+                        + "instalan en la bandeja con ENABLE_STICKER_PACK.\n\n"
+                        + "Es un pack silencioso: los packs de WhatsApp no tienen campo de "
+                        + "audio. La vista previa de WhatsApp los muestra como stickers "
+                        + "animados, no como fotos.", dp(8));
+
+        TextView shareLabel = new TextView(this);
+        shareLabel.setText("PREPARAR PARA COMPARTIR");
+        shareLabel.setTextSize(9);
+        shareLabel.setLetterSpacing(0.12f);
+        shareLabel.setTextColor(MUTED);
+        shareLabel.setPadding(0, dp(16), 0, 0);
+        card3.addView(shareLabel, lpMatchWrap());
+
+        createImageShareButton = action("CREAR PACK IMAGEN PARA COMPARTIR", false, 0, ACCENT);
+        createImageShareButton.setOnClickListener(v -> preparePack(false));
+        addHelpRow(card3, createImageShareButton, "CREAR PACK IMAGEN PARA COMPARTIR",
+                "Crea el pack WebP de imágenes (el fotograma elegido + 2) y lo deja preparado "
+                        + "para enviarlo. No lo añade a tu bandeja; solo lo genera para "
+                        + "compartirlo. Después pulsa ENVIAR PACK A UN CHAT O GRUPO.", dp(8));
+
+        createMotionShareButton = action("CREAR PACK MOVIMIENTO PARA COMPARTIR", false, 0, GREEN);
+        createMotionShareButton.setOnClickListener(v -> createAnimatedPack(false));
+        addHelpRow(card3, createMotionShareButton, "CREAR PACK MOVIMIENTO PARA COMPARTIR",
+                "Crea el pack WebP animado con la duración elegida y lo deja preparado para "
+                        + "compartirlo (no lo añade a tu bandeja). Después pulsa ENVIAR PACK A "
+                        + "UN CHAT O GRUPO.", dp(8));
+
+        TextView sendLabel = new TextView(this);
+        sendLabel.setText("ENVIAR · ELIGE EL CHAT");
+        sendLabel.setTextSize(9);
+        sendLabel.setLetterSpacing(0.12f);
+        sendLabel.setTextColor(MUTED);
+        sendLabel.setPadding(0, dp(16), 0, 0);
+        card3.addView(sendLabel, lpMatchWrap());
+
+        sendChatButton = action("ENVIAR PACK A UN CHAT O GRUPO", false, 0, ACCENT);
+        sendChatButton.setOnClickListener(v -> sharePackToChat());
+        addHelpRow(card3, sendChatButton, "ENVIAR PACK A UN CHAT O GRUPO",
+                "Detecta automáticamente el último pack creado.\n\n"
+                        + "Si es de imágenes: enviar un sticker individual o el pack completo "
+                        + "(añadir a tu WhatsApp o compartir el .wastickers con portada, "
+                        + "nombre, autor y todos los stickers).\n\n"
+                        + "Si es de movimiento/vídeos: enviar un WebP animado individual o "
+                        + "todos los vídeos del pack. Los WebP animados no llevan audio; para "
+                        + "audio usa el MP4 con el creador nativo.", dp(8));
+        sectionDelivery = card3;
+        root.addView(card3, lpMatchWrapTop(dp(14)));
+
+        // Registro
+        LinearLayout logCard = new LinearLayout(this);
+        logCard.setOrientation(LinearLayout.VERTICAL);
+        logCard.setPadding(dp(16), dp(14), dp(16), dp(16));
+        logCard.setBackground(panelStroke(18));
+        TextView logLabel = new TextView(this);
+        logLabel.setText("REGISTRO");
+        logLabel.setTextSize(9);
+        logLabel.setLetterSpacing(0.22f);
+        logLabel.setTextColor(ACCENT);
+        logLabel.setTypeface(Typeface.MONOSPACE);
+        LinearLayout logRow = new LinearLayout(this);
+        logRow.setOrientation(LinearLayout.HORIZONTAL);
+        logRow.setGravity(Gravity.CENTER_VERTICAL);
+        logRow.addView(logLabel, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams logDotLp = new LinearLayout.LayoutParams(dp(12), dp(12));
+        logDotLp.leftMargin = dp(6);
+        logRow.addView(helpDot("REGISTRO",
+                "Aquí se muestran los mensajes de estado: fuente cargada, progreso de "
+                        + "conversión, resultado de añadir un pack, errores y verificaciones "
+                        + "de audio.\n\n"
+                        + "El texto se puede seleccionar y copiar. En builds de depuración "
+                        + "también se escribe en files/debug.log."), logDotLp);
+        logCard.addView(logRow);
+        status = new TextView(this);
+        status.setTextSize(11);
+        status.setTypeface(Typeface.MONOSPACE);
+        status.setTextColor(TEXT);
+        status.setLineSpacing(dp(2), 1f);
+        status.setTextIsSelectable(true);
+        status.setText("SISTEMA LISTO\nSelecciona un vídeo para comenzar.");
+        logCard.addView(status, lpMatchWrapTop(dp(8)));
+        root.addView(logCard, lpMatchWrapTop(dp(14)));
+
+        // Nota
+        TextView note = new TextView(this);
+        note.setText("El audio va dentro del MP4 y puedes comprobarlo con PROBAR AUDIO. "
+                + "Si WhatsApp crea el sticker sin sonido, tu cuenta aún no tiene activados "
+                + "los sound stickers: Meta los habilita desde el servidor y ninguna app "
+                + "externa puede insertarlos directamente en la bandeja de WhatsApp.");
+        note.setTextSize(11);
+        note.setTextColor(MUTED);
+        note.setLineSpacing(dp(2), 1f);
+        note.setPadding(0, dp(18), 0, 0);
+        root.addView(note, lpMatchWrap());
+
+        mainScroll = new ScrollView(this);
+        mainScroll.setFillViewport(true);
+        mainScroll.setFitsSystemWindows(true);
+        mainScroll.setClipToPadding(false);
+        mainScroll.setBackgroundColor(Color.TRANSPARENT);
+        mainScroll.setPadding(0, 0, 0, dp(24));
+        mainScroll.addView(root, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout shell = new FrameLayout(this);
+        ImageView backdrop = new ImageView(this);
+        backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        backdrop.setImageBitmap(makeBackdrop());
+        if (glassStyle && glassBlur > 0) {
+            try {
+                backdrop.setRenderEffect(RenderEffect.createBlurEffect(
+                        dp(glassBlur * 0.8f), dp(glassBlur * 0.8f), Shader.TileMode.CLAMP));
+            } catch (RuntimeException ignored) {
+            }
+        }
+        shell.addView(backdrop, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        shell.addView(mainScroll, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(shell);
+
+        updatePreview();
+    }
+
+    private Bitmap makeBackdrop() {
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        int width = Math.max(360, metrics.widthPixels / 2);
+        int height = Math.max(640, metrics.heightPixels / 2);
+        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        canvas.drawColor(BG);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        drawBlob(canvas, paint, width * 0.18f, height * 0.12f, width * 0.85f,
+                withAlpha(ACCENT, 0x66));
+        drawBlob(canvas, paint, width * 0.92f, height * 0.42f, width * 0.75f,
+                withAlpha(GREEN, 0x55));
+        drawBlob(canvas, paint, width * 0.35f, height * 0.78f, width * 0.9f,
+                withAlpha(SECTION[3], 0x55));
+        return bitmap;
+    }
+
+    private void drawBlob(Canvas canvas, Paint paint, float x, float y, float radius,
+                          int color) {
+        paint.setShader(new android.graphics.RadialGradient(x, y, radius, color,
+                0x00000000, Shader.TileMode.CLAMP));
+        canvas.drawCircle(x, y, radius, paint);
+    }
+
+    private LinearLayout buildBottomBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(4), dp(6), dp(4), dp(8));
+        if (bottomStyle == ThemeManager.BOTTOM_MINIMAL) {
+            bar.setBackgroundColor(Color.TRANSPARENT);
+        } else if (bottomStyle == ThemeManager.BOTTOM_SOLID) {
+            bar.setBackground(roundStroke(CARD, 18, STROKE));
+        } else {
+            bar.setBackground(glassStyle
+                    ? roundStroke(withAlpha(CARD, cardOpacity), 18,
+                    withAlpha(0xFFFFFFFF, 0x66))
+                    : roundStroke(CARD, 18, STROKE));
+        }
+        addBottomItem(bar, "⌂", "INICIO", () -> mainScroll.smoothScrollTo(0, 0));
+        addBottomItem(bar, "▶", "FUENTE", () -> scrollToSection(sectionSource));
+        addBottomItem(bar, "▣", "FOTOGRAMAS", () -> scrollToSection(sectionFrames));
+        addBottomItem(bar, "⇩", "ENTREGA", () -> scrollToSection(sectionDelivery));
+        addBottomItem(bar, "◐", "TEMA", this::showThemeDialog);
+        return bar;
+    }
+
+    private void addBottomItem(LinearLayout bar, String glyph, String label, Runnable action) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        item.setPadding(dp(4), dp(4), dp(4), dp(4));
+        TextView icon = new TextView(this);
+        icon.setText(glyph);
+        icon.setTextSize(15);
+        icon.setTextColor(ACCENT);
+        icon.setGravity(Gravity.CENTER);
+        item.addView(icon);
+        TextView text = new TextView(this);
+        text.setText(label);
+        text.setTextSize(8);
+        text.setLetterSpacing(0.06f);
+        text.setTextColor(MUTED);
+        text.setGravity(Gravity.CENTER);
+        item.addView(text);
+        item.setOnClickListener(v -> action.run());
+        bar.addView(item, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+    }
+
+    private void scrollToSection(View view) {
+        if (view == null || mainScroll == null) return;
+        mainScroll.smoothScrollTo(0, Math.max(0, view.getTop() - dp(6)));
+    }
+
+    private TextView modeChip(String label, boolean selected) {
+        TextView chip = new TextView(this);
+        chip.setText(label);
+        chip.setTextSize(12);
+        chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        chip.setLetterSpacing(0.08f);
+        chip.setGravity(Gravity.CENTER);
+        chip.setPadding(dp(12), dp(11), dp(12), dp(11));
+        chip.setTextColor(selected ? contrastText(ACCENT) : ACCENT);
+        chip.setBackground(selected ? round(ACCENT, 14) : roundStroke(CARD, 14, STROKE));
+        return chip;
+    }
+
+    private void setStickerMode(boolean video) {
+        stickerModeVideo = video;
+        if (modeFrameChip != null) {
+            modeFrameChip.setTextColor(video ? ACCENT : contrastText(ACCENT));
+            modeFrameChip.setBackground(video ? roundStroke(CARD, 14, STROKE)
+                    : round(ACCENT, 14));
+        }
+        if (modeVideoChip != null) {
+            modeVideoChip.setTextColor(video ? contrastText(ACCENT) : ACCENT);
+            modeVideoChip.setBackground(video ? round(ACCENT, 14)
+                    : roundStroke(CARD, 14, STROKE));
+        }
+        if (addPackButton != null) {
+            addPackButton.setText(video ? "AÑADIR PACK DE VÍDEO (MOVIMIENTO)"
+                    : "AÑADIR PACK DE IMÁGENES");
+        }
+        if (!exporting) {
+            setStatus(video
+                    ? "MODO VÍDEO\nSe creará un sticker animado con el vídeo completo "
+                    + "(sin audio). Elige la duración en ENTREGA."
+                    : "MODO FOTOGRAMA\nSe usará el fotograma elegido como sticker fijo.");
+        }
+    }
+
+    private int panelColor() {
+        return glassStyle ? withAlpha(CARD, cardOpacity) : CARD;
+    }
+
+    private GradientDrawable panelStroke(float radiusDp) {
+        return roundStroke(panelColor(), radiusDp,
+                glassStyle ? withAlpha(0xFFFFFFFF, 0x55) : STROKE);
+    }
+
+    private GradientDrawable surface() {
+        int uiStyle = ThemeManager.getUiStyle(this);
+        if (uiStyle == ThemeManager.STYLE_MIUIX) {
+            GradientDrawable miuix = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[]{blend(CARD, 0xFFFFFFFF, 0.04f),
+                            blend(CARD, BG, 0.10f)});
+            miuix.setCornerRadius(dp(30));
+            miuix.setStroke(dp(1), withAlpha(0xFFFFFFFF, 0x55));
+            return miuix;
+        }
+        if (!glassStyle) return roundStroke(CARD, 20, STROKE);
+        GradientDrawable glass = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{withAlpha(CARD, cardOpacity),
+                        withAlpha(blend(CARD, BG, 0.35f), cardOpacity)});
+        glass.setCornerRadius(dp(22));
+        glass.setStroke(dp(1), withAlpha(0xFFFFFFFF, 0x66));
+        return glass;
+    }
+
+    private LinearLayout card(String number, String title, String description, String help) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setBackground(surface());
+        card.setElevation(dp(ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX ? 6 : 2));
+
+        LinearLayout heading = new LinearLayout(this);
+        heading.setOrientation(LinearLayout.HORIZONTAL);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        card.addView(heading, lpMatchWrap());
+
+        TextView badge = new TextView(this);
+        int section = SECTION[Math.max(0, Math.min(3, number.charAt(1) - '1'))];
+        badge.setText(number);
+        badge.setTextSize(11);
+        badge.setTypeface(Typeface.MONOSPACE);
+        badge.setTextColor(section);
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(round(withAlpha(section, 0x26), 10));
+        heading.addView(badge, new LinearLayout.LayoutParams(dp(32), dp(24)));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textsLp.leftMargin = dp(12);
+        heading.addView(texts, textsLp);
+
+        TextView label = new TextView(this);
+        label.setText(title);
+        label.setTextSize(12);
+        label.setLetterSpacing(0.18f);
+        label.setTextColor(TEXT);
+        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        texts.addView(label);
+
+        TextView desc = new TextView(this);
+        desc.setText(description);
+        desc.setTextSize(11);
+        desc.setTextColor(MUTED);
+        desc.setPadding(0, dp(3), 0, 0);
+        texts.addView(desc);
+
+        LinearLayout.LayoutParams helpLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        helpLp.leftMargin = dp(6);
+        heading.addView(helpDot(title, help), helpLp);
+        return card;
+    }
+
+    private TextView helpDot(String title, String message) {
+        TextView dot = new TextView(this);
+        dot.setText("?");
+        dot.setTextSize(8);
+        dot.setTypeface(Typeface.DEFAULT_BOLD);
+        dot.setTextColor(ACCENT);
+        dot.setGravity(Gravity.CENTER);
+        dot.setBackground(panelStroke(20));
+        dot.setOnClickListener(v -> showHelp(title, message));
+        return dot;
+    }
+
+    private void addHelpRow(LinearLayout parent, View view, String title, String help,
+                            int topMargin) {
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(view, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT));
+        FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(15), dp(15),
+                Gravity.TOP | Gravity.END);
+        dotLp.topMargin = dp(4);
+        dotLp.rightMargin = dp(4);
+        frame.addView(helpDot(title, help), dotLp);
+        parent.addView(frame, lpMatchWrapTop(topMargin));
+    }
+
+    private LinearLayout dialogPanel() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(20), dp(18), dp(20), dp(18));
+        GradientDrawable background;
+        if (glassStyle) {
+            background = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[]{withAlpha(CARD, Math.min(245, cardOpacity + 20)),
+                            withAlpha(BG, Math.min(245, cardOpacity + 10))});
+            background.setStroke(dp(1), withAlpha(0xFFFFFFFF, 0x77));
+        } else {
+            background = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[]{CARD, BG});
+            background.setStroke(dp(1), withAlpha(ACCENT, 0x55));
+        }
+        background.setCornerRadius(dp(
+                ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX ? 30 : 22));
+        panel.setBackground(background);
+        return panel;
+    }
+
+    private void showDialogWindow(Dialog dialog, LinearLayout panel) {
+        dialog.setContentView(panel);
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams params = window.getAttributes();
+            params.dimAmount = 0.7f;
+            params.width = (int) (getResources().getDisplayMetrics().widthPixels * 0.92f);
+            params.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            params.gravity = Gravity.CENTER;
+            window.setAttributes(params);
+            if (glassStyle && glassBlur > 0) {
+                try {
+                    window.setBackgroundBlurRadius(dp(glassBlur));
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+    }
+
+    private void showThemeDialog() {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView badge = new TextView(this);
+        badge.setText("◐");
+        badge.setTextSize(18);
+        badge.setTextColor(withAlpha(TEXT, 0xEE));
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(round(ACCENT, 20));
+        header.addView(badge, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        TextView title = new TextView(this);
+        title.setText("TEMA");
+        title.setTextSize(16);
+        title.setLetterSpacing(0.16f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTextColor(ACCENT);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        titleLp.leftMargin = dp(10);
+        header.addView(title, titleLp);
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextSize(22);
+        close.setTextColor(MUTED);
+        close.setGravity(Gravity.CENTER);
+        close.setOnClickListener(v -> dialog.dismiss());
+        header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        panel.addView(header);
+
+        int mode = ThemeManager.getMode(this);
+        addThemeModeRow(panel, "PERSONALIZADO", "Elige el color de cada parte",
+                mode == ThemeManager.MODE_CUSTOM, ThemeManager.MODE_CUSTOM, dialog);
+        addThemeModeRow(panel, "MATERIAL AMOLED", "Negro puro y alto contraste",
+                mode == ThemeManager.MODE_AMOLED, ThemeManager.MODE_AMOLED, dialog);
+        addThemeModeRow(panel, "MATERIAL YOU", "Colores dinámicos del sistema (Android 12+)",
+                mode == ThemeManager.MODE_YOU, ThemeManager.MODE_YOU, dialog);
+        addThemeModeRow(panel, "MATERIAL CLARO", "Interfaz clara para todo el sistema",
+                mode == ThemeManager.MODE_LIGHT, ThemeManager.MODE_LIGHT, dialog);
+        addThemeModeRow(panel, "MATERIAL OSCURO", "Interfaz oscura equilibrada",
+                mode == ThemeManager.MODE_DARK, ThemeManager.MODE_DARK, dialog);
+
+        Button styleButton = action("ESTILO DE INTERFAZ Y BARRAS", false, 0, ACCENT);
+        styleButton.setOnClickListener(v -> {
+            dialog.dismiss();
+            showUiStyleDialog();
+        });
+        panel.addView(styleButton, lpMatchWrapTop(dp(10)));
+
+        Button optionsButton = action("FONDOS DE LAS OPCIONES", false, 0, ACCENT);
+        optionsButton.setOnClickListener(v -> {
+            dialog.dismiss();
+            showOptionBackgroundsDialog();
+        });
+        panel.addView(optionsButton, lpMatchWrapTop(dp(8)));
+
+        if (mode == ThemeManager.MODE_CUSTOM) {
+            TextView label = new TextView(this);
+            label.setText("COLORES PERSONALIZADOS");
+            label.setTextSize(9);
+            label.setLetterSpacing(0.18f);
+            label.setTextColor(MUTED);
+            label.setPadding(0, dp(14), 0, dp(6));
+            panel.addView(label);
+
+            LinearLayout colors = new LinearLayout(this);
+            colors.setOrientation(LinearLayout.VERTICAL);
+            ThemeManager.Palette custom = ThemeManager.custom(this);
+            addThemeColorRow(colors, "Fondo", ThemeManager.KEY_BG, custom.bg, dialog);
+            addThemeColorRow(colors, "Tarjetas", ThemeManager.KEY_CARD, custom.card, dialog);
+            addThemeColorRow(colors, "Borde", ThemeManager.KEY_STROKE, custom.stroke, dialog);
+            addThemeColorRow(colors, "Texto", ThemeManager.KEY_TEXT, custom.text, dialog);
+            addThemeColorRow(colors, "Texto secundario", ThemeManager.KEY_MUTED, custom.muted, dialog);
+            addThemeColorRow(colors, "Acento", ThemeManager.KEY_ACCENT, custom.accent, dialog);
+            addThemeColorRow(colors, "Botón verde", ThemeManager.KEY_GREEN, custom.green, dialog);
+            addThemeColorRow(colors, "Botón ámbar", ThemeManager.KEY_AMBER, custom.amber, dialog);
+            addThemeColorRow(colors, "Botón rojo", ThemeManager.KEY_RED, custom.red, dialog);
+            addThemeColorRow(colors, "Sección 01", ThemeManager.KEY_SEC1, custom.section[0], dialog);
+            addThemeColorRow(colors, "Sección 02", ThemeManager.KEY_SEC2, custom.section[1], dialog);
+            addThemeColorRow(colors, "Sección 03", ThemeManager.KEY_SEC3, custom.section[2], dialog);
+            addThemeColorRow(colors, "Sección 04", ThemeManager.KEY_SEC4, custom.section[3], dialog);
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(colors);
+            LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(180));
+            scrollLp.topMargin = dp(4);
+            panel.addView(scroll, scrollLp);
+
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            panel.addView(actions, lpMatchWrapTop(dp(10)));
+            Button reset = action("RESTABLECER", false, 0, MUTED);
+            reset.setOnClickListener(v -> {
+                ThemeManager.resetCustom(this);
+                dialog.dismiss();
+                recreate();
+            });
+            actions.addView(reset, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            Button random = action("ALEATORIO", false, 0, AMBER);
+            random.setOnClickListener(v -> {
+                ThemeManager.randomize(this);
+                dialog.dismiss();
+                recreate();
+            });
+            LinearLayout.LayoutParams randomLp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            randomLp.leftMargin = dp(8);
+            actions.addView(random, randomLp);
+        }
+
+        Button closeButton = action("CERRAR", true, ACCENT, contrastText(ACCENT));
+        closeButton.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(closeButton, lpMatchWrapTop(dp(14)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void addThemeModeRow(LinearLayout parent, String name, String description,
+                                 boolean selected, int mode, Dialog dialog) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(14), dp(10), dp(14), dp(10));
+        row.setBackground(selected ? roundStroke(withAlpha(ACCENT, 0x22), 14, ACCENT)
+                : roundStroke(CARD, 14, STROKE));
+        LinearLayout.LayoutParams lp = lpMatchWrapTop(dp(6));
+        parent.addView(row, lp);
+        TextView title = new TextView(this);
+        title.setText((selected ? "● " : "○ ") + name);
+        title.setTextSize(12);
+        title.setLetterSpacing(0.08f);
+        title.setTextColor(selected ? ACCENT : TEXT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        row.addView(title);
+        TextView desc = new TextView(this);
+        desc.setText(description);
+        desc.setTextSize(10);
+        desc.setTextColor(MUTED);
+        row.addView(desc);
+        row.setOnClickListener(v -> {
+            ThemeManager.setMode(this, mode);
+            dialog.dismiss();
+            recreate();
+        });
+    }
+
+    private void addThemeColorRow(LinearLayout parent, String name, String key, int color,
+                                  Dialog parentDialog) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setBackground(roundStroke(CARD, 12, STROKE));
+        TextView label = new TextView(this);
+        label.setText(name);
+        label.setTextSize(11);
+        label.setTextColor(TEXT);
+        row.addView(label, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        View swatch = new View(this);
+        swatch.setBackground(round(color, 8));
+        row.addView(swatch, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        parent.addView(row, lpMatchWrapTop(dp(6)));
+        row.setOnClickListener(v -> pickColor(name, color, chosen -> {
+            ThemeManager.setCustom(this, key, chosen);
+            ThemeManager.setMode(this, ThemeManager.MODE_CUSTOM);
+            if (parentDialog != null) parentDialog.dismiss();
+            recreate();
+        }));
+    }
+
+    private void pickColor(String name, int initial, java.util.function.IntConsumer onApply) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+
+        TextView title = new TextView(this);
+        title.setText("COLOR · " + name.toUpperCase(java.util.Locale.US));
+        title.setTextSize(13);
+        title.setLetterSpacing(0.1f);
+        title.setTextColor(ACCENT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        View preview = new View(this);
+        final int[] rgb = {Color.red(initial), Color.green(initial), Color.blue(initial)};
+        preview.setBackground(round(initial, 14));
+        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(54));
+        previewLp.topMargin = dp(12);
+        panel.addView(preview, previewLp);
+
+        TextView hex = new TextView(this);
+        hex.setTextSize(11);
+        hex.setTypeface(Typeface.MONOSPACE);
+        hex.setTextColor(MUTED);
+        hex.setPadding(0, dp(6), 0, 0);
+        panel.addView(hex);
+
+        Runnable update = () -> {
+            int color = Color.rgb(rgb[0], rgb[1], rgb[2]);
+            preview.setBackground(round(color, 14));
+            hex.setText(String.format(java.util.Locale.US, "#%02X%02X%02X",
+                    rgb[0], rgb[1], rgb[2]));
+        };
+
+        final android.widget.SeekBar[] bars = new android.widget.SeekBar[3];
+        String[] labels = {"R", "G", "B"};
+        for (int i = 0; i < 3; i++) {
+            LinearLayout sliderRow = new LinearLayout(this);
+            sliderRow.setOrientation(LinearLayout.HORIZONTAL);
+            sliderRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView label = new TextView(this);
+            label.setText(labels[i]);
+            label.setTextSize(11);
+            label.setTypeface(Typeface.MONOSPACE);
+            label.setTextColor(MUTED);
+            sliderRow.addView(label, new LinearLayout.LayoutParams(dp(22),
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+            android.widget.SeekBar bar = new android.widget.SeekBar(this);
+            bar.setMax(255);
+            bar.setProgress(rgb[i]);
+            bar.setProgressTintList(ColorStateList.valueOf(ACCENT));
+            bar.setProgressBackgroundTintList(ColorStateList.valueOf(STROKE));
+            final int channel = i;
+            bars[i] = bar;
+            bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(android.widget.SeekBar seekBar, int progress,
+                                              boolean fromUser) {
+                    rgb[channel] = progress;
+                    update.run();
+                }
+
+                @Override
+                public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
+                }
+
+                @Override
+                public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+                }
+            });
+            sliderRow.addView(bar, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            panel.addView(sliderRow, lpMatchWrapTop(dp(4)));
+        }
+        update.run();
+
+        LinearLayout swatches = new LinearLayout(this);
+        swatches.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout currentRow = null;
+        for (int i = 0; i < ThemeManager.SWATCHES.length; i++) {
+            if (i % 6 == 0) {
+                currentRow = new LinearLayout(this);
+                currentRow.setOrientation(LinearLayout.HORIZONTAL);
+                swatches.addView(currentRow, lpMatchWrapTop(dp(6)));
+            }
+            final int color = ThemeManager.SWATCHES[i];
+            View swatch = new View(this);
+            swatch.setBackground(round(color, 8));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(30), 1f);
+            lp.rightMargin = dp(4);
+            swatch.setOnClickListener(v -> {
+                rgb[0] = Color.red(color);
+                rgb[1] = Color.green(color);
+                rgb[2] = Color.blue(color);
+                update.run();
+                for (int c = 0; c < 3; c++) {
+                    if (bars[c] != null) bars[c].setProgress(rgb[c]);
+                }
+            });
+            if (currentRow != null) currentRow.addView(swatch, lp);
+        }
+        panel.addView(swatches, lpMatchWrapTop(dp(8)));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        panel.addView(actions, lpMatchWrapTop(dp(12)));
+        Button cancel = action("CANCELAR", false, 0, MUTED);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        actions.addView(cancel, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button apply = action("APLICAR", true, ACCENT, contrastText(ACCENT));
+        apply.setOnClickListener(v -> {
+            int color = Color.rgb(rgb[0], rgb[1], rgb[2]);
+            onApply.accept(color);
+            dialog.dismiss();
+        });
+        LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        applyLp.leftMargin = dp(8);
+        actions.addView(apply, applyLp);
+
+        showDialogWindow(dialog, panel);
+    }
+
+    private void showUiStyleDialog() {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("ESTILO DE INTERFAZ");
+        title.setTextSize(14);
+        title.setLetterSpacing(0.12f);
+        title.setTextColor(ACCENT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        header.addView(title, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextSize(22);
+        close.setTextColor(MUTED);
+        close.setGravity(Gravity.CENTER);
+        close.setOnClickListener(v -> dialog.dismiss());
+        header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        panel.addView(header);
+
+        final int[] style = {ThemeManager.getUiStyle(this)};
+        TextView styleLabel = sectionLabel("ESTILO VISUAL");
+        panel.addView(styleLabel, lpMatchWrapTop(dp(6)));
+        LinearLayout styleRow = new LinearLayout(this);
+        styleRow.setOrientation(LinearLayout.HORIZONTAL);
+        panel.addView(styleRow, lpMatchWrapTop(dp(6)));
+        TextView m3Chip = new TextView(this);
+        TextView glassChip = new TextView(this);
+        TextView miuixChip = new TextView(this);
+        final Runnable refreshStyle = () -> {
+            boolean m3 = style[0] == ThemeManager.STYLE_M3;
+            boolean glass = style[0] == ThemeManager.STYLE_GLASS;
+            boolean miuix = style[0] == ThemeManager.STYLE_MIUIX;
+            m3Chip.setText((m3 ? "● " : "○ ") + "MATERIAL 3");
+            m3Chip.setTextColor(m3 ? contrastText(ACCENT) : ACCENT);
+            m3Chip.setBackground(m3 ? round(ACCENT, 12) : panelStroke(12));
+            glassChip.setText((glass ? "● " : "○ ") + "LIQUID GLASS");
+            glassChip.setTextColor(glass ? contrastText(ACCENT) : ACCENT);
+            glassChip.setBackground(glass ? round(ACCENT, 12) : panelStroke(12));
+            miuixChip.setText((miuix ? "● " : "○ ") + "MIUIX");
+            miuixChip.setTextColor(miuix ? contrastText(ACCENT) : ACCENT);
+            miuixChip.setBackground(miuix ? round(ACCENT, 12) : panelStroke(12));
+        };
+        for (int i = 0; i < 3; i++) {
+            TextView chip = i == 0 ? m3Chip : i == 1 ? glassChip : miuixChip;
+            chip.setTextSize(10);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(6), dp(10), dp(6), dp(10));
+            final int value = i;
+            chip.setOnClickListener(v -> {
+                style[0] = value;
+                refreshStyle.run();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            styleRow.addView(chip, lp);
+        }
+        refreshStyle.run();
+        TextView styleDesc = new TextView(this);
+        styleDesc.setText("Liquid Glass: tarjetas translúcidas y fondo desenfocado. "
+                + "MIUIX: esquinas muy redondeadas y sombras suaves. Material 3: opaco.");
+        styleDesc.setTextSize(9);
+        styleDesc.setTextColor(MUTED);
+        styleDesc.setPadding(0, dp(6), 0, 0);
+        panel.addView(styleDesc);
+
+        int initialOpacity = Math.max(30, Math.round(
+                ThemeManager.getCardOpacity(this) * 100f / 255f));
+        final int[] opacity = {initialOpacity};
+        TextView opacityLabel = sectionLabel("OPACIDAD DE TARJETAS · " + initialOpacity + "%");
+        panel.addView(opacityLabel, lpMatchWrapTop(dp(12)));
+        android.widget.SeekBar opacityBar = new android.widget.SeekBar(this);
+        opacityBar.setMax(100);
+        opacityBar.setProgress(initialOpacity);
+        opacityBar.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        opacityBar.setProgressBackgroundTintList(ColorStateList.valueOf(STROKE));
+        opacityBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar seekBar, int value,
+                                          boolean fromUser) {
+                opacity[0] = Math.max(30, value);
+                opacityLabel.setText("OPACIDAD DE TARJETAS · " + opacity[0] + "%");
+            }
+
+            @Override
+            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+            }
+        });
+        panel.addView(opacityBar, lpMatchWrapTop(dp(4)));
+
+        final int[] blur = {ThemeManager.getGlassBlur(this)};
+        TextView blurLabel = sectionLabel("DESENFOQUE DE FONDO · " + blur[0]);
+        panel.addView(blurLabel, lpMatchWrapTop(dp(10)));
+        android.widget.SeekBar blurBar = new android.widget.SeekBar(this);
+        blurBar.setMax(30);
+        blurBar.setProgress(blur[0]);
+        blurBar.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        blurBar.setProgressBackgroundTintList(ColorStateList.valueOf(STROKE));
+        blurBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar seekBar, int value,
+                                          boolean fromUser) {
+                blur[0] = value;
+                blurLabel.setText("DESENFOQUE DE FONDO · " + value);
+            }
+
+            @Override
+            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+            }
+        });
+        panel.addView(blurBar, lpMatchWrapTop(dp(4)));
+
+        final int[] bottom = {ThemeManager.getBottomStyle(this)};
+        TextView bottomLabel = sectionLabel("BARRA DE NAVEGACIÓN INFERIOR");
+        panel.addView(bottomLabel, lpMatchWrapTop(dp(12)));
+        LinearLayout bottomRow = new LinearLayout(this);
+        bottomRow.setOrientation(LinearLayout.HORIZONTAL);
+        panel.addView(bottomRow, lpMatchWrapTop(dp(6)));
+        String[] bottoms = {"CRISTAL", "SÓLIDA", "MÍNIMA"};
+        TextView[] chips = new TextView[3];
+        for (int i = 0; i < 3; i++) {
+            final int value = i;
+            TextView chip = new TextView(this);
+            chip.setText(bottoms[i]);
+            chip.setTextSize(10);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(6), dp(10), dp(6), dp(10));
+            chips[i] = chip;
+            chip.setOnClickListener(v -> {
+                bottom[0] = value;
+                for (int j = 0; j < 3; j++) {
+                    boolean selected = j == value;
+                    chips[j].setTextColor(selected ? contrastText(ACCENT) : ACCENT);
+                    chips[j].setBackground(selected ? round(ACCENT, 12)
+                            : panelStroke(12));
+                }
+            });
+            boolean selected = i == bottom[0];
+            chip.setTextColor(selected ? contrastText(ACCENT) : ACCENT);
+            chip.setBackground(selected ? round(ACCENT, 12)
+                    : panelStroke(12));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            bottomRow.addView(chip, lp);
+        }
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        panel.addView(actions, lpMatchWrapTop(dp(14)));
+        Button cancel = action("CANCELAR", false, 0, MUTED);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        actions.addView(cancel, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button apply = action("APLICAR", true, ACCENT, contrastText(ACCENT));
+        apply.setOnClickListener(v -> {
+            ThemeManager.setUiStyle(this, style[0]);
+            ThemeManager.setCardOpacity(this, Math.round(opacity[0] * 255f / 100f));
+            ThemeManager.setGlassBlur(this, blur[0]);
+            ThemeManager.setBottomStyle(this, bottom[0]);
+            dialog.dismiss();
+            recreate();
+        });
+        LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        applyLp.leftMargin = dp(8);
+        actions.addView(apply, applyLp);
+
+        showDialogWindow(dialog, panel);
+    }
+
+    private TextView sectionLabel(String text) {
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextSize(9);
+        label.setLetterSpacing(0.12f);
+        label.setTextColor(MUTED);
+        return label;
+    }
+
+    private void addStyleChoiceRow(LinearLayout parent, String name, String description,
+                                   boolean selected, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(14), dp(10), dp(14), dp(10));
+        row.setBackground(selected ? roundStroke(withAlpha(ACCENT, 0x22), 12, ACCENT)
+                : roundStroke(CARD, 12, STROKE));
+        parent.addView(row, lpMatchWrapTop(dp(6)));
+        TextView title = new TextView(this);
+        title.setText((selected ? "● " : "○ ") + name);
+        title.setTextSize(12);
+        title.setTextColor(selected ? ACCENT : TEXT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        row.addView(title);
+        TextView desc = new TextView(this);
+        desc.setText(description);
+        desc.setTextSize(10);
+        desc.setTextColor(MUTED);
+        row.addView(desc);
+        row.setOnClickListener(v -> {
+            action.run();
+            row.setBackground(roundStroke(withAlpha(ACCENT, 0x22), 12, ACCENT));
+            title.setText("● " + name);
+            title.setTextColor(ACCENT);
+        });
+    }
+
+    private String optionModeName(int mode) {
+        switch (mode) {
+            case ThemeManager.OPTION_SOLID:
+                return "SÓLIDO";
+            case ThemeManager.OPTION_GRADIENT:
+                return "DEGRADADO";
+            case ThemeManager.OPTION_TRANSPARENT:
+                return "SIN FONDO";
+            case ThemeManager.OPTION_OUTLINE:
+            default:
+                return "CONTORNO";
+        }
+    }
+
+    private void showOptionBackgroundsDialog() {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("FONDOS DE LAS OPCIONES");
+        title.setTextSize(13);
+        title.setLetterSpacing(0.1f);
+        title.setTextColor(ACCENT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        header.addView(title, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextSize(22);
+        close.setTextColor(MUTED);
+        close.setGravity(Gravity.CENTER);
+        close.setOnClickListener(v -> dialog.dismiss());
+        header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        panel.addView(header);
+
+        int globalMode = ThemeManager.optionStyle(this, "global").mode;
+        panel.addView(sectionLabel("ESTILO GLOBAL · " + optionModeName(globalMode)),
+                lpMatchWrapTop(dp(8)));
+        LinearLayout globalRow = new LinearLayout(this);
+        globalRow.setOrientation(LinearLayout.HORIZONTAL);
+        panel.addView(globalRow, lpMatchWrapTop(dp(6)));
+        String[] modeNames = {"SÓLIDO", "DEGRAD.", "CONTORNO", "SIN FONDO"};
+        for (int i = 0; i < 4; i++) {
+            final int value = i;
+            TextView chip = new TextView(this);
+            chip.setText(modeNames[i]);
+            chip.setTextSize(9);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(4), dp(10), dp(4), dp(10));
+            boolean selected = i == globalMode;
+            chip.setTextColor(selected ? contrastText(ACCENT) : ACCENT);
+            chip.setBackground(selected ? round(ACCENT, 10) : panelStroke(10));
+            chip.setOnClickListener(v -> {
+                ThemeManager.setGlobalOptionMode(this, value);
+                dialog.dismiss();
+                recreate();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(4);
+            globalRow.addView(chip, lp);
+        }
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (String[] option : ThemeManager.OPTIONS) {
+            String key = option[0];
+            String label = option[1];
+            ThemeManager.OptionStyle style = ThemeManager.optionStyle(this, key);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(9), dp(12), dp(9));
+            row.setBackground(panelStroke(12));
+            TextView name = new TextView(this);
+            name.setText(label);
+            name.setTextSize(10);
+            name.setTextColor(TEXT);
+            row.addView(name, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView state = new TextView(this);
+            state.setText(optionModeName(style.mode));
+            state.setTextSize(8);
+            state.setTextColor(MUTED);
+            row.addView(state);
+            View swatch = new View(this);
+            swatch.setBackground(round(style.custom ? style.color1 : ACCENT, 8));
+            LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+            swLp.leftMargin = dp(8);
+            row.addView(swatch, swLp);
+            row.setOnClickListener(v -> {
+                dialog.dismiss();
+                showOptionStyleDialog(key, label);
+            });
+            list.addView(row, lpMatchWrapTop(dp(5)));
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(380));
+        scrollLp.topMargin = dp(8);
+        panel.addView(scroll, scrollLp);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        panel.addView(actions, lpMatchWrapTop(dp(10)));
+        Button reset = action("RESTABLECER TODO", false, 0, MUTED);
+        reset.setOnClickListener(v -> {
+            ThemeManager.clearOptionOverrides(this);
+            dialog.dismiss();
+            recreate();
+        });
+        actions.addView(reset, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button closeButton = action("CERRAR", true, ACCENT, contrastText(ACCENT));
+        closeButton.setOnClickListener(v -> dialog.dismiss());
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        closeLp.leftMargin = dp(8);
+        actions.addView(closeButton, closeLp);
+
+        showDialogWindow(dialog, panel);
+    }
+
+    private void showOptionStyleDialog(String key, String label) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+
+        TextView title = new TextView(this);
+        title.setText(label.toUpperCase(java.util.Locale.US));
+        title.setTextSize(13);
+        title.setLetterSpacing(0.1f);
+        title.setTextColor(ACCENT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        ThemeManager.OptionStyle style = ThemeManager.optionStyle(this, key);
+        final int[] mode = {style.mode};
+        final int[] c1 = {style.custom ? style.color1 : ACCENT};
+        final int[] c2 = {style.custom ? style.color2 : GREEN};
+        final int[] stroke = {style.custom ? style.stroke : ACCENT};
+        final boolean[] outline = {style.outline};
+
+        TextView[] chips = new TextView[4];
+        String[] modeNames = {"SÓLIDO", "DEGRAD.", "CONTORNO", "SIN FONDO"};
+        final Runnable refresh = () -> {
+            for (int i = 0; i < 4; i++) {
+                boolean selected = mode[0] == i;
+                chips[i].setTextColor(selected ? contrastText(ACCENT) : ACCENT);
+                chips[i].setBackground(selected ? round(ACCENT, 10) : panelStroke(10));
+            }
+        };
+        LinearLayout styleRow = new LinearLayout(this);
+        styleRow.setOrientation(LinearLayout.HORIZONTAL);
+        panel.addView(styleRow, lpMatchWrapTop(dp(8)));
+        for (int i = 0; i < 4; i++) {
+            final int value = i;
+            TextView chip = new TextView(this);
+            chip.setText(modeNames[i]);
+            chip.setTextSize(9);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(4), dp(10), dp(4), dp(10));
+            chip.setOnClickListener(v -> {
+                mode[0] = value;
+                refresh.run();
+            });
+            chips[i] = chip;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(4);
+            styleRow.addView(chip, lp);
+        }
+        refresh.run();
+
+        Switch outlineSwitch = new Switch(this);
+        outlineSwitch.setText("Contorno en sólido/degradado");
+        outlineSwitch.setTextSize(11);
+        outlineSwitch.setTextColor(MUTED);
+        outlineSwitch.setChecked(outline[0]);
+        outlineSwitch.setOnCheckedChangeListener((buttonView, checked) -> outline[0] = checked);
+        panel.addView(outlineSwitch, lpMatchWrapTop(dp(8)));
+
+        final View[] swatches = new View[3];
+        String[] colorNames = {"Color principal", "Color secundario", "Borde"};
+        final int[][] colors = {c1, c2, stroke};
+        final int[] fields = {ThemeManager.COLOR_1, ThemeManager.COLOR_2,
+                ThemeManager.COLOR_BORDER};
+        final Runnable refreshSwatches = () -> {
+            for (int i = 0; i < 3; i++) {
+                if (swatches[i] != null) {
+                    swatches[i].setBackground(round(colors[i][0], 8));
+                }
+            }
+        };
+        for (int i = 0; i < 3; i++) {
+            final int index = i;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(panelStroke(12));
+            TextView name = new TextView(this);
+            name.setText(colorNames[i]);
+            name.setTextSize(10);
+            name.setTextColor(TEXT);
+            row.addView(name, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            View swatch = new View(this);
+            swatches[i] = swatch;
+            row.addView(swatch, new LinearLayout.LayoutParams(dp(24), dp(24)));
+            row.setOnClickListener(v -> pickColor(colorNames[index], colors[index][0],
+                    chosen -> {
+                        colors[index][0] = chosen;
+                        refreshSwatches.run();
+                    }));
+            panel.addView(row, lpMatchWrapTop(dp(5)));
+        }
+        refreshSwatches.run();
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        panel.addView(actions, lpMatchWrapTop(dp(12)));
+        Button cancel = action("CANCELAR", false, 0, MUTED);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        actions.addView(cancel, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button apply = action("APLICAR", true, ACCENT, contrastText(ACCENT));
+        apply.setOnClickListener(v -> {
+            ThemeManager.setOptionMode(this, key, mode[0]);
+            ThemeManager.setOptionColor(this, key, ThemeManager.COLOR_1, c1[0]);
+            ThemeManager.setOptionColor(this, key, ThemeManager.COLOR_2, c2[0]);
+            ThemeManager.setOptionColor(this, key, ThemeManager.COLOR_BORDER, stroke[0]);
+            ThemeManager.setOptionOutline(this, key, outline[0]);
+            dialog.dismiss();
+            recreate();
+        });
+        LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        applyLp.leftMargin = dp(8);
+        actions.addView(apply, applyLp);
+
+        showDialogWindow(dialog, panel);
+    }
+
+    private void showHelp(String title, String message) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout panel = dialogPanel();
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView badge = new TextView(this);
+        badge.setText("?");
+        badge.setTextSize(16);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setTextColor(contrastText(ACCENT));
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(round(ACCENT, 20));
+        header.addView(badge, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextSize(14);
+        heading.setLetterSpacing(0.1f);
+        heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        heading.setTextColor(ACCENT);
+        LinearLayout.LayoutParams headingLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        headingLp.leftMargin = dp(10);
+        header.addView(heading, headingLp);
+
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextSize(22);
+        close.setTextColor(MUTED);
+        close.setGravity(Gravity.CENTER);
+        close.setOnClickListener(v -> dialog.dismiss());
+        header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        panel.addView(header);
+
+        View divider = new View(this);
+        divider.setBackgroundColor(withAlpha(ACCENT, 0x44));
+        LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        dividerLp.topMargin = dp(12);
+        panel.addView(divider, dividerLp);
+
+        TextView body = new TextView(this);
+        body.setText(message);
+        body.setTextSize(12);
+        body.setTextColor(TEXT);
+        body.setLineSpacing(dp(2), 1f);
+        body.setTextIsSelectable(true);
+        body.setPadding(0, dp(12), 0, dp(4));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(body, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        scrollLp.topMargin = dp(4);
+        panel.addView(scroll, scrollLp);
+        scroll.post(() -> {
+            int maxHeight = dp(360);
+            if (body.getHeight() > maxHeight) {
+                ViewGroup.LayoutParams params = scroll.getLayoutParams();
+                params.height = maxHeight;
+                scroll.setLayoutParams(params);
+            }
+        });
+
+        Button ok = action("ENTENDIDO", true, ACCENT, contrastText(ACCENT));
+        ok.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(ok, lpMatchWrapTop(dp(14)));
+
+        showDialogWindow(dialog, panel);
+    }
+
+    private String optionKeyFor(String label) {
+        String text = label == null ? "" : label.toUpperCase(java.util.Locale.US);
+        if (text.contains("ELEGIR VÍDEO")) return "pick";
+        if (text.contains("REPETIR")) return "loop";
+        if (text.contains("GENERAR STICKER")) return "export";
+        if (text.contains("PROBAR AUDIO")) return "play";
+        if (text.contains("VIDEO CON AUDIO")) return "videoaudio";
+        if (text.contains("AÑADIR STICKER")) return "addsticker";
+        if (text.contains("PACK DE IMÁGENES")) return "addimage";
+        if (text.contains("PACK DE MOVIMIENTO")) return "addmotion";
+        if (text.contains("IMAGEN PARA COMPARTIR")) return "shareimage";
+        if (text.contains("MOVIMIENTO PARA COMPARTIR")) return "sharemotion";
+        if (text.contains("ENVIAR PACK")) return "send";
+        if (text.contains("DURACIÓN")) return "duration";
+        if (text.contains("FOTOGRAMA")) return "modeframe";
+        if (text.contains("VÍDEO")) return "modevideo";
+        if (text.contains("TEMA")) return "theme";
+        return "action";
+    }
+
+    private Button action(String label, boolean filled, int fillColor, int textColor) {
+        return action(optionKeyFor(label), label, filled, fillColor, textColor);
+    }
+
+    private Button action(String optionKey, String label, boolean filled, int fillColor,
+                          int textColor) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextSize(12);
+        button.setLetterSpacing(0.1f);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        int callerColor = filled ? fillColor : textColor;
+        ThemeManager.OptionStyle style = ThemeManager.optionStyle(this, optionKey);
+        int mode = style.mode;
+        int c1 = style.custom ? style.color1 : callerColor;
+        int c2 = style.custom ? style.color2 : blend(callerColor, BG, 0.35f);
+        int stroke = style.custom ? style.stroke : callerColor;
+        GradientDrawable shape = null;
+        boolean miuix = ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX;
+        float radius = miuix ? 24 : 14;
+        int textColorFinal;
+        if (mode == ThemeManager.OPTION_SOLID) {
+            shape = round(c1, radius);
+            textColorFinal = contrastText(c1);
+            if (style.outline) shape.setStroke(dp(1.5f), stroke);
+        } else if (mode == ThemeManager.OPTION_GRADIENT) {
+            shape = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{c1, c2});
+            shape.setCornerRadius(dp(radius));
+            textColorFinal = contrastText(c1);
+            if (style.outline) shape.setStroke(dp(1.5f), stroke);
+        } else if (mode == ThemeManager.OPTION_TRANSPARENT) {
+            textColorFinal = c1;
+        } else {
+            shape = miuix ? round(withAlpha(c1, 0x18), radius)
+                    : round(0x00000000, radius);
+            shape.setStroke(dp(miuix ? 1f : 1.5f), stroke);
+            textColorFinal = c1;
+        }
+        button.setTextColor(textColorFinal);
+        button.setPadding(dp(14), dp(10), dp(14), dp(10));
+        button.setMinHeight(dp(46));
+        button.setStateListAnimator(null);
+        int rippleColor = withAlpha(textColorFinal, 0x33);
+        RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf(rippleColor),
+                shape, null);
+        button.setBackground(ripple);
+        return button;
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable round(int color, float radiusDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radiusDp));
+        return drawable;
+    }
+
+    private GradientDrawable roundStroke(int color, float radiusDp, int strokeColor) {
+        GradientDrawable drawable = round(color, radiusDp);
+        drawable.setStroke(dp(1), strokeColor);
+        return drawable;
+    }
+
+    private static double luminance(int color) {
+        double r = Color.red(color) / 255.0;
+        double g = Color.green(color) / 255.0;
+        double b = Color.blue(color) / 255.0;
+        r = r <= 0.03928 ? r / 12.92 : Math.pow((r + 0.055) / 1.055, 2.4);
+        g = g <= 0.03928 ? g / 12.92 : Math.pow((g + 0.055) / 1.055, 2.4);
+        b = b <= 0.03928 ? b / 12.92 : Math.pow((b + 0.055) / 1.055, 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    private static int contrastText(int background) {
+        return luminance(background) > 0.5 ? 0xFF07131B : 0xFFFFFFFF;
+    }
+
+    private GradientDrawable roundStroke(int color, float radiusDp, int strokeColor,
+                                         float widthDp) {
+        GradientDrawable drawable = round(color, radiusDp);
+        drawable.setStroke(dp(widthDp), strokeColor);
+        return drawable;
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return (alpha << 24) | (color & 0x00FFFFFF);
+    }
+
+    private static int blend(int from, int to, float amount) {
+        int a = (int) (Color.alpha(from) + (Color.alpha(to) - Color.alpha(from)) * amount);
+        int r = (int) (Color.red(from) + (Color.red(to) - Color.red(from)) * amount);
+        int g = (int) (Color.green(from) + (Color.green(to) - Color.green(from)) * amount);
+        int b = (int) (Color.blue(from) + (Color.blue(to) - Color.blue(from)) * amount);
+        return Color.argb(a, r, g, b);
+    }
+
+    private LinearLayout.LayoutParams lpMatchWrap() {
+        return new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+    }
+
+    private LinearLayout.LayoutParams lpMatchWrapTop(int topMargin) {
+        LinearLayout.LayoutParams lp = lpMatchWrap();
+        lp.topMargin = topMargin;
+        return lp;
+    }
+
+    // --------------------------------------------------------------- estado
+
+    private void updateUi() {
+        boolean ready = exportedFile != null && exportedFile.isFile();
+        if (selectedVideo == null) {
+            sourceInfo.setText("SIN ARCHIVO\n—");
+        }
+        exportButton.setEnabled(selectedVideo != null && !exporting);
+        playButton.setEnabled(ready && !exporting);
+        addPackButton.setEnabled(ready && !exporting);
+        if (createImageShareButton != null) {
+            createImageShareButton.setEnabled(ready && !exporting);
+        }
+        if (createMotionShareButton != null) {
+            createMotionShareButton.setEnabled(ready && !exporting);
+        }
+        sendChatButton.setEnabled(ready && !exporting);
+        animatedButton.setEnabled(ready && !exporting);
+        if (addStickerButton != null) {
+            addStickerButton.setEnabled(selectedVideo != null && !frames.isEmpty() && !exporting);
+        }
+        exportButton.setAlpha(exportButton.isEnabled() ? 1f : 0.3f);
+        playButton.setAlpha(playButton.isEnabled() ? 1f : 0.3f);
+        addPackButton.setAlpha(addPackButton.isEnabled() ? 1f : 0.3f);
+        if (createImageShareButton != null) {
+            createImageShareButton.setAlpha(createImageShareButton.isEnabled() ? 1f : 0.3f);
+        }
+        if (createMotionShareButton != null) {
+            createMotionShareButton.setAlpha(createMotionShareButton.isEnabled() ? 1f : 0.3f);
+        }
+        sendChatButton.setAlpha(sendChatButton.isEnabled() ? 1f : 0.3f);
+        animatedButton.setAlpha(animatedButton.isEnabled() ? 1f : 0.3f);
+        if (addStickerButton != null) {
+            addStickerButton.setAlpha(addStickerButton.isEnabled() ? 1f : 0.3f);
+        }
+        previewCaption.setText(ready ? "PORTADA DEL STICKER · " + formatSize(exportedFile.length())
+                : "PORTADA DEL STICKER");
+        if (ready) updatePreview();
+    }
+
+    private void updateChip() {
+        String pkg = whatsAppPackage();
+        if (pkg == null) {
+            chip.setText("● WHATSAPP NO INSTALADO");
+            chip.setTextColor(RED);
+            chip.setBackground(roundStroke(withAlpha(RED, 0x18), 20, withAlpha(RED, 0x66)));
+            return;
+        }
+        String version = "";
+        try {
+            version = getPackageManager().getPackageInfo(pkg, 0).versionName;
+        } catch (Exception ignored) {
+        }
+        SpannableStringBuilder text = new SpannableStringBuilder("● ");
+        text.setSpan(new ForegroundColorSpan(GREEN), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        text.append("WHATSAPP ").append(version).append(" · LISTO");
+        chip.setText(text);
+        chip.setTextColor(GREEN);
+        chip.setBackground(roundStroke(withAlpha(GREEN, 0x18), 20, withAlpha(GREEN, 0x66)));
+    }
+
+    private String whatsAppPackage() {
+        PackageManager pm = getPackageManager();
+        if (pm.getLaunchIntentForPackage("com.whatsapp") != null) return "com.whatsapp";
+        if (pm.getLaunchIntentForPackage("com.whatsapp.w4b") != null) return "com.whatsapp.w4b";
+        return null;
+    }
+
+    private void updatePreview() {
+        if (exportedFile == null || !exportedFile.isFile()) {
+            preview.setScaleType(ImageView.ScaleType.CENTER);
+            preview.setImageResource(android.R.drawable.ic_menu_gallery);
+            preview.setColorFilter(withAlpha(MUTED, 0x88));
+            previewPath = null;
+            return;
+        }
+        final String path = exportedFile.getAbsolutePath();
+        if (path.equals(previewPath)) return;
+        previewPath = path;
+        new Thread(() -> {
+            Bitmap bitmap = null;
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            try {
+                retriever.setDataSource(path);
+                bitmap = retriever.getFrameAtTime(400_000,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+            } catch (Exception e) {
+                Log.w(TAG, "no se pudo extraer la portada", e);
+            } finally {
+                try {
+                    retriever.release();
+                } catch (Exception ignored) {
+                }
+            }
+            final Bitmap result = bitmap;
+            runOnUiThread(() -> {
+                if (result != null) {
+                    preview.clearColorFilter();
+                    preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    preview.setImageBitmap(result);
+                }
+            });
+        }, "preview").start();
+    }
+
+    // -------------------------------------------------------------- acciones
+
+    private void pickVideo() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("video/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(intent, PICK_VIDEO);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == REQUEST_ADD_PACK) {
+            trace("resultado pack: code=" + resultCode + " data=" + (data == null ? "null" : data.getExtras()));
+            if (data != null && data.getExtras() != null) {
+                for (String key : data.getExtras().keySet()) {
+                    trace("  extra " + key + " = " + data.getExtras().get(key));
+                }
+            }
+            if (data != null && data.getBooleanExtra("add_successful", false)) {
+                setStatus("PACK AÑADIDO\nYa aparece en la bandeja de stickers de WhatsApp.\n"
+                        + (pendingPackAnimated
+                        ? "Es un pack de stickers ANIMADOS (sin sonido)."
+                        : "Es un pack WebP de imágenes (sin sonido)."));
+            } else if (data != null && data.getBooleanExtra("already_added", false)) {
+                setStatus("PACK YA AÑADIDO\nEse pack ya estaba en WhatsApp.");
+            } else if (data != null && data.hasExtra("validation_error")) {
+                setStatus("WHATSAPP RECHAZÓ EL PACK\n"
+                        + data.getStringExtra("validation_error"));
+            } else {
+                setStatus("AÑADIR PACK CANCELADO\nNo se añadió el pack a WhatsApp.");
+            }
+            pendingPackAnimated = false;
+            return;
+        }
+
+        if (requestCode != PICK_VIDEO || resultCode != RESULT_OK || data == null) return;
+        Uri uri = data.getData();
+        if (uri == null) return;
+
+        // Si el usuario elige un vídeo a mano, dejamos el modo de pruebas:
+        // sus exportaciones deben publicarse en la galería y guardarse.
+        testMode = false;
+        autoPack = false;
+        autoAnimated = false;
+
+        selectedVideo = uri;
+        exportedFile = null;
+        publishedUri = null;
+        previewPath = null;
+        preview.setImageDrawable(null);
+        clearFrames();
+        extractFrames(uri);
+        try {
+            getContentResolver().takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception ignored) {
+        }
+        prefs.edit().putString(PREF_VIDEO, uri.toString())
+                .remove(PREF_EXPORTED).remove(PREF_PUBLISHED).apply();
+        updateUi();
+        probeSource(uri);
+        setStatus("FUENTE CARGADA\n" + displayName(uri) + "\nLeyendo metadatos…");
+    }
+
+    private void probeSource(Uri uri) {
+        final int token = ++probeToken;
+        final String name = displayName(uri);
+        final long size = querySize(uri);
+        new Thread(() -> {
+            String details = "no se pudieron leer los metadatos";
+            boolean hasAudio = false;
+            android.media.MediaExtractor extractor = new android.media.MediaExtractor();
+            try {
+                extractor.setDataSource(this, uri, null);
+                int width = 0;
+                int height = 0;
+                int rotation = 0;
+                long durationUs = 0;
+                for (int i = 0; i < extractor.getTrackCount(); i++) {
+                    android.media.MediaFormat f = extractor.getTrackFormat(i);
+                    String mime = f.getString(android.media.MediaFormat.KEY_MIME);
+                    if (mime == null) continue;
+                    if (mime.startsWith("audio/")) hasAudio = true;
+                    if (mime.startsWith("video/")) {
+                        if (f.containsKey(android.media.MediaFormat.KEY_WIDTH)) {
+                            width = f.getInteger(android.media.MediaFormat.KEY_WIDTH);
+                        }
+                        if (f.containsKey(android.media.MediaFormat.KEY_HEIGHT)) {
+                            height = f.getInteger(android.media.MediaFormat.KEY_HEIGHT);
+                        }
+                        if (f.containsKey(android.media.MediaFormat.KEY_ROTATION)) {
+                            try {
+                                rotation = f.getInteger(android.media.MediaFormat.KEY_ROTATION);
+                            } catch (RuntimeException ignored) {
+                            }
+                        }
+                        if (f.containsKey(android.media.MediaFormat.KEY_DURATION)) {
+                            durationUs = f.getLong(android.media.MediaFormat.KEY_DURATION);
+                        }
+                    }
+                }
+                StringBuilder sb = new StringBuilder();
+                if (width > 0 && height > 0) {
+                    sb.append(width).append('×').append(height);
+                    if (rotation != 0) sb.append(" · ").append(rotation).append('°');
+                } else {
+                    sb.append("dimensiones ?");
+                }
+                long ms = durationUs / 1000;
+                if (ms <= 0) {
+                    MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+                    try {
+                        retriever.setDataSource(this, uri);
+                        String d = retriever.extractMetadata(
+                                MediaMetadataRetriever.METADATA_KEY_DURATION);
+                        if (d != null) ms = Long.parseLong(d);
+                    } catch (Exception ignored) {
+                    } finally {
+                        retriever.release();
+                    }
+                }
+                if (ms > 0) {
+                    sb.append(" · ").append(String.format(Locale.US, "%d:%02d",
+                            (ms / 1000) / 60, (ms / 1000) % 60));
+                }
+                sb.append(" · ").append(hasAudio ? "con audio" : "SIN pista de audio");
+                details = sb.toString();
+            } catch (Exception e) {
+                details = "no se pudieron leer los metadatos";
+            } finally {
+                extractor.release();
+            }
+            final String finalDetails = details;
+            final boolean finalHasAudio = hasAudio;
+            runOnUiThread(() -> {
+                if (token != probeToken) return;
+                String sizeText = size > 0 ? " · " + formatSize(size) : "";
+                sourceInfo.setText(name + "\n" + finalDetails + sizeText);
+                if (!finalHasAudio) {
+                    sourceInfo.setTextColor(AMBER);
+                } else {
+                    sourceInfo.setTextColor(MUTED);
+                }
+                if (!exporting) {
+                    setStatus("FUENTE CARGADA\n" + name + "\n" + finalDetails + sizeText
+                            + (finalHasAudio ? "" : "\n⚠ Este vídeo no tiene audio: "
+                            + "no se puede crear un sound sticker."));
+                }
+            });
+        }, "probe").start();
+    }
+
+    private long querySize(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri,
+                new String[]{OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getLong(0);
+        } catch (Exception ignored) {
+        }
+        return -1;
+    }
+
+    private String displayName(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) {
+                    String name = c.getString(idx);
+                    if (name != null && !name.isEmpty()) return name;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        String last = uri.getLastPathSegment();
+        return last == null ? uri.toString() : last;
+    }
+
+    private void exportSticker() {
+        if (selectedVideo == null || exporting) return;
+
+        final Uri input = selectedVideo;
+        exporting = true;
+        progress.setProgress(0);
+        stage.setText("PREPARANDO…");
+        progressBox.setVisibility(View.VISIBLE);
+        updateUi();
+        setStatus("PROCESANDO\nGenerando MP4 512×512 con audio…");
+        trace("export solicitado: " + input);
+
+        new Thread(() -> {
+            File out = null;
+            try {
+                File base = getExternalFilesDir(Environment.DIRECTORY_MOVIES);
+                if (base == null) base = new File(getFilesDir(), "movies");
+                File dir = new File(base, "SoundStickerStudio");
+                if (!dir.isDirectory() && !dir.mkdirs()) {
+                    throw new IOException("No se pudo crear la carpeta de salida");
+                }
+                String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+                out = new File(dir, "sound_sticker_10s_" + stamp + ".mp4");
+
+                final File result = out;
+                StickerTranscoder.Result info = StickerTranscoder.transcode(
+                        this, input, result, loopSwitch.isChecked(),
+                        new StickerTranscoder.Listener() {
+                            @Override
+                            public void onProgress(int percent, String message) {
+                                if (percent == 25) trace("origen: " + message);
+                                runOnUiThread(() -> {
+                                    if (!exporting) return;
+                                    progress.setProgress(percent);
+                                    stage.setText(message.toUpperCase(Locale.US)
+                                            + " · " + percent + "%");
+                                });
+                            }
+
+                            @Override
+                            public void onDebug(String message) {
+                                trace(message);
+                            }
+                        });
+
+                Uri published = testMode ? null : publishToGallery(result);
+                final File finalFile = result;
+                final Uri finalPublished = published;
+                final int peakDb = Math.round(20 * (float) Math.log10(Math.max(info.audioPeak, 1e-6)));
+                runOnUiThread(() -> {
+                    exporting = false;
+                    exportedFile = finalFile;
+                    publishedUri = finalPublished;
+                    if (!testMode) {
+                        prefs.edit().putString(PREF_EXPORTED, finalFile.getAbsolutePath())
+                                .putString(PREF_PUBLISHED,
+                                        finalPublished == null ? "" : finalPublished.toString())
+                                .apply();
+                    }
+                    progress.setProgress(100);
+                    stage.setText("COMPLETADO · 100%");
+                    updateUi();
+                    updateChip();
+                    setStatus("STICKER GENERADO\n"
+                            + "512×512 · " + (info.durationUs / 1000) + " ms · "
+                            + formatSize(finalFile.length()) + "\n"
+                            + "Vídeo H.264 · Audio AAC 48 kHz mono\n"
+                            + "Pico de audio: " + peakDb + " dB"
+                            + (peakDb < -55 ? "  (¡casi silencio!)" : "") + "\n"
+                            + "Guardado en Movies/SoundStickerStudio");
+                    Toast.makeText(this, "Sticker con audio listo", Toast.LENGTH_LONG).show();
+                    if (autoPack) {
+                        new Handler(Looper.getMainLooper())
+                                .postDelayed(this::installPack, 600);
+                    } else if (autoAnimated) {
+                        new Handler(Looper.getMainLooper())
+                                .postDelayed(() -> createAnimatedPack(true), 600);
+                    }
+                });
+                trace("export ok: " + finalFile + " " + finalFile.length() + " bytes, "
+                        + info.durationUs / 1000 + " ms, pico " + peakDb + " dB");
+            } catch (Exception e) {
+                if (out != null) out.delete();
+                trace("export error: " + e);
+                final String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    exporting = false;
+                    progressBox.setVisibility(View.GONE);
+                    updateUi();
+                    setStatus("ERROR\n" + message);
+                });
+            }
+        }, "sticker-export").start();
+    }
+
+    private void setStatus(String text) {
+        status.setText(text);
+    }
+
+    private void trace(String message) {
+        if ((getApplicationInfo().flags
+                & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return;
+        try {
+            File dir = getExternalFilesDir(null);
+            if (dir == null) dir = getFilesDir();
+            File log = new File(dir, "debug.log");
+            if (log.length() > 256 * 1024) log.delete();
+            try (OutputStream os = new java.io.FileOutputStream(log, true)) {
+                String line = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+                        .format(new Date()) + "  " + message + "\n";
+                os.write(line.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) {
+            Log.w(TAG, "no se pudo escribir debug.log");
+        }
+    }
+
+    private void playSticker() {
+        if (exportedFile == null || !exportedFile.isFile()) {
+            Toast.makeText(this, "Crea primero el sticker MP4", Toast.LENGTH_LONG).show();
+            return;
+        }
+        releasePlayer();
+        try {
+            player = new MediaPlayer();
+            player.setDataSource(exportedFile.getAbsolutePath());
+            player.setOnPreparedListener(mp -> {
+                mp.start();
+                setStatus("REPRODUCIENDO\nComprueba que se ve el vídeo y se oye su audio.");
+            });
+            player.setOnCompletionListener(mp -> {
+                releasePlayer();
+                setStatus("REPRODUCCIÓN TERMINADA\nEl MP4 contiene el vídeo y su audio.");
+            });
+            player.setOnErrorListener((mp, what, extra) -> {
+                Toast.makeText(this, "No se pudo reproducir el MP4", Toast.LENGTH_LONG).show();
+                releasePlayer();
+                return true;
+            });
+            player.prepareAsync();
+            Toast.makeText(this, "Comprobando el audio del sticker…", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            releasePlayer();
+            Toast.makeText(this, "Error al reproducir: " + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void releasePlayer() {
+        if (player != null) {
+            try {
+                player.release();
+            } catch (RuntimeException ignored) {
+            }
+            player = null;
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        releasePlayer();
+    }
+
+    private void installPack() {
+        if (stickerModeVideo) {
+            createAnimatedPack(true);
+        } else {
+            preparePack(true);
+        }
+    }
+
+    private void preparePack(boolean addToTray) {
+        if (exportedFile == null || !exportedFile.isFile()) {
+            Toast.makeText(this, "Crea primero el sticker MP4", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String pkg = whatsAppPackage();
+        if (pkg == null) {
+            Toast.makeText(this, "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final File source = exportedFile;
+        final String name = selectedVideo == null ? source.getName() : displayName(selectedVideo);
+        final Bitmap frame = selectedFrame512;
+        final long frameTime = selectedFrameMs;
+        disablePackButtons(true);
+        setStatus("GENERANDO PACK DE IMAGEN\n"
+                + (frame != null ? "Usando el fotograma elegido + 2 más…" : "Extrayendo 3 fotogramas…"));
+        new Thread(() -> {
+            try {
+                final StickerPackBuilder.Pack pack =
+                        StickerPackBuilder.build(this, source, name, frame, frameTime);
+                runOnUiThread(() -> {
+                    disablePackButtons(false);
+                    pendingPackAnimated = false;
+                    if (addToTray) {
+                        launchAddPack(pack, pkg);
+                    } else {
+                        setStatus("PACK DE IMÁGENES LISTO PARA COMPARTIR\n«" + pack.name
+                                + "»\nAhora pulsa ENVIAR PACK A UN CHAT O GRUPO.");
+                    }
+                });
+            } catch (Exception e) {
+                final String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    disablePackButtons(false);
+                    setStatus("ERROR AL CREAR EL PACK\n" + message);
+                });
+            }
+        }, "sticker-pack").start();
+    }
+
+    private void updateMotionCards() {
+        for (int i = 0; i < MOTION_SEGMENTS.length; i++) {
+            LinearLayout card = motionOptionCards[i];
+            if (card == null) continue;
+            boolean selected = MOTION_SEGMENTS[i] == motionSegmentSeconds;
+            card.setBackground(selected
+                    ? roundStroke(withAlpha(ACCENT, 0x22), 12, ACCENT)
+                    : panelStroke(12));
+            TextView title = motionOptionTitles[i];
+            if (title != null) title.setTextColor(selected ? ACCENT : TEXT);
+            View small = (View) card.getTag();
+            if (small instanceof TextView) {
+                ((TextView) small).setTextColor(selected ? ACCENT : MUTED);
+            }
+        }
+    }
+
+    private void createAnimatedPack(boolean addToTray) {
+        if (exportedFile == null || !exportedFile.isFile()) {
+            Toast.makeText(this, "Crea primero el sticker MP4", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String pkg = whatsAppPackage();
+        if (pkg == null) {
+            Toast.makeText(this, "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final Uri original = selectedVideo;
+        final String name = original == null ? exportedFile.getName() : displayName(original);
+        final int totalSeconds = MOTION_TOTAL_SECONDS;
+        final int segmentSeconds = motionSegmentSeconds;
+        final int stickers = Math.max(3, totalSeconds / segmentSeconds);
+        disablePackButtons(true);
+        progress.setProgress(0);
+        progressBox.setVisibility(View.VISIBLE);
+        stage.setText("PREPARANDO MOVIMIENTO · " + stickers + " × " + segmentSeconds + " s…");
+        setStatus("CREANDO MOVIMIENTO\n"
+                + stickers + " stickers de " + segmentSeconds + " s.\n"
+                + "A más segundos por sticker, menos stickers se crean.");
+        new Thread(() -> {
+            File intermediate = null;
+            try {
+                File source = exportedFile;
+                if (original != null) {
+                    File dir = new File(getFilesDir(), "motion");
+                    if (!dir.isDirectory()) dir.mkdirs();
+                    String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+                            .format(new Date());
+                    intermediate = new File(dir, "motion_30s_" + stamp + ".mp4");
+                    final File temp = intermediate;
+                    StickerTranscoder.transcode(this, original, temp, true,
+                            totalSeconds * 1_000_000L,
+                            new StickerTranscoder.Listener() {
+                                @Override
+                                public void onProgress(int percent, String stageText) {
+                                    runOnUiThread(() -> {
+                                        progress.setProgress(percent * 55 / 100);
+                                        stage.setText("VÍDEO 30 s · " + percent + "%");
+                                    });
+                                }
+                            });
+                    source = intermediate;
+                }
+                final File motionSource = source;
+                final File cleanup = intermediate;
+                StickerPackBuilder.Pack pack = StickerPackBuilder.buildAnimated(
+                        this, motionSource, name, segmentSeconds, totalSeconds,
+                        (percent, message) -> runOnUiThread(() -> {
+                            int value = 55 + percent * 45 / 100;
+                            progress.setProgress(value);
+                            stage.setText(message.toUpperCase(Locale.US)
+                                    + " · " + value + "%");
+                        }));
+                if (cleanup != null) cleanup.delete();
+                runOnUiThread(() -> {
+                    disablePackButtons(false);
+                    pendingPackAnimated = true;
+                    progress.setProgress(100);
+                    stage.setText("MOVIMIENTO LISTO · 100%");
+                    if (addToTray) {
+                        launchAddPack(pack, pkg);
+                    } else {
+                        setStatus("PACK DE MOVIMIENTO LISTO PARA COMPARTIR\n«" + pack.name
+                                + "»\nAhora pulsa ENVIAR PACK A UN CHAT O GRUPO.");
+                    }
+                });
+            } catch (Exception e) {
+                final String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    disablePackButtons(false);
+                    progressBox.setVisibility(View.GONE);
+                    setStatus("ERROR AL CREAR MOVIMIENTO\n" + message);
+                });
+            }
+        }, "animated-pack").start();
+    }
+
+    private void disablePackButtons(boolean disabled) {
+        addPackButton.setEnabled(!disabled);
+        sendChatButton.setEnabled(!disabled);
+        animatedButton.setEnabled(!disabled);
+        addPackButton.setAlpha(disabled ? 0.3f : 1f);
+        sendChatButton.setAlpha(disabled ? 0.3f : 1f);
+        animatedButton.setAlpha(disabled ? 0.3f : 1f);
+        if (addStickerButton != null) {
+            addStickerButton.setEnabled(!disabled);
+            addStickerButton.setAlpha(disabled ? 0.3f : 1f);
+        }
+        if (createImageShareButton != null) {
+            createImageShareButton.setEnabled(!disabled);
+            createImageShareButton.setAlpha(disabled ? 0.3f : 1f);
+        }
+        if (createMotionShareButton != null) {
+            createMotionShareButton.setEnabled(!disabled);
+            createMotionShareButton.setAlpha(disabled ? 0.3f : 1f);
+        }
+    }
+
+    private void sharePackToChat() {
+        new PackSendController(this).show(StickerPackBuilder.lastPack(this));
+    }
+
+    private void launchAddPack(StickerPackBuilder.Pack pack, String pkg) {
+        Intent intent = new Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK");
+        intent.setPackage(pkg);
+        intent.putExtra("sticker_pack_id", pack.id);
+        intent.putExtra("sticker_pack_authority", StickerPackBuilder.AUTHORITY);
+        intent.putExtra("sticker_pack_name", pack.name);
+        try {
+            startActivityForResult(intent, REQUEST_ADD_PACK);
+            trace("ENABLE_STICKER_PACK -> " + pack.id + " stickers=" + pack.stickers.size()
+                    + " animated=" + pack.animated);
+            setStatus("ESPERANDO A WHATSAPP\nConfirma el pack «" + pack.name
+                    + "» en la pantalla de WhatsApp.");
+        } catch (ActivityNotFoundException e) {
+            setStatus("ERROR\nWhatsApp no acepta el intent de packs en esta versión.");
+        }
+    }
+
+    // -------------------------------------------------------- fotogramas
+
+    private void clearFrames() {
+        for (FrameExtractor.Frame frame : frames) {
+            if (frame.bitmap != null && !frame.bitmap.isRecycled()) frame.bitmap.recycle();
+        }
+        frames.clear();
+        framesRow.removeAllViews();
+        selectedFrames.clear();
+        multiSelectMode = false;
+        deleteFrameMode = false;
+        if (framesActionBar != null) framesActionBar.setVisibility(View.GONE);
+        selectedFrameIndex = -1;
+        selectedFrameMs = 0;
+        if (selectedFrame512 != null) {
+            selectedFrame512.recycle();
+            selectedFrame512 = null;
+        }
+    }
+
+    private void extractFrames(final Uri uri) {
+        framesHint.setTextColor(MUTED);
+        framesHint.setText("Extrayendo 8 fotogramas…");
+        new Thread(() -> {
+            try {
+                final java.util.List<FrameExtractor.Frame> extracted =
+                        FrameExtractor.extract(this, uri, 8, 200);
+                runOnUiThread(() -> {
+                    if (uri.equals(selectedVideo)) {
+                        for (FrameExtractor.Frame frame : frames) {
+                            if (frame.bitmap != null) frame.bitmap.recycle();
+                        }
+                        frames.clear();
+                        frames.addAll(extracted);
+                        selectedFrames.clear();
+                        multiSelectMode = false;
+                        deleteFrameMode = false;
+                        framesActionBar.setVisibility(View.GONE);
+                        if (frames.isEmpty()) {
+                            framesHint.setText("No hay fotogramas.");
+                        } else {
+                            framesHint.setText("Toca un fotograma o mantén pulsado para más opciones.");
+                            populateFrames();
+                            selectSingleFrame(frames.size() / 2);
+                            updateUi();
+                        }
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    framesHint.setTextColor(AMBER);
+                    framesHint.setText("No se pudieron extraer fotogramas: " + e.getMessage());
+                });
+            }
+        }, "frames").start();
+    }
+
+    private void populateFrames() {
+        framesRow.removeAllViews();
+        for (int i = 0; i < frames.size(); i++) {
+            FrameExtractor.Frame frame = frames.get(i);
+            ImageView image = new ImageView(this);
+            image.setImageBitmap(frame.bitmap);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setClipToOutline(true);
+            image.setPadding(dp(3), dp(3), dp(3), dp(3));
+            image.setBackground(frameBackground(selectedFrames.contains(i)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(78), dp(78));
+            lp.rightMargin = dp(8);
+            image.setLayoutParams(lp);
+            final int index = i;
+            image.setOnClickListener(v -> {
+                if (multiSelectMode) {
+                    toggleFrameSelection(index);
+                } else {
+                    selectSingleFrame(index);
+                }
+            });
+            image.setOnLongClickListener(v -> {
+                showFrameMenu(image, index);
+                return true;
+            });
+            framesRow.addView(image);
+        }
+    }
+
+    private GradientDrawable frameBackground(boolean selected) {
+        return selected ? roundStroke(withAlpha(RED, 0x22), 12, RED, 2f)
+                : roundStroke(withAlpha(GREEN, 0x14), 12, GREEN, 1.5f);
+    }
+
+    private void selectSingleFrame(int index) {
+        if (index < 0 || index >= frames.size()) return;
+        multiSelectMode = false;
+        deleteFrameMode = false;
+        framesActionBar.setVisibility(View.GONE);
+        selectedFrames.clear();
+        selectedFrames.add(index);
+        selectedFrameIndex = index;
+        selectedFrameMs = frames.get(index).timeMs;
+        populateFrames();
+        framesHint.setTextColor(ACCENT);
+        framesHint.setText("Fotograma elegido: " + formatTime(selectedFrameMs)
+                + " · AÑADIR STICKER lo añadirá solo.");
+        loadFramePreview(index);
+    }
+
+    private void toggleFrameSelection(int index) {
+        if (index < 0 || index >= frames.size()) return;
+        if (selectedFrames.contains(index)) {
+            selectedFrames.remove(index);
+        } else {
+            selectedFrames.add(index);
+        }
+        selectedFrameIndex = index;
+        selectedFrameMs = frames.get(index).timeMs;
+        populateFrames();
+        framesHint.setTextColor(ACCENT);
+        framesHint.setText(selectedFrames.size() + " seleccionados · "
+                + (deleteFrameMode ? "pulsa ELIMINAR SELECCIONADAS"
+                : "pulsa AÑADIR STICKERS SELECCIONADOS"));
+        loadFramePreview(index);
+    }
+
+    private void enterFrameSelectionMode(boolean delete, int index) {
+        multiSelectMode = true;
+        deleteFrameMode = delete;
+        selectedFrames.clear();
+        if (index >= 0 && index < frames.size()) selectedFrames.add(index);
+        selectedFrameIndex = index;
+        if (index >= 0 && index < frames.size()) {
+            selectedFrameMs = frames.get(index).timeMs;
+            loadFramePreview(index);
+        }
+        framesActionBar.setVisibility(View.VISIBLE);
+        framesActionButton.setText(delete ? "ELIMINAR SELECCIONADAS"
+                : "AÑADIR STICKERS SELECCIONADOS");
+        populateFrames();
+        framesHint.setTextColor(ACCENT);
+        framesHint.setText(delete
+                ? "Selecciona las imágenes y pulsa ELIMINAR SELECCIONADAS."
+                : "Selecciona varias imágenes y pulsa AÑADIR STICKERS SELECCIONADOS.");
+    }
+
+    private void exitFrameSelectionMode() {
+        multiSelectMode = false;
+        deleteFrameMode = false;
+        framesActionBar.setVisibility(View.GONE);
+        selectedFrames.clear();
+        if (selectedFrameIndex >= 0 && selectedFrameIndex < frames.size()) {
+            selectedFrames.add(selectedFrameIndex);
+        }
+        populateFrames();
+        framesHint.setTextColor(MUTED);
+        framesHint.setText("Toca un fotograma o mantén pulsado para más opciones.");
+    }
+
+    private void showFrameMenu(View anchor, int index) {
+        if (index < 0 || index >= frames.size()) return;
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView thumb = new ImageView(this);
+        thumb.setImageBitmap(frames.get(index).bitmap);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.setClipToOutline(true);
+        thumb.setBackground(round(CARD, 14));
+        header.addView(thumb, new LinearLayout.LayoutParams(dp(62), dp(62)));
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams titlesLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        titlesLp.leftMargin = dp(12);
+        header.addView(titles, titlesLp);
+        TextView title = new TextView(this);
+        title.setText("IMAGEN · " + formatTime(frames.get(index).timeMs));
+        title.setTextSize(13);
+        title.setLetterSpacing(0.1f);
+        title.setTextColor(ACCENT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        titles.addView(title);
+        TextView hint = new TextView(this);
+        hint.setText("Elige una acción");
+        hint.setTextSize(10);
+        hint.setTextColor(MUTED);
+        titles.addView(hint);
+
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextSize(22);
+        close.setTextColor(MUTED);
+        close.setGravity(Gravity.CENTER);
+        close.setOnClickListener(v -> dialog.dismiss());
+        header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        panel.addView(header);
+
+        View divider = new View(this);
+        divider.setBackgroundColor(withAlpha(ACCENT, 0x44));
+        LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        dividerLp.topMargin = dp(12);
+        panel.addView(divider, dividerLp);
+
+        addFrameMenuRow(panel, "◉", "Elegir imagen", "Usar solo esta imagen",
+                ACCENT, dialog, () -> selectSingleFrame(index));
+        addFrameMenuRow(panel, "⊞", "Elegir varias imágenes",
+                "Seleccionar varias para un mismo pack", GREEN, dialog,
+                () -> enterFrameSelectionMode(false, index));
+        addFrameMenuRow(panel, "⌫", "Eliminar imagen", "Quitar esta imagen de la lista",
+                RED, dialog, () -> removeFrame(index));
+        addFrameMenuRow(panel, "⊘", "Eliminar varias imágenes",
+                "Seleccionar varias y borrarlas", AMBER, dialog,
+                () -> enterFrameSelectionMode(true, index));
+
+        Button cancel = action("CANCELAR", false, 0, MUTED);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(12)));
+
+        showDialogWindow(dialog, panel);
+    }
+
+    private void addFrameMenuRow(LinearLayout parent, String glyph, String label,
+                                 String description, int color, Dialog dialog,
+                                 Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setBackground(roundStroke(CARD, 12, STROKE));
+        parent.addView(row, lpMatchWrapTop(dp(6)));
+
+        TextView badge = new TextView(this);
+        badge.setText(glyph);
+        badge.setTextSize(13);
+        badge.setTextColor(color);
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(round(withAlpha(color, 0x22), 10));
+        row.addView(badge, new LinearLayout.LayoutParams(dp(30), dp(30)));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textsLp.leftMargin = dp(10);
+        row.addView(texts, textsLp);
+        TextView text = new TextView(this);
+        text.setText(label);
+        text.setTextSize(12);
+        text.setTextColor(TEXT);
+        text.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        texts.addView(text);
+        TextView desc = new TextView(this);
+        desc.setText(description);
+        desc.setTextSize(10);
+        desc.setTextColor(MUTED);
+        texts.addView(desc);
+
+        TextView chevron = new TextView(this);
+        chevron.setText("›");
+        chevron.setTextSize(20);
+        chevron.setTextColor(withAlpha(color, 0xCC));
+        chevron.setGravity(Gravity.CENTER);
+        row.addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+
+        row.setOnClickListener(v -> {
+            dialog.dismiss();
+            action.run();
+        });
+    }
+
+    private void removeFrame(int index) {
+        if (index < 0 || index >= frames.size()) return;
+        FrameExtractor.Frame removed = frames.remove(index);
+        if (removed.bitmap != null) removed.bitmap.recycle();
+        selectedFrames.clear();
+        selectedFrameIndex = -1;
+        if (frames.isEmpty()) {
+            clearFrames();
+            framesHint.setTextColor(AMBER);
+            framesHint.setText("No quedan fotogramas. Elige otro vídeo.");
+            return;
+        }
+        exitFrameSelectionMode();
+        selectSingleFrame(Math.min(index, frames.size() - 1));
+        updateUi();
+    }
+
+    private void removeSelectedFrames() {
+        if (selectedFrames.isEmpty()) {
+            Toast.makeText(this, "No hay imágenes seleccionadas", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        java.util.List<Integer> indices = new java.util.ArrayList<>(selectedFrames);
+        indices.sort(java.util.Collections.reverseOrder());
+        for (int index : indices) {
+            if (index >= 0 && index < frames.size()) {
+                FrameExtractor.Frame removed = frames.remove(index);
+                if (removed.bitmap != null) removed.bitmap.recycle();
+            }
+        }
+        selectedFrames.clear();
+        selectedFrameIndex = -1;
+        multiSelectMode = false;
+        deleteFrameMode = false;
+        framesActionBar.setVisibility(View.GONE);
+        populateFrames();
+        if (frames.isEmpty()) {
+            framesHint.setTextColor(AMBER);
+            framesHint.setText("No quedan fotogramas. Elige otro vídeo.");
+        } else {
+            selectSingleFrame(0);
+            updateUi();
+            Toast.makeText(this, "Imágenes eliminadas", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void loadFramePreview(int index) {
+        if (index < 0 || index >= frames.size()) return;
+        final Uri uri = selectedVideo;
+        final long time = frames.get(index).timeMs;
+        selectedFrameMs = time;
+        new Thread(() -> {
+            try {
+                final Bitmap bitmap = FrameExtractor.frameAt(this, uri, time, 512);
+                runOnUiThread(() -> {
+                    if (time != selectedFrameMs) {
+                        bitmap.recycle();
+                        return;
+                    }
+                    if (selectedFrame512 != null) selectedFrame512.recycle();
+                    selectedFrame512 = bitmap;
+                    previewPath = null;
+                    preview.clearColorFilter();
+                    preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    preview.setImageBitmap(bitmap);
+                });
+            } catch (Exception ignored) {
+            }
+        }, "frame-512").start();
+    }
+
+    private void addSelectedStickers() {
+        if (selectedVideo == null) {
+            Toast.makeText(this, "Elige un vídeo primero", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (frames.isEmpty()) {
+            Toast.makeText(this, "Extrae y selecciona fotogramas primero",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        java.util.List<Integer> indices = new java.util.ArrayList<>(selectedFrames);
+        if (indices.isEmpty() && selectedFrameIndex >= 0) {
+            indices.add(selectedFrameIndex);
+        }
+        if (indices.isEmpty()) {
+            Toast.makeText(this, "Selecciona un fotograma", Toast.LENGTH_LONG).show();
+            return;
+        }
+        java.util.List<Long> times = new java.util.ArrayList<>();
+        for (int index : indices) {
+            if (index >= 0 && index < frames.size()) times.add(frames.get(index).timeMs);
+        }
+        if (times.isEmpty()) {
+            Toast.makeText(this, "Selecciona un fotograma", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String pkg = whatsAppPackage();
+        if (pkg == null) {
+            Toast.makeText(this, "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String name = displayName(selectedVideo);
+        final int count = times.size();
+        disablePackButtons(true);
+        setStatus("CREANDO PACK DE " + count + " STICKER" + (count == 1 ? "" : "S") + "…\n"
+                + (count < 3 ? "WhatsApp exige mínimo 3: se añaden transparentes de relleno."
+                : "Solo se añadirán los fotogramas seleccionados."));
+        new Thread(() -> {
+            try {
+                final StickerPackBuilder.Pack pack = StickerPackBuilder.buildFromFrames(
+                        this, selectedVideo, times, name);
+                runOnUiThread(() -> {
+                    disablePackButtons(false);
+                    pendingPackAnimated = false;
+                    launchAddPack(pack, pkg);
+                });
+            } catch (Exception e) {
+                final String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    disablePackButtons(false);
+                    setStatus("ERROR AL AÑADIR STICKER\n" + message);
+                });
+            }
+        }, "selected-pack").start();
+    }
+
+    private String formatTime(long ms) {
+        long total = ms / 1000;
+        return String.format(Locale.US, "%d:%02d.%d", total / 60, total % 60,
+                (ms % 1000) / 100);
+    }
+
+    private Uri publishToGallery(File source) throws IOException {
+        if (publishedUri != null) return publishedUri;
+
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.Video.Media.DISPLAY_NAME, source.getName());
+        values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+        values.put(MediaStore.Video.Media.RELATIVE_PATH,
+                Environment.DIRECTORY_MOVIES + "/SoundStickerStudio");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            values.put(MediaStore.Video.Media.IS_PENDING, 1);
+        }
+
+        Uri dest = getContentResolver().insert(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
+        if (dest == null) throw new IOException("No se pudo guardar el sticker en la galería");
+
+        try {
+            try (InputStream in = new FileInputStream(source);
+                 OutputStream os = getContentResolver().openOutputStream(dest)) {
+                if (os == null) throw new IOException("Salida de MediaStore no disponible");
+                byte[] chunk = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(chunk)) > 0) os.write(chunk, 0, read);
+                os.flush();
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.Video.Media.IS_PENDING, 0);
+                getContentResolver().update(dest, done, null, null);
+            }
+            return dest;
+        } catch (IOException | RuntimeException e) {
+            try {
+                getContentResolver().delete(dest, null, null);
+            } catch (RuntimeException ignored) {
+            }
+            throw e;
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_LEGACY_WRITE) return;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            setStatus("PERMISO CONCEDIDO\nPulsa de nuevo GENERAR STICKER.");
+        } else {
+            Toast.makeText(this, "Se necesita permiso de almacenamiento para guardar el sticker",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void maybeRequestLegacyStoragePermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return;
+        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                    REQUEST_LEGACY_WRITE);
+        }
+    }
+
+    /**
+     * Atajo sólo para builds de depuración, para probar desde Termux:
+     *
+     *   adb shell am start -n com.dujani.soundsticker/.MainActivity \
+     *       --es test_path /ruta/al/video.mp4 --ez auto_export true
+     */
+    private void handleTestIntent(Intent intent) {
+        if (intent == null) return;
+        boolean debuggable = (getApplicationInfo().flags
+                & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        if (!debuggable) return;
+
+        String makeWastickers = intent.getStringExtra("make_wastickers");
+        if (makeWastickers != null && !makeWastickers.isEmpty()) {
+            final StickerPackBuilder.Pack pack = StickerPackBuilder.load(this, makeWastickers);
+            if (pack != null) {
+                try {
+                    java.io.File file = StickerPackShare.write(this, pack);
+                    trace("wastickers: " + file.getAbsolutePath() + " " + file.length() + " bytes");
+                } catch (Exception e) {
+                    trace("wastickers error: " + e);
+                }
+            }
+        }
+
+        String uiStyle = intent.getStringExtra("ui_style");
+        if (uiStyle != null) {
+            if ("miuix".equalsIgnoreCase(uiStyle)) {
+                ThemeManager.setUiStyle(this, ThemeManager.STYLE_MIUIX);
+            } else if ("glass".equalsIgnoreCase(uiStyle)) {
+                ThemeManager.setUiStyle(this, ThemeManager.STYLE_GLASS);
+            } else {
+                ThemeManager.setUiStyle(this, ThemeManager.STYLE_M3);
+            }
+            recreate();
+            return;
+        }
+        String themeMode = intent.getStringExtra("theme_mode");
+        if (themeMode != null) {
+            if ("light".equalsIgnoreCase(themeMode)) {
+                ThemeManager.setMode(this, ThemeManager.MODE_LIGHT);
+            } else if ("dark".equalsIgnoreCase(themeMode)) {
+                ThemeManager.setMode(this, ThemeManager.MODE_DARK);
+            }
+            recreate();
+            return;
+        }
+
+        String buildShare = intent.getStringExtra("build_share");
+        if (buildShare != null) {
+            if ("motion".equalsIgnoreCase(buildShare)) {
+                createAnimatedPack(false);
+            } else {
+                preparePack(false);
+            }
+            return;
+        }
+
+        if (intent.getBooleanExtra("share_pack", false)) {
+            new Handler(Looper.getMainLooper()).postDelayed(this::sharePackToChat, 500);
+        }
+
+        String installPack = intent.getStringExtra("install_pack");
+        if (installPack != null && !installPack.isEmpty()) {
+            final StickerPackBuilder.Pack pack = StickerPackBuilder.load(this, installPack);
+            if (pack != null) {
+                pendingPackAnimated = pack.animated;
+                trace("instalando pack existente: " + pack.id + " animated=" + pack.animated
+                        + " stickers=" + pack.stickers.size());
+                launchAddPack(pack, whatsAppPackage());
+            }
+        }
+
+        String path = intent.getStringExtra("test_path");
+        if (path == null || path.isEmpty()) return;
+        File file = new File(path);
+        if (!file.isFile()) {
+            Log.w(TAG, "test_path no existe: " + path);
+            return;
+        }
+        testMode = true;
+        autoPack = intent.getBooleanExtra("auto_pack", false);
+        autoAnimated = intent.getBooleanExtra("auto_animated", false);
+        selectedVideo = Uri.fromFile(file);
+        exportedFile = null;
+        publishedUri = null;
+        updateUi();
+        probeSource(selectedVideo);
+        Log.i(TAG, "Vídeo de prueba cargado: " + path);
+        if (intent.getBooleanExtra("auto_export", false)) exportSticker();
+
+    }
+
+    private static String formatSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        double kb = bytes / 1024.0;
+        if (kb < 1024) return String.format(Locale.US, "%.1f KB", kb);
+        return String.format(Locale.US, "%.1f MB", kb / 1024.0);
+    }
+}

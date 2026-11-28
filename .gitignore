@@ -1,0 +1,16 @@
+# Build de Termux / Android Studio
+build/
+out/
+.gradle/
+.idea/
+*.iml
+local.properties
+
+# Claves y secretos
+*.jks
+*.keystore
+debug.keystore
+
+# Archivos temporales
+*.log
+*.tmp

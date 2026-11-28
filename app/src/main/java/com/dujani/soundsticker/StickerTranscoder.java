@@ -1,0 +1,1024 @@
+package com.dujani.soundsticker;
+
+import android.content.Context;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
+import android.net.Uri;
+import android.opengl.EGL14;
+import android.opengl.EGLExt;
+import android.opengl.EGLConfig;
+import android.opengl.EGLContext;
+import android.opengl.EGLDisplay;
+import android.opengl.EGLSurface;
+import android.opengl.GLES20;
+import android.opengl.GLES11Ext;
+import android.opengl.Matrix;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.view.Surface;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Convierte cualquier vídeo en el MP4 que espera el editor de stickers de
+ * WhatsApp: cuadrado de 512×512, H.264 + AAC, como máximo 10 segundos.
+ *
+ * El vídeo se decodifica con MediaCodec, se escala/recorta en la GPU
+ * (EGL + OpenGL ES) y se vuelve a codificar; el audio se decodifica a PCM,
+ * se mezcla a mono 48 kHz y se codifica en AAC. Nada sale del dispositivo.
+ */
+public final class StickerTranscoder {
+
+    public static final int SIZE = 512;
+    /** Unos 10 s, pero por debajo del límite para que WhatsApp no lo rechace. */
+    public static final long MAX_DURATION_US = 9_950_000L;
+
+    private static final int TIMEOUT_US = 10_000;
+    private static final int VIDEO_BITRATE = 1_200_000;
+    private static final int VIDEO_FPS = 30;
+    private static final int AUDIO_BITRATE = 64_000;
+    private static final int AUDIO_RATE = 48_000;
+
+    public interface Listener {
+        void onProgress(int percent, String stage);
+
+        default void onDebug(String message) {
+        }
+    }
+
+    public static final class Result {
+        public final long durationUs;
+        public final int width;
+        public final int height;
+        /** Pico del audio normalizado (0..1); 0 significa silencio. */
+        public final float audioPeak;
+
+        Result(long durationUs, int width, int height, float audioPeak) {
+            this.durationUs = durationUs;
+            this.width = width;
+            this.height = height;
+            this.audioPeak = audioPeak;
+        }
+    }
+
+    private StickerTranscoder() {
+    }
+
+    public static Result transcode(Context context, Uri input, File output, boolean loopToFill,
+                                   Listener listener) throws IOException {
+        return transcode(context, input, output, loopToFill, MAX_DURATION_US, listener);
+    }
+
+    /** @param maxDurationUs duración máxima del clip (para el pack de 30 s: 30 s). */
+    public static Result transcode(Context context, Uri input, File output, boolean loopToFill,
+                                   long maxDurationUs, Listener listener) throws IOException {
+        MediaExtractor videoExtractor = new MediaExtractor();
+        MediaExtractor audioExtractor = new MediaExtractor();
+        try {
+            videoExtractor.setDataSource(context, input, null);
+            audioExtractor.setDataSource(context, input, null);
+
+            int videoTrack = findTrack(videoExtractor, "video/");
+            if (videoTrack < 0) {
+                throw new IOException("El archivo no tiene una pista de vídeo compatible");
+            }
+            int audioTrack = findTrack(audioExtractor, "audio/");
+            if (audioTrack < 0) {
+                throw new IOException("El vídeo no tiene audio. Un sticker con sonido "
+                        + "necesita una pista de audio.");
+            }
+
+            progress(listener, 2, "Preparando audio…");
+            AudioData audio = encodeAudio(audioExtractor, audioTrack, loopToFill,
+                    maxDurationUs, listener);
+
+            progress(listener, 25, "Procesando vídeo…");
+            VideoData video = encodeVideo(videoExtractor, videoTrack, loopToFill,
+                    maxDurationUs, listener);
+
+            progress(listener, 92, "Empaquetando MP4…");
+            if (listener != null) {
+                listener.onDebug("vídeo: " + video.samples.size() + " muestras, "
+                        + video.lastPtsUs / 1000 + " ms; audio: " + audio.samples.size()
+                        + " muestras");
+            }
+            long duration = mux(output, video, audio);
+            verify(output);
+
+            progress(listener, 100, "Sticker listo");
+            return new Result(duration, SIZE, SIZE, audio.peak);
+        } finally {
+            videoExtractor.release();
+            audioExtractor.release();
+        }
+    }
+
+    private static void progress(Listener listener, int percent, String stage) {
+        if (listener != null) listener.onProgress(percent, stage);
+    }
+
+    private static int findTrack(MediaExtractor extractor, String prefix) {
+        for (int i = 0; i < extractor.getTrackCount(); i++) {
+            String mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
+            if (mime != null && mime.startsWith(prefix)) return i;
+        }
+        return -1;
+    }
+
+    // ------------------------------------------------------------------ audio
+
+    private static final class AudioData {
+        MediaFormat format;
+        final List<Sample> samples = new ArrayList<>();
+        float peak;
+    }
+
+    private static final class Sample {
+        int track;
+        ByteBuffer data;
+        MediaCodec.BufferInfo info;
+        long ptsUs;
+    }
+
+    private static AudioData encodeAudio(MediaExtractor extractor, int track, boolean loopToFill,
+                                         long maxUs, Listener listener) throws IOException {
+        MediaFormat inputFormat = extractor.getTrackFormat(track);
+        String mime = inputFormat.getString(MediaFormat.KEY_MIME);
+        int srcRate = inputFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)
+                ? inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE) : AUDIO_RATE;
+        int srcChannels = inputFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
+                ? inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 1;
+        if (srcRate <= 0) srcRate = AUDIO_RATE;
+        if (srcChannels <= 0) srcChannels = 1;
+
+        extractor.selectTrack(track);
+
+        MediaCodec decoder = null;
+        try {
+            decoder = MediaCodec.createDecoderByType(mime);
+            try {
+                inputFormat.setInteger(MediaFormat.KEY_PCM_ENCODING,
+                        android.media.AudioFormat.ENCODING_PCM_16BIT);
+            } catch (RuntimeException ignored) {
+            }
+            decoder.configure(inputFormat, null, null, 0);
+            decoder.start();
+
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            int maxFrames = (int) (maxUs * srcRate / 1_000_000L) + srcRate / 4;
+            FloatSink pcm = new FloatSink(Math.min(maxFrames, srcRate * 11));
+            boolean inputDone = false;
+            boolean outputDone = false;
+            int pcmEncoding = android.media.AudioFormat.ENCODING_PCM_16BIT;
+            long firstPts = Long.MIN_VALUE;
+
+            while (!outputDone) {
+                if (!inputDone) {
+                    int inIndex = decoder.dequeueInputBuffer(TIMEOUT_US);
+                    if (inIndex >= 0) {
+                        ByteBuffer buffer = decoder.getInputBuffer(inIndex);
+                        int size = buffer == null ? -1 : extractor.readSampleData(buffer, 0);
+                        long pts = extractor.getSampleTime();
+                        if (size < 0 || (firstPts != Long.MIN_VALUE && pts - firstPts >= maxUs)) {
+                            decoder.queueInputBuffer(inIndex, 0, 0, 0,
+                                    MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inputDone = true;
+                        } else {
+                            if (firstPts == Long.MIN_VALUE) firstPts = pts;
+                            decoder.queueInputBuffer(inIndex, 0, size, pts, 0);
+                            extractor.advance();
+                        }
+                    }
+                }
+
+                int outIndex = decoder.dequeueOutputBuffer(info, TIMEOUT_US);
+                if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat outFormat = decoder.getOutputFormat();
+                    if (outFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                        pcmEncoding = outFormat.getInteger(MediaFormat.KEY_PCM_ENCODING);
+                    }
+                    if (outFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        int rate = outFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                        if (rate > 0) srcRate = rate;
+                    }
+                    if (outFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                        int count = outFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                        if (count > 0) srcChannels = count;
+                    }
+                    continue;
+                }
+                if (outIndex >= 0) {
+                    if (info.size > 0 && pcm.size() < maxFrames) {
+                        ByteBuffer buffer = decoder.getOutputBuffer(outIndex);
+                        if (buffer != null) {
+                            appendPcm(buffer, info, pcmEncoding, srcChannels, pcm, maxFrames);
+                        }
+                    }
+                    decoder.releaseOutputBuffer(outIndex, false);
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        outputDone = true;
+                    }
+                }
+            }
+
+            if (pcm.size() == 0) {
+                throw new IOException("No se pudo decodificar el audio del vídeo");
+            }
+
+            int outFrames = Math.min((int) (maxUs * AUDIO_RATE / 1_000_000L),
+                    (int) ((long) pcm.size() * AUDIO_RATE / srcRate));
+            short[] mono = resampleTo48kMono(pcm.toArray(), srcRate, outFrames);
+            if (loopToFill) {
+                int target = (int) (maxUs * AUDIO_RATE / 1_000_000L);
+                if (mono.length > 0 && mono.length < target) {
+                    short[] looped = new short[target];
+                    for (int i = 0; i < target; i++) {
+                        looped[i] = mono[i % mono.length];
+                    }
+                    mono = looped;
+                }
+            }
+
+            AudioData encoded = encodePcmToAac(mono, listener);
+            int peak = 0;
+            for (short value : mono) {
+                int abs = Math.abs(value);
+                if (abs > peak) peak = abs;
+            }
+            encoded.peak = peak / 32768f;
+            return encoded;
+        } finally {
+            if (decoder != null) {
+                try {
+                    decoder.stop();
+                } catch (RuntimeException ignored) {
+                }
+                decoder.release();
+            }
+        }
+    }
+
+    private static void appendPcm(ByteBuffer buffer, MediaCodec.BufferInfo info,
+                                  int encoding, int channels, FloatSink sink, int maxFrames) {
+        buffer.position(info.offset);
+        buffer.limit(info.offset + info.size);
+        if (channels < 1) channels = 1;
+        int frames = info.size / (2 * channels);
+        if (encoding == android.media.AudioFormat.ENCODING_PCM_FLOAT) {
+            java.nio.FloatBuffer fb = buffer.asFloatBuffer();
+            int available = Math.min(fb.remaining() / channels, maxFrames - sink.size());
+            for (int i = 0; i < available; i++) {
+                float sum = 0f;
+                for (int c = 0; c < channels; c++) sum += fb.get();
+                sink.add(sum / channels);
+            }
+        } else {
+            java.nio.ShortBuffer sb = buffer.asShortBuffer();
+            int available = Math.min(frames, maxFrames - sink.size());
+            for (int i = 0; i < available; i++) {
+                int sum = 0;
+                for (int c = 0; c < channels; c++) sum += sb.get();
+                sink.add(sum / (float) (channels * 32768f));
+            }
+        }
+    }
+
+    private static short[] resampleTo48kMono(float[] in, int srcRate, int outFrames) {
+        if (outFrames <= 0) outFrames = 1;
+        short[] out = new short[outFrames];
+        double step = srcRate / (double) AUDIO_RATE;
+        double pos = 0;
+        for (int i = 0; i < outFrames; i++) {
+            int index = (int) pos;
+            double frac = pos - index;
+            float a = in[Math.min(index, in.length - 1)];
+            float b = in[Math.min(index + 1, in.length - 1)];
+            float value = (float) (a + (b - a) * frac);
+            if (value > 1f) value = 1f;
+            if (value < -1f) value = -1f;
+            out[i] = (short) (value * 32767f);
+            pos += step;
+            if (index >= in.length) break;
+        }
+        return out;
+    }
+
+    private static AudioData encodePcmToAac(short[] pcm, Listener listener) throws IOException {
+        AudioData result = new AudioData();
+        MediaCodec encoder = null;
+        try {
+            MediaFormat format = MediaFormat.createAudioFormat("audio/mp4a-latm",
+                    AUDIO_RATE, 1);
+            format.setInteger(MediaFormat.KEY_AAC_PROFILE,
+                    MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+            format.setInteger(MediaFormat.KEY_BIT_RATE, AUDIO_BITRATE);
+            format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384);
+
+            encoder = MediaCodec.createEncoderByType("audio/mp4a-latm");
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            encoder.start();
+
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            final int frameSamples = 1024;
+            final int totalFrames = (pcm.length + frameSamples - 1) / frameSamples;
+            int frame = 0;
+            byte[] bytes = new byte[frameSamples * 2];
+
+            while (true) {
+                if (frame < totalFrames) {
+                    int inIndex = encoder.dequeueInputBuffer(TIMEOUT_US);
+                    if (inIndex >= 0) {
+                        int offset = frame * frameSamples;
+                        int count = Math.min(frameSamples, pcm.length - offset);
+                        ByteBuffer buffer = encoder.getInputBuffer(inIndex);
+                        buffer.clear();
+                        int byteCount = 0;
+                        for (int i = 0; i < count; i++) {
+                            short s = pcm[offset + i];
+                            bytes[byteCount++] = (byte) (s & 0xff);
+                            bytes[byteCount++] = (byte) ((s >> 8) & 0xff);
+                        }
+                        buffer.put(bytes, 0, byteCount);
+                        long pts = (long) offset * 1_000_000L / AUDIO_RATE;
+                        encoder.queueInputBuffer(inIndex, 0, byteCount, pts, 0);
+                        frame++;
+                        if (listener != null && frame % 40 == 0) {
+                            progress(listener, 25 * frame / Math.max(totalFrames, 1),
+                                    "Codificando audio…");
+                        }
+                    }
+                } else {
+                    break;
+                }
+                drainAudioEncoder(encoder, info, result, false);
+            }
+
+            int inIndex = encoder.dequeueInputBuffer(TIMEOUT_US);
+            if (inIndex >= 0) {
+                encoder.queueInputBuffer(inIndex, 0, 0,
+                        (long) pcm.length * 1_000_000L / AUDIO_RATE,
+                        MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+            }
+            while (true) {
+                if (drainAudioEncoder(encoder, info, result, true)) break;
+            }
+
+            if (result.format == null) {
+                throw new IOException("El codificador AAC no devolvió formato");
+            }
+            return result;
+        } finally {
+            if (encoder != null) {
+                try {
+                    encoder.stop();
+                } catch (RuntimeException ignored) {
+                }
+                encoder.release();
+            }
+        }
+    }
+
+    /** @return true si se alcanzó el final del stream. */
+    private static boolean drainAudioEncoder(MediaCodec encoder, MediaCodec.BufferInfo info,
+                                             AudioData out, boolean untilEos) {
+        while (true) {
+            int index = encoder.dequeueOutputBuffer(info, untilEos ? TIMEOUT_US : 0);
+            if (index == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                return false;
+            }
+            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                out.format = encoder.getOutputFormat();
+                continue;
+            }
+            if (index < 0) continue;
+            boolean eos = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+            if (info.size > 0 && out.format != null) {
+                ByteBuffer buffer = encoder.getOutputBuffer(index);
+                if (buffer != null) {
+                    ByteBuffer copy = ByteBuffer.allocate(info.size);
+                    buffer.position(info.offset);
+                    buffer.limit(info.offset + info.size);
+                    copy.put(buffer);
+                    copy.flip();
+                    Sample sample = new Sample();
+                    sample.data = copy;
+                    sample.info = new MediaCodec.BufferInfo();
+                    sample.info.set(0, copy.limit(), info.presentationTimeUs, info.flags);
+                    sample.ptsUs = info.presentationTimeUs;
+                    out.samples.add(sample);
+                }
+            }
+            encoder.releaseOutputBuffer(index, false);
+            if (eos) return true;
+        }
+    }
+
+    private static final class FloatSink {
+        private float[] data;
+        private int count;
+
+        FloatSink(int capacity) {
+            data = new float[Math.max(capacity, 1024)];
+        }
+
+        void add(float value) {
+            if (count == data.length) {
+                float[] bigger = new float[data.length * 2];
+                System.arraycopy(data, 0, bigger, 0, count);
+                data = bigger;
+            }
+            data[count++] = value;
+        }
+
+        int size() {
+            return count;
+        }
+
+        float[] toArray() {
+            float[] copy = new float[count];
+            System.arraycopy(data, 0, copy, 0, count);
+            return copy;
+        }
+    }
+
+    // ------------------------------------------------------------------ video
+
+    private static final class VideoData {
+        MediaFormat format;
+        final List<Sample> samples = new ArrayList<>();
+        long lastPtsUs;
+    }
+
+    private static VideoData encodeVideo(MediaExtractor extractor, int track, boolean loopToFill,
+                                         long maxUs, Listener listener) throws IOException {
+        MediaFormat inputFormat = extractor.getTrackFormat(track);
+        String mime = inputFormat.getString(MediaFormat.KEY_MIME);
+        int srcWidth = inputFormat.getInteger(MediaFormat.KEY_WIDTH);
+        int srcHeight = inputFormat.getInteger(MediaFormat.KEY_HEIGHT);
+        int rotation = 0;
+        if (inputFormat.containsKey(MediaFormat.KEY_ROTATION)) {
+            try {
+                rotation = inputFormat.getInteger(MediaFormat.KEY_ROTATION);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        extractor.selectTrack(track);
+        progress(listener, 25, "Vídeo " + srcWidth + "x" + srcHeight
+                + " · giro " + rotation + "°");
+
+        VideoData result = new VideoData();
+        MediaCodec decoder = null;
+        MediaCodec encoder = null;
+        GlRenderer gl = null;
+        Surface inputSurface = null;
+        Surface decoderSurface = null;
+        HandlerThread waiterThread = null;
+
+        try {
+            MediaFormat encoderFormat = MediaFormat.createVideoFormat("video/avc", SIZE, SIZE);
+            encoderFormat.setInteger(MediaFormat.KEY_COLOR_FORMAT,
+                    MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+            encoderFormat.setInteger(MediaFormat.KEY_BIT_RATE, VIDEO_BITRATE);
+            encoderFormat.setInteger(MediaFormat.KEY_FRAME_RATE, VIDEO_FPS);
+            encoderFormat.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+
+            encoder = MediaCodec.createEncoderByType("video/avc");
+            encoder.configure(encoderFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            inputSurface = encoder.createInputSurface();
+            encoder.start();
+
+            gl = new GlRenderer(inputSurface, srcWidth, srcHeight, rotation, listener);
+
+            waiterThread = new HandlerThread("sticker-frame-waiter");
+            waiterThread.start();
+            FrameWaiter waiter = new FrameWaiter();
+            gl.surfaceTexture.setOnFrameAvailableListener(waiter,
+                    new Handler(waiterThread.getLooper()));
+
+            decoder = MediaCodec.createDecoderByType(mime);
+            decoderSurface = gl.createDecoderSurface();
+            decoder.configure(inputFormat, decoderSurface, null, 0);
+            decoder.start();
+
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            boolean inputDone = false;
+            boolean outputDone = false;
+            long firstPts = Long.MIN_VALUE;
+            long lastRenderedPts = Long.MIN_VALUE;
+            long lastRawPts = Long.MIN_VALUE;
+            long loopOffsetUs = 0;
+            int loops = 0;
+            long inputDurationUs = 0;
+            if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                try {
+                    inputDurationUs = inputFormat.getLong(MediaFormat.KEY_DURATION);
+                } catch (RuntimeException ignored) {
+                }
+            }
+
+            while (!outputDone) {
+                if (!inputDone) {
+                    int inIndex = decoder.dequeueInputBuffer(TIMEOUT_US);
+                    if (inIndex >= 0) {
+                        ByteBuffer buffer = decoder.getInputBuffer(inIndex);
+                        int size = buffer == null ? -1 : extractor.readSampleData(buffer, 0);
+                        long rawPts = extractor.getSampleTime();
+                        if (size >= 0) {
+                            if (firstPts == Long.MIN_VALUE) firstPts = rawPts;
+                            long pts = rawPts + loopOffsetUs;
+                            if (pts - firstPts >= maxUs) {
+                                decoder.queueInputBuffer(inIndex, 0, 0, 0,
+                                        MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                                inputDone = true;
+                            } else {
+                                lastRawPts = rawPts;
+                                decoder.queueInputBuffer(inIndex, 0, size, pts, 0);
+                                extractor.advance();
+                            }
+                        } else {
+                            // Fin de una pasada: si el vídeo es corto, se repite
+                            // hasta llenar los ~10 s del sticker.
+                            long passUs = inputDurationUs;
+                            if (passUs <= 0 && firstPts != Long.MIN_VALUE
+                                    && lastRawPts != Long.MIN_VALUE) {
+                                passUs = lastRawPts - firstPts + 33_000L;
+                            }
+                            if (loopToFill && firstPts != Long.MIN_VALUE && passUs > 20_000L
+                                    && loops < 6
+                                    && loopOffsetUs + passUs + 120_000L < maxUs) {
+                                loopOffsetUs += passUs;
+                                loops++;
+                                extractor.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
+                            } else {
+                                decoder.queueInputBuffer(inIndex, 0, 0, 0,
+                                        MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                                inputDone = true;
+                            }
+                        }
+                    }
+                }
+
+                int outIndex = decoder.dequeueOutputBuffer(info, TIMEOUT_US);
+                if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    continue;
+                }
+                if (outIndex >= 0) {
+                    boolean eos = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                    boolean render = info.size > 0;
+                    if (render) {
+                        long relative = firstPts == Long.MIN_VALUE
+                                ? info.presentationTimeUs
+                                : info.presentationTimeUs - firstPts;
+                        // Limita a ~30 fps aunque el origen tenga más.
+                        if (lastRenderedPts != Long.MIN_VALUE
+                                && relative - lastRenderedPts < 33_000L) {
+                            render = false;
+                        } else {
+                            lastRenderedPts = relative;
+                        }
+                    }
+
+                    decoder.releaseOutputBuffer(outIndex, render);
+                    if (render) {
+                        waiter.await();
+                        gl.drawFrame();
+                        EGLExt.eglPresentationTimeANDROID(gl.display, gl.windowSurface,
+                                info.presentationTimeUs * 1000L);
+                        if (!EGL14.eglSwapBuffers(gl.display, gl.windowSurface)) {
+                            throw new IOException("eglSwapBuffers falló (0x"
+                                    + Integer.toHexString(EGL14.eglGetError()) + ")");
+                        }
+                        drainVideoEncoder(encoder, result, false);
+                        result.lastPtsUs = firstPts == Long.MIN_VALUE ? 0
+                                : info.presentationTimeUs - firstPts;
+                        if (listener != null && result.lastPtsUs > 0) {
+                            progress(listener, 25 + (int) (65 *
+                                    Math.min(1.0, result.lastPtsUs / (double) maxUs)),
+                                    "Procesando vídeo…");
+                        }
+                    }
+                    if (eos) outputDone = true;
+                }
+            }
+
+            encoder.signalEndOfInputStream();
+            while (true) {
+                if (drainVideoEncoder(encoder, result, true)) break;
+            }
+
+            if (result.format == null) {
+                throw new IOException("El codificador H.264 no devolvió formato");
+            }
+            if (result.samples.isEmpty()) {
+                throw new IOException("No se pudo generar ningún fotograma del sticker");
+            }
+            return result;
+        } finally {
+            if (decoder != null) {
+                try {
+                    decoder.stop();
+                } catch (RuntimeException ignored) {
+                }
+                decoder.release();
+            }
+            if (gl != null) gl.release();
+            if (decoderSurface != null) decoderSurface.release();
+            if (encoder != null) {
+                try {
+                    encoder.stop();
+                } catch (RuntimeException ignored) {
+                }
+                encoder.release();
+            }
+            if (inputSurface != null) inputSurface.release();
+            if (waiterThread != null) {
+                waiterThread.quitSafely();
+            }
+        }
+    }
+
+    /** @return true si se alcanzó el final del stream. */
+    private static boolean drainVideoEncoder(MediaCodec encoder, VideoData out,
+                                             boolean untilEos) {
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        while (true) {
+            int index = encoder.dequeueOutputBuffer(info, untilEos ? TIMEOUT_US : 0);
+            if (index == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                return false;
+            }
+            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                out.format = encoder.getOutputFormat();
+                continue;
+            }
+            if (index < 0) continue;
+            boolean eos = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+            if (info.size > 0 && out.format != null
+                    && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                ByteBuffer buffer = encoder.getOutputBuffer(index);
+                if (buffer != null) {
+                    ByteBuffer copy = ByteBuffer.allocate(info.size);
+                    buffer.position(info.offset);
+                    buffer.limit(info.offset + info.size);
+                    copy.put(buffer);
+                    copy.flip();
+                    Sample sample = new Sample();
+                    sample.data = copy;
+                    sample.info = new MediaCodec.BufferInfo();
+                    sample.info.set(0, copy.limit(), info.presentationTimeUs,
+                            info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME);
+                    sample.ptsUs = info.presentationTimeUs;
+                    out.samples.add(sample);
+                }
+            }
+            encoder.releaseOutputBuffer(index, false);
+            if (eos) return true;
+        }
+    }
+
+    private static final class FrameWaiter
+            implements android.graphics.SurfaceTexture.OnFrameAvailableListener {
+        private boolean available;
+
+        @Override
+        public synchronized void onFrameAvailable(android.graphics.SurfaceTexture st) {
+            available = true;
+            notifyAll();
+        }
+
+        synchronized void await() throws IOException {
+            long deadline = System.currentTimeMillis() + 5000;
+            while (!available) {
+                long remaining = deadline - System.currentTimeMillis();
+                if (remaining <= 0) {
+                    throw new IOException("Tiempo de espera agotado esperando un fotograma");
+                }
+                try {
+                    wait(remaining);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Procesamiento interrumpido", e);
+                }
+            }
+            available = false;
+        }
+    }
+
+    // -------------------------------------------------------------------- GL
+
+    private static final class GlRenderer {
+        private static final String VERTEX_SHADER =
+                "attribute vec4 aPosition;\n"
+                        + "attribute vec2 aTexCoord;\n"
+                        + "uniform mat4 uTexMatrix;\n"
+                        + "uniform mat4 uRotation;\n"
+                        + "varying vec2 vTexCoord;\n"
+                        + "void main() {\n"
+                        + "  gl_Position = uRotation * aPosition;\n"
+                        + "  vTexCoord = (uTexMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;\n"
+                        + "}\n";
+
+        private static final String FRAGMENT_SHADER =
+                "#extension GL_OES_EGL_image_external : require\n"
+                        + "precision mediump float;\n"
+                        + "varying vec2 vTexCoord;\n"
+                        + "uniform samplerExternalOES uTexture;\n"
+                        + "void main() {\n"
+                        + "  gl_FragColor = texture2D(uTexture, vTexCoord);\n"
+                        + "}\n";
+
+        final EGLDisplay display;
+        final EGLSurface windowSurface;
+        private final EGLContext context;
+        private final EGLConfig config;
+        final android.graphics.SurfaceTexture surfaceTexture;
+
+        private final int program;
+        private final int textureId;
+        private final int aPosition;
+        private final int aTexCoord;
+        private final int uTexMatrix;
+        private final int uRotation;
+        private final FloatBuffer quad;
+        private final float[] texMatrix = new float[16];
+        private final float[] rotationMatrix = new float[16];
+        private final Listener listener;
+        private final int rotationDegrees;
+        private boolean loggedFirstFrame;
+        private boolean rotationDecided;
+
+        GlRenderer(Surface encoderSurface, int srcWidth, int srcHeight, int rotation,
+                   Listener listener) throws IOException {
+            this.listener = listener;
+            display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+            if (display == EGL14.EGL_NO_DISPLAY) throw new IOException("Sin display EGL");
+            int[] version = new int[2];
+            if (!EGL14.eglInitialize(display, version, 0, version, 1)) {
+                throw new IOException("eglInitialize falló");
+            }
+
+            int[] configAttribs = {
+                    EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                    EGL14.EGL_RED_SIZE, 8,
+                    EGL14.EGL_GREEN_SIZE, 8,
+                    EGL14.EGL_BLUE_SIZE, 8,
+                    EGL14.EGL_ALPHA_SIZE, 8,
+                    EGL14.EGL_NONE
+            };
+            EGLConfig[] configs = new EGLConfig[1];
+            int[] numConfigs = new int[1];
+            if (!EGL14.eglChooseConfig(display, configAttribs, 0, configs, 0, 1,
+                    numConfigs, 0) || numConfigs[0] == 0) {
+                throw new IOException("eglChooseConfig falló");
+            }
+            config = configs[0];
+
+            int[] contextAttribs = {EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE};
+            context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT,
+                    contextAttribs, 0);
+            if (context == EGL14.EGL_NO_CONTEXT) throw new IOException("eglCreateContext falló");
+
+            int[] surfaceAttribs = {EGL14.EGL_NONE};
+            windowSurface = EGL14.eglCreateWindowSurface(display, config, encoderSurface,
+                    surfaceAttribs, 0);
+            if (windowSurface == EGL14.EGL_NO_SURFACE) {
+                throw new IOException("eglCreateWindowSurface falló");
+            }
+            if (!EGL14.eglMakeCurrent(display, windowSurface, windowSurface, context)) {
+                throw new IOException("eglMakeCurrent falló");
+            }
+
+            program = buildProgram(VERTEX_SHADER, FRAGMENT_SHADER);
+            aPosition = GLES20.glGetAttribLocation(program, "aPosition");
+            aTexCoord = GLES20.glGetAttribLocation(program, "aTexCoord");
+            uTexMatrix = GLES20.glGetUniformLocation(program, "uTexMatrix");
+            uRotation = GLES20.glGetUniformLocation(program, "uRotation");
+
+            int[] textures = new int[1];
+            GLES20.glGenTextures(1, textures, 0);
+            textureId = textures[0];
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId);
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,
+                    GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,
+                    GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,
+                    GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,
+                    GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+
+            surfaceTexture = new android.graphics.SurfaceTexture(textureId);
+            surfaceTexture.setDefaultBufferSize(srcWidth, srcHeight);
+
+            quad = ByteBuffer.allocateDirect(4 * 4 * Float.BYTES)
+                    .order(ByteOrder.nativeOrder()).asFloatBuffer();
+            quad.put(new float[]{
+                    -1f, -1f, 0f, 0f,
+                    1f, -1f, 1f, 0f,
+                    -1f, 1f, 0f, 1f,
+                    1f, 1f, 1f, 1f
+            });
+            quad.position(0);
+
+            rotationDegrees = rotation;
+            Matrix.setIdentityM(rotationMatrix, 0);
+
+            // El viewport conserva la relación de aspecto y recorta el centro.
+            boolean swapped = rotation == 90 || rotation == 270;
+            int visibleWidth = swapped ? srcHeight : srcWidth;
+            int visibleHeight = swapped ? srcWidth : srcHeight;
+            float scale = SIZE / (float) Math.min(visibleWidth, visibleHeight);
+            int viewWidth = Math.round(visibleWidth * scale);
+            int viewHeight = Math.round(visibleHeight * scale);
+            int viewX = (SIZE - viewWidth) / 2;
+            int viewY = (SIZE - viewHeight) / 2;
+            GLES20.glViewport(viewX, viewY, viewWidth, viewHeight);
+            GLES20.glClearColor(0f, 0f, 0f, 1f);
+
+            if (listener != null) {
+                listener.onDebug("GL src=" + srcWidth + "x" + srcHeight + " rot=" + rotation
+                        + " viewport=" + viewX + "," + viewY + "," + viewWidth + "x" + viewHeight);
+            }
+        }
+
+        Surface createDecoderSurface() {
+            return new Surface(surfaceTexture);
+        }
+
+        void drawFrame() {
+            surfaceTexture.updateTexImage();
+            surfaceTexture.getTransformMatrix(texMatrix);
+
+            if (!rotationDecided) {
+                rotationDecided = true;
+                // Algunos decodificadores ya aplican la rotación del contenedor
+                // en la textura (la matriz de SurfaceTexture deja de ser un
+                // simple volteo vertical). Sólo giramos el quad cuando la
+                // matriz sigue siendo el volteo estándar; si giramos otra vez
+                // el sticker saldría de lado o al revés.
+                boolean plainFlip = Math.abs(texMatrix[0] - 1f) < 0.1f
+                        && Math.abs(texMatrix[5] + 1f) < 0.1f
+                        && Math.abs(texMatrix[1]) < 0.1f
+                        && Math.abs(texMatrix[4]) < 0.1f;
+                if (plainFlip && rotationDegrees != 0) {
+                    Matrix.setRotateM(rotationMatrix, 0, -rotationDegrees, 0f, 0f, 1f);
+                }
+                if (listener != null) {
+                    loggedFirstFrame = true;
+                    listener.onDebug("texM=" + java.util.Arrays.toString(texMatrix)
+                            + " plainFlip=" + plainFlip
+                            + " manual=" + (plainFlip && rotationDegrees != 0));
+                }
+            }
+
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+            GLES20.glUseProgram(program);
+
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uTexture"), 0);
+            GLES20.glUniformMatrix4fv(uTexMatrix, 1, false, texMatrix, 0);
+            GLES20.glUniformMatrix4fv(uRotation, 1, false, rotationMatrix, 0);
+
+            quad.position(0);
+            GLES20.glEnableVertexAttribArray(aPosition);
+            GLES20.glVertexAttribPointer(aPosition, 2, GLES20.GL_FLOAT, false, 16, quad);
+            quad.position(2);
+            GLES20.glEnableVertexAttribArray(aTexCoord);
+            GLES20.glVertexAttribPointer(aTexCoord, 2, GLES20.GL_FLOAT, false, 16, quad);
+
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+            GLES20.glDisableVertexAttribArray(aPosition);
+            GLES20.glDisableVertexAttribArray(aTexCoord);
+        }
+
+        private static int buildProgram(String vertexSource, String fragmentSource)
+                throws IOException {
+            int vertex = compileShader(GLES20.GL_VERTEX_SHADER, vertexSource);
+            int fragment = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentSource);
+            int program = GLES20.glCreateProgram();
+            GLES20.glAttachShader(program, vertex);
+            GLES20.glAttachShader(program, fragment);
+            GLES20.glLinkProgram(program);
+            int[] status = new int[1];
+            GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, status, 0);
+            if (status[0] != GLES20.GL_TRUE) {
+                String log = GLES20.glGetProgramInfoLog(program);
+                GLES20.glDeleteProgram(program);
+                throw new IOException("No se pudo enlazar el shader: " + log);
+            }
+            GLES20.glDeleteShader(vertex);
+            GLES20.glDeleteShader(fragment);
+            return program;
+        }
+
+        private static int compileShader(int type, String source) throws IOException {
+            int shader = GLES20.glCreateShader(type);
+            GLES20.glShaderSource(shader, source);
+            GLES20.glCompileShader(shader);
+            int[] status = new int[1];
+            GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0);
+            if (status[0] != GLES20.GL_TRUE) {
+                String log = GLES20.glGetShaderInfoLog(shader);
+                GLES20.glDeleteShader(shader);
+                throw new IOException("No se pudo compilar el shader: " + log);
+            }
+            return shader;
+        }
+
+        void release() {
+            try {
+                EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE,
+                        EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+                EGL14.eglDestroySurface(display, windowSurface);
+                EGL14.eglDestroyContext(display, context);
+                EGL14.eglTerminate(display);
+            } catch (RuntimeException ignored) {
+            }
+            surfaceTexture.release();
+        }
+    }
+
+    /** Comprueba que el MP4 final tenga vídeo y audio reales. */
+    private static void verify(File file) throws IOException {
+        MediaExtractor extractor = new MediaExtractor();
+        try {
+            extractor.setDataSource(file.getAbsolutePath());
+            boolean hasVideo = false;
+            boolean hasAudio = false;
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat format = extractor.getTrackFormat(i);
+                String mime = format.getString(MediaFormat.KEY_MIME);
+                if (mime == null) continue;
+                if (mime.startsWith("video/")) hasVideo = true;
+                if (mime.startsWith("audio/")) {
+                    extractor.selectTrack(i);
+                    ByteBuffer buffer = ByteBuffer.allocate(128 * 1024);
+                    int size = extractor.readSampleData(buffer, 0);
+                    extractor.unselectTrack(i);
+                    if (size <= 0) {
+                        throw new IOException("El MP4 se generó sin muestras de audio");
+                    }
+                    hasAudio = true;
+                }
+            }
+            if (!hasVideo) throw new IOException("El MP4 se generó sin pista de vídeo");
+            if (!hasAudio) throw new IOException("El MP4 se generó sin pista de audio");
+        } finally {
+            extractor.release();
+        }
+    }
+
+    // ------------------------------------------------------------------- mux
+
+    private static long mux(File output, VideoData video, AudioData audio) throws IOException {
+        MediaMuxer muxer = null;
+        try {
+            muxer = new MediaMuxer(output.getAbsolutePath(),
+                    MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int videoTrack = muxer.addTrack(video.format);
+            int audioTrack = muxer.addTrack(audio.format);
+            muxer.setOrientationHint(0);
+            muxer.start();
+
+            List<Sample> merged = new ArrayList<>(video.samples.size() + audio.samples.size());
+            for (Sample sample : video.samples) {
+                sample.track = videoTrack;
+                merged.add(sample);
+            }
+            for (Sample sample : audio.samples) {
+                sample.track = audioTrack;
+                merged.add(sample);
+            }
+            merged.sort(Comparator.comparingLong(sample -> sample.ptsUs));
+
+            for (Sample sample : merged) {
+                muxer.writeSampleData(sample.track, sample.data, sample.info);
+            }
+            muxer.stop();
+            muxer = null;
+
+            if (!output.isFile() || output.length() == 0) {
+                throw new IOException("El MP4 resultante está vacío");
+            }
+            return video.lastPtsUs;
+        } finally {
+            if (muxer != null) {
+                try {
+                    muxer.stop();
+                } catch (RuntimeException ignored) {
+                }
+                muxer.release();
+            }
+        }
+    }
+}

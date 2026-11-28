@@ -1,0 +1,248 @@
+# Sticker Whatsapp Android
+
+**Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
+
+- Versión actual: **2.3.0** (versionCode 23)
+- APK: `apk/StickerWhatsappAndroid-2.3.0-debug.apk`
+- Compatible con Android 12–17 (API 31–37)
+- Compilable desde Termux sin Android Studio
+
+Proyecto Android para RedMagic 10 Pro / Android 16 / ARM64, compatible con
+Android 12–17 (API 31–37), compilable y depurable desde Termux sin Android Studio.
+
+## Qué hace la app
+
+1. Eliges un vídeo con el selector del sistema (SAF, sin permisos de almacenamiento).
+2. La app lo convierte en un **MP4 de sticker con audio integrado**:
+   - 512 × 512 píxeles (recorte central, sin deformar).
+   - H.264 (vídeo) + AAC 48 kHz mono (audio), ≈ 10 s (9,98 s reales).
+   - ~1,5–2 MB por sticker.
+   - Rotación del contenedor respetada (90°, 180°, 270°).
+   - Se verifica que el MP4 final tenga vídeo **y muestras de audio** antes de darlo por bueno.
+3. Publica una copia en la galería (`Movies/SoundStickerStudio`) para que el
+   editor de stickers de WhatsApp la vea.
+4. Detecta WhatsApp, muestra su versión y lo abre automáticamente al terminar
+   (salvo en las pruebas por `adb`).
+5. Botón para **reproducir el MP4 dentro de la app** y comprobar el audio.
+6. **Fotogramas**: extrae 8 imágenes del vídeo, las muestra y te deja elegir
+   cuál usar como sticker fijo o portada del pack.
+7. **Modo FOTOGRAMA / VÍDEO**: debajo de los fotogramas eliges si el pack se
+   crea con la imagen elegida o con el vídeo completo como sticker animado.
+8. **Pack de imágenes**: 3 WebP 512×512 (fotograma + 2) añadidos a la bandeja
+   con `ENABLE_STICKER_PACK`, sin creador nativo. Verificado en WhatsApp
+   2.26.47.10.
+9. **Pack de vídeo (movimiento)**: WebP animados reales (VP8 + RIFF/WebP)
+   empaquetados en 3, 4 o 6 stickers de hasta 5 s para cubrir 10, 20 o 30 s.
+   La duración se elige con el selector de ENTREGA.
+10. **Fotogramas seleccionables**: toca una imagen o mantén pulsado para abrir un menú con Elegir imagen, Elegir varias imágenes, Eliminar imagen y Eliminar varias imágenes.
+11. **AÑADIR STICKER**: añade a WhatsApp solo los fotogramas seleccionados. Si eliges 1 o 2, WhatsApp exige un mínimo de 3 y se completan con stickers transparentes.
+12. **AGREGAR PACK DE VIDEO CON AUDIO (PRÓXIMAMENTE)**: opción informativa; el contrato de packs de WhatsApp no admite audio.
+13. **Temas**: Personalizado (color de fondo, tarjetas, borde, texto, secundario, acento, botones y color de cada sección), Material AMOLED (negro puro) y Material You (colores dinámicos). Incluye restablecer y paleta aleatoria. Los diálogos y menús usan el tema.
+14. **Crear pack para compartir**: botones separados “CREAR PACK IMAGEN PARA COMPARTIR” y “CREAR PACK MOVIMIENTO PARA COMPARTIR” encima de “ENVIAR PACK A UN CHAT O GRUPO”. El pack creado (imagen o movimiento) se envía después como `.wastickers`.
+15. **Estilos de interfaz**: Material 3, Liquid Glass (tarjetas translúcidas y fondo desenfocado) y MIUIX (esquinas muy redondeadas y sombras suaves), con opacidad y desenfoque.
+16. **Fondos de las opciones**: contorno por defecto y personalización por opción con SÓLIDO, DEGRADADO, CONTORNO o SIN FONDO, colores principal/secundario/borde y contorno opcional.
+17. **Versión de la app** debajo de la versión de WhatsApp.
+18. **Temas claro/oscuro** además de Personalizado, AMOLED y Material You. La barra inferior se eliminó; el acceso a temas está en la cabecera.
+19. Opciones con contorno y “?” pequeño dentro de la esquina superior derecha; el fondo se configura en TEMA → FONDOS DE LAS OPCIONES.
+15. **Ayuda “?”** en cada tarjeta, botón, interruptor y selector, con un diálogo oscuro tipo panel futurista y guía rápida en la cabecera.
+16. Botón para abrir WhatsApp y elegir el chat (WhatsApp bloquea
+   `SEND_STICKER` a apps externas sin firma autorizada). La app recuerda el
+   último pack creado para indicarte cuál enviar desde la bandeja.
+8. Panel de diagnóstico (mantén pulsado el título) con archivos, permisos y
+   últimas entradas de MediaStore.
+
+### Pack directo vs. sticker con sonido
+
+| Función | Audio | Cómo llega a WhatsApp |
+| --- | --- | --- |
+| MP4 512×512 + AAC | Sí | Creador nativo (stickers → Crear +). Depende del despliegue por cuenta. |
+| Pack WebP de imágenes | No | Directo a la bandeja con `ENABLE_STICKER_PACK`. |
+| Pack WebP animado (movimiento) | No | Directo a la bandeja con `ENABLE_STICKER_PACK`. |
+| Abrir WhatsApp y elegir chat | No | Se envía desde la bandeja del pack. |
+
+El contrato de packs de WhatsApp **no tiene campos de audio** (solo
+`sticker_file_name`, `sticker_emoji`, `is_animated_sticker` y
+`sticker_accessibility_text`), y `SEND_STICKER` valida únicamente un WebP de
+512×512 ≤ 500 000 bytes. El audio de los sound stickers viaja en el campo
+interno `StickerMessage.audioMessage`, que no está expuesto a terceros. Por eso
+el pack directo es silencioso: es una limitación de WhatsApp, no del códec.
+
+La conversión se hace en el dispositivo: MediaCodec decodifica, OpenGL ES
+escala/recorta y MediaCodec vuelve a codificar; el audio se decodifica a PCM,
+se mezcla a mono 48 kHz y se codifica en AAC. No se sube nada a Internet.
+
+## Qué NO puede hacer (y por qué)
+
+- **No inserta el sticker *con sonido* directamente en la bandeja de WhatsApp.**
+  No existe API pública para ello. Se verificó en el APK instalado
+  (WhatsApp 2.26.47.10): `SEND_STICKER` acepta **solo WebP de 512×512
+  ≤ 500 000 bytes, sin audio**, y el contrato de packs
+  (`ENABLE_STICKER_PACK`) no contempla audio. El audio de los sound stickers
+  viaja como `StickerMessage.audioMessage`, un campo del protocolo interno.
+  - El pack directo (WebP) **sí** se añade a la bandeja, pero es silencioso.
+  - El MP4 con audio **sí** conserva el sonido, pero debe importarse desde el
+    creador nativo de WhatsApp.
+- **No puede activar los stickers con sonido.** Meta los despliega por cuenta
+  desde el servidor (`StickerSoundCreationGating`). Si tu cuenta aún no los
+  tiene, WhatsApp creará el sticker sin sonido aunque el MP4 sí lleve audio.
+- Compartir el MP4 en un chat lo envía como vídeo normal, no como sticker.
+
+Flujo con audio en el teléfono: WhatsApp → chat → icono de stickers → **Crear (+)**
+→ elegir el MP4 de `Movies/SoundStickerStudio`. En las cuentas con la función
+activada, WhatsApp conserva el audio del vídeo. Si tu cuenta no la tiene, el
+sticker saldrá sin sonido; no hay forma de forzarlo desde una app externa.
+
+## Provider de packs
+
+- Autoridad: `com.dujani.soundsticker.stickercontentprovider`
+- `readPermission`: `com.whatsapp.sticker.READ`
+- URIs: `/metadata`, `/metadata/<id>`, `/stickers/<id>`,
+  `/stickers_asset/<id>/<archivo>`
+- Archivos: `files/stickerpacks/<id>/` (`sticker_1.webp`, `sticker_2.webp`,
+  `sticker_3.webp`, `tray.png`)
+- Intents: `ENABLE_STICKER_PACK` (startActivityForResult, extras
+  `sticker_pack_id`, `sticker_pack_authority`, `sticker_pack_name`) y
+  `SEND_STICKER` (data `content://…/stickers_asset/…`, tipo `image/webp`).
+- Se guardan como máximo 5 packs; los antiguos se borran al crear uno nuevo.
+- Cada WebP se valida antes de añadirlo al pack: 512×512, ≤500 KB y decodifica
+  con `BitmapFactory`/`ImageDecoder`. Esto evita el error de WhatsApp
+  `handleStickerPackPreviewResult/failed` que aparecía con WebP animados
+  mal formados (faltaba el frame tag de VP8) o de más de 500 KB.
+
+## Orden de la tarjeta ENTREGA
+
+1. PROBAR AUDIO
+2. AÑADIR PACK DE IMÁGENES
+3. AÑADIR PACK DE MOVIMIENTO (con selector 10/20/30 s)
+4. ENVIAR PACK A UN CHAT O GRUPO (al final)
+
+Cada acción tiene su propio “?” con la explicación detallada.
+
+## Límites de WhatsApp (comprobados)
+
+- Sticker animado: 512×512, ≤500 KB y ≤10 s por sticker.
+- Pack: entre 3 y 30 stickers, todos animados o todos estáticos.
+- Sonido: solo en el creador nativo (campo interno `StickerMessage.audioMessage`).
+- `SEND_STICKER` comprueba una lista de confianza de firma; una app externa
+  recibe “the calling package is not trusted”. Por eso el botón abre WhatsApp
+  para que elijas el chat y envíes el sticker desde la bandeja.
+
+## Compilar en Termux
+
+Paquetes necesarios:
+
+```bash
+pkg install openjdk-21 aapt d8 apksigner python3
+```
+
+Plataforma Android (solo la primera vez):
+
+```bash
+mkdir -p ~/android-sdk/platforms && cd ~/android-sdk
+curl -L -o platform.zip https://dl.google.com/android/repository/platform-37.0_r02.zip
+unzip -q platform.zip -d platforms
+```
+
+El script usa `$HOME/android-sdk/platforms/android-37.0/android.jar` por defecto
+(cambiable con `ANDROID_SDK_ROOT` y `ANDROID_PLATFORM`). No hace falta Gradle:
+`build.sh` usa `aapt`, `javac`, `d8`, un alineador propio en Python y
+`apksigner`.
+
+```bash
+./build.sh            # compila y copia el APK a out/ y a /sdcard/Download
+./build.sh -i         # compila e instala por adb
+./build.sh -i -l      # compila, instala y abre
+./build.sh -c -i -l   # limpia, compila, instala y abre
+./build.sh -L         # muestra los últimos logs del proceso
+```
+
+El keystore de depuración se crea automáticamente en
+`~/.android/debug.keystore` (alias `androiddebugkey`, contraseña `android`).
+
+## Probar sin tocar la pantalla
+
+La build de depuración acepta extras para probar desde Termux:
+
+```bash
+adb shell am start -n com.dujani.soundsticker/.MainActivity \
+    --es test_path /sdcard/Android/data/com.dujani.soundsticker/files/video.mp4 \
+    --ez auto_export true
+```
+
+- `test_path`: ruta local legible por la app.
+- `auto_export`: lanza la conversión inmediatamente (no abre WhatsApp).
+- `auto_pack`: tras exportar, crea el pack WebP y abre el diálogo de WhatsApp
+  para añadirlo a la bandeja.
+- `auto_animated`: tras exportar, crea el pack de movimiento y abre el
+  diálogo de WhatsApp para añadirlo.
+- `install_pack`: instala un pack ya generado:
+  `adb shell am start -n com.dujani.soundsticker/.MainActivity --es install_pack <id>`.
+- La traza se escribe en
+  `/sdcard/Android/data/com.dujani.soundsticker/files/debug.log`
+  (útil en ROMs con `logcat` desactivado) y muestra pistas, rotación,
+  muestras de vídeo/audio y errores.
+
+## Estructura
+
+```
+app/src/main/java/com/dujani/soundsticker/
+  MainActivity.java        UI, selector, MediaStore, apertura de WhatsApp
+  StickerTranscoder.java   decodificación/codificación 512×512 + AAC (EGL/GLES)
+  FrameExtractor.java      extrae y recorta fotogramas del vídeo
+  StickerPackBuilder.java  packs WebP (imágenes y animados), tray y metadatos
+  AnimatedWebpEncoder.java VP8 + contenedor RIFF/WebP animado
+  StickerPackProvider.java ContentProvider del contrato de packs de WhatsApp
+  DebugActivity.java       panel de diagnóstico (pulsación larga en el título)
+tools/zipalign.py          alineación de 4 bytes para resources.arsc (zipalign)
+tools/make_icon.py         icono PNG sin dependencias
+build.sh                   compilación/firma/instalación en Termux
+```
+
+También se mantienen `build.gradle` y `settings.gradle` para abrir el proyecto
+en Android Studio (AGP 8.10.1, JDK 17+).
+
+## Correcciones incluidas
+
+- El remux anterior podía producir un MP4 de 0 s: algunos extractores no
+  entregan muestras sin `seekTo(0)` y otros empiezan con PTS negativos
+  (priming de audio). Ahora se normaliza el primer PTS y se valida el resultado.
+- Rotación doble: en decodificadores que ya aplican la rotación en la textura,
+  girar otra vez dejaba el sticker de lado. Se detecta la matriz de
+  `SurfaceTexture` y solo se gira cuando hace falta.
+- Corte estricto por debajo de 10 s para no chocar con el límite de WhatsApp.
+- Publicación en MediaStore con `IS_PENDING` y limpieza si falla la copia.
+- Permiso de almacenamiento solo en Android 8/9; en Android 10+ no se necesita.
+- Estado (vídeo elegido, sticker generado) persistente entre reinicios.
+- Manejo de errores de audio ausente, códec no soportado y buffer de muestra pequeño.
+- Repetición del vídeo (bucle) hasta llenar ~10 s cuando el origen es más corto.
+- Detección de WhatsApp con `<queries>` (sin ella, Android 11+ no ve el paquete).
+- Corregido StackOverflowError al abrir TEMA (recursión en `showDialogWindow`); el tema se aplica sin cerrar la app.
+- Tema aplicado a toda la interfaz: fondo con degradado, tarjetas, textos, botones, chips, barra de progreso, interruptor, diálogos de ayuda/tema/color, menú de fotogramas, panel de diagnóstico y barras del sistema (iconos claros/oscuros según luminancia).
+- Personalización completa: fondo, tarjetas, borde, texto, secundario, acento, botones verde/ámbar/rojo y color de cada sección 01–04.
+- Fotogramas con borde ROJO cuando están seleccionados y VERDE cuando no lo están (con relleno interior para que el borde se vea).
+- Selector de duración por sticker: 5 s → 6, 10 s → 3, 20 s → 2, 30 s → 1. Cuantos más segundos dura cada sticker, menos stickers se crean. WhatsApp recomienda 10 s y 500 KB por sticker animado: con 20/30 s el pack puede ser rechazado; el pack exige mínimo 3 y se repiten stickers.
+- Ayuda “?” reducida un 50 % y colocada dentro de cada opción en la esquina superior derecha.
+- Optimizado el encoder animado: cada segmento hace seek a su inicio y deja de decodificar al terminar, para que 15 stickers no tarden minutos.
+- Menú de fotogramas convertido en diálogo temático futurista con miniatura, iconos y colores por acción.
+- Compatibilidad fijada a Android 12–17 (minSdk 31, targetSdk 37, compileSdk 37).
+- Verificación del MP4 final: pista de vídeo, muestras de audio y pico de audio.
+- WebP animado con frame tag VP8 completo (antes se recortaba y WhatsApp lo
+  rechazaba con `handleStickerPackPreviewResult/failed`).
+- Ajuste automático de bitrate y 6 stickers de 5 s para no superar los 500 KB
+  (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
+- Selector de duración del movimiento: 10 s (3 stickers), 20 s (4), 30 s (6).
+- Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Controlador de envío (2.1.0)
+
+- `PackSendController`: diálogo dinámico según el tipo de pack.
+- `PackTypeDetector`: usa el metadato `animated`, no nombres de archivo.
+- `WhatsAppIntegrationManager`: WhatsApp / WhatsApp Business, `ENABLE_STICKER_PACK`, `ACTION_SEND` y `ACTION_SEND_MULTIPLE`.
+- `PackSendController` + `StickerPackShare`: URIs temporales con permiso de lectura.
+- Límites reales: WhatsApp no expone un intent público para enviar un pack nativo a un chat ni para `SEND_STICKER` a apps sin firma autorizada. El pack completo se comparte como `.wastickers` (Sticker Maker) o se añade a la bandeja con `ENABLE_STICKER_PACK`. Los packs de movimiento son WebP animados sin audio.
+
+## Requisitos
+
+- Android 12+ (API 31). Probado en Android 16 (API 36); objetivo Android 17 (API 37).
+- JDK 17+ para compilar.
+- Para compilar contra API 37: plataforma `android-37` en el SDK.
