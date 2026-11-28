@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.17.2** (versionCode 44)
-- APK: `apk/StickerWhatsappAndroid-2.17.2-debug.apk`
+- Versión actual: **2.18.0** (versionCode 45)
+- APK: `apk/StickerWhatsappAndroid-2.18.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -234,6 +234,13 @@ en Android Studio (AGP 8.10.1, JDK 17+).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
 
+## Fuente sin límite de duración (2.18.0)
+
+- El vídeo de origen puede durar cualquier tiempo: no se rechaza ni se corta al importar.
+- El MP4 del sticker usa hasta 10 s **desde el fotograma elegido**; si el fotograma está al final, se usa el segmento disponible.
+- El pack de movimiento usa hasta 30 s desde ese mismo punto y reparte en stickers de 5 o 10 s.
+- El límite de 10 s por sticker sigue siendo de WhatsApp, no de la fuente.
+
 ## Lista de datos del dispositivo (2.17.2)
 
 Encima de `◐ TEMA` se muestra una lista:
@@ -241,8 +248,6 @@ Encima de `◐ TEMA` se muestra una lista:
 - Texto en la misma tipografía monoespaciada, tamaño 10 y mayúsculas que `GUÍA RÁPIDA`.
 - Fabricante y modelo (`NUBIA NX789J`).
 - Versión de Android y API (`ANDROID 16 · API 36`).
-- **ROOT**: `SÍ DETECTADO` o `NO DETECTADO` (binarios `su` y `test-keys`).
-- **SHIZUKU**: `INSTALADO` o `NO INSTALADO` (paquete `moe.shizuku.privileged.api`).
 - **APP**: solo la versión (`V2.17.2`).
 - `ANDROID 12–17` (compatibilidad, sin etiqueta).
 

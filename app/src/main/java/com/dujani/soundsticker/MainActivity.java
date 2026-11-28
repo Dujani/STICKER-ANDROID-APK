@@ -831,26 +831,6 @@ public class MainActivity extends Activity {
         return line;
     }
 
-    private boolean isRooted() {
-        String[] paths = {"/system/app/Superuser.apk", "/sbin/su", "/system/bin/su",
-                "/system/xbin/su", "/data/local/xbin/su", "/data/local/bin/su",
-                "/system/sd/xbin/su", "/system/bin/failsafe/su", "/data/local/su",
-                "/su/bin/su"};
-        for (String path : paths) {
-            if (new File(path).exists()) return true;
-        }
-        return Build.TAGS != null && Build.TAGS.contains("test-keys");
-    }
-
-    private String shizukuStatus() {
-        try {
-            getPackageManager().getPackageInfo("moe.shizuku.privileged.api", 0);
-            return "Instalado";
-        } catch (Exception e) {
-            return "No instalado";
-        }
-    }
-
     private void configureWindow() {
         Window window = getWindow();
         window.setStatusBarColor(BG);
@@ -1045,8 +1025,6 @@ public class MainActivity extends Activity {
         themeColumn.addView(infoLine(deviceLine));
         themeColumn.addView(infoLine("Android " + Build.VERSION.RELEASE
                 + " · API " + Build.VERSION.SDK_INT));
-        themeColumn.addView(infoLine("Root: " + (isRooted() ? "Sí detectado" : "No detectado")));
-        themeColumn.addView(infoLine("Shizuku: " + shizukuStatus()));
         themeColumn.addView(infoLine("APP: v" + version));
         themeColumn.addView(infoLine("Android 12–17"));
         TextView themeEntry = new TextView(this);
@@ -1071,14 +1049,16 @@ public class MainActivity extends Activity {
 
         // Tarjeta 1: fuente
         LinearLayout card1 = card("01", "FUENTE",
-                "Elige el vídeo de origen. Se recorta al centro y se limita a ~10 s.",
+                "Elige el vídeo de origen. La fuente no tiene límite de duración; "
+                        + "el sticker usa hasta 10 s desde el fotograma elegido.",
                 "Abre el selector de documentos del sistema (SAF) y guarda un permiso de "
                         + "lectura, sin copiar el archivo. Se aceptan MP4, MOV, WebM o MKV con "
                         + "vídeo H.264/HEVC/VP8/VP9 y audio AAC/Opus/MP3.\n\n"
-                        + "El vídeo se procesa en el teléfono: se recorta el centro en cuadrado "
-                        + "y se limita a 10 s para el sticker con sonido. Para movimiento se "
-                        + "generan hasta 30 s repartidos en 6 stickers de 5 s, porque WhatsApp "
-                        + "limita cada sticker animado a 10 s y 500 KB.");
+                        + "El vídeo se procesa en el teléfono: se recorta el centro en cuadrado. "
+                        + "La fuente puede durar cualquier tiempo; el MP4 del sticker usa hasta "
+                        + "10 s desde el fotograma elegido. Para movimiento se generan hasta "
+                        + "30 s repartidos en stickers de 5 o 10 s, porque WhatsApp limita cada "
+                        + "sticker animado a 10 s y 500 KB.");
         sourceInfo = new TextView(this);
         sourceInfo.setTextSize(11);
         sourceInfo.setTypeface(Typeface.MONOSPACE);
@@ -1092,10 +1072,10 @@ public class MainActivity extends Activity {
                 "Abre el selector de documentos del sistema (SAF) y guarda un permiso de "
                         + "lectura persistente, sin copiar el archivo.\n\n"
                         + "Se aceptan MP4, MOV, WebM o MKV con vídeo H.264/HEVC/VP8/VP9 y "
-                        + "audio AAC/Opus/MP3. El vídeo se recorta al centro en cuadrado y se "
-                        + "limita a ~10 s para el sticker con sonido; para movimiento se "
-                        + "pueden generar hasta 30 s repartidos en 3 stickers de 10 s o "
-                        + "6 de 5 s.", dp(12));
+                        + "audio AAC/Opus/MP3. El vídeo se recorta al centro en cuadrado. "
+                        + "La fuente no tiene límite de duración: el MP4 usa hasta 10 s desde "
+                        + "el fotograma elegido y el movimiento puede generar hasta 30 s "
+                        + "repartidos en 3 stickers de 10 s o 6 de 5 s.", dp(12));
         root.addView(card1, lpMatchWrapTop(dp(14)));
 
         // Tarjeta 2: proceso
@@ -3151,8 +3131,10 @@ public class MainActivity extends Activity {
                 out = new File(dir, "sound_sticker_10s_" + stamp + ".mp4");
 
                 final File result = out;
+                long startUs = Math.max(0, selectedFrameMs * 1000L);
                 StickerTranscoder.Result info = StickerTranscoder.transcode(
                         this, input, result, loopSwitch.isChecked(),
+                        StickerTranscoder.MAX_DURATION_US, startUs,
                         new StickerTranscoder.Listener() {
                             @Override
                             public void onProgress(int percent, String message) {
@@ -3395,6 +3377,7 @@ public class MainActivity extends Activity {
                     final File temp = intermediate;
                     StickerTranscoder.transcode(this, original, temp, true,
                             totalSeconds * 1_000_000L,
+                            Math.max(0, selectedFrameMs * 1000L),
                             new StickerTranscoder.Listener() {
                                 @Override
                                 public void onProgress(int percent, String stageText) {

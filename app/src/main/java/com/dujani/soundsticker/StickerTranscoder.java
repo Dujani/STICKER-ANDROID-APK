@@ -82,6 +82,13 @@ public final class StickerTranscoder {
     /** @param maxDurationUs duración máxima del clip (para el pack de 30 s: 30 s). */
     public static Result transcode(Context context, Uri input, File output, boolean loopToFill,
                                    long maxDurationUs, Listener listener) throws IOException {
+        return transcode(context, input, output, loopToFill, maxDurationUs, 0L, listener);
+    }
+
+    /** @param startUs punto de inicio dentro del vídeo de origen (puede ser largo). */
+    public static Result transcode(Context context, Uri input, File output, boolean loopToFill,
+                                   long maxDurationUs, long startUs,
+                                   Listener listener) throws IOException {
         MediaExtractor videoExtractor = new MediaExtractor();
         MediaExtractor audioExtractor = new MediaExtractor();
         try {
@@ -96,6 +103,10 @@ public final class StickerTranscoder {
             if (audioTrack < 0) {
                 throw new IOException("El vídeo no tiene audio. Un sticker con sonido "
                         + "necesita una pista de audio.");
+            }
+            if (startUs > 0) {
+                videoExtractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+                audioExtractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
             }
 
             progress(listener, 2, "Preparando audio…");
