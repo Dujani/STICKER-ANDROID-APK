@@ -3723,10 +3723,20 @@ public class MainActivity extends Activity {
     }
 
     private String whatsAppPackage() {
+        java.util.List<String> packages = whatsAppPackages();
+        return packages.isEmpty() ? null : packages.get(0);
+    }
+
+    private java.util.List<String> whatsAppPackages() {
+        java.util.List<String> packages = new ArrayList<>();
         PackageManager pm = getPackageManager();
-        if (pm.getLaunchIntentForPackage("com.whatsapp") != null) return "com.whatsapp";
-        if (pm.getLaunchIntentForPackage("com.whatsapp.w4b") != null) return "com.whatsapp.w4b";
-        return null;
+        if (pm.getLaunchIntentForPackage("com.whatsapp") != null) {
+            packages.add("com.whatsapp");
+        }
+        if (pm.getLaunchIntentForPackage("com.whatsapp.w4b") != null) {
+            packages.add("com.whatsapp.w4b");
+        }
+        return packages;
     }
 
     private void updatePreview() {
@@ -4778,6 +4788,14 @@ public class MainActivity extends Activity {
             confirmSilentPack(pack);
         });
         panel.addView(add, lpMatchWrapTop(dp(6)));
+
+        Button addWithAudio = action("AÑADIR PACK ANIMADO A WHATSAPP (CON AUDIO)",
+                false, GREEN, GREEN);
+        addWithAudio.setOnClickListener(v -> {
+            dialog.dismiss();
+            addAnimatedPackWithAudio(pack, sound);
+        });
+        panel.addView(addWithAudio, lpMatchWrapTop(dp(6)));
 
         Button link = action("CREAR ENLACE DE PACK (APP LINK)", true,
                 ACCENT, contrastText(ACCENT));
@@ -6775,6 +6793,98 @@ public class MainActivity extends Activity {
         return stk;
     }
 
+    /**
+     * Motor compartido para los dos submenús. WhatsApp no admite audio dentro
+     * del pack nativo: se añade el pack animado silencioso y se conserva el
+     * audio en el MP4/sound sticker para compartirlo aparte.
+     */
+    void addAnimatedPackWithAudio(final StickerPackBuilder.Pack pack,
+                                  final SoundStickerWriter.SoundSticker sound) {
+        if (pack == null || !pack.animated) {
+            Toast.makeText(this, "No hay un pack animado para añadir",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        final java.util.List<String> packages = whatsAppPackages();
+        if (packages.isEmpty()) {
+            Toast.makeText(this, "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final PackValidator.Result validation = PackValidator.validate(this, pack);
+        final File media = exportedFile != null && exportedFile.isFile()
+                ? exportedFile : null;
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("AÑADIR PACK ANIMADO CON AUDIO");
+        title.setTextSize(13);
+        title.setTextColor(GREEN);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView body = new TextView(this);
+        String explanation = validation.ok
+                ? "WhatsApp no permite audio dentro de un pack nativo. Se añadirá el "
+                + "pack animado silencioso a tu bandeja; el audio se conserva en el MP4 "
+                + "y en el sound sticker para compartirlo aparte.\n\n"
+                + "Pack: " + pack.name + "\n" + validation.message
+                : "El pack no puede añadirse al panel nativo de WhatsApp:\n"
+                + validation.message
+                + "\n\nPuedes compartir el MP4 con audio como archivo multimedia.";
+        body.setText(explanation);
+        body.setTextSize(9);
+        body.setTextColor(TEXT);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+
+        if (validation.ok) {
+            for (final String target : packages) {
+                String label = target.endsWith(".w4b")
+                        ? "AÑADIR A WHATSAPP BUSINESS (SILENCIOSO)"
+                        : "AÑADIR A WHATSAPP MESSENGER (SILENCIOSO)";
+                Button add = action(label, true, GREEN, contrastText(GREEN));
+                add.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    pendingPackAnimated = true;
+                    launchAddPack(pack, target);
+                });
+                panel.addView(add, lpMatchWrapTop(dp(6)));
+            }
+        }
+
+        if (media != null) {
+            Button shareMp4 = action("COMPARTIR MP4 CON AUDIO", true,
+                    ACCENT, contrastText(ACCENT));
+            shareMp4.setOnClickListener(v -> {
+                dialog.dismiss();
+                WhatsAppIntegrationManager.shareFileAny(this, media, "video/mp4");
+            });
+            panel.addView(shareMp4, lpMatchWrapTop(dp(6)));
+        }
+
+        if (sound != null && sound.webp != null && sound.ogg != null) {
+            Button shareSound = action("COMPARTIR WEBP + OGG (AUDIO)", false,
+                    AMBER, AMBER);
+            shareSound.setOnClickListener(v -> {
+                dialog.dismiss();
+                WhatsAppIntegrationManager.shareFileAny(this, sound.webp, "image/webp");
+            });
+            panel.addView(shareSound, lpMatchWrapTop(dp(6)));
+
+            Button shareOgg = action("COMPARTIR OGG/OPUS", false, AMBER, AMBER);
+            shareOgg.setOnClickListener(v -> {
+                dialog.dismiss();
+                WhatsAppIntegrationManager.shareFileAny(this, sound.ogg, "audio/ogg");
+            });
+            panel.addView(shareOgg, lpMatchWrapTop(dp(6)));
+        }
+
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(8)));
+        showDialogWindow(dialog, panel);
+    }
+
     private void confirmSilentPack(final StickerPackBuilder.Pack pack) {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -6924,6 +7034,13 @@ public class MainActivity extends Activity {
     }
 
     private void launchAddPack(StickerPackBuilder.Pack pack, String pkg) {
+        PackValidator.Result validation = PackValidator.validate(this, pack);
+        if (!validation.ok) {
+            String text = "PACK NO COMPATIBLE CON WHATSAPP\n" + validation.message;
+            setStatus(text);
+            Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+            return;
+        }
         Intent intent = new Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK");
         intent.setPackage(pkg);
         intent.putExtra("sticker_pack_id", pack.id);
@@ -7844,6 +7961,74 @@ public class MainActivity extends Activity {
                     case "duration_plan_test":
                         runDurationPlanTest();
                         break;
+                    case "audio_pack_ui": {
+                        StickerPackBuilder.Pack found = null;
+                        for (StickerPackBuilder.Pack p : StickerPackBuilder.all(this)) {
+                            if (!p.animated) continue;
+                            if (PackValidator.validate(this, p).ok) {
+                                found = p;
+                                break;
+                            }
+                            if (p.stickers.size() >= 1 && p.stickers.size() < 3) {
+                                try {
+                                    StickerPackBuilder.Pack subset =
+                                            StickerPackBuilder.buildSubset(this, p, p.stickers);
+                                    if (PackValidator.validate(this, subset).ok) {
+                                        found = subset;
+                                        break;
+                                    }
+                                } catch (Exception ignored) {
+                                }
+                            }
+                        }
+                        if (found != null) addAnimatedPackWithAudio(found, null);
+                        else Toast.makeText(this, "No hay pack animado válido",
+                                Toast.LENGTH_LONG).show();
+                        break;
+                    }
+                    case "validator_test": {
+                        StickerPackBuilder.Pack pack = StickerPackBuilder.lastPack(this);
+                        StringBuilder report = new StringBuilder("VALIDATOR TEST\n");
+                        if (pack == null) {
+                            report.append("no pack");
+                        } else {
+                            report.append("pack=").append(pack.id).append(" animated=")
+                                    .append(pack.animated).append(" stickers=")
+                                    .append(pack.stickers.size()).append("\n");
+                            for (StickerPackBuilder.StickerFile sticker : pack.stickers) {
+                                File file = new File(StickerPackBuilder.dir(this, pack.id),
+                                        sticker.fileName);
+                                report.append("  ").append(sticker.fileName)
+                                        .append(" size=").append(file.length())
+                                        .append(" animated=")
+                                        .append(PackValidator.isAnimatedWebp(file))
+                                        .append(" duration=")
+                                        .append(PackValidator.animationDurationMs(file))
+                                        .append("\n");
+                            }
+                            PackValidator.Result result = PackValidator.validate(this, pack);
+                            report.append("result=").append(result.ok).append(" ")
+                                    .append(result.message);
+                            if (pack.animated && pack.stickers.size() < 3) {
+                                try {
+                                    StickerPackBuilder.Pack subset =
+                                            StickerPackBuilder.buildSubset(this, pack,
+                                                    pack.stickers);
+                                    PackValidator.Result subResult =
+                                            PackValidator.validate(this, subset);
+                                    report.append("\nsubset=").append(subset.id)
+                                            .append(" stickers=")
+                                            .append(subset.stickers.size())
+                                            .append(" result=").append(subResult.ok)
+                                            .append(" ").append(subResult.message);
+                                } catch (Exception e) {
+                                    report.append("\nsubset error=").append(e.getMessage());
+                                }
+                            }
+                        }
+                        writeTestReport("validator_test.txt", report.toString());
+                        break;
+                    }
                     case "auto_load_test": {
                         Uri test = Uri.parse(
                                 "file:///storage/emulated/0/Download/auto_test.mp4");

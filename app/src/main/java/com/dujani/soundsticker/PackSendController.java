@@ -124,6 +124,16 @@ public final class PackSendController {
                 }
             });
             panel.addView(videoAudio, lp(dp(6)));
+
+            Button addWithAudio = option(
+                    "AÑADIR PACK ANIMADO A WHATSAPP (CON AUDIO)",
+                    palette.green, () -> {
+                dialog.dismiss();
+                if (activity instanceof MainActivity) {
+                    ((MainActivity) activity).addAnimatedPackWithAudio(pack, null);
+                }
+            });
+            panel.addView(addWithAudio, lp(dp(6)));
         }
 
         Button zip = option("ENVIAR TODO EN ZIP (WEBP + VÍDEO/AUDIO)",
@@ -630,6 +640,15 @@ public final class PackSendController {
             WhatsAppIntegrationManager.addPackToWhatsApp(activity, pack);
         });
         panel.addView(add, lp(dp(6)));
+
+        Button addWithAudio = option(
+                "AÑADIR PACK ANIMADO A WHATSAPP (CON AUDIO)", palette.green, () -> {
+            dialog.dismiss();
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).addAnimatedPackWithAudio(pack, null);
+            }
+        });
+        panel.addView(addWithAudio, lp(dp(6)));
 
         Button share = option("COMPARTIR TODOS LOS WEBP ANIMADOS A WHATSAPP",
                 palette.muted, () -> {

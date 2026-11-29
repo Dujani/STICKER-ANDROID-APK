@@ -401,6 +401,11 @@ public final class WhatsAppIntegrationManager {
             toast(activity, "WhatsApp no está instalado");
             return;
         }
+        PackValidator.Result validation = PackValidator.validate(activity, pack);
+        if (!validation.ok) {
+            toast(activity, "Pack no compatible con WhatsApp: " + validation.message);
+            return;
+        }
         Intent intent = new Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK");
         intent.setPackage(pkg);
         intent.putExtra("sticker_pack_id", pack.id);

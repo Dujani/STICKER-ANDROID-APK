@@ -2,8 +2,8 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.40.1** (versionCode 72)
-- APK: `apk/StickerWhatsappAndroid-2.40.1-debug.apk`
+- Versión actual: **2.41.0** (versionCode 73)
+- APK: `apk/StickerWhatsappAndroid-2.41.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,42 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Pack animado con audio e importación (2.41.0)
+
+### Nueva opción en los dos submenús
+- **AÑADIR PACK ANIMADO A WHATSAPP (CON AUDIO)** en:
+  - resultado de «Crear pack movimiento con audio para compartir»,
+  - «Enviar pack a un chat o grupo»,
+  - opciones completas de pack animado.
+- Ambos usan el mismo método `addAnimatedPackWithAudio`.
+- Permite elegir WhatsApp Messenger o WhatsApp Business si están instalados.
+- Si el pack es válido, se añade el pack animado silencioso al panel nativo.
+- El audio se conserva y se puede compartir aparte como **MP4**, **WebP** u **OGG/Opus**.
+- Se mantiene la opción anterior de añadir pack animado sin audio.
+
+### Limitación real de WhatsApp
+El contrato público de packs no admite audio dentro del WebP. La opción no falsea eso:
+- añade el pack animado (silencioso) al panel,
+- conserva el audio en el MP4/sound sticker,
+- ofrece compartirlo como archivo multimedia.
+
+### Corrección de importación animada
+- `PackValidator` ahora comprueba la **duración real de cada WebP animado** (≤10 s), además de 3–30 stickers, 512×512, ≤500 KB y portada 96×96.
+- `launchAddPack` y `addPackToWhatsApp` validan antes de lanzar `ENABLE_STICKER_PACK`.
+- Ya no se envía a WhatsApp un pack de 1–2 stickers o con segmentos de 20/30 s: se muestra el error exacto y la alternativa de compartir el MP4.
+- Se verificó un pack animado de 3 stickers (10 s + 5 s + 10 s) con `result=true`; un pack de 2 se rechaza correctamente.
+- El provider, metadatos y assets se mantienen con la autoridad y permisos existentes.
+
+### Pruebas
+- Validador: pack de 2 → rechazado por mínimo; pack de 3 (10/5/10 s) → válido.
+- Duración WebP leída de los chunks ANMF: 10000 ms y 5000 ms.
+- Ambas opciones nuevas presentes en el código de los dos submenús.
+- Sin crashes nuevos.
+- No se ejecutó la aceptación final dentro de WhatsApp para no modificar la cuenta del usuario; se validó el contrato y el Intent.
+
+### Limitación de arquitectura
+El proyecto sigue siendo Java + Views con build manual; no se migró a Kotlin/Compose para no romper la app existente. El motor nuevo usa las mismas APIs nativas y el mismo almacenamiento.
 
 ## Carga automática y botón MP4 (2.40.1)
 

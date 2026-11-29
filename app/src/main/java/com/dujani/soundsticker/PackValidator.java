@@ -15,6 +15,7 @@ public final class PackValidator {
 
     public static final int STATIC_MAX_BYTES = 100 * 1024;
     public static final int ANIMATED_MAX_BYTES = 500 * 1024;
+    public static final long ANIMATED_MAX_DURATION_MS = 10_000L;
     public static final int TRAY_MAX_BYTES = 50 * 1024;
     public static final int MIN_STICKERS = 3;
     public static final int MAX_STICKERS = 30;
@@ -54,6 +55,16 @@ public final class PackValidator {
                         + (file.length() / 1024) + " KB y el límite "
                         + (animated ? "animado" : "estático") + " es "
                         + (max / 1024) + " KB.");
+            }
+            if (animated) {
+                long duration = animationDurationMs(file);
+                if (duration > ANIMATED_MAX_DURATION_MS) {
+                    return new Result(false, "«" + sticker.fileName + "» dura "
+                            + String.format(java.util.Locale.US, "%.1f",
+                            duration / 1000.0) + " s y WhatsApp admite máximo 10 s "
+                            + "por sticker animado. Usa 5 s o 10 s, o comparte el MP4 "
+                            + "con audio.");
+                }
             }
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inJustDecodeBounds = true;
@@ -116,6 +127,37 @@ public final class PackValidator {
         } catch (Exception ignored) {
         }
         return false;
+    }
+
+    /** Suma las duraciones ANMF de un WebP animado. Devuelve -1 si no se puede. */
+    public static long animationDurationMs(File file) {
+        try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
+            byte[] header = new byte[12];
+            raf.readFully(header);
+            if (!fourCC(header, 0, "RIFF") || !fourCC(header, 8, "WEBP")) return -1;
+            long length = raf.length();
+            long offset = 12;
+            long total = 0;
+            while (offset + 8 <= length) {
+                raf.seek(offset);
+                byte[] chunk = new byte[8];
+                raf.readFully(chunk);
+                String id = new String(chunk, 0, 4,
+                        java.nio.charset.StandardCharsets.US_ASCII);
+                long size = (chunk[4] & 0xFFL) | ((chunk[5] & 0xFFL) << 8)
+                        | ((chunk[6] & 0xFFL) << 16) | ((chunk[7] & 0xFFL) << 24);
+                if ("ANMF".equals(id) && size >= 16) {
+                    byte[] frame = new byte[16];
+                    raf.readFully(frame);
+                    total += (frame[12] & 0xFFL) | ((frame[13] & 0xFFL) << 8)
+                            | ((frame[14] & 0xFFL) << 16);
+                }
+                offset += 8 + size + (size & 1);
+            }
+            return total;
+        } catch (Exception ignored) {
+            return -1;
+        }
     }
 
     private static boolean fourCC(byte[] data, int offset, String value) {
