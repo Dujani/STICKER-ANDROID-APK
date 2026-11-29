@@ -95,7 +95,7 @@ public final class StickerPackBuilder {
                     + System.currentTimeMillis();
             pack.name = "Sticker " + stripExtension(sourceName);
             if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
-            pack.publisher = "Stickers para WhatsApp";
+            pack.publisher = "Laboratorio de Stickers";
             pack.trayFile = "tray.png";
             pack.sourcePath = source.getAbsolutePath();
             pack.sourceKey = key;
@@ -110,7 +110,7 @@ public final class StickerPackBuilder {
             if (chosenFrame != null) {
                 writeWebp(chosenFrame, new File(dir, "sticker_1.webp"));
                 pack.stickers.add(new StickerFile("sticker_1.webp", "🎬",
-                        "Sticker creado con Stickers para WhatsApp"));
+                        "Sticker creado con Laboratorio de Stickers"));
             }
             long[] times = {
                     Math.min(400, durationMs / 10),
@@ -129,7 +129,7 @@ public final class StickerPackBuilder {
                 writeWebp(square, out);
                 square.recycle();
                 pack.stickers.add(new StickerFile(fileName, "🎬",
-                        "Sticker creado con Stickers para WhatsApp"));
+                        "Sticker creado con Laboratorio de Stickers"));
             }
 
             if (pack.stickers.isEmpty()) {
@@ -235,7 +235,7 @@ public final class StickerPackBuilder {
         pack.id = "com.dujani.soundsticker.pack.file." + System.currentTimeMillis();
         pack.name = "Sticker " + (name == null ? "importado" : name);
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
-        pack.publisher = "Stickers para WhatsApp";
+        pack.publisher = "Laboratorio de Stickers";
         pack.trayFile = "tray.png";
         pack.animated = false;
         pack.createdAt = System.currentTimeMillis();
@@ -267,7 +267,7 @@ public final class StickerPackBuilder {
         pack.id = "com.dujani.soundsticker.pack.file." + System.currentTimeMillis();
         pack.name = "Sticker " + (name == null ? "importado" : name);
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
-        pack.publisher = "Stickers para WhatsApp";
+        pack.publisher = "Laboratorio de Stickers";
         pack.trayFile = "tray.png";
         pack.animated = PackValidator.isAnimatedWebp(file);
         pack.createdAt = System.currentTimeMillis();
@@ -359,7 +359,7 @@ public final class StickerPackBuilder {
         pack.id = "com.dujani.soundsticker.pack.sel." + System.currentTimeMillis();
         pack.name = "Selección " + Math.min(times.size(), 30) + " · " + stripExtension(sourceName);
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
-        pack.publisher = "Stickers para WhatsApp";
+        pack.publisher = "Laboratorio de Stickers";
         pack.trayFile = "tray.png";
         pack.sourcePath = videoUri.toString();
         pack.sourceKey = videoUri + "#sel#" + times;
@@ -381,7 +381,7 @@ public final class StickerPackBuilder {
             writeWebp(square, new File(dir, fileName));
             square.recycle();
             pack.stickers.add(new StickerFile(fileName, "🎬",
-                    "Sticker creado con Stickers para WhatsApp"));
+                    "Sticker creado con Laboratorio de Stickers"));
         }
         int blanks = 0;
         while (pack.stickers.size() < 3) {
@@ -458,7 +458,7 @@ public final class StickerPackBuilder {
             pack.name = "Movimiento " + totalSegments + "×" + effectiveSegment + " s · "
                     + stripExtension(sourceName);
             if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
-            pack.publisher = "Stickers para WhatsApp";
+            pack.publisher = "Laboratorio de Stickers";
             pack.trayFile = "tray.png";
             pack.sourcePath = source.getAbsolutePath();
             pack.sourceKey = key;
@@ -487,7 +487,7 @@ public final class StickerPackBuilder {
                     copyFile(previous, out);
                     validateWebp(out);
                     pack.stickers.add(new StickerFile(fileName, "🎬",
-                            "Sticker animado de Stickers para WhatsApp"));
+                            "Sticker animado de Laboratorio de Stickers"));
                     if (listener != null) {
                         listener.onProgress((i + 1) * 100 / segments,
                                 "Sticker " + (i + 1) + "/" + segments + " · repetido");
@@ -530,7 +530,7 @@ public final class StickerPackBuilder {
                 }
                 validateWebp(out);
                 pack.stickers.add(new StickerFile(fileName, "🎬",
-                        "Sticker animado de Stickers para WhatsApp"));
+                        "Sticker animado de Laboratorio de Stickers"));
             }
 
             Bitmap trayFrame = retriever.getFrameAtTime(300_000L,
@@ -743,7 +743,7 @@ public final class StickerPackBuilder {
         Pack pack = new Pack();
         pack.id = object.getString("id");
         pack.name = object.getString("name");
-        pack.publisher = object.optString("publisher", "Stickers para WhatsApp");
+        pack.publisher = object.optString("publisher", "Laboratorio de Stickers");
         pack.trayFile = object.optString("tray", "tray.png");
         pack.animated = object.optBoolean("animated", false);
         pack.imageDataVersion = object.optInt("version", 1);

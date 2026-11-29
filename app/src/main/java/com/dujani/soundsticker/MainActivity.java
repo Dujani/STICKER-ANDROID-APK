@@ -698,7 +698,7 @@ public class MainActivity extends Activity {
                 + "WhatsApp no permite audio dentro de un pack nativo: el MP4 con audio "
                 + "se abre aquí para guardarlo, enviarlo como vídeo o abrir el creador de "
                 + "stickers de WhatsApp.\n\nSi Android muestra «Abrir con», elige "
-                + "«Stickers para WhatsApp» y «Siempre»: los próximos ZIP y .stk se abrirán "
+                + "«Laboratorio de Stickers» y «Siempre»: los próximos ZIP y .stk se abrirán "
                 + "directamente en la app.");
         note.setTextSize(8);
         note.setTextColor(MUTED);
@@ -1015,7 +1015,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView title = new TextView(this);
-        title.setText("STICKERS");
+        title.setText("LABORATORIO");
         title.setTextSize(20);
         title.setMaxLines(1);
         title.setLetterSpacing(0.1f);
@@ -1028,7 +1028,7 @@ public class MainActivity extends Activity {
         titles.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("PARA WHATSAPP · 512 × 512");
+        subtitle.setText("DE STICKERS · 512 × 512");
         subtitle.setTextSize(10);
         subtitle.setLetterSpacing(0.22f);
         subtitle.setTextColor(ACCENT);

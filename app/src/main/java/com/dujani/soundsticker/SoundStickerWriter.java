@@ -53,9 +53,9 @@ public final class SoundStickerWriter {
         String sha = sha256Base64(ogg);
         JSONObject meta = new JSONObject();
         meta.put("sticker-pack-id", packId);
-        meta.put("sticker-pack-name", packName == null ? "Stickers para WhatsApp" : packName);
+        meta.put("sticker-pack-name", packName == null ? "Laboratorio de Stickers" : packName);
         meta.put("sticker-pack-publisher",
-                publisher == null ? "Stickers para WhatsApp" : publisher);
+                publisher == null ? "Laboratorio de Stickers" : publisher);
         meta.put("emojis", new JSONArray().put("🔊"));
         meta.put("sound-sha256", sha);
 

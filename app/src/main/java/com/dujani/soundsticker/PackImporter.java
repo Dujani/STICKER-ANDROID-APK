@@ -107,7 +107,7 @@ public final class PackImporter {
             }
             String name = manifest.optString("name", "Pack importado").trim();
             if (name.isEmpty()) name = "Pack importado";
-            String publisher = manifest.optString("publisher", "Stickers para WhatsApp");
+            String publisher = manifest.optString("publisher", "Laboratorio de Stickers");
             String trayName = baseName(manifest.optString("tray_image_file", "tray.png"));
             boolean animated = manifest.optBoolean("animated_sticker_pack", false);
 

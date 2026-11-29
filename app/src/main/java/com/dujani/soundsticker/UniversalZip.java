@@ -292,7 +292,7 @@ public final class UniversalZip {
                 manifest.put("identifier",
                         "com.dujani.soundsticker.export." + System.currentTimeMillis());
                 manifest.put("name", "Stickers exportados");
-                manifest.put("publisher", "Stickers para WhatsApp");
+                manifest.put("publisher", "Laboratorio de Stickers");
                 manifest.put("tray_image_file", "tray.png");
                 manifest.put("image_data_version", "1");
                 manifest.put("avoid_cache", false);

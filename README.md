@@ -1,9 +1,9 @@
-# Sticker Whatsapp Android
+# Laboratorio de Stickers
 
-**Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
+**Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.38.0** (versionCode 68)
-- APK: `apk/StickerWhatsappAndroid-2.38.0-debug.apk`
+- Versión actual: **2.39.0** (versionCode 69)
+- APK: `apk/StickerWhatsappAndroid-2.39.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -347,7 +347,7 @@ Módulo de diagnóstico integrado en la app, accesible con **◈ ABRIR STICKERTE
 
 ### Pruebas reales en el dispositivo
 - Dispositivo: nubia NX789J, Android 16 / API 36.
-- App: Stickers para WhatsApp v2.35.0 (código 63, DEBUG).
+- App: Laboratorio de Stickers v2.35.0 (código 63, DEBUG).
 - WhatsApp Messenger 2.26.47.10: **LISTO**.
 - WhatsApp Business 2.26.47.7: **LISTO**.
 - Compatibilidad: min API 31, target API 37, dispositivo API 36 → **COMPATIBLE**; target superior no bloquea.
@@ -677,7 +677,7 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
 - La app se registra para `application/zip`, `.zip`, `application/octet-stream` y `.stk`, y detecta el contenido real por los bytes (ZIP, WebP, PNG/JPEG, MP4), sin depender del nombre.
 - Formato exclusivo `.stk`: mismo ZIP universal, pero solo lo abre esta app; al compartirlo en WhatsApp se abre directamente con vista previa.
 - La app se ofrece para **cualquier archivo** compartido (`content://` + `*/*`), además de ZIP, `.stk`, WebP, imágenes y MP4.
-- Primera vez: si Android muestra «Abrir con», elige **Stickers para WhatsApp** y **Siempre** para que los próximos archivos, ZIP y `.stk` se abran solos. Android no permite a una app autoasignarse como predeterminada sin esa confirmación del usuario.
+- Primera vez: si Android muestra «Abrir con», elige **Laboratorio de Stickers** y **Siempre** para que los próximos archivos, ZIP y `.stk` se abran solos. Android no permite a una app autoasignarse como predeterminada sin esa confirmación del usuario.
 
 ## ZIP universal, multi-envío y sonido (2.7.0)
 
