@@ -2,8 +2,8 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.46.0** (versionCode 78)
-- APK: `apk/StickerWhatsappAndroid-2.46.0-debug.apk`
+- Versión actual: **2.47.0** (versionCode 79)
+- APK: `apk/StickerWhatsappAndroid-2.47.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
 
@@ -165,12 +165,12 @@ instalada.
 - **Toolchain**: Gradle, Kotlin y Compose compilan y firman el APK.
 - **Kotlin**: `WhatsAppStickerApi` y `AudioStickerProviderAdapter` ya están
   migrados a Kotlin.
-- **Compose**: `ComposeHubActivity` es una pantalla real en Compose que lista
-  packs, consulta whitelist y abre la incorporación oficial.
-- **Pendiente**: migrar el resto de `MainActivity` y los diálogos de Views a
-  Compose. La app sigue siendo mixta Java + Kotlin + Compose para no romper el
-  motor ni las funciones ya verificadas. Ver
-  `docs/KOTLIN-COMPOSE-MIGRATION.md`.
+- **Compose**: el toolchain y las dependencias Compose siguen configurados,
+  pero la pantalla “Centro Kotlin / Compose” fue retirada por completo de la
+  aplicación a petición del usuario.
+- **Pendiente**: migrar la interfaz de `MainActivity` y los diálogos de Views a
+  Compose. La app sigue siendo mixta Java + Kotlin para no romper el motor ni
+  las funciones ya verificadas. Ver `docs/KOTLIN-COMPOSE-MIGRATION.md`.
 
 ## Probar sin tocar la pantalla
 
@@ -207,7 +207,6 @@ app/src/main/java/com/dujani/soundsticker/
   StickerPackProvider.java ContentProvider del contrato de packs de WhatsApp
   WhatsAppStickerApi.kt    intent oficial y verificación por whitelist (Kotlin)
   AudioStickerProviderAdapter.kt  adaptador futuro de audio (Kotlin)
-  ComposeHubActivity.kt    pantalla nueva en Jetpack Compose
   DebugActivity.java       panel de diagnóstico (pulsación larga en el título)
 build.gradle.kts           build raíz con AGP 8.10.1 y Kotlin 2.1.21
 app/build.gradle.kts       Android + Compose + dependencias
@@ -678,7 +677,7 @@ Módulo de diagnóstico integrado en la app, accesible con **◈ ABRIR STICKERTE
 - Sin crashes nuevos.
 
 ### Limitación de arquitectura
-Histórico: el dashboard se implementó en Views nativas sobre el proyecto Java. El build ya migró a Gradle + Kotlin + Jetpack Compose y existe `ComposeHubActivity`; queda migrar el resto de pantallas de Views de forma incremental para no romper el motor.
+Histórico: el dashboard se implementó en Views nativas sobre el proyecto Java. El build ya migró a Gradle + Kotlin + Jetpack Compose, pero la pantalla Compose se retiró a petición del usuario; queda migrar el resto de pantallas de Views de forma incremental para no romper el motor.
 
 ## Centro de archivos, papelera y formatos (2.35.0)
 

@@ -12,8 +12,8 @@ android {
         applicationId = "com.dujani.soundsticker"
         minSdk = 31
         targetSdk = 36
-        versionCode = 78
-        versionName = "2.46.0"
+        versionCode = 79
+        versionName = "2.47.0"
     }
 
     buildFeatures {

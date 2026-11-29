@@ -1,9 +1,10 @@
 # Migración a Kotlin y Jetpack Compose
 
-Estado: **en curso, con toolchain funcional y primera pantalla Compose**.
-La app 2.46.0 compila, firma e instala con Gradle + Kotlin + Compose. La mayor
-parte de la interfaz antigua sigue en Java + Views para no romper el motor ni
-las funciones ya verificadas.
+Estado: **toolchain funcional; pantalla Compose retirada a petición del usuario**.
+La app 2.47.0 compila, firma e instala con Gradle + Kotlin + Compose. La mayor
+parte de la interfaz sigue en Java + Views para no romper el motor ni las
+funciones ya verificadas. La opción “ABRIR CENTRO KOTLIN / COMPOSE” y su
+actividad se eliminaron por completo del código y del manifiesto.
 
 ## 1. Lo que ya está migrado
 
@@ -16,13 +17,13 @@ las funciones ya verificadas.
 | `settings.gradle.kts`, `build.gradle.kts`, `app/build.gradle.kts` | Migrados |
 | `WhatsAppStickerApi` | Migrado a Kotlin |
 | `AudioStickerProviderAdapter` | Migrado a Kotlin |
-| `ComposeHubActivity` | Pantalla real en Compose |
+| `ComposeHubActivity` | Retirada del código, manifiesto y menús |
 | `build.sh` + `gradlew` | Usan Gradle |
 | APK debug firmado e instalado | Verificado |
 
-`ComposeHubActivity` no duplica lógica: consume las mismas clases del motor,
-consulta la whitelist oficial y lanza el intent oficial de WhatsApp. Se abre
-desde **ABRIR CENTRO KOTLIN / COMPOSE** en la pantalla principal.
+El toolchain Compose sigue disponible para futuras pantallas, pero no hay
+ninguna pantalla Compose expuesta en la app. La incorporación oficial y la
+whitelist siguen funcionando desde la interfaz Java existente.
 
 ## 2. Toolchain en Termux/ARM64
 
@@ -77,7 +78,8 @@ Reglas:
 1. **Toolchain Gradle/Kotlin/Compose** — completado.
 2. **Migrar lógica sin tocar UI** — completado para `WhatsAppStickerApi` y
    `AudioStickerProviderAdapter`; pendiente mover más utilidades.
-3. **Pantalla Compose de estado/capacidades/whitelist** — completada.
+3. **Pantalla Compose de estado/capacidades/whitelist** — implementada y luego
+   retirada por decisión del usuario; no queda ningún acceso en la aplicación.
 4. **Pantallas Compose** en este orden:
    - selector A/B/C y destino,
    - duración y plan,

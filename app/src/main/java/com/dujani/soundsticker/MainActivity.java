@@ -1873,15 +1873,6 @@ public class MainActivity extends Activity {
                         + "Si es de movimiento/vídeos: enviar un WebP animado individual o "
                         + "todos los vídeos del pack. Los WebP animados no llevan audio; para "
                         + "audio usa el MP4 con el creador nativo.", dp(8));
-        Button composeHub = action("ABRIR CENTRO KOTLIN / COMPOSE", false, 0, GREEN);
-        composeHub.setOnClickListener(v -> startActivity(
-                new android.content.Intent(this, ComposeHubActivity.class)));
-        addHelpRow(card3, composeHub, "MIGRACIÓN KOTLIN / COMPOSE",
-                "Abre una pantalla escrita en Kotlin con Jetpack Compose. Lista los packs, "
-                        + "consulta la whitelist oficial de WhatsApp Messenger y Business y "
-                        + "permite añadirlos con el mismo provider. El motor multimedia y el "
-                        + "contrato oficial no se duplican: Compose sólo consume las clases "
-                        + "Java ya verificadas.", dp(8));
         root.addView(card3, lpMatchWrapTop(dp(14)));
 
         // Registro
@@ -8669,10 +8660,6 @@ public class MainActivity extends Activity {
                         }, 35000);
                         break;
                     }
-                    case "compose_hub":
-                        startActivity(new android.content.Intent(
-                                this, ComposeHubActivity.class));
-                        break;
                     case "add_modes_test": {
                         StickerPackBuilder.Pack last = StickerPackBuilder.lastPack(this);
                         if (last == null) {
