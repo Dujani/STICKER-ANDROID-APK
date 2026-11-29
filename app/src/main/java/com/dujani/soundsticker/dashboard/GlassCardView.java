@@ -8,6 +8,8 @@ import android.graphics.Shader;
 import android.os.SystemClock;
 import android.widget.FrameLayout;
 
+import com.dujani.soundsticker.ThemeManager;
+
 /** Tarjeta de cristal translúcido con borde luminoso y shimmer opcional. */
 public final class GlassCardView extends FrameLayout {
 
@@ -15,6 +17,7 @@ public final class GlassCardView extends FrameLayout {
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint highlight = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shimmer = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final DashboardTheme.Scheme scheme;
     private final float radius;
     private final boolean animationsEnabled;
     private final boolean shimmerEnabled;
@@ -29,7 +32,8 @@ public final class GlassCardView extends FrameLayout {
 
     public GlassCardView(Context context, boolean shimmerEnabled) {
         super(context);
-        this.radius = DashboardTheme.cornerPx(context, 20f);
+        this.scheme = DashboardTheme.scheme(context);
+        this.radius = scheme.cornerPx(context, 20f);
         this.animationsEnabled = DashboardTheme.animationsEnabled(context);
         this.shimmerEnabled = shimmerEnabled;
         setWillNotDraw(false);
@@ -37,7 +41,7 @@ public final class GlassCardView extends FrameLayout {
         setElevation(DashboardTheme.dp(context, 5f));
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(DashboardTheme.dp(context, 1f));
-        stroke.setColor(DashboardTheme.STROKE);
+        stroke.setColor(scheme.stroke);
         highlight.setStyle(Paint.Style.FILL);
         shimmer.setStyle(Paint.Style.FILL);
         start = SystemClock.uptimeMillis();
@@ -49,7 +53,8 @@ public final class GlassCardView extends FrameLayout {
         width = w;
         height = h;
         glass.setShader(new LinearGradient(0, 0, w, h,
-                new int[]{0xE612242A, 0xD00E1C21, 0xC20A171C},
+                new int[]{scheme.glassStrong, scheme.glass,
+                        DashboardTheme.withAlpha(scheme.bgTop, 0xC0)},
                 new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
         highlight.setShader(new LinearGradient(0, 0, 0, h,
                 new int[]{0x1AFFFFFF, 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
@@ -69,7 +74,8 @@ public final class GlassCardView extends FrameLayout {
         canvas.drawRoundRect(inset, inset, width - inset, height - inset,
                 radius, radius, stroke);
 
-        if (shimmerEnabled && animationsEnabled && running && width > 0) {
+        if (shimmerEnabled && scheme.uiStyle != ThemeManager.STYLE_M3
+                && animationsEnabled && running && width > 0) {
             float period = 5.2f;
             float t = ((SystemClock.uptimeMillis() - start) / 1000f) % period;
             float progress = t / period;
@@ -82,7 +88,8 @@ public final class GlassCardView extends FrameLayout {
             canvas.restore();
         }
         super.dispatchDraw(canvas);
-        if (shimmerEnabled && animationsEnabled && running) postInvalidateOnAnimation();
+        if (shimmerEnabled && scheme.uiStyle != ThemeManager.STYLE_M3
+                && animationsEnabled && running) postInvalidateOnAnimation();
     }
 
     @Override

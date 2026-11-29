@@ -52,10 +52,14 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
     private boolean receiverRegistered;
     private boolean animationsEnabled;
     private DashboardState lastState;
+    private DashboardTheme.Scheme scheme;
+    private String themeSignature;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        scheme = DashboardTheme.scheme(this);
+        themeSignature = scheme.signature;
         animationsEnabled = DashboardTheme.animationsEnabled(this);
         configureWindow();
         buildShell();
@@ -67,7 +71,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
 
     private void configureWindow() {
         Window window = getWindow();
-        window.setBackgroundDrawable(new ColorDrawable(DashboardTheme.BG_TOP));
+        window.setBackgroundDrawable(new ColorDrawable(scheme.bgTop));
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
         try {
@@ -77,16 +81,20 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false);
         }
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        if (DashboardTheme.luminance(scheme.bgTop) > 0.55f) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                    | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        window.getDecorView().setSystemUiVisibility(flags);
     }
 
     private void buildShell() {
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(DashboardTheme.BG_TOP);
-        DashboardBackgroundView background = new DashboardBackgroundView(this);
+        root.setBackgroundColor(scheme.bgTop);
+        DashboardBackgroundView background = new DashboardBackgroundView(this, scheme);
         background.setContentDescription("Fondo tecnológico animado");
         root.addView(background, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -128,10 +136,10 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         bar.setIndeterminate(true);
         if (Build.VERSION.SDK_INT >= 21) {
             bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(
-                    DashboardTheme.TEAL));
+                    scheme.accent));
         }
         loading.addView(bar, new LinearLayout.LayoutParams(dp(42), dp(42)));
-        TextView text = text("LEYENDO EL DISPOSITIVO…", 10f, DashboardTheme.MUTED,
+        TextView text = text("LEYENDO EL DISPOSITIVO…", 10f, scheme.muted,
                 DashboardTheme.mono());
         text.setPadding(0, dp(12), 0, 0);
         loading.addView(text);
@@ -169,7 +177,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         content.addView(sectionLabel("WHATSAPP"), matchWrapTop(22));
         if (state.whatsApps.isEmpty()) {
             content.addView(infoCard("SIN DATOS DE WHATSAPP",
-                    "PackageManager no devolvió aplicaciones.", DashboardTheme.RED),
+                    "PackageManager no devolvió aplicaciones.", scheme.red),
                     matchWrapTop(10));
         } else {
             int index = 0;
@@ -188,29 +196,29 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         int index = 0;
         grid.addView(metricCard("◈", "DISPOSITIVO", device.modelDisplay(),
                         deviceSub(device),
-                        DashboardTheme.TEAL, index++, columns), gridParams(index - 1, columns));
+                        scheme.accent, index++, columns), gridParams(index - 1, columns));
         grid.addView(metricCard("A", "ANDROID / API",
                         AndroidVersionMapper.shortName(device.sdkInt),
                         "API " + device.sdkInt + " · release " + device.androidRelease,
-                        DashboardTheme.CYAN, index++, columns), gridParams(index - 1, columns));
+                        scheme.cyan, index++, columns), gridParams(index - 1, columns));
         String appValue = app == null ? "N/D"
                 : app.label + " v" + app.versionName;
         String appSub = app == null ? "PackageInfo no disponible"
                 : "Código " + app.versionCode + " · " + app.buildType;
         grid.addView(metricCard("APP", "VERSIÓN DE LA APP", appValue, appSub,
-                DashboardTheme.GREEN, index++, columns), gridParams(index - 1, columns));
+                scheme.green, index++, columns), gridParams(index - 1, columns));
 
         String compatValue;
         int compatColor;
         if (compatibility == null || compatibility.minSdk <= 0) {
             compatValue = "N/D";
-            compatColor = DashboardTheme.MUTED;
+            compatColor = scheme.muted;
         } else if (compatibility.compatible) {
             compatValue = "COMPATIBLE";
-            compatColor = DashboardTheme.GREEN;
+            compatColor = scheme.green;
         } else {
             compatValue = "NO COMPATIBLE";
-            compatColor = DashboardTheme.RED;
+            compatColor = scheme.red;
         }
         StringBuilder compatSub = new StringBuilder();
         if (compatibility != null) {
@@ -247,10 +255,10 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(0, dp(6), 0, dp(4));
 
-        TextView close = text("←", 22f, DashboardTheme.TEXT, DashboardTheme.medium());
+        TextView close = text("←", 22f, scheme.text, DashboardTheme.medium());
         close.setGravity(Gravity.CENTER);
         close.setContentDescription("Cerrar dashboard");
-        close.setBackground(DashboardTheme.glass(this, 18f, DashboardTheme.STROKE_SOFT));
+        close.setBackground(DashboardTheme.glass(this, 18f, scheme.strokeSoft));
         close.setOnClickListener(v -> finish());
         bar.addView(close, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
@@ -260,20 +268,20 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         titlesLp.leftMargin = dp(10);
         bar.addView(titles, titlesLp);
-        TextView tech = text("STICKERTECH", 10f, DashboardTheme.TEAL,
+        TextView tech = text("STICKERTECH", 10f, scheme.accent,
                 DashboardTheme.mono());
         tech.setLetterSpacing(0.22f);
         titles.addView(tech);
         TextView sub = text("DIAGNÓSTICO LOCAL · ANDROID 16", 7.5f,
-                DashboardTheme.MUTED, DashboardTheme.mono());
+                scheme.muted, DashboardTheme.mono());
         sub.setLetterSpacing(0.08f);
         titles.addView(sub);
 
-        refreshLabel = text("↻ ACTUALIZAR", 8f, DashboardTheme.CYAN,
+        refreshLabel = text("↻ ACTUALIZAR", 8f, scheme.cyan,
                 DashboardTheme.medium());
         refreshLabel.setGravity(Gravity.CENTER);
         refreshLabel.setPadding(dp(10), dp(7), dp(10), dp(7));
-        refreshLabel.setBackground(DashboardTheme.pill(this, DashboardTheme.CYAN));
+        refreshLabel.setBackground(DashboardTheme.pill(this, scheme.cyan));
         refreshLabel.setContentDescription("Actualizar datos del dashboard");
         refreshLabel.setOnClickListener(v -> {
             if (viewModel != null) {
@@ -293,9 +301,9 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         FrameLayout iconBox = new FrameLayout(this);
         GradientDrawable iconBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF0F766E, DashboardTheme.NAVY, 0xFF071214});
+                new int[]{scheme.accent, scheme.navy, scheme.bgTop});
         iconBg.setCornerRadius(DashboardTheme.cornerPx(this, 18f));
-        iconBg.setStroke(dp(1), DashboardTheme.withAlpha(DashboardTheme.TEAL, 0x77));
+        iconBg.setStroke(dp(1), DashboardTheme.withAlpha(scheme.accent, 0x77));
         iconBox.setBackground(iconBg);
         iconBox.setElevation(dp(8));
         EqualizerView eq = new EqualizerView(this);
@@ -311,12 +319,12 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         textsLp.leftMargin = dp(14);
         header.addView(texts, textsLp);
-        TextView title = text("STICKERS", 27f, DashboardTheme.TEXT,
+        TextView title = text("STICKERS", 27f, scheme.text,
                 Typeface.create("sans-serif", Typeface.BOLD));
         title.setLetterSpacing(0.04f);
         texts.addView(title);
         TextView subtitle = text("PARA WHATSAPP • 512 × 512", 9f,
-                DashboardTheme.TEAL, DashboardTheme.mono());
+                scheme.accent, DashboardTheme.mono());
         subtitle.setLetterSpacing(0.12f);
         texts.addView(subtitle);
         LinearLayout live = new LinearLayout(this);
@@ -324,10 +332,10 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         live.setGravity(Gravity.CENTER_VERTICAL);
         live.setPadding(0, dp(6), 0, 0);
         PulseDotView dot = new PulseDotView(this);
-        dot.setColor(DashboardTheme.GREEN);
+        dot.setColor(scheme.green);
         live.addView(dot, new LinearLayout.LayoutParams(dp(14), dp(14)));
         TextView liveText = text("SISTEMA EN LÍNEA · " + device.deviceLine(), 7.5f,
-                DashboardTheme.MUTED, DashboardTheme.mono());
+                scheme.muted, DashboardTheme.mono());
         liveText.setPadding(dp(6), 0, 0, 0);
         live.addView(liveText);
         texts.addView(live);
@@ -335,7 +343,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
     }
 
     private View whatsAppCard(WhatsAppInfo info, int index) {
-        int statusColor = DashboardTheme.statusColor(info.status);
+        int statusColor = scheme.statusColor(info.status);
         GlassCardView card = new GlassCardView(this, true);
         card.setPadding(dp(14), dp(13), dp(14), dp(13));
         card.setContentDescription("WhatsApp " + info.label + ": "
@@ -354,10 +362,10 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         textsLp.leftMargin = dp(11);
         row.addView(texts, textsLp);
-        TextView label = text(info.label, 13f, DashboardTheme.TEXT,
+        TextView label = text(info.label, 13f, scheme.text,
                 Typeface.create("sans-serif-medium", Typeface.BOLD));
         texts.addView(label);
-        TextView pkg = text(info.packageName, 7.5f, DashboardTheme.MUTED,
+        TextView pkg = text(info.packageName, 7.5f, scheme.muted,
                 DashboardTheme.mono());
         pkg.setPadding(0, dp(1), 0, 0);
         texts.addView(pkg);
@@ -365,7 +373,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 ? "v" + info.versionName + " · código " + info.versionCode
                 + " · min API " + info.minSdk + " · target API " + info.targetSdk
                 : "No instalado";
-        TextView versionView = text(version, 8.5f, DashboardTheme.MUTED,
+        TextView versionView = text(version, 8.5f, scheme.muted,
                 DashboardTheme.mono());
         versionView.setPadding(0, dp(2), 0, 0);
         texts.addView(versionView);
@@ -388,7 +396,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         PulseDotView dot = new PulseDotView(this);
         dot.setColor(statusColor);
         detailRow.addView(dot, new LinearLayout.LayoutParams(dp(14), dp(14)));
-        TextView detail = text(info.detail, 8f, DashboardTheme.MUTED,
+        TextView detail = text(info.detail, 8f, scheme.muted,
                 DashboardTheme.mono());
         detail.setPadding(dp(6), 0, 0, 0);
         detailRow.addView(detail, new LinearLayout.LayoutParams(0,
@@ -424,7 +432,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 9f, this));
         icon.setPadding(dp(7), dp(5), dp(7), dp(5));
         top.addView(icon);
-        TextView label = text(title, 7.5f, DashboardTheme.MUTED,
+        TextView label = text(title, 7.5f, scheme.muted,
                 DashboardTheme.mono());
         label.setLetterSpacing(0.08f);
         LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0,
@@ -432,12 +440,12 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         labelLp.leftMargin = dp(8);
         top.addView(label, labelLp);
         body.addView(top);
-        TextView valueView = text(value, 12f, DashboardTheme.TEXT,
+        TextView valueView = text(value, 12f, scheme.text,
                 Typeface.create("sans-serif-medium", Typeface.BOLD));
         valueView.setPadding(0, dp(8), 0, 0);
         valueView.setMaxLines(2);
         body.addView(valueView);
-        TextView subView = text(sub, 8f, DashboardTheme.MUTED,
+        TextView subView = text(sub, 8f, scheme.muted,
                 DashboardTheme.mono());
         subView.setPadding(0, dp(4), 0, 0);
         subView.setMaxLines(4);
@@ -459,7 +467,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         card.setPadding(dp(14), dp(13), dp(14), dp(13));
         TextView titleView = text(title, 10f, accent,
                 Typeface.create("sans-serif-medium", Typeface.BOLD));
-        TextView bodyView = text(body, 9f, DashboardTheme.MUTED,
+        TextView bodyView = text(body, 9f, scheme.muted,
                 DashboardTheme.mono());
         bodyView.setPadding(0, dp(6), 0, 0);
         LinearLayout cardBody = new LinearLayout(this);
@@ -471,7 +479,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
     }
 
     private void showErrorCard(String title, String body) {
-        content.addView(infoCard(title, body, DashboardTheme.RED), matchWrapTop(14));
+        content.addView(infoCard(title, body, scheme.red), matchWrapTop(14));
     }
 
     private View footer(DashboardState state) {
@@ -483,37 +491,37 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         themeRow.setOrientation(LinearLayout.HORIZONTAL);
         themeRow.setGravity(Gravity.CENTER_VERTICAL);
         PulseDotView cyan = new PulseDotView(this);
-        cyan.setColor(DashboardTheme.CYAN);
+        cyan.setColor(scheme.cyan);
         themeRow.addView(cyan, new LinearLayout.LayoutParams(dp(14), dp(14)));
         String theme = state != null && state.device != null && state.device.darkTheme
                 ? "OSCURO" : "CLARO";
         TextView themeText = text("TEMA DEL SISTEMA: " + theme, 8.5f,
-                DashboardTheme.CYAN, DashboardTheme.mono());
+                scheme.cyan, DashboardTheme.mono());
         themeText.setPadding(dp(6), 0, 0, 0);
         themeRow.addView(themeText);
         footer.addView(themeRow);
 
         TextView local = text("DATOS LOCALES · SIN PERMISOS · SIN ENVÍO", 7.5f,
-                DashboardTheme.MUTED, DashboardTheme.mono());
+                scheme.muted, DashboardTheme.mono());
         local.setPadding(0, dp(5), 0, 0);
         footer.addView(local);
 
         String updated = state == null ? "N/D" : new SimpleDateFormat(
                 "HH:mm:ss", Locale.US).format(new Date(state.updatedAt));
         TextView time = text("ÚLTIMA LECTURA: " + updated, 7.5f,
-                DashboardTheme.MUTED, DashboardTheme.mono());
+                scheme.muted, DashboardTheme.mono());
         time.setPadding(0, dp(4), 0, 0);
         footer.addView(time);
         return footer;
     }
 
     private View backButton() {
-        TextView back = text("VOLVER A STICKERS", 10f, DashboardTheme.TEAL,
+        TextView back = text("VOLVER A STICKERS", 10f, scheme.accent,
                 DashboardTheme.medium());
         back.setGravity(Gravity.CENTER);
         back.setPadding(dp(14), dp(13), dp(14), dp(13));
         back.setBackground(DashboardTheme.glass(this, 16f,
-                DashboardTheme.withAlpha(DashboardTheme.TEAL, 0x88)));
+                DashboardTheme.withAlpha(scheme.accent, 0x88)));
         back.setOnClickListener(v -> finish());
         return back;
     }
@@ -530,7 +538,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
     }
 
     private TextView sectionLabel(String text) {
-        TextView label = text(text, 8.5f, DashboardTheme.CYAN,
+        TextView label = text(text, 8.5f, scheme.cyan,
                 DashboardTheme.mono());
         label.setLetterSpacing(0.2f);
         label.setPadding(0, 0, 0, 0);
@@ -587,6 +595,13 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
     @Override
     protected void onResume() {
         super.onResume();
+        DashboardTheme.Scheme current = DashboardTheme.scheme(this);
+        if (scheme != null && !current.signature.equals(themeSignature)) {
+            recreate();
+            return;
+        }
+        scheme = current;
+        themeSignature = current.signature;
         registerPackageReceiver();
         if (viewModel != null) viewModel.refresh(this);
     }
@@ -607,6 +622,11 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         animationsEnabled = DashboardTheme.animationsEnabled(this);
+        DashboardTheme.Scheme current = DashboardTheme.scheme(this);
+        if (scheme == null || !current.signature.equals(themeSignature)) {
+            recreate();
+            return;
+        }
         if (lastState != null) render(lastState);
         if (viewModel != null) viewModel.refresh(this);
     }

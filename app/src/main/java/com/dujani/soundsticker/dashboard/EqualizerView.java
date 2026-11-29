@@ -16,26 +16,28 @@ public final class EqualizerView extends View {
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
+    private final DashboardTheme.Scheme scheme;
     private final boolean animationsEnabled;
     private long start;
     private boolean running;
 
     public EqualizerView(Context context) {
         super(context);
+        scheme = DashboardTheme.scheme(context);
         animationsEnabled = DashboardTheme.animationsEnabled(context);
         barPaint.setStyle(Paint.Style.FILL);
         glowPaint.setStyle(Paint.Style.FILL);
         dotPaint.setStyle(Paint.Style.FILL);
-        dotPaint.setColor(DashboardTheme.GOLD);
+        dotPaint.setColor(scheme.gold);
     }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         barPaint.setShader(new LinearGradient(0, 0, w, 0,
-                new int[]{DashboardTheme.TEAL, DashboardTheme.CYAN},
+                new int[]{scheme.accent, scheme.cyan},
                 null, Shader.TileMode.CLAMP));
-        glowPaint.setColor(DashboardTheme.withAlpha(DashboardTheme.CYAN, 0x22));
+        glowPaint.setColor(DashboardTheme.withAlpha(scheme.cyan, 0x22));
         start = SystemClock.uptimeMillis();
     }
 

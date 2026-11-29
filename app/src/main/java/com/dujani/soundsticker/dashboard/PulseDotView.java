@@ -12,12 +12,13 @@ public final class PulseDotView extends View {
     private final Paint core = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final boolean animationsEnabled;
-    private int color = DashboardTheme.GREEN;
+    private int color;
     private long start;
     private boolean running;
 
     public PulseDotView(Context context) {
         super(context);
+        color = DashboardTheme.scheme(context).green;
         animationsEnabled = DashboardTheme.animationsEnabled(context);
         core.setStyle(Paint.Style.FILL);
         halo.setStyle(Paint.Style.FILL);

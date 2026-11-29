@@ -106,7 +106,6 @@ public class MainActivity extends Activity {
     private Uri publishedUri;
     private File pendingSaveFile;
 
-    private TextView chip;
     private TextView sourceInfo;
     private TextView status;
     private TextView stage;
@@ -192,7 +191,6 @@ public class MainActivity extends Activity {
         restoreState();
         buildUi();
         updateUi();
-        updateChip();
         if (selectedVideo != null) {
             probeSource(selectedVideo);
             extractFrames(selectedVideo);
@@ -939,7 +937,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        updateChip();
     }
 
     @Override
@@ -1029,37 +1026,18 @@ public class MainActivity extends Activity {
         subtitle.setTextColor(ACCENT);
         titles.addView(subtitle);
 
-        TextView chip = new TextView(this);
-        this.chip = chip;
-        chip.setTextSize(10);
-        chip.setLetterSpacing(0.08f);
-        chip.setTypeface(Typeface.MONOSPACE);
-        chip.setPadding(dp(10), dp(6), dp(10), dp(6));
-        chip.setBackground(roundStroke(panelColor(), 20, withAlpha(ACCENT, 0x66)));
-        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        chipLp.topMargin = dp(12);
-        chip.setOnClickListener(v -> showHelp("WHATSAPP",
-                "La app detecta si WhatsApp (o WhatsApp Business) está instalado y muestra "
-                        + "su versión.\n\n"
-                        + "Los packs WebP se añaden a la bandeja de stickers y son "
-                        + "silenciosos. Los stickers con sonido solo se crean con el creador "
-                        + "nativo de WhatsApp y Meta los habilita por cuenta desde el "
-                        + "servidor: ninguna app externa puede forzarlos ni insertarlos "
-                        + "directamente."));
-        root.addView(chip, chipLp);
-
         LinearLayout topActions = new LinearLayout(this);
         topActions.setOrientation(LinearLayout.VERTICAL);
-        topActions.setGravity(Gravity.START);
+        topActions.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout themeColumn = new LinearLayout(this);
         themeColumn.setOrientation(LinearLayout.VERTICAL);
-        themeColumn.setGravity(Gravity.START);
+        themeColumn.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout.LayoutParams themeColumnLp = lpMatchWrapTop(dp(6));
         topActions.addView(themeColumn, themeColumnLp);
         TextView themeEntry = new TextView(this);
-        themeEntry.setText("◐ TEMA");
+        themeEntry.setText("TEMAS");
         themeEntry.setTextSize(10);
+        themeEntry.setGravity(Gravity.CENTER);
         themeEntry.setLetterSpacing(0.10f);
         themeEntry.setTypeface(Typeface.MONOSPACE);
         themeEntry.setTextColor(ACCENT);
@@ -1068,7 +1046,7 @@ public class MainActivity extends Activity {
         themeColumn.addView(themeEntry);
 
         TextView techButton = new TextView(this);
-        techButton.setText("◈ ABRIR STICKERTECH DASHBOARD");
+        techButton.setText("INFORMACION.....");
         techButton.setTextSize(10);
         techButton.setLetterSpacing(0.10f);
         techButton.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -1088,15 +1066,6 @@ public class MainActivity extends Activity {
                 new Intent(this, DashboardActivity.class)));
         themeColumn.addView(techButton, lpMatchWrapTop(dp(12)));
         root.addView(topActions);
-
-        // Entradilla
-        TextView heroSub = new TextView(this);
-        heroSub.setText("VIDEO A STICKER");
-        heroSub.setTextSize(15);
-        heroSub.setLetterSpacing(0.14f);
-        heroSub.setTextColor(MUTED);
-        heroSub.setPadding(0, dp(20), 0, dp(18));
-        root.addView(heroSub, lpMatchWrap());
 
         // Tarjeta 1: fuente
         LinearLayout card1 = card("01", "FUENTE",
@@ -2388,7 +2357,6 @@ public class MainActivity extends Activity {
         framesHint.setTextColor(MUTED);
         framesHint.setText("Selecciona un vídeo para extraer los fotogramas.");
         updateUi();
-        updateChip();
         setStatus("VÍDEO ELIMINADO\nElige otro vídeo en FUENTE.");
     }
 
@@ -3619,27 +3587,6 @@ public class MainActivity extends Activity {
         if (ready) updatePreview();
     }
 
-    private void updateChip() {
-        String pkg = whatsAppPackage();
-        if (pkg == null) {
-            chip.setText("● WHATSAPP NO INSTALADO");
-            chip.setTextColor(RED);
-            chip.setBackground(roundStroke(withAlpha(RED, 0x18), 20, withAlpha(RED, 0x66)));
-            return;
-        }
-        String version = "";
-        try {
-            version = getPackageManager().getPackageInfo(pkg, 0).versionName;
-        } catch (Exception ignored) {
-        }
-        SpannableStringBuilder text = new SpannableStringBuilder("● ");
-        text.setSpan(new ForegroundColorSpan(GREEN), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        text.append("WHATSAPP ").append(version).append(" · LISTO");
-        chip.setText(text);
-        chip.setTextColor(GREEN);
-        chip.setBackground(roundStroke(withAlpha(GREEN, 0x18), 20, withAlpha(GREEN, 0x66)));
-    }
-
     private String whatsAppPackage() {
         PackageManager pm = getPackageManager();
         if (pm.getLaunchIntentForPackage("com.whatsapp") != null) return "com.whatsapp";
@@ -4013,8 +3960,7 @@ public class MainActivity extends Activity {
                     progress.setProgress(100);
                     stage.setText("COMPLETADO · 100%");
                     updateUi();
-                    updateChip();
-                    setStatus("STICKER GENERADO\n"
+                                setStatus("STICKER GENERADO\n"
                             + "512×512 · " + (info.durationUs / 1000) + " ms · "
                             + formatSize(finalFile.length()) + "\n"
                             + "Vídeo H.264 · Audio AAC 48 kHz mono\n"
@@ -4847,6 +4793,42 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         }, "saf-test").start();
+    }
+
+    private void runThemeMatrixTest() {
+        new Thread(() -> {
+            int originalMode = ThemeManager.getMode(this);
+            int originalStyle = ThemeManager.getUiStyle(this);
+            StringBuilder report = new StringBuilder("THEME MATRIX\n");
+            int[] modes = {ThemeManager.MODE_CUSTOM, ThemeManager.MODE_AMOLED,
+                    ThemeManager.MODE_YOU, ThemeManager.MODE_LIGHT, ThemeManager.MODE_DARK};
+            String[] modeNames = {"CUSTOM", "AMOLED", "YOU", "LIGHT", "DARK"};
+            int[] styles = {ThemeManager.STYLE_M3, ThemeManager.STYLE_GLASS,
+                    ThemeManager.STYLE_MIUIX};
+            String[] styleNames = {"M3", "GLASS", "MIUIX"};
+            try {
+                for (int i = 0; i < modes.length; i++) {
+                    for (int j = 0; j < styles.length; j++) {
+                        ThemeManager.setMode(this, modes[i]);
+                        ThemeManager.setUiStyle(this, styles[j]);
+                        com.dujani.soundsticker.dashboard.DashboardTheme.Scheme s =
+                                com.dujani.soundsticker.dashboard.DashboardTheme.scheme(this);
+                        report.append(modeNames[i]).append("/").append(styleNames[j])
+                                .append(" bg=").append(Integer.toHexString(s.bgTop))
+                                .append(" card=").append(Integer.toHexString(s.glassStrong))
+                                .append(" text=").append(Integer.toHexString(s.text))
+                                .append(" accent=").append(Integer.toHexString(s.accent))
+                                .append(" corner=").append(s.cornerScale)
+                                .append(" opacity=").append(s.cardOpacity)
+                                .append("\n");
+                    }
+                }
+            } finally {
+                ThemeManager.setMode(this, originalMode);
+                ThemeManager.setUiStyle(this, originalStyle);
+            }
+            writeTestReport("theme_matrix_test.txt", report.toString());
+        }, "theme-matrix").start();
     }
 
     private void runDashboardTest() {
@@ -7138,6 +7120,9 @@ public class MainActivity extends Activity {
                         break;
                     case "dashboard_test":
                         runDashboardTest();
+                        break;
+                    case "theme_matrix_test":
+                        runThemeMatrixTest();
                         break;
                     case "open_dashboard":
                         startActivity(new Intent(this, DashboardActivity.class));

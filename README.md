@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.36.1** (versionCode 65)
-- APK: `apk/StickerWhatsappAndroid-2.36.1-debug.apk`
+- Versión actual: **2.37.0** (versionCode 66)
+- APK: `apk/StickerWhatsappAndroid-2.37.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,35 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Temas aplicados al dashboard y pantalla principal (2.37.0)
+
+### Pantalla principal
+- Eliminado el chip **WhatsApp** que estaba encima de TEMAS.
+- Eliminada la información redundante de dispositivo/Android/APP/GUÍA RÁPIDA.
+- Eliminado el texto **VIDEO A STICKER**.
+- **◐ TEMAS** aparece centrado.
+- Debajo, centrado y a ancho completo: **INFORMACION.....**.
+- El botón abre el StickerTech Dashboard.
+
+### Tema aplicado al dashboard completo
+El dashboard ahora toma de `ThemeManager`:
+
+- Colores de fondo, tarjetas, borde, texto, texto secundario, acento, verde, ámbar y rojo.
+- Temas: **personalizado, AMOLED, Material You, claro y oscuro**.
+- Estilos: **M3, Glass y MIUIx**.
+- **CONTORNOS**: redondeo de tarjetas, botones, píldoras e iconos.
+- **Opacidad de tarjeta**: M3 sólido; Glass/MIUIx translúcido según el ajuste.
+- El fondo, la rejilla, las partículas, el ecualizador, las insignias y los estados cambian con el tema.
+- El icono de estado de WhatsApp usa el color verde/ámbar/rojo del tema.
+- Al volver al dashboard se recrea si el tema cambió, para aplicar todo.
+- Barra de estado/navegación con iconos claros u oscuros según el fondo.
+
+### Pruebas
+- Matriz de **5 temas × 3 estilos = 15 combinaciones** con colores, opacidad y contorno distintos.
+- Tema Material You + MIUIx + CONTORNOS 15 % verificado en pantalla.
+- CONTORNOS 100 % verificado (tarjetas tipo píldora) y restaurado.
+- Sin crashes nuevos.
 
 ## Pantalla principal y contornos (2.36.1)
 

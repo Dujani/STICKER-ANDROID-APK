@@ -31,12 +31,14 @@ public final class DashboardBackgroundView extends View {
     private final float[] particleR = new float[26];
     private final float[] particlePhase = new float[26];
     private final float[] particleSpeed = new float[26];
+    private final DashboardTheme.Scheme scheme;
     private final boolean animationsEnabled;
     private long start;
     private boolean running;
 
-    public DashboardBackgroundView(Context context) {
+    public DashboardBackgroundView(Context context, DashboardTheme.Scheme scheme) {
         super(context);
+        this.scheme = scheme;
         setLayerType(LAYER_TYPE_HARDWARE, null);
         animationsEnabled = DashboardTheme.animationsEnabled(context);
         grid.setStyle(Paint.Style.STROKE);
@@ -51,13 +53,16 @@ public final class DashboardBackgroundView extends View {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         background.setShader(new LinearGradient(0, 0, w, h,
-                new int[]{DashboardTheme.BG_TOP, 0xFF08171B, DashboardTheme.BG_BOTTOM},
+                new int[]{scheme.bgTop,
+                        DashboardTheme.blend(scheme.bgTop, scheme.bgBottom, 0.55f),
+                        scheme.bgBottom},
                 new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-        grid.setColor(DashboardTheme.withAlpha(DashboardTheme.TEAL, 0x22));
-        circuit.setColor(DashboardTheme.withAlpha(DashboardTheme.CYAN, 0x1E));
-        particle.setColor(DashboardTheme.withAlpha(DashboardTheme.CYAN, 0x66));
+        grid.setColor(DashboardTheme.withAlpha(scheme.cyan, 0x22));
+        circuit.setColor(DashboardTheme.withAlpha(scheme.cyan, 0x1E));
+        particle.setColor(DashboardTheme.withAlpha(scheme.cyan, 0x66));
         sweep.setShader(new LinearGradient(0, 0, Math.max(1, w * 0.35f), 0,
-                new int[]{Color.TRANSPARENT, DashboardTheme.withAlpha(Color.WHITE, 0x12),
+                new int[]{Color.TRANSPARENT,
+                        DashboardTheme.withAlpha(scheme.text, 0x12),
                         Color.TRANSPARENT}, null, Shader.TileMode.CLAMP));
         buildCircuits(w, h);
         for (int i = 0; i < particleX.length; i++) {
@@ -130,7 +135,7 @@ public final class DashboardBackgroundView extends View {
         }
         // Un punto de fuga luminoso.
         Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
-        glow.setColor(DashboardTheme.withAlpha(DashboardTheme.CYAN,
+        glow.setColor(DashboardTheme.withAlpha(scheme.cyan,
                 (int) (0x30 + 0x20 * (0.5f + 0.5f * (float) Math.sin(t * 1.2f)))));
         canvas.drawCircle(vanishX, vanishY, DashboardTheme.dp(getContext(), 5f), glow);
     }
@@ -145,7 +150,7 @@ public final class DashboardBackgroundView extends View {
             int alpha = 0x33 + (int) (0x33 * (0.5f + 0.5f
                     * (float) Math.sin(t * 0.9f + particlePhase[i])));
             particle.setColor(DashboardTheme.withAlpha(
-                    i % 4 == 0 ? DashboardTheme.GREEN : DashboardTheme.CYAN, alpha));
+                    i % 4 == 0 ? scheme.green : scheme.cyan, alpha));
             canvas.drawCircle(x, y, particleR[i], particle);
         }
     }
