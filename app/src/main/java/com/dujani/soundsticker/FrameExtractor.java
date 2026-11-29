@@ -11,6 +11,7 @@ import android.net.Uri;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** Extrae fotogramas de un vídeo y los recorta en cuadrado para elegir sticker. */
 public final class FrameExtractor {
@@ -30,6 +31,12 @@ public final class FrameExtractor {
 
     public static List<Frame> extract(Context context, Uri uri, int count, int size)
             throws IOException {
+        return extract(context, uri, count, size, null);
+    }
+
+    public static List<Frame> extract(Context context, Uri uri, int count, int size,
+                                      Map<Long, CropSettings> crops)
+            throws IOException {
         MediaMetadataRetriever retriever = new MediaMetadataRetriever();
         try {
             retriever.setDataSource(context, uri);
@@ -42,7 +49,8 @@ public final class FrameExtractor {
                 Bitmap source = retriever.getFrameAtTime(timeMs * 1000L,
                         MediaMetadataRetriever.OPTION_CLOSEST);
                 if (source == null) continue;
-                Bitmap square = square(source, size, paint);
+                CropSettings crop = crops == null ? null : crops.get(timeMs);
+                Bitmap square = square(source, size, paint, crop);
                 if (square != source) source.recycle();
                 frames.add(new Frame(timeMs, square));
             }
@@ -62,6 +70,12 @@ public final class FrameExtractor {
 
     public static Bitmap frameAt(Context context, Uri uri, long timeMs, int size)
             throws IOException {
+        return frameAt(context, uri, timeMs, size, null);
+    }
+
+    public static Bitmap frameAt(Context context, Uri uri, long timeMs, int size,
+                                 CropSettings crop)
+            throws IOException {
         MediaMetadataRetriever retriever = new MediaMetadataRetriever();
         try {
             retriever.setDataSource(context, uri);
@@ -69,9 +83,36 @@ public final class FrameExtractor {
                     MediaMetadataRetriever.OPTION_CLOSEST);
             if (source == null) throw new IOException("Fotograma no disponible");
             Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-            Bitmap square = square(source, size, paint);
+            Bitmap square = square(source, size, paint, crop);
             if (square != source) source.recycle();
             return square;
+        } catch (RuntimeException e) {
+            throw new IOException("No se pudo extraer el fotograma: " + e.getMessage(), e);
+        } finally {
+            try {
+                retriever.release();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /** Fotograma completo (sin recortar), reducido para el editor de centrado. */
+    public static Bitmap rawFrameAt(Context context, Uri uri, long timeMs, int maxSize)
+            throws IOException {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(context, uri);
+            Bitmap source = retriever.getFrameAtTime(timeMs * 1000L,
+                    MediaMetadataRetriever.OPTION_CLOSEST);
+            if (source == null) throw new IOException("Fotograma no disponible");
+            int max = Math.max(source.getWidth(), source.getHeight());
+            if (max <= maxSize) return source;
+            float scale = maxSize / (float) max;
+            Bitmap scaled = Bitmap.createScaledBitmap(source,
+                    Math.max(1, Math.round(source.getWidth() * scale)),
+                    Math.max(1, Math.round(source.getHeight() * scale)), true);
+            if (scaled != source) source.recycle();
+            return scaled;
         } catch (RuntimeException e) {
             throw new IOException("No se pudo extraer el fotograma: " + e.getMessage(), e);
         } finally {
@@ -107,15 +148,20 @@ public final class FrameExtractor {
         }
     }
 
-    private static Bitmap square(Bitmap source, int size, Paint paint) {
-        int side = Math.min(source.getWidth(), source.getHeight());
-        int left = (source.getWidth() - side) / 2;
-        int top = (source.getHeight() - side) / 2;
+    private static Bitmap square(Bitmap source, int size, Paint paint,
+                                 CropSettings crop) {
+        Rect src;
+        if (crop == null || crop.isDefault()) {
+            int side = Math.min(source.getWidth(), source.getHeight());
+            int left = (source.getWidth() - side) / 2;
+            int top = (source.getHeight() - side) / 2;
+            src = new Rect(left, top, left + side, top + side);
+        } else {
+            src = crop.sourceRect(source.getWidth(), source.getHeight());
+        }
         Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(out);
-        canvas.drawBitmap(source,
-                new Rect(left, top, left + side, top + side),
-                new Rect(0, 0, size, size), paint);
+        canvas.drawBitmap(source, src, new Rect(0, 0, size, size), paint);
         return out;
     }
 }

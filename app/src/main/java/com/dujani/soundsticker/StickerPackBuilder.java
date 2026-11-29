@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Crea un pack de stickers WebP de 512×512 (3 fotogramas del MP4) que WhatsApp
@@ -344,6 +345,13 @@ public final class StickerPackBuilder {
     public static Pack buildFromFrames(Context context, android.net.Uri videoUri,
                                        java.util.List<Long> times, String sourceName)
             throws IOException {
+        return buildFromFrames(context, videoUri, times, sourceName, null);
+    }
+
+    public static Pack buildFromFrames(Context context, android.net.Uri videoUri,
+                                       java.util.List<Long> times, String sourceName,
+                                       Map<Long, CropSettings> crops)
+            throws IOException {
         if (times == null || times.isEmpty()) {
             throw new IOException("No hay fotogramas seleccionados");
         }
@@ -366,7 +374,9 @@ public final class StickerPackBuilder {
         int count = Math.min(times.size(), 30);
         Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
         for (int i = 0; i < count; i++) {
-            Bitmap square = FrameExtractor.frameAt(context, videoUri, times.get(i), STICKER_SIZE);
+            CropSettings crop = crops == null ? null : crops.get(times.get(i));
+            Bitmap square = FrameExtractor.frameAt(context, videoUri, times.get(i),
+                    STICKER_SIZE, crop);
             String fileName = "sticker_" + (i + 1) + ".webp";
             writeWebp(square, new File(dir, fileName));
             square.recycle();
@@ -385,8 +395,9 @@ public final class StickerPackBuilder {
                     "Relleno: WhatsApp exige al menos 3 stickers por pack"));
         }
 
+        CropSettings trayCrop = crops == null ? null : crops.get(times.get(0));
         Bitmap trayFrame = FrameExtractor.frameAt(context, videoUri, times.get(0),
-                STICKER_SIZE);
+                STICKER_SIZE, trayCrop);
         Bitmap tray = Bitmap.createScaledBitmap(trayFrame, 96, 96, true);
         if (tray != trayFrame) trayFrame.recycle();
         try (FileOutputStream out = new FileOutputStream(new File(dir, "tray.png"))) {

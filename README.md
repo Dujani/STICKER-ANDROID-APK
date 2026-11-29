@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.37.1** (versionCode 67)
-- APK: `apk/StickerWhatsappAndroid-2.37.1-debug.apk`
+- Versión actual: **2.38.0** (versionCode 68)
+- APK: `apk/StickerWhatsappAndroid-2.38.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,40 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Centrado libre de fotogramas y vídeo (2.38.0)
+
+### Editor CENTRAR
+- Nuevo botón visible **CENTRAR FOTOGRAMA / VÍDEO** en FOTOGRAMAS.
+- También en el menú de cada imagen: **Centrar imagen**.
+- También en el menú del vídeo: **Centrar vídeo**.
+- El editor muestra un cuadrado 512×512 con guías de tercios:
+  - arrastrar para centrar libremente,
+  - zoom de 1.0× a 3.0×,
+  - **CENTRAR (AUTO)** para volver al centro,
+  - **APLICAR A ESTA IMAGEN** / **APLICAR AL VÍDEO**,
+  - **APLICAR A TODO (FOTOGRAMAS + VÍDEO)**.
+
+### Efecto real
+- **Fotogramas**: el recorte se aplica a la extracción de la imagen, a la portada y al pack WebP.
+- **Vídeo**: el centro/zoom se aplica al transcodificador 512×512; el MP4, el WebP animado y el audio usan el mismo encuadre.
+- **Aplicar a todo** copia el mismo centro/zoom a todos los fotogramas y al vídeo.
+- Los thumbnails se regeneran con el nuevo encuadre.
+
+### ENTREGA
+- Se añadió una vista previa del **FOTOGRAMA ELEGIDO** debajo del reproductor.
+- El vídeo muestra una **guía 512×512** con máscara fuera del recorte y guías de tercios.
+- La etiqueta indica:
+  - tiempo del fotograma,
+  - centro X/Y y zoom de la imagen,
+  - centro X/Y y zoom del vídeo.
+- Así se puede comparar el fotograma y el vídeo antes de generar el pack.
+
+### Pruebas
+- Recorte de fotograma: centro por defecto vs. centro 30 %/35 % + zoom 1.5× → **hash distinto**, el recorte se aplica.
+- Transcodificación con recorte personalizado: **512×512**, duración **2048 ms**, archivo válido.
+- Editor abierto en pantalla y verificado.
+- Sin crashes nuevos.
 
 ## Temas aplicados al dashboard y pantalla principal (2.37.0)
 

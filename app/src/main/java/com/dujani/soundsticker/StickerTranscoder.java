@@ -90,6 +90,14 @@ public final class StickerTranscoder {
     public static Result transcode(Context context, Uri input, File output, boolean loopToFill,
                                    long maxDurationUs, long startUs,
                                    Listener listener) throws IOException {
+        return transcode(context, input, output, loopToFill, maxDurationUs, startUs,
+                CropSettings.center(), listener);
+    }
+
+    /** @param crop centro/zoom del recorte 512×512. */
+    public static Result transcode(Context context, Uri input, File output, boolean loopToFill,
+                                   long maxDurationUs, long startUs, CropSettings crop,
+                                   Listener listener) throws IOException {
         MediaExtractor videoExtractor = new MediaExtractor();
         MediaExtractor audioExtractor = new MediaExtractor();
         try {
@@ -116,7 +124,7 @@ public final class StickerTranscoder {
 
             progress(listener, 25, "Procesando vídeo…");
             VideoData video = encodeVideo(videoExtractor, videoTrack, loopToFill,
-                    maxDurationUs, listener);
+                    maxDurationUs, crop, listener);
 
             progress(listener, 92, "Empaquetando MP4…");
             if (listener != null) {
@@ -472,7 +480,8 @@ public final class StickerTranscoder {
     }
 
     private static VideoData encodeVideo(MediaExtractor extractor, int track, boolean loopToFill,
-                                         long maxUs, Listener listener) throws IOException {
+                                         long maxUs, CropSettings crop, Listener listener)
+            throws IOException {
         MediaFormat inputFormat = extractor.getTrackFormat(track);
         String mime = inputFormat.getString(MediaFormat.KEY_MIME);
         int srcWidth = inputFormat.getInteger(MediaFormat.KEY_WIDTH);
@@ -509,7 +518,7 @@ public final class StickerTranscoder {
             inputSurface = encoder.createInputSurface();
             encoder.start();
 
-            gl = new GlRenderer(inputSurface, srcWidth, srcHeight, rotation, listener);
+            gl = new GlRenderer(inputSurface, srcWidth, srcHeight, rotation, crop, listener);
 
             waiterThread = new HandlerThread("sticker-frame-waiter");
             waiterThread.start();
@@ -765,12 +774,14 @@ public final class StickerTranscoder {
         private final float[] rotationMatrix = new float[16];
         private final Listener listener;
         private final int rotationDegrees;
+        private final CropSettings crop;
         private boolean loggedFirstFrame;
         private boolean rotationDecided;
 
         GlRenderer(Surface encoderSurface, int srcWidth, int srcHeight, int rotation,
-                   Listener listener) throws IOException {
+                   CropSettings crop, Listener listener) throws IOException {
             this.listener = listener;
+            this.crop = crop == null ? CropSettings.center() : crop;
             display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
             if (display == EGL14.EGL_NO_DISPLAY) throw new IOException("Sin display EGL");
             int[] version = new int[2];
@@ -844,20 +855,25 @@ public final class StickerTranscoder {
             rotationDegrees = rotation;
             Matrix.setIdentityM(rotationMatrix, 0);
 
-            // El viewport conserva la relación de aspecto y recorta el centro.
+            // El viewport conserva la relación de aspecto y aplica centro/zoom.
             boolean swapped = rotation == 90 || rotation == 270;
             int visibleWidth = swapped ? srcHeight : srcWidth;
             int visibleHeight = swapped ? srcWidth : srcHeight;
-            float scale = SIZE / (float) Math.min(visibleWidth, visibleHeight);
+            float zoom = Math.max(1f, Math.min(3f, this.crop.zoom));
+            float scale = SIZE * zoom / (float) Math.min(visibleWidth, visibleHeight);
             int viewWidth = Math.round(visibleWidth * scale);
             int viewHeight = Math.round(visibleHeight * scale);
-            int viewX = (SIZE - viewWidth) / 2;
-            int viewY = (SIZE - viewHeight) / 2;
+            int viewX = Math.round(SIZE / 2f - this.crop.centerX * viewWidth);
+            int viewY = Math.round(SIZE / 2f - this.crop.centerY * viewHeight);
+            viewX = Math.min(0, Math.max(SIZE - viewWidth, viewX));
+            viewY = Math.min(0, Math.max(SIZE - viewHeight, viewY));
             GLES20.glViewport(viewX, viewY, viewWidth, viewHeight);
             GLES20.glClearColor(0f, 0f, 0f, 1f);
 
             if (listener != null) {
                 listener.onDebug("GL src=" + srcWidth + "x" + srcHeight + " rot=" + rotation
+                        + " crop=" + this.crop.centerX + "," + this.crop.centerY
+                        + " zoom=" + zoom
                         + " viewport=" + viewX + "," + viewY + "," + viewWidth + "x" + viewHeight);
             }
         }

@@ -64,12 +64,15 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public class MainActivity extends Activity {
     private static final String TAG = "SoundStickerStudio";
@@ -133,6 +136,11 @@ public class MainActivity extends Activity {
     private Uri fragmentVideoUri;
     private NativeVideoPlayer entregVideoView;
     private FrameLayout entregVideoFrame;
+    private CropGuideView entregCropGuide;
+    private ImageView entregFramePreview;
+    private TextView entregFrameLabel;
+    private final Map<Long, CropSettings> frameCrops = new HashMap<>();
+    private CropSettings videoCrop = CropSettings.center();
     private ImageView entregPoster;
     private int entregVideoWidth;
     private int entregVideoHeight;
@@ -1336,6 +1344,22 @@ public class MainActivity extends Activity {
         cancelLp.leftMargin = dp(8);
         framesActionBar.addView(cancelFrames, cancelLp);
         framesCard.addView(framesActionBar, lpMatchWrapTop(dp(8)));
+
+        Button centerFrame = action("CENTRAR FOTOGRAMA / VÍDEO", false, STROKE, TEXT);
+        centerFrame.setOnClickListener(v -> {
+            if (stickerModeVideo) {
+                showCropEditor(true, -1);
+            } else if (selectedFrameIndex >= 0) {
+                showCropEditor(false, selectedFrameIndex);
+            } else if (!frames.isEmpty()) {
+                selectSingleFrame(frames.size() / 2);
+                showCropEditor(false, selectedFrameIndex);
+            } else {
+                Toast.makeText(this, "Elige un fotograma primero",
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+        framesCard.addView(centerFrame, lpMatchWrapTop(dp(8)));
         root.addView(framesCard, lpMatchWrapTop(dp(14)));
 
         LinearLayout card2 = card("03", "PROCESO",
@@ -1424,6 +1448,10 @@ public class MainActivity extends Activity {
         playerFrame.addView(entregPoster, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
+        entregCropGuide = new CropGuideView(this);
+        playerFrame.addView(entregCropGuide, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
         playerCard.addView(playerFrame, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(300)));
 
@@ -1433,8 +1461,13 @@ public class MainActivity extends Activity {
                 if (width > 0 && height > 0) {
                     entregVideoWidth = width;
                     entregVideoHeight = height;
+                    if (entregCropGuide != null) {
+                        entregCropGuide.setVideoSize(width, height);
+                        entregCropGuide.setCrop(videoCrop);
+                    }
                     fitEntregVideo();
                 }
+                updateEntregFramePreview();
                 entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
             }
 
@@ -1521,6 +1554,40 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         pc4.leftMargin = dp(4);
         playerControls.addView(forward, pc4);
+
+        LinearLayout frameRow = new LinearLayout(this);
+        frameRow.setOrientation(LinearLayout.HORIZONTAL);
+        frameRow.setGravity(Gravity.CENTER_VERTICAL);
+        frameRow.setPadding(0, dp(8), 0, 0);
+        entregFramePreview = new ImageView(this);
+        entregFramePreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        entregFramePreview.setBackground(round(panelColor(), 10));
+        entregFramePreview.setClipToOutline(true);
+        entregFramePreview.setVisibility(View.GONE);
+        frameRow.addView(entregFramePreview, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        entregFrameLabel = new TextView(this);
+        entregFrameLabel.setText("FOTOGRAMA ELEGIDO\nSelecciona una imagen en FOTOGRAMAS.");
+        entregFrameLabel.setTextSize(8.5f);
+        entregFrameLabel.setTextColor(MUTED);
+        entregFrameLabel.setPadding(dp(10), 0, dp(8), 0);
+        frameRow.addView(entregFrameLabel, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button center = action("CENTRAR", false, STROKE, TEXT);
+        center.setTextSize(8.5f);
+        center.setOnClickListener(v -> {
+            if (stickerModeVideo) {
+                showCropEditor(true, -1);
+            } else if (selectedFrameIndex >= 0) {
+                showCropEditor(false, selectedFrameIndex);
+            } else if (!frames.isEmpty()) {
+                selectSingleFrame(frames.size() / 2);
+                showCropEditor(false, selectedFrameIndex);
+            } else {
+                Toast.makeText(this, "Elige un fotograma primero", Toast.LENGTH_SHORT).show();
+            }
+        });
+        frameRow.addView(center);
+        playerCard.addView(frameRow, lpMatchWrapTop(dp(8)));
         root.addView(playerCard, lpMatchWrapTop(dp(14)));
 
         // Tarjeta 3: entrega
@@ -1930,6 +1997,11 @@ public class MainActivity extends Activity {
             entregVideoView.setVideoURI(selectedVideo);
         }
         entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
+        if (entregCropGuide != null) {
+            entregCropGuide.setVideoSize(entregVideoWidth, entregVideoHeight);
+            entregCropGuide.setCrop(videoCrop);
+        }
+        updateEntregFramePreview();
         if (entregPoster != null) {
             final String key = selectedVideo + "#" + fragmentStartMs;
             if (!key.equals(entregPosterKey)) {
@@ -2131,6 +2203,9 @@ public class MainActivity extends Activity {
         addFrameMenuRow(panel, "◉", "Seleccionar fragmento",
                 "Elegir inicio y final del vídeo", ACCENT, dialog,
                 this::showFragmentDialog);
+        addFrameMenuRow(panel, "⛶", "Centrar vídeo",
+                "Elegir el encuadre 512×512 del fragmento", GREEN, dialog,
+                () -> showCropEditor(true, -1));
         addFrameMenuRow(panel, "✂", "Cortar vídeo",
                 "Guardar solo el fragmento elegido", AMBER, dialog,
                 this::cutVideoFragment);
@@ -2340,6 +2415,8 @@ public class MainActivity extends Activity {
         fragmentStartMs = 0;
         fragmentEndMs = 0;
         selectedFrameMs = 0;
+        frameCrops.clear();
+        videoCrop = CropSettings.center();
         entregVideoUri = null;
         if (entregVideoView != null) {
             try {
@@ -3716,6 +3793,8 @@ public class MainActivity extends Activity {
         sourceDurationMs = 0;
         fragmentStartMs = 0;
         fragmentEndMs = 0;
+        frameCrops.clear();
+        videoCrop = CropSettings.center();
         entregVideoUri = null;
         previewPath = null;
         preview.setImageDrawable(null);
@@ -3924,7 +4003,7 @@ public class MainActivity extends Activity {
                 long maxUs = adaptedSeconds * 1_000_000L;
                 StickerTranscoder.Result info = StickerTranscoder.transcode(
                         this, input, result, loopSwitch.isChecked(),
-                        maxUs, startUs,
+                        maxUs, startUs, videoCrop,
                         new StickerTranscoder.Listener() {
                             @Override
                             public void onProgress(int percent, String message) {
@@ -4112,7 +4191,8 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 final StickerPackBuilder.Pack pack =
-                        StickerPackBuilder.buildFromFrames(this, selectedVideo, times, name);
+                        StickerPackBuilder.buildFromFrames(this, selectedVideo, times, name,
+                                frameCrops);
                 runOnUiThread(() -> {
                     disablePackButtons(false);
                     pendingPackAnimated = false;
@@ -4201,6 +4281,7 @@ public class MainActivity extends Activity {
                             totalSeconds * 1_000_000L,
                             Math.max(0, (fragmentEndMs > fragmentStartMs
                                     ? fragmentStartMs : selectedFrameMs) * 1000L),
+                            videoCrop,
                             new StickerTranscoder.Listener() {
                                 @Override
                                 public void onProgress(int percent, String stageText) {
@@ -4793,6 +4874,77 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         }, "saf-test").start();
+    }
+
+    private void runCropTest() {
+        new Thread(() -> {
+            StringBuilder report = new StringBuilder("CROP TEST\n");
+            File out = new File(getCacheDir(), "crop_test.mp4");
+            CropSettings old = videoCrop;
+            try {
+                if (selectedVideo == null) throw new IOException("Sin vídeo seleccionado");
+                long duration = sourceDurationMs > 0 ? sourceDurationMs
+                        : FrameExtractor.durationMs(this, selectedVideo);
+                long time = Math.max(0, duration / 2);
+                CropSettings center = CropSettings.center();
+                CropSettings custom = new CropSettings(0.30f, 0.35f, 1.5f);
+                Bitmap a = FrameExtractor.frameAt(this, selectedVideo, time, 128, center);
+                Bitmap b = FrameExtractor.frameAt(this, selectedVideo, time, 128, custom);
+                String ha = bitmapHash(a);
+                String hb = bitmapHash(b);
+                a.recycle();
+                b.recycle();
+                report.append("FRAMES center=").append(shortHash(ha))
+                        .append(" custom=").append(shortHash(hb))
+                        .append(" different=").append(!ha.equals(hb)).append("\n");
+                videoCrop = custom;
+                long maxUs = Math.min(2_000_000L, Math.max(500_000L, duration * 1000L / 2));
+                StickerTranscoder.Result result = StickerTranscoder.transcode(
+                        this, selectedVideo, out, false, maxUs, 0, custom, null);
+                MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+                try {
+                    retriever.setDataSource(out.getAbsolutePath());
+                    String w = retriever.extractMetadata(
+                            MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+                    String h = retriever.extractMetadata(
+                            MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+                    String d = retriever.extractMetadata(
+                            MediaMetadataRetriever.METADATA_KEY_DURATION);
+                    report.append("TRANSCODE size=").append(out.length())
+                            .append(" width=").append(w).append(" height=").append(h)
+                            .append(" duration=").append(d)
+                            .append(" result=").append(result.width).append("x")
+                            .append(result.height).append("\n");
+                } finally {
+                    retriever.release();
+                }
+            } catch (Exception e) {
+                report.append("CROP ERROR ").append(e.getClass().getSimpleName())
+                        .append(": ").append(e.getMessage()).append("\n");
+            } finally {
+                videoCrop = old;
+                out.delete();
+            }
+            writeTestReport("crop_test.txt", report.toString());
+        }, "crop-test").start();
+    }
+
+    private String bitmapHash(Bitmap bitmap) {
+        if (bitmap == null) return "null";
+        int[] pixels = new int[bitmap.getWidth() * bitmap.getHeight()];
+        bitmap.getPixels(pixels, 0, bitmap.getWidth(), 0, 0,
+                bitmap.getWidth(), bitmap.getHeight());
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            ByteBuffer buffer = ByteBuffer.allocate(pixels.length * 4);
+            for (int pixel : pixels) buffer.putInt(pixel);
+            byte[] hash = digest.digest(buffer.array());
+            StringBuilder hex = new StringBuilder();
+            for (byte value : hash) hex.append(String.format(Locale.US, "%02x", value));
+            return hex.toString();
+        } catch (Exception e) {
+            return String.valueOf(java.util.Arrays.hashCode(pixels));
+        }
     }
 
     private void runThemeMatrixTest() {
@@ -6564,7 +6716,7 @@ public class MainActivity extends Activity {
                 int count = Math.max(8, Math.min(120,
                         (int) Math.max(1, duration / 500L)));
                 final java.util.List<FrameExtractor.Frame> extracted =
-                        FrameExtractor.extract(this, uri, count, 160);
+                        FrameExtractor.extract(this, uri, count, 160, frameCrops);
                 final long finalDuration = duration > 0 ? duration
                         : (extracted.isEmpty() ? 0 : extracted.get(extracted.size() - 1).timeMs);
                 runOnUiThread(() -> {
@@ -6705,6 +6857,235 @@ public class MainActivity extends Activity {
         framesHint.setText("Toca un fotograma o mantén pulsado para más opciones.");
     }
 
+    private void showCropEditor(final boolean forVideo, final int frameIndex) {
+        if (selectedVideo == null) {
+            Toast.makeText(this, "Elige un vídeo primero", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final long time;
+        if (forVideo) {
+            long end = fragmentEndMs > fragmentStartMs ? fragmentEndMs : sourceDurationMs;
+            time = Math.max(fragmentStartMs, Math.min(Math.max(fragmentStartMs, end),
+                    selectedFrameMs > 0 ? selectedFrameMs : fragmentStartMs));
+        } else {
+            if (frameIndex < 0 || frameIndex >= frames.size()) {
+                Toast.makeText(this, "Elige un fotograma primero", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            time = frames.get(frameIndex).timeMs;
+        }
+        final CropSettings initial = (forVideo
+                ? videoCrop
+                : (frameCrops.get(time) != null ? frameCrops.get(time)
+                : CropSettings.center())).copy();
+        final Dialog progress = new Dialog(this);
+        progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout loading = dialogPanel();
+        TextView loadingTitle = new TextView(this);
+        loadingTitle.setText("PREPARANDO ENCUADRE");
+        loadingTitle.setTextSize(12);
+        loadingTitle.setTextColor(GREEN);
+        loadingTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        loading.addView(loadingTitle);
+        ProgressBar bar = new ProgressBar(this);
+        bar.setIndeterminate(true);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        barLp.topMargin = dp(8);
+        barLp.gravity = Gravity.CENTER_HORIZONTAL;
+        loading.addView(bar, barLp);
+        progress.setCancelable(false);
+        progress.setCanceledOnTouchOutside(false);
+        showDialogWindow(progress, loading);
+        new Thread(() -> {
+            Bitmap raw = null;
+            String error = null;
+            try {
+                raw = FrameExtractor.rawFrameAt(this, selectedVideo, time, 1024);
+            } catch (Exception e) {
+                error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+            final Bitmap bitmap = raw;
+            final String failure = error;
+            runOnUiThread(() -> {
+                progress.dismiss();
+                if (bitmap == null) {
+                    Toast.makeText(this, "No se pudo leer el fotograma: " + failure,
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                showCropEditorDialog(forVideo, frameIndex, time, bitmap, initial);
+            });
+        }, "crop-frame").start();
+    }
+
+    private void showCropEditorDialog(final boolean forVideo, final int frameIndex,
+                                      final long time, final Bitmap bitmap,
+                                      final CropSettings initial) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText(forVideo ? "CENTRAR VÍDEO" : "CENTRAR FOTOGRAMA");
+        title.setTextSize(13);
+        title.setTextColor(GREEN);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView hint = new TextView(this);
+        hint.setText("Arrastra la imagen para centrarla. El cuadrado es el sticker 512×512."
+                + (forVideo ? "\nSe aplicará al fragmento de vídeo." : ""));
+        hint.setTextSize(9);
+        hint.setTextColor(MUTED);
+        hint.setPadding(0, dp(6), 0, dp(8));
+        panel.addView(hint);
+
+        final CropEditorView editor = new CropEditorView(this);
+        editor.setBitmap(bitmap);
+        editor.setCrop(initial.copy());
+        LinearLayout.LayoutParams editorLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(280));
+        editorLp.gravity = Gravity.CENTER_HORIZONTAL;
+        panel.addView(editor, editorLp);
+
+        final TextView zoomLabel = new TextView(this);
+        zoomLabel.setTextSize(9);
+        zoomLabel.setTextColor(MUTED);
+        zoomLabel.setGravity(Gravity.CENTER);
+        panel.addView(zoomLabel, lpMatchWrapTop(dp(6)));
+        final android.widget.SeekBar zoom = new android.widget.SeekBar(this);
+        zoom.setMax(200);
+        zoom.setProgress(Math.round((initial.zoom - 1f) * 100f));
+        zoom.setProgressTintList(ColorStateList.valueOf(GREEN));
+        zoom.setProgressBackgroundTintList(ColorStateList.valueOf(STROKE));
+        zoom.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar seekBar, int value,
+                                          boolean fromUser) {
+                float z = 1f + value / 100f;
+                editor.setZoom(z);
+                zoomLabel.setText(String.format(Locale.US,
+                        "ZOOM %.1f× · arrastra para centrar", z));
+            }
+
+            @Override
+            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+            }
+        });
+        zoomLabel.setText(String.format(Locale.US, "ZOOM %.1f× · arrastra para centrar",
+                initial.zoom));
+        panel.addView(zoom, lpMatchWrapTop(dp(2)));
+
+        Button center = action("CENTRAR (AUTO)", false, GREEN, GREEN);
+        center.setOnClickListener(v -> {
+            editor.setCrop(CropSettings.center());
+            zoom.setProgress(0);
+            zoomLabel.setText("ZOOM 1.0× · arrastra para centrar");
+        });
+        panel.addView(center, lpMatchWrapTop(dp(6)));
+
+        Button apply = action(forVideo ? "APLICAR AL VÍDEO" : "APLICAR A ESTA IMAGEN",
+                true, GREEN, contrastText(GREEN));
+        apply.setOnClickListener(v -> {
+            dialog.dismiss();
+            applyCrop(forVideo, time, editor.getCrop(), false);
+        });
+        panel.addView(apply, lpMatchWrapTop(dp(6)));
+
+        Button applyAll = action("APLICAR A TODO (FOTOGRAMAS + VÍDEO)",
+                true, AMBER, contrastText(AMBER));
+        applyAll.setOnClickListener(v -> {
+            dialog.dismiss();
+            applyCrop(forVideo, time, editor.getCrop(), true);
+        });
+        panel.addView(applyAll, lpMatchWrapTop(dp(6)));
+
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(8)));
+        dialog.setOnDismissListener(d -> {
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+        });
+        showDialogWindow(dialog, panel);
+    }
+
+    private void applyCrop(boolean forVideo, long time, CropSettings crop, boolean all) {
+        CropSettings value = crop.copy();
+        if (all) {
+            videoCrop = value.copy();
+            for (FrameExtractor.Frame frame : frames) {
+                frameCrops.put(frame.timeMs, value.copy());
+            }
+        } else if (forVideo) {
+            videoCrop = value.copy();
+        } else {
+            frameCrops.put(time, value.copy());
+        }
+        updateEntregFramePreview();
+        if (selectedFrameIndex >= 0 && selectedFrameIndex < frames.size()) {
+            loadFramePreview(selectedFrameIndex);
+        }
+        if (all || !forVideo) {
+            refreshFrameThumbnails();
+        }
+        setStatus("ENCUADRE APLICADO\n"
+                + (all ? "Fotogramas y vídeo" : (forVideo ? "Vídeo" : "Fotograma"))
+                + " · X " + Math.round(value.centerX * 100) + "% · Y "
+                + Math.round(value.centerY * 100) + "% · "
+                + String.format(Locale.US, "%.1f×", value.zoom));
+    }
+
+    private void refreshFrameThumbnails() {
+        if (selectedVideo == null || frames.isEmpty()) return;
+        final Uri video = selectedVideo;
+        final java.util.List<Long> times = new ArrayList<>();
+        for (FrameExtractor.Frame frame : frames) times.add(frame.timeMs);
+        final int expected = frames.size();
+        framesHint.setTextColor(MUTED);
+        framesHint.setText("Aplicando encuadre a los fotogramas…");
+        new Thread(() -> {
+            java.util.List<FrameExtractor.Frame> updated = new ArrayList<>();
+            try {
+                for (long time : times) {
+                    Bitmap bitmap = FrameExtractor.frameAt(this, video, time, 160,
+                            frameCrops.get(time));
+                    updated.add(new FrameExtractor.Frame(time, bitmap));
+                }
+            } catch (Exception e) {
+                for (FrameExtractor.Frame frame : updated) {
+                    if (frame.bitmap != null) frame.bitmap.recycle();
+                }
+                runOnUiThread(() -> {
+                    framesHint.setTextColor(AMBER);
+                    framesHint.setText("No se pudo aplicar el encuadre: " + e.getMessage());
+                });
+                return;
+            }
+            runOnUiThread(() -> {
+                if (!video.equals(selectedVideo)) {
+                    for (FrameExtractor.Frame frame : updated) frame.bitmap.recycle();
+                    return;
+                }
+                if (frames.size() != expected) {
+                    for (FrameExtractor.Frame frame : updated) frame.bitmap.recycle();
+                    return;
+                }
+                for (FrameExtractor.Frame frame : frames) {
+                    if (frame.bitmap != null) frame.bitmap.recycle();
+                }
+                frames.clear();
+                frames.addAll(updated);
+                populateFrames();
+                updateFragmentStrip();
+                framesHint.setTextColor(MUTED);
+                framesHint.setText("Toca un fotograma o mantén pulsado para más opciones.");
+                updateEntregFramePreview();
+            });
+        }, "crop-thumbs").start();
+    }
+
     private void showFrameMenu(View anchor, int index) {
         if (index < 0 || index >= frames.size()) return;
         Dialog dialog = new Dialog(this);
@@ -6759,6 +7140,9 @@ public class MainActivity extends Activity {
 
         addFrameMenuRow(panel, "◉", "Elegir imagen", "Usar solo esta imagen",
                 ACCENT, dialog, () -> selectSingleFrame(index));
+        addFrameMenuRow(panel, "⛶", "Centrar imagen",
+                "Elegir el encuadre 512×512 de esta imagen", GREEN, dialog,
+                () -> showCropEditor(false, index));
         addFrameMenuRow(panel, "⊞", "Elegir varias imágenes",
                 "Seleccionar varias para un mismo pack", GREEN, dialog,
                 () -> enterFrameSelectionMode(false, index));
@@ -6877,7 +7261,8 @@ public class MainActivity extends Activity {
         selectedFrameMs = time;
         new Thread(() -> {
             try {
-                final Bitmap bitmap = FrameExtractor.frameAt(this, uri, time, 512);
+                final Bitmap bitmap = FrameExtractor.frameAt(this, uri, time, 512,
+                        frameCrops.get(time));
                 runOnUiThread(() -> {
                     if (time != selectedFrameMs) {
                         bitmap.recycle();
@@ -6889,10 +7274,36 @@ public class MainActivity extends Activity {
                     preview.clearColorFilter();
                     preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
                     preview.setImageBitmap(bitmap);
+                    updateEntregFramePreview();
                 });
             } catch (Exception ignored) {
             }
         }, "frame-512").start();
+    }
+
+    private void updateEntregFramePreview() {
+        if (entregFramePreview == null || entregFrameLabel == null) return;
+        if (selectedFrame512 == null || selectedFrame512.isRecycled()) {
+            entregFramePreview.setVisibility(View.GONE);
+            entregFrameLabel.setText("FOTOGRAMA ELEGIDO\n"
+                    + "Selecciona una imagen en FOTOGRAMAS.");
+        } else {
+            entregFramePreview.setVisibility(View.VISIBLE);
+            entregFramePreview.setImageBitmap(selectedFrame512);
+            CropSettings fc = frameCrops.get(selectedFrameMs);
+            if (fc == null) fc = CropSettings.center();
+            entregFrameLabel.setText("FOTOGRAMA ELEGIDO · " + formatTime(selectedFrameMs)
+                    + "\nImagen  X " + Math.round(fc.centerX * 100) + "% · Y "
+                    + Math.round(fc.centerY * 100) + "% · "
+                    + String.format(Locale.US, "%.1f×", fc.zoom)
+                    + "\nVídeo   X " + Math.round(videoCrop.centerX * 100) + "% · Y "
+                    + Math.round(videoCrop.centerY * 100) + "% · "
+                    + String.format(Locale.US, "%.1f×", videoCrop.zoom));
+        }
+        if (entregCropGuide != null) {
+            entregCropGuide.setVideoSize(entregVideoWidth, entregVideoHeight);
+            entregCropGuide.setCrop(videoCrop);
+        }
     }
 
     private java.util.List<Long> selectedFrameTimes() {
@@ -6964,7 +7375,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 final StickerPackBuilder.Pack pack = StickerPackBuilder.buildFromFrames(
-                        this, selectedVideo, times, name);
+                        this, selectedVideo, times, name, frameCrops);
                 runOnUiThread(() -> {
                     disablePackButtons(false);
                     pendingPackAnimated = false;
@@ -7126,6 +7537,19 @@ public class MainActivity extends Activity {
                         break;
                     case "open_dashboard":
                         startActivity(new Intent(this, DashboardActivity.class));
+                        break;
+                    case "crop_test":
+                        runCropTest();
+                        break;
+                    case "crop_ui":
+                        if (stickerModeVideo) {
+                            showCropEditor(true, -1);
+                        } else if (selectedFrameIndex >= 0) {
+                            showCropEditor(false, selectedFrameIndex);
+                        } else if (!frames.isEmpty()) {
+                            selectSingleFrame(frames.size() / 2);
+                            showCropEditor(false, selectedFrameIndex);
+                        }
                         break;
                     case "export_ui": {
                         StickerPackBuilder.Pack pack = StickerPackBuilder.lastPack(this);
