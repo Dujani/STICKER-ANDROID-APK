@@ -2,8 +2,8 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.42.0** (versionCode 74)
-- APK: `apk/StickerWhatsappAndroid-2.42.0-debug.apk`
+- Versión actual: **2.43.0** (versionCode 75)
+- APK: `apk/StickerWhatsappAndroid-2.43.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,67 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Stickers con sonido: referencias, capacidades y MP4 (2.43.0)
+
+### Auditoría de las referencias
+Se clonaron y revisaron las fuentes reales:
+
+- **WA-audio-stickers** (`Shirtep`), licencia **PolyForm Noncommercial 1.0.0**.
+  - Usa módulos internos de WhatsApp Web (`window.require`, `WAWebMediaPrep`,
+    `WAWebUploadManager`, `WAWebSoundStickerGating`, AB props).
+  - El mensaje nativo es `audioStickerMessage(134) → stickerMessage.audioMessage(26)`.
+  - El hash `sound-sha256` va en EXIF, pero **no fusiona ni envía** el mensaje.
+  - No se copió código por licencia y por depender de APIs privadas de WhatsApp Web.
+- **StikSound** (`SilverFeit`), licencias **MIT OR Apache-2.0**.
+  - Genera un MP4 H.264/AAC con imagen/GIF + audio.
+  - Su propio README confirma que subir el MP4 como sticker sonoro solo funciona
+    en WhatsApp Android Beta y depende del despliegue por cuenta; no existe API pública.
+  - No se copió código; se adaptó el concepto al motor Android existente.
+
+### Estado real de compatibilidad
+Se añadió `WhatsAppCapabilities`:
+- Detecta Messenger y Business, versión, código, habilitación y soporte de packs WebP.
+- No afirma que un sticker sonoro nativo esté disponible: no hay API pública.
+- Estrategia mostrada al usuario:
+  1. Sticker sonoro nativo: no disponible desde una APK normal.
+  2. MP4 → creador de stickers de WhatsApp Android (Beta/cuenta habilitada).
+  3. Compartir MP4 como vídeo con audio.
+  4. WebP animado + OGG/Opus asociados, sin presentarlo como nativo.
+
+### Nuevas acciones
+- **AÑADIR PACK ANIMADO A WHATSAPP (CON AUDIO)** en los dos submenús.
+- **GUARDAR MP4 EN GALERÍA Y ABRIR WHATSAPP** para que el usuario complete
+  la creación desde el creador nativo si su cuenta lo permite.
+- **COMPARTIR MP4 CON AUDIO**, **COMPARTIR WEBP** y **COMPARTIR OGG/OPUS**.
+- Selección de Messenger o Business al añadir el pack silencioso.
+
+### Modelos implementados
+- **Modelo B**: MP4 único con H.264 + AAC, sincronizado y verificado.
+- **Modelo A**: WebP animado + OGG/Opus, EXIF `sound-sha256`, ZIP universal y
+  asociación de archivos. No se declara mensaje nativo.
+- El MP4 fusionado se conserva como máster en `files/motion`.
+
+### Pruebas reales
+- Capabilities:
+  - WhatsApp 2.26.47.10, Business 2.26.47.7, ambos habilitados,
+  - packs WebP compatibles,
+  - sonido nativo no verificable.
+- Fusión: H.264 90 muestras + AAC 142 muestras, ambos PTS desde 0, duración 3 s.
+- ZIP con audio: `video_1.mp4` H.264 5 s + AAC 5.034 s; Ogg 4.98 s.
+- Validador: pack de 3 stickers 10/5/10 s válido; pack de 2 rechazado.
+- Sin crashes nuevos.
+
+### Pendientes
+- Envío/recepción de `audioStickerMessage` nativo: requiere WhatsApp Web interno
+  o una API oficial; no se implementa con APIs privadas.
+- Asociación de audio **por cada sticker** de un pack: el motor actual conserva
+  un par de audio por pack y el MP4; no se declara completada la asociación
+  individual de 20 audios distintos.
+- Formatos imagen/GIF/WebP + audio externo en un MP4: no implementado; el motor
+  actual parte de vídeo con su audio.
+- Pruebas dentro de WhatsApp no ejecutadas para no modificar la cuenta.
+- Kotlin/Compose no migrado; el proyecto sigue en Java + Views con build manual.
 
 ## Diagnóstico y reparación del motor de fusión (2.42.0)
 

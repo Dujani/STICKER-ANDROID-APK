@@ -6901,9 +6901,11 @@ public class MainActivity extends Activity {
         final File media = mediaSource != null && mediaSource.isFile()
                 ? mediaSource
                 : (exportedFile != null && exportedFile.isFile() ? exportedFile : null);
+        final WhatsAppCapabilities capabilities = WhatsAppCapabilities.detect(this);
         MediaTrace.log(this, "PACK-AUDIO", "valid=" + validation.ok + " "
                 + validation.message + " media=" + media
-                + " sound=" + (sound == null ? "null" : sound.ogg));
+                + " sound=" + (sound == null ? "null" : sound.ogg)
+                + " capabilities=" + capabilities.summary.replace('\n', ' '));
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = dialogPanel();
@@ -6922,6 +6924,7 @@ public class MainActivity extends Activity {
                 : "El pack no puede añadirse al panel nativo de WhatsApp:\n"
                 + validation.message
                 + "\n\nPuedes compartir el MP4 con audio como archivo multimedia.";
+        explanation += "\n\nCAPACIDADES\n" + capabilities.summary;
         body.setText(explanation);
         body.setTextSize(9);
         body.setTextColor(TEXT);
@@ -6951,6 +6954,36 @@ public class MainActivity extends Activity {
                 WhatsAppIntegrationManager.shareFileAny(this, media, "video/mp4");
             });
             panel.addView(shareMp4, lpMatchWrapTop(dp(6)));
+
+            Button createInWhatsApp = action(
+                    "GUARDAR MP4 EN GALERÍA Y ABRIR WHATSAPP", false, GREEN, GREEN);
+            createInWhatsApp.setOnClickListener(v -> {
+                dialog.dismiss();
+                new Thread(() -> {
+                    String error = null;
+                    try {
+                        MediaItem item = new MediaItem(media, media.getName(),
+                                "video/mp4", 0, true);
+                        MediaImporter.saveToGallery(this, item);
+                    } catch (Exception e) {
+                        error = e.getMessage() == null
+                                ? e.getClass().getSimpleName() : e.getMessage();
+                    }
+                    final String failure = error;
+                    runOnUiThread(() -> {
+                        if (failure == null) {
+                            Toast.makeText(this, "MP4 en Movies/SoundStickerStudio. "
+                                    + "Abre WhatsApp → stickers → Crear y elige el vídeo.",
+                                    Toast.LENGTH_LONG).show();
+                            WhatsAppIntegrationManager.openWhatsApp(this);
+                        } else {
+                            Toast.makeText(this, "No se pudo guardar el MP4: " + failure,
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }, "master-gallery").start();
+            });
+            panel.addView(createInWhatsApp, lpMatchWrapTop(dp(6)));
         }
 
         if (sound != null && sound.webp != null && sound.ogg != null) {
@@ -8053,6 +8086,21 @@ public class MainActivity extends Activity {
                     case "duration_plan_test":
                         runDurationPlanTest();
                         break;
+                    case "capabilities_test": {
+                        WhatsAppCapabilities caps = WhatsAppCapabilities.detect(this);
+                        StringBuilder report = new StringBuilder("CAPABILITIES\n")
+                                .append(caps.summary).append("\n");
+                        for (WhatsAppCapabilities.Target target : caps.targets) {
+                            report.append(target.packageName).append(" ")
+                                    .append(target.label).append(" ")
+                                    .append(target.versionName).append(" code=")
+                                    .append(target.versionCode).append(" enabled=")
+                                    .append(target.enabled).append(" webp=")
+                                    .append(target.webpImport).append("\n");
+                        }
+                        writeTestReport("capabilities_test.txt", report.toString());
+                        break;
+                    }
                     case "audio_pack_ui": {
                         StickerPackBuilder.Pack found = null;
                         for (StickerPackBuilder.Pack p : StickerPackBuilder.all(this)) {
