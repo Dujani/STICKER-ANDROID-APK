@@ -57,6 +57,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.VideoView;
 
+import com.dujani.soundsticker.dashboard.DashboardActivity;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -1108,6 +1110,25 @@ public class MainActivity extends Activity {
         themeEntry.setPadding(0, dp(6), 0, 0);
         themeEntry.setOnClickListener(v -> showThemeDialog());
         themeColumn.addView(themeEntry);
+
+        TextView techButton = new TextView(this);
+        techButton.setText("◈ ABRIR STICKERTECH DASHBOARD");
+        techButton.setTextSize(10);
+        techButton.setLetterSpacing(0.10f);
+        techButton.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        techButton.setTextColor(0xFFE6F7F5);
+        techButton.setGravity(Gravity.CENTER);
+        techButton.setPadding(dp(12), dp(12), dp(12), dp(12));
+        GradientDrawable techBg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF0F766E, 0xFF0F2A44, 0xFF071214});
+        techBg.setCornerRadius(dp(14));
+        techBg.setStroke(dp(1), 0x882DD4BF);
+        techButton.setBackground(techBg);
+        techButton.setElevation(dp(5));
+        techButton.setOnClickListener(v -> startActivity(
+                new Intent(this, DashboardActivity.class)));
+        themeColumn.addView(techButton, lpMatchWrapTop(dp(12)));
         root.addView(topActions);
 
         // Entradilla
@@ -4870,6 +4891,73 @@ public class MainActivity extends Activity {
         }, "saf-test").start();
     }
 
+    private void runDashboardTest() {
+        new Thread(() -> {
+            StringBuilder report = new StringBuilder();
+            try {
+                com.dujani.soundsticker.dashboard.DashboardState state =
+                        com.dujani.soundsticker.dashboard.DashboardRepository.collect(this);
+                com.dujani.soundsticker.dashboard.DeviceSnapshot d = state.device;
+                com.dujani.soundsticker.dashboard.AppVersionInfo a = state.app;
+                com.dujani.soundsticker.dashboard.CompatibilityResult c =
+                        state.compatibility;
+                report.append("DASHBOARD\n");
+                if (d != null) {
+                    report.append("DEVICE manufacturer=").append(d.manufacturer)
+                            .append(" model=").append(d.model)
+                            .append(" display=").append(d.modelDisplay())
+                            .append(" brand=").append(d.brand)
+                            .append(" device=").append(d.device)
+                            .append(" release=").append(d.androidRelease)
+                            .append(" sdk=").append(d.sdkInt)
+                            .append(" dark=").append(d.darkTheme).append("\n");
+                }
+                if (a != null) {
+                    report.append("APP label=").append(a.label)
+                            .append(" pkg=").append(a.packageName)
+                            .append(" version=").append(a.versionName)
+                            .append(" code=").append(a.versionCode)
+                            .append(" build=").append(a.buildType)
+                            .append(" error=").append(a.error).append("\n");
+                }
+                for (com.dujani.soundsticker.dashboard.WhatsAppInfo w : state.whatsApps) {
+                    report.append("WA ").append(w.packageName)
+                            .append(" installed=").append(w.installed)
+                            .append(" enabled=").append(w.enabled)
+                            .append(" intent=").append(w.intentCompatible)
+                            .append(" version=").append(w.versionName)
+                            .append(" code=").append(w.versionCode)
+                            .append(" minSdk=").append(w.minSdk)
+                            .append(" targetSdk=").append(w.targetSdk)
+                            .append(" status=").append(w.status)
+                            .append(" detail=").append(w.detail).append("\n");
+                }
+                if (c != null) {
+                    report.append("COMPAT min=").append(c.minSdk)
+                            .append(" target=").append(c.targetSdk)
+                            .append(" device=").append(c.deviceSdk)
+                            .append(" compatible=").append(c.compatible)
+                            .append(" targetAbove=").append(c.targetAboveDevice)
+                            .append(" whatsappReady=").append(c.whatsAppReady)
+                            .append(" error=").append(c.error).append("\n");
+                }
+                report.append("API_MAP");
+                for (int sdk = 21; sdk <= 37; sdk += 5) {
+                    report.append(" ").append(sdk).append("=")
+                            .append(com.dujani.soundsticker.dashboard.AndroidVersionMapper
+                                    .shortName(sdk));
+                }
+                report.append(" 99=").append(com.dujani.soundsticker.dashboard
+                        .AndroidVersionMapper.shortName(99));
+                report.append("\nERROR=").append(state.error);
+            } catch (Exception e) {
+                report.append("DASHBOARD ERROR ").append(e.getClass().getSimpleName())
+                        .append(": ").append(e.getMessage());
+            }
+            writeTestReport("dashboard_test.txt", report.toString());
+        }, "dashboard-test").start();
+    }
+
     private void runExportTest() {
         new Thread(() -> {
             StringBuilder report = new StringBuilder();
@@ -7089,6 +7177,12 @@ public class MainActivity extends Activity {
                         break;
                     case "export_test":
                         runExportTest();
+                        break;
+                    case "dashboard_test":
+                        runDashboardTest();
+                        break;
+                    case "open_dashboard":
+                        startActivity(new Intent(this, DashboardActivity.class));
                         break;
                     case "export_ui": {
                         StickerPackBuilder.Pack pack = StickerPackBuilder.lastPack(this);

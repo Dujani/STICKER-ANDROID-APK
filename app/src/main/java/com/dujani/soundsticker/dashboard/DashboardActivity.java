@@ -1,0 +1,652 @@
+package com.dujani.soundsticker.dashboard;
+
+import android.animation.ObjectAnimator;
+import android.animation.StateListAnimator;
+import android.animation.ValueAnimator;
+import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.GridLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * StickerTech Dashboard integrado en la app existente.
+ *
+ * Implementación nativa Java/Views para no romper el build manual del
+ * proyecto (que no usa Gradle, Kotlin ni Compose). Mantiene la misma
+ * separación data/domain/ui y todos los datos son reales.
+ */
+public final class DashboardActivity extends Activity implements DashboardViewModel.Listener {
+
+    private DashboardViewModel viewModel;
+    private ScrollView scroll;
+    private LinearLayout content;
+    private TextView refreshLabel;
+    private BroadcastReceiver packageReceiver;
+    private boolean receiverRegistered;
+    private boolean animationsEnabled;
+    private DashboardState lastState;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        animationsEnabled = DashboardTheme.animationsEnabled(this);
+        configureWindow();
+        buildShell();
+        viewModel = new DashboardViewModel();
+        viewModel.setListener(this);
+        showLoading();
+        viewModel.refresh(this);
+    }
+
+    private void configureWindow() {
+        Window window = getWindow();
+        window.setBackgroundDrawable(new ColorDrawable(DashboardTheme.BG_TOP));
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        try {
+            window.setNavigationBarDividerColor(Color.TRANSPARENT);
+        } catch (RuntimeException ignored) {
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false);
+        }
+        window.getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    private void buildShell() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(DashboardTheme.BG_TOP);
+        DashboardBackgroundView background = new DashboardBackgroundView(this);
+        background.setContentDescription("Fondo tecnológico animado");
+        root.addView(background, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(18), dp(8), dp(18), dp(28));
+        scroll.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(
+                        WindowInsets.Type.systemBars());
+                scroll.setPadding(0, bars.top, 0, bars.bottom);
+                return insets;
+            });
+        }
+        setContentView(root);
+    }
+
+    private void showLoading() {
+        content.removeAllViews();
+        content.addView(topBar());
+        LinearLayout loading = new LinearLayout(this);
+        loading.setOrientation(LinearLayout.VERTICAL);
+        loading.setGravity(Gravity.CENTER_HORIZONTAL);
+        loading.setPadding(0, dp(90), 0, dp(40));
+        ProgressBar bar = new ProgressBar(this);
+        bar.setIndeterminate(true);
+        if (Build.VERSION.SDK_INT >= 21) {
+            bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(
+                    DashboardTheme.TEAL));
+        }
+        loading.addView(bar, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        TextView text = text("LEYENDO EL DISPOSITIVO…", 10f, DashboardTheme.MUTED,
+                DashboardTheme.mono());
+        text.setPadding(0, dp(12), 0, 0);
+        loading.addView(text);
+        content.addView(loading, matchWrap());
+    }
+
+    @Override
+    public void onState(DashboardState state) {
+        lastState = state;
+        render(state);
+    }
+
+    private void render(DashboardState state) {
+        if (isFinishing() || isDestroyed()) return;
+        int previousScroll = scroll.getScrollY();
+        content.removeAllViews();
+        content.addView(topBar());
+        if (state == null) {
+            showErrorCard("Sin datos", "No se pudo leer el estado del dispositivo.");
+            return;
+        }
+        if (state.error != null) {
+            showErrorCard("ERROR DE LECTURA", state.error);
+        }
+        DeviceSnapshot device = state.device;
+        AppVersionInfo app = state.app;
+        CompatibilityResult compatibility = state.compatibility;
+        if (device == null) {
+            showErrorCard("DATOS NO DISPONIBLES",
+                    "El dispositivo no devolvió información. Vuelve a actualizar.");
+            return;
+        }
+
+        content.addView(header(device), matchWrapTop(14));
+        content.addView(sectionLabel("WHATSAPP"), matchWrapTop(22));
+        if (state.whatsApps.isEmpty()) {
+            content.addView(infoCard("SIN DATOS DE WHATSAPP",
+                    "PackageManager no devolvió aplicaciones.", DashboardTheme.RED),
+                    matchWrapTop(10));
+        } else {
+            int index = 0;
+            for (WhatsAppInfo info : state.whatsApps) {
+                content.addView(whatsAppCard(info, index++), matchWrapTop(10));
+            }
+        }
+
+        content.addView(sectionLabel("GUÍA RÁPIDA"), matchWrapTop(24));
+        GridLayout grid = new GridLayout(this);
+        int columns = getResources().getConfiguration().screenWidthDp < 360 ? 1 : 2;
+        grid.setColumnCount(columns);
+        grid.setRowCount(2);
+        grid.setUseDefaultMargins(false);
+        grid.setAlignmentMode(GridLayout.ALIGN_BOUNDS);
+        int index = 0;
+        grid.addView(metricCard("◈", "DISPOSITIVO", device.modelDisplay(),
+                        deviceSub(device),
+                        DashboardTheme.TEAL, index++, columns), gridParams(index - 1, columns));
+        grid.addView(metricCard("A", "ANDROID / API",
+                        AndroidVersionMapper.shortName(device.sdkInt),
+                        "API " + device.sdkInt + " · release " + device.androidRelease,
+                        DashboardTheme.CYAN, index++, columns), gridParams(index - 1, columns));
+        String appValue = app == null ? "N/D"
+                : app.label + " v" + app.versionName;
+        String appSub = app == null ? "PackageInfo no disponible"
+                : "Código " + app.versionCode + " · " + app.buildType;
+        grid.addView(metricCard("APP", "VERSIÓN DE LA APP", appValue, appSub,
+                DashboardTheme.GREEN, index++, columns), gridParams(index - 1, columns));
+
+        String compatValue;
+        int compatColor;
+        if (compatibility == null || compatibility.minSdk <= 0) {
+            compatValue = "N/D";
+            compatColor = DashboardTheme.MUTED;
+        } else if (compatibility.compatible) {
+            compatValue = "COMPATIBLE";
+            compatColor = DashboardTheme.GREEN;
+        } else {
+            compatValue = "NO COMPATIBLE";
+            compatColor = DashboardTheme.RED;
+        }
+        StringBuilder compatSub = new StringBuilder();
+        if (compatibility != null) {
+            compatSub.append("min ").append(compatibility.minSdkName)
+                    .append(" · target ").append(compatibility.targetSdkName)
+                    .append("\nDispositivo ").append(compatibility.deviceName)
+                    .append(" · WhatsApp ")
+                    .append(compatibility.whatsAppReady ? "listo" : "no listo");
+            if (compatibility.targetAboveDevice) {
+                compatSub.append("\nObjetivo superior al dispositivo (no bloquea)");
+            }
+            if (compatibility.error != null) {
+                compatSub.append("\n").append(compatibility.error);
+            }
+        } else {
+            compatSub.append("Sin datos de compatibilidad");
+        }
+        grid.addView(metricCard("✓", "COMPATIBILIDAD", compatValue,
+                        compatSub.toString(), compatColor, index, columns),
+                gridParams(index, columns));
+        content.addView(grid, matchWrapTop(8));
+
+        content.addView(footer(state), matchWrapTop(22));
+        content.addView(backButton(), matchWrapTop(14));
+        if (previousScroll > 0) {
+            final int target = previousScroll;
+            scroll.post(() -> scroll.scrollTo(0, target));
+        }
+    }
+
+    private View topBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(0, dp(6), 0, dp(4));
+
+        TextView close = text("←", 22f, DashboardTheme.TEXT, DashboardTheme.medium());
+        close.setGravity(Gravity.CENTER);
+        close.setContentDescription("Cerrar dashboard");
+        close.setBackground(DashboardTheme.glass(this, 18f, DashboardTheme.STROKE_SOFT));
+        close.setOnClickListener(v -> finish());
+        bar.addView(close, new LinearLayout.LayoutParams(dp(38), dp(38)));
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams titlesLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        titlesLp.leftMargin = dp(10);
+        bar.addView(titles, titlesLp);
+        TextView tech = text("STICKERTECH", 10f, DashboardTheme.TEAL,
+                DashboardTheme.mono());
+        tech.setLetterSpacing(0.22f);
+        titles.addView(tech);
+        TextView sub = text("DIAGNÓSTICO LOCAL · ANDROID 16", 7.5f,
+                DashboardTheme.MUTED, DashboardTheme.mono());
+        sub.setLetterSpacing(0.08f);
+        titles.addView(sub);
+
+        refreshLabel = text("↻ ACTUALIZAR", 8f, DashboardTheme.CYAN,
+                DashboardTheme.medium());
+        refreshLabel.setGravity(Gravity.CENTER);
+        refreshLabel.setPadding(dp(10), dp(7), dp(10), dp(7));
+        refreshLabel.setBackground(DashboardTheme.pill(DashboardTheme.CYAN));
+        refreshLabel.setContentDescription("Actualizar datos del dashboard");
+        refreshLabel.setOnClickListener(v -> {
+            if (viewModel != null) {
+                viewModel.refresh(this);
+                refreshLabel.setText("ACTUALIZANDO…");
+            }
+        });
+        bar.addView(refreshLabel);
+        return bar;
+    }
+
+    private View header(DeviceSnapshot device) {
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        FrameLayout iconBox = new FrameLayout(this);
+        GradientDrawable iconBg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF0F766E, DashboardTheme.NAVY, 0xFF071214});
+        iconBg.setCornerRadius(dp(18));
+        iconBg.setStroke(dp(1), DashboardTheme.withAlpha(DashboardTheme.TEAL, 0x77));
+        iconBox.setBackground(iconBg);
+        iconBox.setElevation(dp(8));
+        EqualizerView eq = new EqualizerView(this);
+        eq.setContentDescription("Icono de ecualizador StickerTech");
+        FrameLayout.LayoutParams eqLp = new FrameLayout.LayoutParams(dp(46), dp(46),
+                Gravity.CENTER);
+        iconBox.addView(eq, eqLp);
+        header.addView(iconBox, new LinearLayout.LayoutParams(dp(64), dp(64)));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textsLp.leftMargin = dp(14);
+        header.addView(texts, textsLp);
+        TextView title = text("STICKERS", 27f, DashboardTheme.TEXT,
+                Typeface.create("sans-serif", Typeface.BOLD));
+        title.setLetterSpacing(0.04f);
+        texts.addView(title);
+        TextView subtitle = text("PARA WHATSAPP • 512 × 512", 9f,
+                DashboardTheme.TEAL, DashboardTheme.mono());
+        subtitle.setLetterSpacing(0.12f);
+        texts.addView(subtitle);
+        LinearLayout live = new LinearLayout(this);
+        live.setOrientation(LinearLayout.HORIZONTAL);
+        live.setGravity(Gravity.CENTER_VERTICAL);
+        live.setPadding(0, dp(6), 0, 0);
+        PulseDotView dot = new PulseDotView(this);
+        dot.setColor(DashboardTheme.GREEN);
+        live.addView(dot, new LinearLayout.LayoutParams(dp(14), dp(14)));
+        TextView liveText = text("SISTEMA EN LÍNEA · " + device.deviceLine(), 7.5f,
+                DashboardTheme.MUTED, DashboardTheme.mono());
+        liveText.setPadding(dp(6), 0, 0, 0);
+        live.addView(liveText);
+        texts.addView(live);
+        return header;
+    }
+
+    private View whatsAppCard(WhatsAppInfo info, int index) {
+        int statusColor = DashboardTheme.statusColor(info.status);
+        GlassCardView card = new GlassCardView(this, true);
+        card.setPadding(dp(14), dp(13), dp(14), dp(13));
+        card.setContentDescription("WhatsApp " + info.label + ": "
+                + info.statusLabel() + ". " + info.detail);
+        applyPressElevation(card);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        WhatsAppBadgeView badge = new WhatsAppBadgeView(this);
+        row.addView(badge, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textsLp.leftMargin = dp(11);
+        row.addView(texts, textsLp);
+        TextView label = text(info.label, 13f, DashboardTheme.TEXT,
+                Typeface.create("sans-serif-medium", Typeface.BOLD));
+        texts.addView(label);
+        TextView pkg = text(info.packageName, 7.5f, DashboardTheme.MUTED,
+                DashboardTheme.mono());
+        pkg.setPadding(0, dp(1), 0, 0);
+        texts.addView(pkg);
+        String version = info.installed
+                ? "v" + info.versionName + " · código " + info.versionCode
+                + " · min API " + info.minSdk + " · target API " + info.targetSdk
+                : "No instalado";
+        TextView versionView = text(version, 8.5f, DashboardTheme.MUTED,
+                DashboardTheme.mono());
+        versionView.setPadding(0, dp(2), 0, 0);
+        texts.addView(versionView);
+
+        TextView status = text(info.statusLabel(), 8f, statusColor,
+                Typeface.create("sans-serif", Typeface.BOLD));
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(dp(9), dp(5), dp(9), dp(5));
+        status.setBackground(DashboardTheme.pill(statusColor));
+        row.addView(status);
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.addView(row, matchWrap());
+
+        LinearLayout detailRow = new LinearLayout(this);
+        detailRow.setOrientation(LinearLayout.HORIZONTAL);
+        detailRow.setGravity(Gravity.CENTER_VERTICAL);
+        detailRow.setPadding(0, dp(9), 0, 0);
+        PulseDotView dot = new PulseDotView(this);
+        dot.setColor(statusColor);
+        detailRow.addView(dot, new LinearLayout.LayoutParams(dp(14), dp(14)));
+        TextView detail = text(info.detail, 8f, DashboardTheme.MUTED,
+                DashboardTheme.mono());
+        detail.setPadding(dp(6), 0, 0, 0);
+        detailRow.addView(detail, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        body.addView(detailRow, matchWrap());
+        card.addView(body, matchWrap());
+
+        if (animationsEnabled) {
+            card.setAlpha(0f);
+            card.setTranslationY(dp(14));
+            card.animate().alpha(1f).translationY(0f)
+                    .setStartDelay(index * 90L).setDuration(380)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+        }
+        return card;
+    }
+
+    private View metricCard(String symbol, String title, String value, String sub,
+                            int accent, int index, int columns) {
+        GlassCardView card = new GlassCardView(this, false);
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        card.setContentDescription(title + ": " + value + ". " + sub);
+        applyPressElevation(card);
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView icon = text(symbol, 8f, accent, DashboardTheme.mono());
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(DashboardTheme.rounded(DashboardTheme.withAlpha(accent, 0x1F),
+                9f, this));
+        icon.setPadding(dp(7), dp(5), dp(7), dp(5));
+        top.addView(icon);
+        TextView label = text(title, 7.5f, DashboardTheme.MUTED,
+                DashboardTheme.mono());
+        label.setLetterSpacing(0.08f);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        labelLp.leftMargin = dp(8);
+        top.addView(label, labelLp);
+        body.addView(top);
+        TextView valueView = text(value, 12f, DashboardTheme.TEXT,
+                Typeface.create("sans-serif-medium", Typeface.BOLD));
+        valueView.setPadding(0, dp(8), 0, 0);
+        valueView.setMaxLines(2);
+        body.addView(valueView);
+        TextView subView = text(sub, 8f, DashboardTheme.MUTED,
+                DashboardTheme.mono());
+        subView.setPadding(0, dp(4), 0, 0);
+        subView.setMaxLines(4);
+        body.addView(subView);
+        card.addView(body, matchWrap());
+
+        if (animationsEnabled) {
+            card.setAlpha(0f);
+            card.setTranslationY(dp(18));
+            card.animate().alpha(1f).translationY(0f)
+                    .setStartDelay(100L * index + 120L).setDuration(420)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+        }
+        return card;
+    }
+
+    private View infoCard(String title, String body, int accent) {
+        GlassCardView card = new GlassCardView(this, false);
+        card.setPadding(dp(14), dp(13), dp(14), dp(13));
+        TextView titleView = text(title, 10f, accent,
+                Typeface.create("sans-serif-medium", Typeface.BOLD));
+        TextView bodyView = text(body, 9f, DashboardTheme.MUTED,
+                DashboardTheme.mono());
+        bodyView.setPadding(0, dp(6), 0, 0);
+        LinearLayout cardBody = new LinearLayout(this);
+        cardBody.setOrientation(LinearLayout.VERTICAL);
+        cardBody.addView(titleView, matchWrap());
+        cardBody.addView(bodyView, matchWrap());
+        card.addView(cardBody, matchWrap());
+        return card;
+    }
+
+    private void showErrorCard(String title, String body) {
+        content.addView(infoCard(title, body, DashboardTheme.RED), matchWrapTop(14));
+    }
+
+    private View footer(DashboardState state) {
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setPadding(0, dp(4), 0, 0);
+
+        LinearLayout themeRow = new LinearLayout(this);
+        themeRow.setOrientation(LinearLayout.HORIZONTAL);
+        themeRow.setGravity(Gravity.CENTER_VERTICAL);
+        PulseDotView cyan = new PulseDotView(this);
+        cyan.setColor(DashboardTheme.CYAN);
+        themeRow.addView(cyan, new LinearLayout.LayoutParams(dp(14), dp(14)));
+        String theme = state != null && state.device != null && state.device.darkTheme
+                ? "OSCURO" : "CLARO";
+        TextView themeText = text("TEMA DEL SISTEMA: " + theme, 8.5f,
+                DashboardTheme.CYAN, DashboardTheme.mono());
+        themeText.setPadding(dp(6), 0, 0, 0);
+        themeRow.addView(themeText);
+        footer.addView(themeRow);
+
+        TextView local = text("DATOS LOCALES · SIN PERMISOS · SIN ENVÍO", 7.5f,
+                DashboardTheme.MUTED, DashboardTheme.mono());
+        local.setPadding(0, dp(5), 0, 0);
+        footer.addView(local);
+
+        String updated = state == null ? "N/D" : new SimpleDateFormat(
+                "HH:mm:ss", Locale.US).format(new Date(state.updatedAt));
+        TextView time = text("ÚLTIMA LECTURA: " + updated, 7.5f,
+                DashboardTheme.MUTED, DashboardTheme.mono());
+        time.setPadding(0, dp(4), 0, 0);
+        footer.addView(time);
+        return footer;
+    }
+
+    private View backButton() {
+        TextView back = text("VOLVER A STICKERS", 10f, DashboardTheme.TEAL,
+                DashboardTheme.medium());
+        back.setGravity(Gravity.CENTER);
+        back.setPadding(dp(14), dp(13), dp(14), dp(13));
+        back.setBackground(DashboardTheme.glass(this, 16f,
+                DashboardTheme.withAlpha(DashboardTheme.TEAL, 0x88)));
+        back.setOnClickListener(v -> finish());
+        return back;
+    }
+
+    private String deviceSub(DeviceSnapshot device) {
+        if (device == null) return "N/D";
+        String manufacturer = device.manufacturer;
+        String brand = device.brand;
+        if (!TextUtils.equals(manufacturer, brand)
+                && !TextUtils.equals(brand, "N/D")) {
+            return manufacturer + " · " + brand;
+        }
+        return manufacturer;
+    }
+
+    private TextView sectionLabel(String text) {
+        TextView label = text(text, 8.5f, DashboardTheme.CYAN,
+                DashboardTheme.mono());
+        label.setLetterSpacing(0.2f);
+        label.setPadding(0, 0, 0, 0);
+        return label;
+    }
+
+    private TextView text(String value, float sizeSp, int color, Typeface typeface) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        view.setTextColor(color);
+        view.setTypeface(typeface);
+        view.setIncludeFontPadding(false);
+        return view;
+    }
+
+    private LinearLayout.LayoutParams matchWrap() {
+        return new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+    }
+
+    private LinearLayout.LayoutParams matchWrapTop(int topDp) {
+        LinearLayout.LayoutParams lp = matchWrap();
+        lp.topMargin = dp(topDp);
+        return lp;
+    }
+
+    private GridLayout.LayoutParams gridParams(int index, int columns) {
+        GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+        lp.width = 0;
+        lp.height = GridLayout.LayoutParams.WRAP_CONTENT;
+        lp.columnSpec = GridLayout.spec(index % columns, 1f);
+        lp.rowSpec = GridLayout.spec(index / columns);
+        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        return lp;
+    }
+
+    private void applyPressElevation(View card) {
+        StateListAnimator animator = new StateListAnimator();
+        ObjectAnimator pressed = ObjectAnimator.ofFloat(card, "translationZ", dp(12));
+        pressed.setDuration(120);
+        ObjectAnimator normal = ObjectAnimator.ofFloat(card, "translationZ", dp(4));
+        normal.setDuration(220);
+        animator.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        animator.addState(new int[]{}, normal);
+        card.setStateListAnimator(animator);
+        card.setClickable(true);
+        card.setOnClickListener(v -> {
+            // Las tarjetas son informativas; el toque solo eleva la tarjeta.
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        registerPackageReceiver();
+        if (viewModel != null) viewModel.refresh(this);
+    }
+
+    @Override
+    protected void onPause() {
+        unregisterPackageReceiver();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (viewModel != null) viewModel.close();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        animationsEnabled = DashboardTheme.animationsEnabled(this);
+        if (lastState != null) render(lastState);
+        if (viewModel != null) viewModel.refresh(this);
+    }
+
+    private void registerPackageReceiver() {
+        if (receiverRegistered) return;
+        packageReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (viewModel != null) viewModel.refresh(DashboardActivity.this);
+            }
+        };
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(Intent.ACTION_PACKAGE_ADDED);
+        filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        filter.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        filter.addDataScheme("package");
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(packageReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(packageReceiver, filter);
+            }
+            receiverRegistered = true;
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void unregisterPackageReceiver() {
+        if (!receiverRegistered || packageReceiver == null) return;
+        try {
+            unregisterReceiver(packageReceiver);
+        } catch (RuntimeException ignored) {
+        }
+        receiverRegistered = false;
+        packageReceiver = null;
+    }
+
+    private int dp(float value) {
+        return DashboardTheme.dp(this, value);
+    }
+}

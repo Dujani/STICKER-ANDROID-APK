@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.35.0** (versionCode 63)
-- APK: `apk/StickerWhatsappAndroid-2.35.0-debug.apk`
+- Versión actual: **2.36.0** (versionCode 64)
+- APK: `apk/StickerWhatsappAndroid-2.36.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,51 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## StickerTech Dashboard (2.36.0)
+
+Módulo de diagnóstico integrado en la app, accesible con **◈ ABRIR STICKERTECH DASHBOARD**.
+
+### Datos reales
+- **Dispositivo**: `Build.MANUFACTURER`, `MODEL`, `BRAND`, `DEVICE`, `VERSION.RELEASE`, `SDK_INT`.
+- **App**: `PackageInfo` real (versión, código, DEBUG/RELEASE); sin versiones manuales.
+- **WhatsApp**: `com.whatsapp` y `com.whatsapp.w4b` con `PackageManager`:
+  - instalado, habilitado, `versionName`, `longVersionCode`,
+  - respuesta real al Intent `com.whatsapp.intent.action.ENABLE_STICKER_PACK`.
+  - Estados: **LISTO** (verde), **NO INSTALADO** (rojo), **INCOMPATIBLE** (ámbar), **ERROR** (rojo).
+- **Compatibilidad**: `minSdkVersion` y `targetSdkVersion` reales; `deviceSdk >= minSdk` para compatibilidad. `targetSdk` no se trata como máximo.
+- **Tema**: `Configuration.UI_MODE_NIGHT_MASK`, actualizado al cambiar el sistema.
+- **API Level → Android**: mapper 19–37 y salida genérica para desconocidos.
+
+### Interfaz
+- Estética Dark Tech / Glassmorphism con fondo `#071214 → #0A191E`.
+- Encabezado con icono teal/navy, 5 barras animadas, punto dorado pulsante, título y subtítulo.
+- Tarjetas de WhatsApp con insignia, versión, estado, pulso de 2.5 s y shimmer.
+- Cuadrícula de 4 tarjetas: Dispositivo, Android/API, Versión de la app y Compatibilidad.
+- Aparición escalonada de 100 ms, elevación al tocar y adaptación a 1/2 columnas.
+- Fondo con rejilla 3D, circuitos, partículas cian/esmeralda y barridos diagonales.
+- Pie con tema real, aviso de datos locales y hora de última lectura.
+- Respeta animaciones reducidas del sistema.
+
+### Integración y privacidad
+- No reemplaza ninguna función existente.
+- Sin permisos nuevos; visibilidad de WhatsApp mediante `<queries>`.
+- Sin `QUERY_ALL_PACKAGES`, sin red, sin ADB, sin acceder a conversaciones.
+- Si WhatsApp no está, crear/guardar stickers sigue funcionando.
+- Actualización al volver a la app, al cambiar paquetes y con **ACTUALIZAR**.
+
+### Pruebas reales en el dispositivo
+- Dispositivo: nubia NX789J, Android 16 / API 36.
+- App: Stickers para WhatsApp v2.35.0 (código 63, DEBUG).
+- WhatsApp Messenger 2.26.47.10: **LISTO**.
+- WhatsApp Business 2.26.47.7: **LISTO**.
+- Compatibilidad: min API 31, target API 37, dispositivo API 36 → **COMPATIBLE**; target superior no bloquea.
+- Tema claro/oscuro: `dark=false` / `dark=true` detectados correctamente.
+- API mapper: 21→Android 5.0, 26→8.0, 31→12, 36→16, 99→Android API 99.
+- Sin crashes nuevos.
+
+### Limitación de arquitectura
+El proyecto existente es **Java + Views** y se compila manualmente con `aapt/javac/d8` (sin Gradle, Kotlin ni Compose). Migrar a Kotlin/Compose exigiría cambiar el sistema de compilación y podría romper la app. El dashboard se implementó con la misma separación data/domain/ui y Views nativas equivalentes, conservando todas las funciones. Si se requiere Compose, hay que hacer una migración completa del build.
 
 ## Centro de archivos, papelera y formatos (2.35.0)
 
