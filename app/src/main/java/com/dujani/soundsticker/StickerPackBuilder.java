@@ -555,6 +555,125 @@ public final class StickerPackBuilder {
         }
     }
 
+    /** Pack animado con segmentos de duración mixta, sin repetir ni solapar. */
+    public static Pack buildAnimatedSegments(Context context, File source, String sourceName,
+                                             List<StickerPlan.Segment> segments,
+                                             long baseOffsetMs,
+                                             AnimatedWebpEncoder.Listener listener)
+            throws IOException {
+        if (segments == null || segments.isEmpty()) {
+            throw new IOException("No hay segmentos para generar");
+        }
+        StringBuilder keyBuilder = new StringBuilder(source.getAbsolutePath())
+                .append("#segments#").append(baseOffsetMs);
+        for (StickerPlan.Segment segment : segments) {
+            keyBuilder.append('#').append(segment.startMs).append('-').append(segment.endMs);
+        }
+        String key = keyBuilder.toString();
+        Pack existing = findBySource(context, key);
+        if (existing != null) {
+            save(context, existing);
+            return existing;
+        }
+
+        Pack pack = new Pack();
+        pack.id = "com.dujani.soundsticker.pack.anim." + System.currentTimeMillis();
+        StringBuilder mix = new StringBuilder();
+        for (Map.Entry<Integer, Integer> entry : countSegments(segments).entrySet()) {
+            if (mix.length() > 0) mix.append(" + ");
+            mix.append(entry.getValue()).append("×").append(entry.getKey()).append(" s");
+        }
+        pack.name = "Movimiento " + segments.size() + " · " + mix + " · "
+                + stripExtension(sourceName);
+        if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
+        pack.publisher = "Laboratorio de Stickers";
+        pack.trayFile = "tray.png";
+        pack.sourcePath = source.getAbsolutePath();
+        pack.sourceKey = key;
+        pack.createdAt = System.currentTimeMillis();
+        pack.animated = true;
+        pack.segmentSeconds = segments.get(0).durationSeconds;
+
+        File dir = dir(context, pack.id);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException("No se pudo crear la carpeta del pack animado");
+        }
+        int[] bitrates = {400_000, 360_000, 320_000, 280_000, 240_000,
+                200_000, 160_000, 120_000, 80_000, 60_000, 40_000, 30_000};
+        int total = segments.size();
+        for (int i = 0; i < total; i++) {
+            StickerPlan.Segment segment = segments.get(i);
+            String fileName = "sticker_" + (i + 1) + ".webp";
+            File out = new File(dir, fileName);
+            long startUs = Math.max(0, (segment.startMs - baseOffsetMs) * 1000L);
+            long endUs = Math.max(startUs + 300_000L,
+                    (segment.endMs - baseOffsetMs) * 1000L);
+            IOException lastError = null;
+            boolean ok = false;
+            for (int bitrate : bitrates) {
+                try {
+                    final int index = i;
+                    AnimatedWebpEncoder.encode(context, source, startUs, endUs, out,
+                            bitrate, (percent, stage) -> {
+                                if (listener != null) {
+                                    listener.onProgress((index * 100 + percent) / total,
+                                            "Sticker " + (index + 1) + "/" + total
+                                                    + " · " + segment.durationSeconds
+                                                    + " s · " + stage);
+                                }
+                            });
+                    if (out.length() <= AnimatedWebpEncoder.MAX_BYTES) {
+                        ok = true;
+                        break;
+                    }
+                    out.delete();
+                } catch (IOException e) {
+                    lastError = e;
+                    out.delete();
+                }
+            }
+            if (!ok) {
+                throw lastError != null ? lastError
+                        : new IOException("El sticker animado supera 500 KB");
+            }
+            validateWebp(out);
+            pack.stickers.add(new StickerFile(fileName, "🎬",
+                    "Sticker animado de Laboratorio de Stickers"));
+        }
+
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(source.getAbsolutePath());
+            Bitmap trayFrame = retriever.getFrameAtTime(300_000L,
+                    MediaMetadataRetriever.OPTION_CLOSEST);
+            if (trayFrame != null) {
+                Bitmap tray = Bitmap.createScaledBitmap(trayFrame, 96, 96, true);
+                if (tray != trayFrame) trayFrame.recycle();
+                try (FileOutputStream out = new FileOutputStream(new File(dir, "tray.png"))) {
+                    tray.compress(Bitmap.CompressFormat.PNG, 100, out);
+                }
+                tray.recycle();
+            }
+        } finally {
+            try {
+                retriever.release();
+            } catch (Exception ignored) {
+            }
+        }
+        save(context, pack);
+        cleanupOld(context, pack.id);
+        return pack;
+    }
+
+    private static Map<Integer, Integer> countSegments(List<StickerPlan.Segment> segments) {
+        Map<Integer, Integer> counts = new java.util.LinkedHashMap<>();
+        for (StickerPlan.Segment segment : segments) {
+            counts.put(segment.durationSeconds,
+                    counts.getOrDefault(segment.durationSeconds, 0) + 1);
+        }
+        return counts;
+    }
+
     private static Bitmap square(Bitmap source, Paint paint) {
         int side = Math.min(source.getWidth(), source.getHeight());
         int left = (source.getWidth() - side) / 2;

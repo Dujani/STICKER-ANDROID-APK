@@ -67,6 +67,7 @@ import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -88,6 +89,7 @@ public class MainActivity extends Activity {
     private static final String PREF_EXPORTED = "exported_path";
     private static final String PREF_PUBLISHED = "published_uri";
     private static final String PREF_MOTION_SEGMENT = "motion_segment_seconds";
+    private static final String PREF_MOTION_DURATIONS = "motion_durations";
 
     private int BG;
     private int CARD;
@@ -121,6 +123,9 @@ public class MainActivity extends Activity {
     private final TextView[] motionOptionTitles =
             new TextView[MOTION_SEGMENTS.length];
     private int motionSegmentSeconds = 5;
+    private final LinkedHashSet<Integer> motionSelectedDurations = new LinkedHashSet<>();
+    private StickerPlan currentPlan;
+    private TextView planPreview;
     private long sourceDurationMs;
     private long fragmentStartMs;
     private long fragmentEndMs;
@@ -970,6 +975,20 @@ public class MainActivity extends Activity {
         }
         motionSegmentSeconds = prefs.getInt(PREF_MOTION_SEGMENT, 5);
         if (!isValidMotionSegment(motionSegmentSeconds)) motionSegmentSeconds = 5;
+        motionSelectedDurations.clear();
+        String storedDurations = prefs.getString(PREF_MOTION_DURATIONS, "");
+        if (storedDurations != null && !storedDurations.isEmpty()) {
+            for (String part : storedDurations.split(",")) {
+                try {
+                    int value = Integer.parseInt(part.trim());
+                    if (isValidMotionSegment(value)) motionSelectedDurations.add(value);
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        if (motionSelectedDurations.isEmpty()) {
+            motionSelectedDurations.add(motionSegmentSeconds);
+        }
         String published = prefs.getString(PREF_PUBLISHED, null);
         if (published != null && !published.isEmpty()) {
             try {
@@ -1637,7 +1656,7 @@ public class MainActivity extends Activity {
         card3.removeView(playButton);
 
         addStickerButton = action("AÑADIR STICKER", true, ACCENT, 0xFF021018);
-        addStickerButton.setOnClickListener(v -> addStickerFromCurrentMode());
+        addStickerButton.setOnClickListener(v -> addStickerFromCurrentMode(false));
         addHelpRow(card3, addStickerButton, "AÑADIR STICKER SELECCIONADO",
                 "Añade a WhatsApp SOLO los fotogramas seleccionados en FOTOGRAMAS.\n\n"
                         + "Toca un fotograma para elegirlo, o mantén pulsado para elegir "
@@ -1657,7 +1676,7 @@ public class MainActivity extends Activity {
         card3.addView(directLabel, lpMatchWrap());
 
         addPackButton = action("AÑADIR PACK DE STICKERS", true, ACCENT, 0xFF021018);
-        addPackButton.setOnClickListener(v -> addStickerFromCurrentMode());
+        addPackButton.setOnClickListener(v -> addStickerFromCurrentMode(true));
         addHelpRow(card3, addPackButton, "AÑADIR PACK DE STICKERS",
                 "Crea un pack de imágenes con los fotogramas seleccionados en FOTOGRAMAS. "
                         + "Los stickers se añaden como WebP de imagen, no como vídeo. "
@@ -1689,7 +1708,7 @@ public class MainActivity extends Activity {
         card3.addView(durationRow, lpMatchWrapTop(dp(8)));
         for (int i = 0; i < MOTION_SEGMENTS.length; i++) {
             final int seconds = MOTION_SEGMENTS[i];
-            final int count = motionStickerCount(seconds);
+            final int count = rawMotionStickerCount(seconds);
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setGravity(Gravity.CENTER);
@@ -1706,11 +1725,21 @@ public class MainActivity extends Activity {
             small.setGravity(Gravity.CENTER);
             card.addView(small);
             card.setOnClickListener(v -> {
-                motionSegmentSeconds = seconds;
-                prefs.edit().putInt(PREF_MOTION_SEGMENT, seconds).apply();
+                if (motionSelectedDurations.contains(seconds)) {
+                    if (motionSelectedDurations.size() == 1) {
+                        Toast.makeText(this, "Selecciona al menos una duración",
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    motionSelectedDurations.remove(seconds);
+                } else {
+                    motionSelectedDurations.add(seconds);
+                }
+                motionSegmentSeconds = Collections.max(motionSelectedDurations);
+                prefs.edit().putInt(PREF_MOTION_SEGMENT, motionSegmentSeconds)
+                        .putString(PREF_MOTION_DURATIONS,
+                                joinDurations(motionSelectedDurations)).apply();
                 updateMotionCards();
-                setStatus("MOVIMIENTO: " + seconds + " s\n"
-                        + "Se crearán " + count + " stickers de hasta 10 s (512×512 WebP).");
             });
             motionOptionCards[i] = card;
             motionOptionTitles[i] = big;
@@ -1720,6 +1749,23 @@ public class MainActivity extends Activity {
             durationRow.addView(card, cardLp);
             card.setTag(small);
         }
+
+        TextView planTitle = new TextView(this);
+        planTitle.setText("VISTA PREVIA · SEGMENTACIÓN");
+        planTitle.setTextSize(8.5f);
+        planTitle.setLetterSpacing(0.14f);
+        planTitle.setTextColor(ACCENT);
+        planTitle.setPadding(0, dp(12), 0, 0);
+        card3.addView(planTitle);
+
+        planPreview = new TextView(this);
+        planPreview.setTextSize(8.5f);
+        planPreview.setTypeface(Typeface.MONOSPACE);
+        planPreview.setTextColor(MUTED);
+        planPreview.setPadding(dp(10), dp(10), dp(10), dp(10));
+        planPreview.setBackground(panelStroke(12));
+        planPreview.setLineSpacing(dp(2), 1f);
+        card3.addView(planPreview, lpMatchWrapTop(dp(6)));
         updateMotionCards();
 
         animatedButton = action("AÑADIR PACK DE MOVIMIENTO", true, GREEN, 0xFF052014);
@@ -3921,10 +3967,13 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (token != probeToken) return;
                 if (finalDurationMs > 0) {
-                    if (finalDurationMs > sourceDurationMs) {
-                        sourceDurationMs = finalDurationMs;
-                    }
-                    if (fragmentEndMs <= 0 || fragmentEndMs > sourceDurationMs) {
+                    // Duración real del vídeo actual; nunca la del vídeo anterior.
+                    long previousSource = sourceDurationMs;
+                    sourceDurationMs = Math.max(sourceDurationMs, finalDurationMs);
+                    if (fragmentStartMs > sourceDurationMs) fragmentStartMs = 0;
+                    if (fragmentEndMs <= fragmentStartMs
+                            || fragmentEndMs > sourceDurationMs
+                            || fragmentEndMs >= previousSource - 250) {
                         fragmentEndMs = sourceDurationMs;
                     }
                     updateMotionCards();
@@ -4160,7 +4209,7 @@ public class MainActivity extends Activity {
             pendingSendChat = false;
             createAnimatedPack(true);
         } else if (selectedVideo != null && !frames.isEmpty()) {
-            addSelectedStickers();
+            addSelectedStickers(true);
         } else {
             preparePack(true);
         }
@@ -4171,10 +4220,10 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Elige un vídeo primero", Toast.LENGTH_LONG).show();
             return;
         }
-        final java.util.List<Long> times = selectedFrameTimes();
+        final java.util.List<Long> times = imagePackTimes();
         if (times.isEmpty()) {
-            Toast.makeText(this, "Selecciona un fotograma del fragmento",
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "El plan no genera imágenes: ajusta el recorte o "
+                    + "selecciona duraciones que quepan en el vídeo.", Toast.LENGTH_LONG).show();
             return;
         }
         final String pkg = whatsAppPackage();
@@ -4222,7 +4271,8 @@ public class MainActivity extends Activity {
         for (int i = 0; i < MOTION_SEGMENTS.length; i++) {
             LinearLayout card = motionOptionCards[i];
             if (card == null) continue;
-            boolean selected = MOTION_SEGMENTS[i] == motionSegmentSeconds;
+            int seconds = MOTION_SEGMENTS[i];
+            boolean selected = motionSelectedDurations.contains(seconds);
             card.setBackground(selected
                     ? roundStroke(withAlpha(ACCENT, 0x22), 12, ACCENT)
                     : panelStroke(12));
@@ -4230,14 +4280,69 @@ public class MainActivity extends Activity {
             if (title != null) title.setTextColor(selected ? ACCENT : TEXT);
             View small = (View) card.getTag();
             if (small instanceof TextView) {
-                int seconds = MOTION_SEGMENTS[i];
-                int count = motionStickerCount(seconds);
-                int raw = rawMotionStickerCount(seconds);
-                ((TextView) small).setText(count + " stickers"
-                        + (raw > 0 && raw < 3 ? " (mín.)" : ""));
+                int count = rawMotionStickerCount(seconds);
+                ((TextView) small).setText(count + " stickers");
                 ((TextView) small).setTextColor(selected ? ACCENT : MUTED);
             }
         }
+        currentPlan = StickerPlan.build(sourceDurationMs, fragmentStartMs, fragmentEndMs,
+                motionSelectedDurations);
+        updatePlanPreview();
+    }
+
+    private void updatePlanPreview() {
+        if (planPreview == null) return;
+        if (selectedVideo == null || sourceDurationMs <= 0) {
+            planPreview.setText("Sin vídeo cargado.\n"
+                    + "Elige un vídeo para calcular la duración y los segmentos.");
+            planPreview.setTextColor(MUTED);
+            return;
+        }
+        StickerPlan plan = currentPlan;
+        if (plan == null) {
+            plan = StickerPlan.build(sourceDurationMs, fragmentStartMs, fragmentEndMs,
+                    motionSelectedDurations);
+            currentPlan = plan;
+        }
+        StringBuilder text = new StringBuilder();
+        text.append("Original   ").append(StickerPlan.format(plan.originalMs)).append('\n')
+                .append("Recorte    ").append(StickerPlan.format(plan.trimStartMs))
+                .append(" – ").append(StickerPlan.format(plan.trimEndMs)).append('\n')
+                .append("Efectiva   ").append(StickerPlan.format(plan.effectiveMs))
+                .append('\n')
+                .append("Selección  ").append(plan.selectionSummary()).append('\n')
+                .append("Stickers   ").append(plan.segments.size());
+        if (!plan.segments.isEmpty()) {
+            text.append("  (").append(plan.summary()).append(')');
+        }
+        text.append('\n')
+                .append("Usado      ").append(StickerPlan.format(plan.usedMs))
+                .append(" · Sobrante ").append(StickerPlan.format(plan.leftoverMs))
+                .append('\n');
+        if (plan.segments.size() < 3) {
+            text.append("Aviso: WhatsApp exige 3+ para importar un pack; el plan genera ")
+                    .append(plan.segments.size()).append(".\n");
+        }
+        if (plan.segments.isEmpty()) {
+            text.append("No hay segmentos: el vídeo/fragmento no alcanza la duración "
+                    + "mínima seleccionada.");
+            planPreview.setTextColor(AMBER);
+        } else {
+            text.append("Intervalos:\n").append(plan.intervalsText());
+            planPreview.setTextColor(MUTED);
+        }
+        planPreview.setText(text.toString());
+    }
+
+    private String joinDurations(java.util.Collection<Integer> values) {
+        java.util.List<Integer> sorted = new ArrayList<>(values);
+        Collections.sort(sorted);
+        StringBuilder text = new StringBuilder();
+        for (Integer value : sorted) {
+            if (text.length() > 0) text.append(',');
+            text.append(value);
+        }
+        return text.toString();
     }
 
     private void createAnimatedPack(boolean addToTray) {
@@ -4255,17 +4360,32 @@ public class MainActivity extends Activity {
         }
         final Uri original = selectedVideo;
         final String name = displayName(original);
-        final int segmentSeconds = Math.min(motionSegmentSeconds,
-                adaptiveStickerSeconds(usableDurationMs()));
-        final int stickers = motionStickerCount(segmentSeconds);
-        final int totalSeconds = Math.min(30, usableDurationSeconds());
+        currentPlan = StickerPlan.build(sourceDurationMs, fragmentStartMs, fragmentEndMs,
+                motionSelectedDurations);
+        final StickerPlan plan = currentPlan;
+        if (plan == null || plan.isEmpty()) {
+            pendingMotionAudio = false;
+            Toast.makeText(this, "El plan no genera stickers: ajusta el recorte o "
+                    + "selecciona duraciones que quepan en el vídeo.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final int stickers = plan.segments.size();
+        if (addToTray && stickers < 3) {
+            pendingMotionAudio = false;
+            Toast.makeText(this, "WhatsApp exige mínimo 3 stickers; el plan genera "
+                    + stickers + ". Ajusta la duración o el recorte.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final long usedMs = plan.usedMs;
         disablePackButtons(true);
         progress.setProgress(0);
         progressBox.setVisibility(View.VISIBLE);
-        stage.setText("PREPARANDO MOVIMIENTO · " + stickers + " × " + segmentSeconds + " s…");
+        stage.setText("PREPARANDO MOVIMIENTO · " + stickers + " stickers · "
+                + StickerPlan.format(usedMs) + "…");
         setStatus("CREANDO MOVIMIENTO\n"
-                + stickers + " stickers de " + segmentSeconds + " s.\n"
-                + "A más segundos por sticker, menos stickers se crean.");
+                + stickers + " stickers: " + plan.summary() + "\n"
+                + "Usado " + StickerPlan.format(plan.usedMs)
+                + " · sobrante " + StickerPlan.format(plan.leftoverMs));
         new Thread(() -> {
             File intermediate = null;
             try {
@@ -4277,10 +4397,9 @@ public class MainActivity extends Activity {
                             .format(new Date());
                     intermediate = new File(dir, "motion_30s_" + stamp + ".mp4");
                     final File temp = intermediate;
-                    StickerTranscoder.transcode(this, original, temp, true,
-                            totalSeconds * 1_000_000L,
-                            Math.max(0, (fragmentEndMs > fragmentStartMs
-                                    ? fragmentStartMs : selectedFrameMs) * 1000L),
+                    StickerTranscoder.transcode(this, original, temp, false,
+                            Math.max(500_000L, usedMs * 1000L),
+                            Math.max(0, plan.trimStartMs * 1000L),
                             videoCrop,
                             new StickerTranscoder.Listener() {
                                 @Override
@@ -4295,9 +4414,8 @@ public class MainActivity extends Activity {
                 }
                 final File motionSource = source;
                 final File cleanup = intermediate;
-                StickerPackBuilder.Pack pack = StickerPackBuilder.buildAnimated(
-                        this, motionSource, name, segmentSeconds, totalSeconds,
-                        stickers,
+                StickerPackBuilder.Pack pack = StickerPackBuilder.buildAnimatedSegments(
+                        this, motionSource, name, plan.segments, plan.trimStartMs,
                         (percent, message) -> runOnUiThread(() -> {
                             int value = 55 + percent * 45 / 100;
                             progress.setProgress(value);
@@ -4350,7 +4468,10 @@ public class MainActivity extends Activity {
     }
 
     private long usableDurationMs() {
-        if (fragmentEndMs > fragmentStartMs) return fragmentEndMs - fragmentStartMs;
+        if (sourceDurationMs <= 0) return 0;
+        long start = Math.max(0, Math.min(fragmentStartMs, sourceDurationMs));
+        long end = Math.max(start, Math.min(fragmentEndMs, sourceDurationMs));
+        if (end > start) return end - start;
         return sourceDurationMs;
     }
 
@@ -4874,6 +4995,124 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         }, "saf-test").start();
+    }
+
+    private void runMixedImagePackTest() {
+        new Thread(() -> {
+            StringBuilder report = new StringBuilder("MIXED IMAGE PACK TEST\n");
+            try {
+                File source = new File("/storage/emulated/0/Download/duration_test.mp4");
+                if (!source.isFile()) throw new IOException("Falta duration_test.mp4");
+                long duration = FrameExtractor.durationMs(this, Uri.fromFile(source));
+                java.util.LinkedHashSet<Integer> selected = new java.util.LinkedHashSet<>();
+                selected.add(10);
+                selected.add(5);
+                StickerPlan plan = StickerPlan.build(duration, 0, duration, selected);
+                java.util.List<Long> times = new ArrayList<>();
+                for (StickerPlan.Segment segment : plan.segments) {
+                    times.add((segment.startMs + segment.endMs) / 2);
+                }
+                report.append("plan=").append(plan.summary()).append(" times=")
+                        .append(times).append("\n");
+                StickerPackBuilder.Pack pack = StickerPackBuilder.buildFromFrames(
+                        this, Uri.fromFile(source), times, "mixed_image_test", null);
+                report.append("pack=").append(pack.id).append(" stickers=")
+                        .append(pack.stickers.size()).append(" name=").append(pack.name)
+                        .append("\n");
+            } catch (Exception e) {
+                report.append("MIXED IMAGE ERROR ").append(e.getClass().getSimpleName())
+                        .append(": ").append(e.getMessage()).append("\n");
+            }
+            writeTestReport("mixed_image_pack_test.txt", report.toString());
+        }, "mixed-image-pack-test").start();
+    }
+
+    private void runMixedPackTest() {
+        new Thread(() -> {
+            StringBuilder report = new StringBuilder("MIXED PACK TEST\n");
+            File intermediate = null;
+            try {
+                File source = new File("/storage/emulated/0/Download/duration_test.mp4");
+                if (!source.isFile()) throw new IOException("Falta duration_test.mp4");
+                long duration = FrameExtractor.durationMs(this, Uri.fromFile(source));
+                java.util.LinkedHashSet<Integer> selected = new java.util.LinkedHashSet<>();
+                selected.add(10);
+                selected.add(5);
+                StickerPlan plan = StickerPlan.build(duration, 0, duration, selected);
+                report.append("duration=").append(duration)
+                        .append(" plan=").append(plan.segments.size()).append(" [")
+                        .append(plan.summary()).append("] used=").append(plan.usedMs)
+                        .append(" left=").append(plan.leftoverMs).append("\n");
+                if (plan.isEmpty()) throw new IOException("Plan vacío");
+                intermediate = new File(getCacheDir(), "mixed_" + System.currentTimeMillis()
+                        + ".mp4");
+                StickerTranscoder.transcode(this, Uri.fromFile(source), intermediate,
+                        false, plan.usedMs * 1000L, 0, CropSettings.center(), null);
+                StickerPackBuilder.Pack pack = StickerPackBuilder.buildAnimatedSegments(
+                        this, intermediate, "mixed_test", plan.segments, 0, null);
+                report.append("pack=").append(pack.id).append(" stickers=")
+                        .append(pack.stickers.size()).append(" name=").append(pack.name)
+                        .append("\n");
+                for (StickerPackBuilder.StickerFile sticker : pack.stickers) {
+                    File file = new File(StickerPackBuilder.dir(this, pack.id),
+                            sticker.fileName);
+                    report.append("  ").append(sticker.fileName).append(" size=")
+                            .append(file.length()).append("\n");
+                }
+            } catch (Exception e) {
+                report.append("MIXED PACK ERROR ").append(e.getClass().getSimpleName())
+                        .append(": ").append(e.getMessage()).append("\n");
+            } finally {
+                if (intermediate != null) intermediate.delete();
+            }
+            writeTestReport("mixed_pack_test.txt", report.toString());
+        }, "mixed-pack-test").start();
+    }
+
+    private void runPlanTest() {
+        StringBuilder report = new StringBuilder("PLAN TEST\n");
+        long[][] cases = {
+                {60000, 0, 60000},
+                {70000, 0, 70000},
+                {31000, 0, 31000},
+                {4000, 0, 4000},
+                {120000, 25000, 95000}
+        };
+        int[][] selections = {
+                {30}, {20}, {10}, {5},
+                {30, 10}, {20, 10}, {30, 20}, {30, 20, 10}
+        };
+        for (long[] data : cases) {
+            for (int[] selection : selections) {
+                java.util.LinkedHashSet<Integer> selected = new java.util.LinkedHashSet<>();
+                for (int value : selection) selected.add(value);
+                StickerPlan plan = StickerPlan.build(data[0], data[1], data[2], selected);
+                report.append("V=").append(data[0]).append(" trim=").append(data[1])
+                        .append("-").append(data[2]).append(" sel=")
+                        .append(plan.selectionSummary()).append(" -> ")
+                        .append(plan.segments.size()).append(" stickers [")
+                        .append(plan.summary()).append("] used=")
+                        .append(StickerPlan.format(plan.usedMs)).append(" left=")
+                        .append(StickerPlan.format(plan.leftoverMs)).append("\n");
+            }
+        }
+        writeTestReport("plan_test.txt", report.toString());
+    }
+
+    private void runDurationPlanTest() {
+        StickerPlan plan = StickerPlan.build(sourceDurationMs, fragmentStartMs,
+                fragmentEndMs, motionSelectedDurations);
+        String text = "DURATION PLAN\n"
+                + "original=" + sourceDurationMs + " ms\n"
+                + "trim=" + fragmentStartMs + "-" + fragmentEndMs + " ms\n"
+                + "effective=" + plan.effectiveMs + " ms\n"
+                + "selected=" + plan.selectionSummary() + "\n"
+                + "stickers=" + plan.segments.size() + "\n"
+                + "summary=" + plan.summary() + "\n"
+                + "used=" + plan.usedMs + " ms\n"
+                + "left=" + plan.leftoverMs + " ms\n"
+                + plan.intervalsText();
+        writeTestReport("duration_plan_test.txt", text);
     }
 
     private void runCropTest() {
@@ -6730,9 +6969,13 @@ public class MainActivity extends Activity {
                         multiSelectMode = false;
                         deleteFrameMode = false;
                         framesActionBar.setVisibility(View.GONE);
-                        if (finalDuration > sourceDurationMs) sourceDurationMs = finalDuration;
+                        long previousSource = sourceDurationMs;
+                        if (finalDuration > 0) {
+                            sourceDurationMs = Math.max(sourceDurationMs, finalDuration);
+                        }
                         fragmentStartMs = 0;
-                        if (fragmentEndMs <= 0 || fragmentEndMs > sourceDurationMs) {
+                        if (fragmentEndMs <= 0 || fragmentEndMs > sourceDurationMs
+                                || fragmentEndMs >= previousSource - 250) {
                             fragmentEndMs = sourceDurationMs;
                         }
                         updateMotionCards();
@@ -7306,6 +7549,32 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Un fotograma por segmento del plan; conserva la selección manual si cae dentro. */
+    private java.util.List<Long> imagePackTimes() {
+        StickerPlan plan = StickerPlan.build(sourceDurationMs, fragmentStartMs,
+                fragmentEndMs, motionSelectedDurations);
+        currentPlan = plan;
+        if (plan.isEmpty()) return new ArrayList<>();
+        java.util.List<Long> manual = selectedFrameTimes();
+        java.util.List<Long> times = new ArrayList<>();
+        for (StickerPlan.Segment segment : plan.segments) {
+            long target = (segment.startMs + segment.endMs) / 2;
+            long chosen = target;
+            long bestDiff = Long.MAX_VALUE;
+            for (long time : manual) {
+                if (time < segment.startMs - 1 || time > segment.endMs + 1) continue;
+                long diff = Math.abs(time - target);
+                if (diff < bestDiff) {
+                    bestDiff = diff;
+                    chosen = time;
+                }
+            }
+            times.add(chosen);
+            if (times.size() >= StickerPlan.MAX_SEGMENTS) break;
+        }
+        return times;
+    }
+
     private java.util.List<Long> selectedFrameTimes() {
         java.util.List<Integer> indices = new java.util.ArrayList<>(selectedFrames);
         if (indices.isEmpty() && selectedFrameIndex >= 0) {
@@ -7330,7 +7599,7 @@ public class MainActivity extends Activity {
     }
 
     /** AÑADIR STICKER/PACK usa el apartado activo: fotogramas o vídeo. */
-    private void addStickerFromCurrentMode() {
+    private void addStickerFromCurrentMode(boolean pack) {
         if (stickerModeVideo) {
             if (selectedVideo == null || sourceDurationMs <= 0) {
                 Toast.makeText(this, "Elige un vídeo y espera a que cargue",
@@ -7341,11 +7610,15 @@ public class MainActivity extends Activity {
             pendingSendChat = false;
             createAnimatedPack(true);
         } else {
-            addSelectedStickers();
+            addSelectedStickers(pack);
         }
     }
 
     private void addSelectedStickers() {
+        addSelectedStickers(false);
+    }
+
+    private void addSelectedStickers(boolean usePlan) {
         if (selectedVideo == null) {
             Toast.makeText(this, "Elige un vídeo primero", Toast.LENGTH_LONG).show();
             return;
@@ -7355,9 +7628,11 @@ public class MainActivity extends Activity {
                     Toast.LENGTH_LONG).show();
             return;
         }
-        final java.util.List<Long> times = selectedFrameTimes();
+        final java.util.List<Long> times = usePlan ? imagePackTimes() : selectedFrameTimes();
         if (times.isEmpty()) {
-            Toast.makeText(this, "Selecciona un fotograma del fragmento",
+            Toast.makeText(this, usePlan
+                            ? "El plan no genera imágenes: ajusta el recorte o las duraciones."
+                            : "Selecciona un fotograma del fragmento",
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -7529,6 +7804,48 @@ public class MainActivity extends Activity {
                     case "export_test":
                         runExportTest();
                         break;
+                    case "plan_test":
+                        runPlanTest();
+                        break;
+                    case "mixed_pack_test":
+                        runMixedPackTest();
+                        break;
+                    case "mixed_image_pack_test":
+                        runMixedImagePackTest();
+                        break;
+                    case "mixed_pack_ui_test": {
+                        Uri test = Uri.parse(
+                                "file:///storage/emulated/0/Download/duration_test.mp4");
+                        selectedVideo = test;
+                        sourceDurationMs = FrameExtractor.durationMs(this, test);
+                        fragmentStartMs = 0;
+                        fragmentEndMs = sourceDurationMs;
+                        motionSelectedDurations.clear();
+                        motionSelectedDurations.add(10);
+                        motionSelectedDurations.add(5);
+                        updateMotionCards();
+                        createAnimatedPack(false);
+                        break;
+                    }
+                    case "duration_plan_test":
+                        runDurationPlanTest();
+                        break;
+                    case "duration_ui_test":
+                        sourceDurationMs = 120000;
+                        fragmentStartMs = 25000;
+                        fragmentEndMs = 95000;
+                        selectedVideo = Uri.parse("file:///tmp/duration_ui_test.mp4");
+                        motionSelectedDurations.clear();
+                        motionSelectedDurations.add(20);
+                        motionSelectedDurations.add(10);
+                        updateMotionCards();
+                        if (planPreview != null) {
+                            planPreview.post(() -> planPreview.requestRectangleOnScreen(
+                                    new android.graphics.Rect(0, 0,
+                                            planPreview.getWidth(), planPreview.getHeight()),
+                                    true));
+                        }
+                        break;
                     case "dashboard_test":
                         runDashboardTest();
                         break;
@@ -7642,15 +7959,39 @@ public class MainActivity extends Activity {
 
         int setSegment = intent.getIntExtra("set_segment", -1);
         if (isValidMotionSegment(setSegment)) {
+            motionSelectedDurations.clear();
+            motionSelectedDurations.add(setSegment);
             motionSegmentSeconds = setSegment;
-            prefs.edit().putInt(PREF_MOTION_SEGMENT, setSegment).apply();
+            prefs.edit().putInt(PREF_MOTION_SEGMENT, setSegment)
+                    .putString(PREF_MOTION_DURATIONS,
+                            joinDurations(motionSelectedDurations)).apply();
             updateMotionCards();
             Toast.makeText(this, "Duración guardada: " + setSegment + " s",
                     Toast.LENGTH_SHORT).show();
             return;
         }
+        String setDurations = intent.getStringExtra("set_durations");
+        if (setDurations != null && !setDurations.isEmpty()) {
+            motionSelectedDurations.clear();
+            for (String part : setDurations.split(",")) {
+                try {
+                    int value = Integer.parseInt(part.trim());
+                    if (isValidMotionSegment(value)) motionSelectedDurations.add(value);
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            if (motionSelectedDurations.isEmpty()) motionSelectedDurations.add(5);
+            motionSegmentSeconds = Collections.max(motionSelectedDurations);
+            prefs.edit().putInt(PREF_MOTION_SEGMENT, motionSegmentSeconds)
+                    .putString(PREF_MOTION_DURATIONS,
+                            joinDurations(motionSelectedDurations)).apply();
+            updateMotionCards();
+            Toast.makeText(this, "Duraciones: " + joinDurations(motionSelectedDurations),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (intent.getBooleanExtra("report_segment", false)) {
-            Toast.makeText(this, "Duración restaurada: " + motionSegmentSeconds + " s",
+            Toast.makeText(this, "Duraciones: " + joinDurations(motionSelectedDurations),
                     Toast.LENGTH_LONG).show();
             return;
         }

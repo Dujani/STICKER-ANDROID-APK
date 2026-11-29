@@ -2,8 +2,8 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.39.1** (versionCode 70)
-- APK: `apk/StickerWhatsappAndroid-2.39.1-debug.apk`
+- Versión actual: **2.40.0** (versionCode 71)
+- APK: `apk/StickerWhatsappAndroid-2.40.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,48 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Duración de stickers: multiselección y segmentación (2.40.0)
+
+### Duración real
+- `MediaExtractor` y `MediaMetadataRetriever` para la duración real del archivo.
+- Se usa la mayor lectura válida dentro del mismo vídeo; al cargar otro vídeo se reinician duración, recorte y plan.
+- Si la duración es desconocida o menor de 5 s, el plan muestra 0 stickers.
+
+### Selección múltiple
+- Las tarjetas 5 s, 10 s, 20 s y 30 s ahora son independientes y se pueden combinar.
+- Al menos una duración debe quedar seleccionada.
+- La selección se guarda y se restaura al abrir la app.
+
+### Plan de segmentación
+- `StickerPlan` calcula con la duración efectiva del recorte:
+  - máxima cobertura con las duraciones seleccionadas,
+  - mínimo número de segmentos,
+  - prioridad a duraciones mayores en empates,
+  - segmentos consecutivos, sin solapamientos ni duplicados,
+  - máximo 30 stickers,
+  - tiempo usado y sobrante.
+- La vista previa muestra: original, recorte, efectiva, selección, total, combinación, usado, sobrante e intervalos.
+
+### Sincronización con generación
+- `createAnimatedPack` usa exactamente `plan.segments` y transcribe solo el tiempo usado.
+- `StickerPackBuilder.buildAnimatedSegments` crea un WebP por segmento con su duración individual (sin repetir).
+- Las imágenes usan un fotograma por segmento (o el fotograma manual más cercano dentro del segmento).
+- El pack de imágenes usa los mismos intervalos y completa con relleno si WhatsApp exige 3.
+- Si el plan genera menos de 3, se avisa; para añadir a WhatsApp se exige mínimo 3.
+
+### Pruebas realizadas
+- Matriz sintética de 5 vídeos/recortes × 8 selecciones (40 casos).
+- 60 s: 30→2, 20→3, 10→6, 5→12.
+- 70 s: 30+10→2×30+1×10; 30+20→1×30+2×20; 10→7×10; 5→14×5.
+- 31 s: 30→1×30; 20+10→1×20+1×10; 10→3×10; 5→6×5.
+- 120 s con recorte 25–95 s: usa 70 s efectivos, no 120 s.
+- 4 s: 0 stickers.
+- Pack animado real 10 s + 5 s: dos WebP con 100 y 50 fotogramas (10000 ms y 5000 ms).
+- Pack de imágenes: intervalos [5000, 12500] ms usados; 3 elementos finales (2 del plan + 1 relleno de WhatsApp).
+- Sin crashes nuevos.
+
+Nota: para 70 s con 20+10, la regla de minimizar segmentos produce **3×20 + 1×10** (4 segmentos). El ejemplo del enunciado mostraba 2×20+3×10 (5 segmentos), que usa más segmentos; se aplicó la regla explícita de minimizar.
 
 ## Centrado libre de fotogramas y vídeo (2.38.0)
 
