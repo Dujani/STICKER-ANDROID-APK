@@ -1046,7 +1046,7 @@ public class MainActivity extends Activity {
         themeColumn.addView(themeEntry);
 
         TextView techButton = new TextView(this);
-        techButton.setText("INFORMACION.....");
+        techButton.setText("INFORMACION");
         techButton.setTextSize(10);
         techButton.setLetterSpacing(0.10f);
         techButton.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
