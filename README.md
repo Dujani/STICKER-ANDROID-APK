@@ -2,8 +2,8 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.43.0** (versionCode 75)
-- APK: `apk/StickerWhatsappAndroid-2.43.0-debug.apk`
+- Versión actual: **2.44.0** (versionCode 76)
+- APK: `apk/StickerWhatsappAndroid-2.44.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,38 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## MP4 múltiples según Duración de stickers (2.44.0)
+
+- **GENERAR MP4 CON AUDIO** ya no usa una duración adaptativa única.
+- Usa el mismo `StickerPlan` de la sección **Duración de stickers**.
+- Genera **un MP4 por segmento**, con:
+  - inicio exacto del segmento,
+  - duración seleccionada,
+  - recorte/centro actual,
+  - vídeo H.264,
+  - audio AAC,
+  - PTS de vídeo y audio desde 0.
+- Si se seleccionan 10 s y 5 s, se crean dos MP4: uno de 10 s y otro de 5 s.
+- Los archivos se guardan en `Movies/SoundStickerStudio` y en la carpeta externa de la app.
+- Se muestra un diálogo con todos los MP4 generados, con **COMPARTIR**, **ABRIR** y **COMPARTIR TODOS LOS MP4**.
+- `PROBAR AUDIO` reproduce el primer MP4; los demás están en la lista.
+- Se conserva cada archivo como máster individual; no se recodifica dos veces el mismo segmento.
+
+### Prueba real
+Vídeo de 16 s, selección 10 s + 5 s:
+
+```text
+sound_sticker_10s_1_...mp4
+  video/avc  duration=10.000 s  samples=300  firstUs=0
+  audio/mp4a duration=10.027 s  samples=470  firstUs=0
+
+sound_sticker_5s_2_...mp4
+  video/avc  duration=5.000 s   samples=150  firstUs=0
+  audio/mp4a duration=5.013 s   samples=235  firstUs=0
+```
+
+`ffprobe` del MP4 de 10 s: H.264 y AAC, ambos `start_time=0`.
 
 ## Stickers con sonido: referencias, capacidades y MP4 (2.43.0)
 

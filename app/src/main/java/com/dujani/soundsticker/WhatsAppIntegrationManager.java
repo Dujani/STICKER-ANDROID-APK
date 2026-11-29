@@ -180,6 +180,36 @@ public final class WhatsAppIntegrationManager {
     }
 
     /** Comparte un archivo concreto con cualquier app compatible. */
+    public static void shareFilesAny(Activity activity, List<File> files, String mime,
+                                     String title) {
+        if (files == null || files.isEmpty()) return;
+        List<Uri> uris = new ArrayList<>();
+        for (File file : files) {
+            if (!validate(activity, file)) continue;
+            try {
+                uris.add(StickerPackShare.uriFor(activity, file));
+            } catch (RuntimeException e) {
+                toast(activity, "No se pudo preparar " + file.getName() + ": "
+                        + safeMessage(e));
+            }
+        }
+        if (uris.isEmpty()) return;
+        Intent intent = new Intent(uris.size() == 1
+                ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
+        String type = mime == null || mime.trim().isEmpty()
+                ? StickerPackShare.mimeFor(files.get(0)) : mime;
+        intent.setType(type);
+        if (uris.size() == 1) {
+            intent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+        } else {
+            intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, new ArrayList<>(uris));
+        }
+        ClipData clip = ClipData.newRawUri(title, uris.get(0));
+        for (int i = 1; i < uris.size(); i++) clip.addItem(new ClipData.Item(uris.get(i)));
+        intent.setClipData(clip);
+        shareAny(activity, intent, title);
+    }
+
     public static void shareFileAny(Activity activity, File file, String mime) {
         if (!validate(activity, file)) return;
         try {

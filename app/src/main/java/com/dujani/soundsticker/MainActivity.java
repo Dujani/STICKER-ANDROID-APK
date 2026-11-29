@@ -109,6 +109,7 @@ public class MainActivity extends Activity {
     private Uri selectedVideo;
     private File exportedFile;
     private Uri publishedUri;
+    private final List<File> lastExportedMp4s = new ArrayList<>();
     private File pendingSaveFile;
 
     private TextView sourceInfo;
@@ -2475,6 +2476,7 @@ public class MainActivity extends Activity {
         selectedFrameMs = 0;
         frameCrops.clear();
         videoCrop = CropSettings.center();
+        lastExportedMp4s.clear();
         entregVideoUri = null;
         if (entregVideoView != null) {
             try {
@@ -3859,6 +3861,7 @@ public class MainActivity extends Activity {
         selectedVideo = uri;
         exportedFile = null;
         publishedUri = null;
+        lastExportedMp4s.clear();
         sourceDurationMs = 0;
         fragmentStartMs = 0;
         fragmentEndMs = 0;
@@ -4056,70 +4059,103 @@ public class MainActivity extends Activity {
         trace("export solicitado: " + input);
 
         new Thread(() -> {
-            File out = null;
+            java.util.List<File> generated = new ArrayList<>();
+            java.util.List<Uri> published = new ArrayList<>();
+            StickerTranscoder.Result lastResult = null;
             try {
+                StickerPlan plan = StickerPlan.build(sourceDurationMs, fragmentStartMs,
+                        fragmentEndMs, motionSelectedDurations);
+                if (plan.isEmpty()) {
+                    throw new IOException("El plan no genera stickers: ajusta el recorte "
+                            + "o selecciona duraciones que quepan en el vídeo.");
+                }
                 File base = getExternalFilesDir(Environment.DIRECTORY_MOVIES);
                 if (base == null) base = new File(getFilesDir(), "movies");
                 File dir = new File(base, "SoundStickerStudio");
                 if (!dir.isDirectory() && !dir.mkdirs()) {
                     throw new IOException("No se pudo crear la carpeta de salida");
                 }
-                String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-                int adaptedSeconds = adaptiveStickerSeconds(usableDurationMs());
-                out = new File(dir, "sound_sticker_" + adaptedSeconds
-                        + "s_" + stamp + ".mp4");
+                String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+                        .format(new Date());
+                final int total = plan.segments.size();
+                for (int i = 0; i < total; i++) {
+                    final StickerPlan.Segment segment = plan.segments.get(i);
+                    final int index = i;
+                    File out = new File(dir, "sound_sticker_"
+                            + segment.durationSeconds + "s_" + (i + 1) + "_"
+                            + stamp + ".mp4");
+                    final int basePercent = index * 100 / total;
+                    final int spanPercent = Math.max(1, 100 / total);
+                    StickerTranscoder.Result result = StickerTranscoder.transcode(
+                            this, input, out, false,
+                            segment.durationSeconds * 1_000_000L,
+                            segment.startMs * 1000L, videoCrop,
+                            new StickerTranscoder.Listener() {
+                                @Override
+                                public void onProgress(int percent, String message) {
+                                    if (percent == 25) trace("origen: " + message);
+                                    runOnUiThread(() -> {
+                                        if (!exporting) return;
+                                        int value = Math.min(99,
+                                                basePercent + percent * spanPercent / 100);
+                                        progress.setProgress(value);
+                                        stage.setText("MP4 " + (index + 1) + "/" + total
+                                                + " · " + segment.durationSeconds + " s · "
+                                                + percent + "%");
+                                    });
+                                }
 
-                final File result = out;
-                long startUs = Math.max(0,
-                        (fragmentEndMs > fragmentStartMs ? fragmentStartMs : selectedFrameMs)
-                                * 1000L);
-                long maxUs = adaptedSeconds * 1_000_000L;
-                StickerTranscoder.Result info = StickerTranscoder.transcode(
-                        this, input, result, loopSwitch.isChecked(),
-                        maxUs, startUs, videoCrop,
-                        new StickerTranscoder.Listener() {
-                            @Override
-                            public void onProgress(int percent, String message) {
-                                if (percent == 25) trace("origen: " + message);
-                                runOnUiThread(() -> {
-                                    if (!exporting) return;
-                                    progress.setProgress(percent);
-                                    stage.setText(message.toUpperCase(Locale.US)
-                                            + " · " + percent + "%");
-                                });
-                            }
-
-                            @Override
-                            public void onDebug(String message) {
-                                trace(message);
-                            }
-                        });
-
-                Uri published = testMode ? null : publishToGallery(result);
-                final File finalFile = result;
-                final Uri finalPublished = published;
-                final int peakDb = Math.round(20 * (float) Math.log10(Math.max(info.audioPeak, 1e-6)));
+                                @Override
+                                public void onDebug(String message) {
+                                    trace(message);
+                                }
+                            });
+                    lastResult = result;
+                    generated.add(out);
+                    MediaTrace.log(this, "EXPORT-PART", "file=" + out
+                            + " durationUs=" + result.durationUs
+                            + " audioPeak=" + result.audioPeak
+                            + " bytes=" + out.length());
+                }
+                if (!testMode) {
+                    for (File file : generated) {
+                        published.add(publishCopyToGallery(file));
+                    }
+                }
+                final java.util.List<File> finalFiles = new ArrayList<>(generated);
+                final java.util.List<Uri> finalUris = new ArrayList<>(published);
+                final StickerTranscoder.Result finalResult = lastResult;
+                final int peakDb = finalResult == null ? -120
+                        : Math.round(20 * (float) Math.log10(Math.max(finalResult.audioPeak, 1e-6)));
                 runOnUiThread(() -> {
                     exporting = false;
-                    exportedFile = finalFile;
-                    publishedUri = finalPublished;
-                    if (!testMode) {
-                        prefs.edit().putString(PREF_EXPORTED, finalFile.getAbsolutePath())
+                    exportedFile = finalFiles.isEmpty() ? null : finalFiles.get(0);
+                    publishedUri = finalUris.isEmpty() ? null : finalUris.get(0);
+                    lastExportedMp4s.clear();
+                    lastExportedMp4s.addAll(finalFiles);
+                    if (!testMode && exportedFile != null) {
+                        prefs.edit().putString(PREF_EXPORTED, exportedFile.getAbsolutePath())
                                 .putString(PREF_PUBLISHED,
-                                        finalPublished == null ? "" : finalPublished.toString())
+                                        publishedUri == null ? "" : publishedUri.toString())
                                 .apply();
                     }
                     progress.setProgress(100);
-                    stage.setText("COMPLETADO · 100%");
+                    stage.setText("COMPLETADO · " + finalFiles.size() + " MP4");
                     updateUi();
-                                setStatus("STICKER GENERADO\n"
-                            + "512×512 · " + (info.durationUs / 1000) + " ms · "
-                            + formatSize(finalFile.length()) + "\n"
-                            + "Vídeo H.264 · Audio AAC 48 kHz mono\n"
-                            + "Pico de audio: " + peakDb + " dB"
-                            + (peakDb < -55 ? "  (¡casi silencio!)" : "") + "\n"
-                            + "Guardado en Movies/SoundStickerStudio");
-                    Toast.makeText(this, "Sticker con audio listo", Toast.LENGTH_LONG).show();
+                    StringBuilder names = new StringBuilder();
+                    for (File file : finalFiles) {
+                        if (names.length() > 0) names.append("\n");
+                        names.append("• ").append(file.getName()).append(" · ")
+                                .append(formatSize(file.length()));
+                    }
+                    setStatus("MP4 GENERADOS\n" + finalFiles.size() + " archivo"
+                            + (finalFiles.size() == 1 ? "" : "s") + " · "
+                            + plan.summary() + "\n" + names
+                            + "\nGuardados en Movies/SoundStickerStudio"
+                            + (peakDb < -55 ? "\n⚠ Pico de audio muy bajo: " + peakDb + " dB" : ""));
+                    Toast.makeText(this, finalFiles.size() + " MP4 con audio listos",
+                            Toast.LENGTH_LONG).show();
+                    if (!testMode) showMp4ListDialog(finalFiles);
                     if (autoPack) {
                         new Handler(Looper.getMainLooper())
                                 .postDelayed(this::installPack, 600);
@@ -4128,13 +4164,12 @@ public class MainActivity extends Activity {
                                 .postDelayed(() -> createAnimatedPack(true), 600);
                     }
                 });
-                trace("export ok: " + finalFile + " " + finalFile.length() + " bytes, "
-                        + info.durationUs / 1000 + " ms, pico " + peakDb + " dB");
-                MediaTrace.log(this, "EXPORT", "input=" + input + " file=" + finalFile
-                        + " uri=" + finalPublished + " durationUs=" + info.durationUs
-                        + " audioPeak=" + info.audioPeak + " bytes=" + finalFile.length());
+                trace("export ok: " + finalFiles.size() + " MP4");
+                MediaTrace.log(this, "EXPORT", "input=" + input + " count="
+                        + finalFiles.size() + " files=" + finalFiles
+                        + " uris=" + finalUris);
             } catch (Exception e) {
-                if (out != null) out.delete();
+                for (File file : generated) file.delete();
                 trace("export error: " + e);
                 final String message = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
@@ -7929,9 +7964,89 @@ public class MainActivity extends Activity {
                 (ms % 1000) / 100);
     }
 
+    private void showMp4ListDialog(final List<File> files) {
+        if (files == null || files.isEmpty()) return;
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("MP4 GENERADOS · " + files.size());
+        title.setTextSize(13);
+        title.setTextColor(GREEN);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView hint = new TextView(this);
+        hint.setText("Cada archivo conserva la duración calculada en «Duración de stickers».");
+        hint.setTextSize(9);
+        hint.setTextColor(MUTED);
+        hint.setPadding(0, dp(6), 0, dp(8));
+        panel.addView(hint);
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (final File file : files) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(10), dp(8), dp(10), dp(8));
+            row.setBackground(panelStroke(10));
+            TextView name = new TextView(this);
+            name.setText(file.getName());
+            name.setTextSize(9.5f);
+            name.setTextColor(TEXT);
+            name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            name.setMaxLines(2);
+            row.addView(name);
+            TextView meta = new TextView(this);
+            meta.setText(formatSize(file.length()) + " · MP4 H.264/AAC");
+            meta.setTextSize(8);
+            meta.setTextColor(MUTED);
+            row.addView(meta);
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            Button share = action("COMPARTIR", false, ACCENT, ACCENT);
+            share.setTextSize(8);
+            share.setOnClickListener(v -> WhatsAppIntegrationManager.shareFileAny(
+                    this, file, "video/mp4"));
+            Button open = action("ABRIR", false, STROKE, TEXT);
+            open.setTextSize(8);
+            open.setOnClickListener(v -> WhatsAppIntegrationManager.openFile(
+                    this, file, "video/mp4"));
+            actions.addView(share, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            openLp.leftMargin = dp(4);
+            actions.addView(open, openLp);
+            row.addView(actions, lpMatchWrapTop(dp(6)));
+            list.addView(row, lpMatchWrapTop(dp(6)));
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(320)));
+
+        if (files.size() > 1) {
+            Button all = action("COMPARTIR TODOS LOS MP4", true,
+                    GREEN, contrastText(GREEN));
+            all.setOnClickListener(v -> WhatsAppIntegrationManager.shareFilesAny(
+                    this, files, "video/mp4", "Compartir MP4"));
+            panel.addView(all, lpMatchWrapTop(dp(8)));
+        }
+        Button whatsapp = action("ABRIR WHATSAPP", false, GREEN, GREEN);
+        whatsapp.setOnClickListener(v -> WhatsAppIntegrationManager.openWhatsApp(this));
+        panel.addView(whatsapp, lpMatchWrapTop(dp(6)));
+        Button close = action("CERRAR", false, STROKE, TEXT);
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
     private Uri publishToGallery(File source) throws IOException {
         if (publishedUri != null) return publishedUri;
+        return publishCopyToGallery(source);
+    }
 
+    private Uri publishCopyToGallery(File source) throws IOException {
         ContentValues values = new ContentValues();
         values.put(MediaStore.Video.Media.DISPLAY_NAME, source.getName());
         values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
@@ -8086,6 +8201,35 @@ public class MainActivity extends Activity {
                     case "duration_plan_test":
                         runDurationPlanTest();
                         break;
+                    case "export_plan_test": {
+                        Uri test = Uri.parse(
+                                "file:///storage/emulated/0/Download/mp4_plan_test.mp4");
+                        selectedVideo = test;
+                        sourceDurationMs = FrameExtractor.durationMs(this, test);
+                        fragmentStartMs = 0;
+                        fragmentEndMs = sourceDurationMs;
+                        motionSelectedDurations.clear();
+                        motionSelectedDurations.add(10);
+                        motionSelectedDurations.add(5);
+                        updateMotionCards();
+                        testMode = false;
+                        autoPack = false;
+                        autoAnimated = false;
+                        exportSticker();
+                        new android.os.Handler(Looper.getMainLooper()).postDelayed(() -> {
+                            StringBuilder report = new StringBuilder("EXPORT PLAN TEST\n")
+                                    .append("plan=").append(currentPlan == null ? "null"
+                                            : currentPlan.summary()).append("\n")
+                                    .append("files=").append(lastExportedMp4s.size())
+                                    .append("\n");
+                            for (File file : lastExportedMp4s) {
+                                report.append(file.getAbsolutePath()).append("\n")
+                                        .append(sampleStats(file));
+                            }
+                            writeTestReport("export_plan_test.txt", report.toString());
+                        }, 35000);
+                        break;
+                    }
                     case "capabilities_test": {
                         WhatsAppCapabilities caps = WhatsAppCapabilities.detect(this);
                         StringBuilder report = new StringBuilder("CAPABILITIES\n")
