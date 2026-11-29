@@ -29,7 +29,7 @@ public final class GlassCardView extends FrameLayout {
 
     public GlassCardView(Context context, boolean shimmerEnabled) {
         super(context);
-        this.radius = DashboardTheme.dp(context, 20f);
+        this.radius = DashboardTheme.cornerPx(context, 20f);
         this.animationsEnabled = DashboardTheme.animationsEnabled(context);
         this.shimmerEnabled = shimmerEnabled;
         setWillNotDraw(false);

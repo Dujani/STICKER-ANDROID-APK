@@ -1049,58 +1049,14 @@ public class MainActivity extends Activity {
                         + "directamente."));
         root.addView(chip, chipLp);
 
-        TextView guide = new TextView(this);
-        guide.setText("GUÍA RÁPIDA");
-        guide.setTextSize(10);
-        guide.setLetterSpacing(0.08f);
-        guide.setTypeface(Typeface.MONOSPACE);
-        guide.setTextColor(ACCENT);
-        guide.setPadding(0, dp(8), 0, 0);
-        guide.setOnClickListener(v -> showHelp("GUÍA RÁPIDA",
-                "1. FUENTE: elige un vídeo. La app solo guarda permiso de lectura.\n\n"
-                        + "2. FOTOGRAMAS: toca una miniatura para usarla como sticker "
-                        + "estático y portada.\n\n"
-                        + "3. PROCESO: genera el MP4 512×512 con audio (hasta 30 s) y lo "
-                        + "publica en la galería.\n\n"
-                        + "4. MODO: en FOTOGRAMAS elige FOTOGRAMA (imagen fija) o VÍDEO "
-                        + "(sticker animado).\n\n"
-                        + "5. ENTREGA: crea packs WebP (imágenes o movimiento), añádelos "
-                        + "a la bandeja de WhatsApp y envíalos desde un chat o grupo.\n\n"
-                        + "AUDIO: los sound stickers solo se pueden crear con el creador de "
-                        + "WhatsApp y dependen de su despliegue por cuenta. Los packs WebP "
-                        + "no admiten audio; el movimiento se reparte en 3 o 6 stickers de "
-                        + "5 o 10 s porque WhatsApp no acepta más de 10 s ni 500 KB por "
-                        + "sticker animado.\n\n"
-                        + "ENVIAR A UN CHAT: WhatsApp bloquea SEND_STICKER a apps externas "
-                        + "sin firma autorizada; por eso se abre WhatsApp y eliges el chat y "
-                        + "el sticker en la bandeja."));
         LinearLayout topActions = new LinearLayout(this);
         topActions.setOrientation(LinearLayout.VERTICAL);
         topActions.setGravity(Gravity.START);
-        topActions.addView(guide, lpMatchWrap());
         LinearLayout themeColumn = new LinearLayout(this);
         themeColumn.setOrientation(LinearLayout.VERTICAL);
         themeColumn.setGravity(Gravity.START);
         LinearLayout.LayoutParams themeColumnLp = lpMatchWrapTop(dp(6));
         topActions.addView(themeColumn, themeColumnLp);
-        String manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
-        String model = Build.MODEL == null ? "" : Build.MODEL.trim();
-        if (!manufacturer.isEmpty() && model.toLowerCase(java.util.Locale.US)
-                .startsWith(manufacturer.toLowerCase(java.util.Locale.US))) {
-            manufacturer = "";
-        }
-        String deviceLine = (manufacturer + " " + model).trim();
-        if (deviceLine.isEmpty()) deviceLine = "Dispositivo Android";
-        String version = "";
-        try {
-            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception ignored) {
-        }
-        themeColumn.addView(infoLine(deviceLine));
-        themeColumn.addView(infoLine("Android " + Build.VERSION.RELEASE
-                + " · API " + Build.VERSION.SDK_INT));
-        themeColumn.addView(infoLine("APP: v" + version));
-        themeColumn.addView(infoLine("Android 12–17"));
         TextView themeEntry = new TextView(this);
         themeEntry.setText("◐ TEMA");
         themeEntry.setTextSize(10);
@@ -1122,7 +1078,9 @@ public class MainActivity extends Activity {
         GradientDrawable techBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{0xFF0F766E, 0xFF0F2A44, 0xFF071214});
-        techBg.setCornerRadius(dp(14));
+        float techRadius = ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX
+                ? 24f : 14f;
+        techBg.setCornerRadius(dp(techRadius * ThemeManager.cornerScale(this)));
         techBg.setStroke(dp(1), 0x882DD4BF);
         techButton.setBackground(techBg);
         techButton.setElevation(dp(5));

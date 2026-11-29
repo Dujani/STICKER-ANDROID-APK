@@ -7,6 +7,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.provider.Settings;
 import android.util.TypedValue;
 
+import com.dujani.soundsticker.ThemeManager;
+
 /** Paleta y utilidades visuales del StickerTech Dashboard. */
 public final class DashboardTheme {
 
@@ -55,19 +57,32 @@ public final class DashboardTheme {
         return (alpha << 24) | (color & 0x00FFFFFF);
     }
 
+    /** Radio efectivo según el ajuste CONTORNOS de la app. */
+    public static float cornerDp(Context context, float baseDp) {
+        float base = baseDp;
+        if (ThemeManager.getUiStyle(context) == ThemeManager.STYLE_MIUIX) {
+            base += 4f;
+        }
+        return base * ThemeManager.cornerScale(context);
+    }
+
+    public static int cornerPx(Context context, float baseDp) {
+        return dp(context, cornerDp(context, baseDp));
+    }
+
     public static GradientDrawable glass(Context context, float radiusDp, int strokeColor) {
         GradientDrawable drawable = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{GLASS_STRONG, GLASS});
-        drawable.setCornerRadius(dp(context, radiusDp));
+        drawable.setCornerRadius(cornerPx(context, radiusDp));
         drawable.setStroke(dp(context, 1f), strokeColor);
         return drawable;
     }
 
-    public static GradientDrawable pill(int color) {
+    public static GradientDrawable pill(Context context, int color) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(withAlpha(color, 0x26));
-        drawable.setCornerRadius(999f);
+        drawable.setCornerRadius(cornerPx(context, 16f));
         drawable.setStroke(1, withAlpha(color, 0x88));
         return drawable;
     }
@@ -75,7 +90,7 @@ public final class DashboardTheme {
     public static GradientDrawable rounded(int color, float radiusDp, Context context) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(color);
-        drawable.setCornerRadius(dp(context, radiusDp));
+        drawable.setCornerRadius(cornerPx(context, radiusDp));
         return drawable;
     }
 

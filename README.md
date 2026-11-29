@@ -2,8 +2,8 @@
 
 **Sticker Whatsapp Android** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.36.0** (versionCode 64)
-- APK: `apk/StickerWhatsappAndroid-2.36.0-debug.apk`
+- Versión actual: **2.36.1** (versionCode 65)
+- APK: `apk/StickerWhatsappAndroid-2.36.1-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,22 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Pantalla principal y contornos (2.36.1)
+
+- Eliminada de la pantalla principal la información redundante:
+  - «GUÍA RÁPIDA»,
+  - fabricante/modelo (nubia NX789J),
+  - «Android 16 · API 36»,
+  - «APP: v2.36.0»,
+  - «Android 12–17».
+- Se conservan **◐ TEMA** y **◈ ABRIR STICKERTECH DASHBOARD**.
+- El ajuste **CONTORNOS** de la sección TEMAS ahora también se aplica a:
+  - el botón del dashboard en la pantalla principal,
+  - todas las tarjetas del dashboard,
+  - la cabecera, píldoras de estado, botones y paneles internos del dashboard.
+- El redondeo se recalcula al volver al dashboard y al cambiar el tema.
+- Probado con CONTORNOS al **100 %** (tarjetas tipo píldora) y restaurado a **50 %**.
 
 ## StickerTech Dashboard (2.36.0)
 

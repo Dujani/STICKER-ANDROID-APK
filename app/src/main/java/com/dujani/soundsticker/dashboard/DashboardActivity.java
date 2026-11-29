@@ -273,7 +273,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 DashboardTheme.medium());
         refreshLabel.setGravity(Gravity.CENTER);
         refreshLabel.setPadding(dp(10), dp(7), dp(10), dp(7));
-        refreshLabel.setBackground(DashboardTheme.pill(DashboardTheme.CYAN));
+        refreshLabel.setBackground(DashboardTheme.pill(this, DashboardTheme.CYAN));
         refreshLabel.setContentDescription("Actualizar datos del dashboard");
         refreshLabel.setOnClickListener(v -> {
             if (viewModel != null) {
@@ -294,7 +294,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         GradientDrawable iconBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{0xFF0F766E, DashboardTheme.NAVY, 0xFF071214});
-        iconBg.setCornerRadius(dp(18));
+        iconBg.setCornerRadius(DashboardTheme.cornerPx(this, 18f));
         iconBg.setStroke(dp(1), DashboardTheme.withAlpha(DashboardTheme.TEAL, 0x77));
         iconBox.setBackground(iconBg);
         iconBox.setElevation(dp(8));
@@ -374,7 +374,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 Typeface.create("sans-serif", Typeface.BOLD));
         status.setGravity(Gravity.CENTER);
         status.setPadding(dp(9), dp(5), dp(9), dp(5));
-        status.setBackground(DashboardTheme.pill(statusColor));
+        status.setBackground(DashboardTheme.pill(this, statusColor));
         row.addView(status);
 
         LinearLayout body = new LinearLayout(this);
