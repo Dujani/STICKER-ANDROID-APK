@@ -98,6 +98,12 @@ public final class StickerTranscoder {
     public static Result transcode(Context context, Uri input, File output, boolean loopToFill,
                                    long maxDurationUs, long startUs, CropSettings crop,
                                    Listener listener) throws IOException {
+        final String operation = MediaTrace.newOperation("TX");
+        MediaTrace.log(context, operation, "start input=" + input + " output=" + output
+                + " loop=" + loopToFill + " startUs=" + startUs
+                + " maxUs=" + maxDurationUs + " crop="
+                + (crop == null ? "center" : crop.centerX + "," + crop.centerY
+                + "," + crop.zoom));
         MediaExtractor videoExtractor = new MediaExtractor();
         MediaExtractor audioExtractor = new MediaExtractor();
         try {
@@ -121,10 +127,14 @@ public final class StickerTranscoder {
             progress(listener, 2, "Preparando audio…");
             AudioData audio = encodeAudio(audioExtractor, audioTrack, loopToFill,
                     maxDurationUs, listener);
+            MediaTrace.log(context, operation, "audio samples=" + audio.samples.size()
+                    + " format=" + audio.format + " peak=" + audio.peak);
 
             progress(listener, 25, "Procesando vídeo…");
             VideoData video = encodeVideo(videoExtractor, videoTrack, loopToFill,
                     maxDurationUs, crop, listener);
+            MediaTrace.log(context, operation, "video samples=" + video.samples.size()
+                    + " lastPtsUs=" + video.lastPtsUs + " format=" + video.format);
 
             progress(listener, 92, "Empaquetando MP4…");
             if (listener != null) {
@@ -133,7 +143,11 @@ public final class StickerTranscoder {
                         + " muestras");
             }
             long duration = mux(output, video, audio);
-            verify(output);
+            MediaTrace.log(context, operation, "mux durationUs=" + duration
+                    + " bytes=" + output.length());
+            verify(output, context, operation);
+            MediaTrace.log(context, operation, "verify OK output=" + output
+                    + " bytes=" + output.length());
 
             progress(listener, 100, "Sticker listo");
             return new Result(duration, SIZE, SIZE, audio.peak);
@@ -596,16 +610,16 @@ public final class StickerTranscoder {
                 if (outIndex >= 0) {
                     boolean eos = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
                     boolean render = info.size > 0;
+                    long presentationUs = firstPts == Long.MIN_VALUE
+                            ? info.presentationTimeUs
+                            : info.presentationTimeUs - firstPts;
                     if (render) {
-                        long relative = firstPts == Long.MIN_VALUE
-                                ? info.presentationTimeUs
-                                : info.presentationTimeUs - firstPts;
                         // Limita a ~30 fps aunque el origen tenga más.
                         if (lastRenderedPts != Long.MIN_VALUE
-                                && relative - lastRenderedPts < 33_000L) {
+                                && presentationUs - lastRenderedPts < 33_000L) {
                             render = false;
                         } else {
-                            lastRenderedPts = relative;
+                            lastRenderedPts = presentationUs;
                         }
                     }
 
@@ -613,15 +627,17 @@ public final class StickerTranscoder {
                     if (render) {
                         waiter.await();
                         gl.drawFrame();
+                        // El timestamp de la superficie debe empezar en 0 para que
+                        // el MP4 no empiece en el segundo del recorte y el audio
+                        // quede desfasado. Usa el tiempo relativo al primer frame.
                         EGLExt.eglPresentationTimeANDROID(gl.display, gl.windowSurface,
-                                info.presentationTimeUs * 1000L);
+                                presentationUs * 1000L);
                         if (!EGL14.eglSwapBuffers(gl.display, gl.windowSurface)) {
                             throw new IOException("eglSwapBuffers falló (0x"
                                     + Integer.toHexString(EGL14.eglGetError()) + ")");
                         }
                         drainVideoEncoder(encoder, result, false);
-                        result.lastPtsUs = firstPts == Long.MIN_VALUE ? 0
-                                : info.presentationTimeUs - firstPts;
+                        result.lastPtsUs = presentationUs;
                         if (listener != null && result.lastPtsUs > 0) {
                             progress(listener, 25 + (int) (65 *
                                     Math.min(1.0, result.lastPtsUs / (double) maxUs)),
@@ -977,7 +993,8 @@ public final class StickerTranscoder {
     }
 
     /** Comprueba que el MP4 final tenga vídeo y audio reales. */
-    private static void verify(File file) throws IOException {
+    private static void verify(File file, Context context, String operation)
+            throws IOException {
         MediaExtractor extractor = new MediaExtractor();
         try {
             extractor.setDataSource(file.getAbsolutePath());
@@ -987,12 +1004,18 @@ public final class StickerTranscoder {
                 MediaFormat format = extractor.getTrackFormat(i);
                 String mime = format.getString(MediaFormat.KEY_MIME);
                 if (mime == null) continue;
-                if (mime.startsWith("video/")) hasVideo = true;
+                if (mime.startsWith("video/")) {
+                    hasVideo = true;
+                    MediaTrace.log(context, operation, "verify video track#" + i
+                            + " " + format);
+                }
                 if (mime.startsWith("audio/")) {
                     extractor.selectTrack(i);
                     ByteBuffer buffer = ByteBuffer.allocate(128 * 1024);
                     int size = extractor.readSampleData(buffer, 0);
                     extractor.unselectTrack(i);
+                    MediaTrace.log(context, operation, "verify audio track#" + i
+                            + " firstSample=" + size + " " + format);
                     if (size <= 0) {
                         throw new IOException("El MP4 se generó sin muestras de audio");
                     }

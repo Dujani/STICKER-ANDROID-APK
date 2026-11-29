@@ -2,8 +2,8 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.41.0** (versionCode 73)
-- APK: `apk/StickerWhatsappAndroid-2.41.0-debug.apk`
+- Versión actual: **2.42.0** (versionCode 74)
+- APK: `apk/StickerWhatsappAndroid-2.42.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,69 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Diagnóstico y reparación del motor de fusión (2.42.0)
+
+### Causa raíz encontrada
+En `StickerTranscoder`, el timestamp que se entregaba a `EGLExt.eglPresentationTimeANDROID`
+usaba el PTS absoluto del vídeo de origen:
+
+```java
+EGLExt.eglPresentationTimeANDROID(..., info.presentationTimeUs * 1000L);
+```
+
+Cuando el fragmento empezaba después del segundo 0 (recorte), el vídeo se escribía
+con PTS de, por ejemplo, 25 s, mientras el audio se normalizaba a 0. El MP4 quedaba
+desincronizado: el audio podía parecer ausente o adelantado, y el vídeo empezaba tarde.
+
+### Reparación
+- El timestamp de superficie ahora usa el tiempo relativo al primer frame:
+  `presentationUs = info.presentationTimeUs - firstPts`.
+- `result.lastPtsUs` usa el mismo tiempo relativo.
+- El motor existente `StickerTranscoder` se reutilizó; no se creó un segundo motor.
+- Se añadió `MediaTrace` con ID de operación, entrada, salida, pistas, muestras,
+  duración, bytes, verificación y URI de compartir.
+- Se conserva el MP4 fusionado como máster en `files/motion` y se incluye en el ZIP.
+
+### Prueba real de fusión
+Vídeo de 6 s con audio, recorte desde 2 s, salida 3 s:
+
+```text
+video/avc   samples=90   firstUs=0  lastUs=2966666
+audio/mp4a  samples=142  firstUs=0  lastUs=3008000
+verify OK
+```
+
+`ffprobe`:
+
+```text
+h264   start_time=0.000000  duration=3.000000  frames=90
+aac    start_time=0.000000  duration=3.029333  frames=142
+```
+
+Audio decodificado sin error.
+
+### Prueba del pack con audio
+ZIP generado con `video_1.mp4`:
+
+```text
+H.264  5.000 s  start 0
+AAC    5.034 s  start 0  236 muestras
+Ogg    4.980 s
+```
+
+El MP4 fusionado contiene ambas pistas y se conserva para vista previa, historial y envío.
+
+### Otras correcciones
+- La opción **AÑADIR PACK ANIMADO A WHATSAPP (CON AUDIO)** está en los dos submenús.
+- Validación de duración animada ≤10 s y mínimo 3 antes de `ENABLE_STICKER_PACK`.
+- Selección de WhatsApp Messenger/Business en el nuevo flujo.
+- No se declara que WhatsApp acepte audio dentro de un pack nativo: el pack va
+  silencioso y el audio se comparte como MP4/WebP/OGG.
+
+### Pruebas no ejecutadas
+- Aceptación final dentro de WhatsApp para no modificar la cuenta del usuario.
+- Migración a Kotlin/Compose: el proyecto sigue en Java + Views con build manual.
 
 ## Pack animado con audio e importación (2.41.0)
 

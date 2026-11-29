@@ -184,6 +184,8 @@ public final class WhatsAppIntegrationManager {
         if (!validate(activity, file)) return;
         try {
             Uri uri = StickerPackShare.uriFor(activity, file);
+            MediaTrace.log(activity, "SHARE", "file=" + file + " uri=" + uri
+                    + " mime=" + mimeOf(file, mime));
             Intent intent = new Intent(Intent.ACTION_SEND);
             intent.setType(mimeOf(file, mime));
             intent.putExtra(Intent.EXTRA_STREAM, uri);

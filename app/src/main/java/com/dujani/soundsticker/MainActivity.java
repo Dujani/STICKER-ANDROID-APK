@@ -4130,6 +4130,9 @@ public class MainActivity extends Activity {
                 });
                 trace("export ok: " + finalFile + " " + finalFile.length() + " bytes, "
                         + info.durationUs / 1000 + " ms, pico " + peakDb + " dB");
+                MediaTrace.log(this, "EXPORT", "input=" + input + " file=" + finalFile
+                        + " uri=" + finalPublished + " durationUs=" + info.durationUs
+                        + " audioPeak=" + info.audioPeak + " bytes=" + finalFile.length());
             } catch (Exception e) {
                 if (out != null) out.delete();
                 trace("export error: " + e);
@@ -4643,7 +4646,7 @@ public class MainActivity extends Activity {
                 final SoundStickerWriter.SoundSticker finalSound = sound;
                 runOnUiThread(() -> {
                     progress.dismiss();
-                    showMotionAudioResult(pack, zip, finalSound);
+                    showMotionAudioResult(pack, zip, finalSound, motionMedia);
                 });
             } catch (Exception e) {
                 final String text = e.getMessage() == null
@@ -4655,16 +4658,16 @@ public class MainActivity extends Activity {
                 });
             } finally {
                 if (ogg != null) ogg.delete();
-                if (motionMedia != null && motionMedia != exportedFile) {
-                    motionMedia.delete();
-                }
+                // El MP4 fusionado se conserva como máster para compartir,
+                // previsualizar y volver a exportar.
             }
         }, "motion-audio-zip").start();
     }
 
     private void showMotionAudioResult(final StickerPackBuilder.Pack pack,
                                        final File zip,
-                                       final SoundStickerWriter.SoundSticker sound) {
+                                       final SoundStickerWriter.SoundSticker sound,
+                                       final File motionMedia) {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = dialogPanel();
@@ -4793,7 +4796,7 @@ public class MainActivity extends Activity {
                 false, GREEN, GREEN);
         addWithAudio.setOnClickListener(v -> {
             dialog.dismiss();
-            addAnimatedPackWithAudio(pack, sound);
+            addAnimatedPackWithAudio(pack, sound, motionMedia);
         });
         panel.addView(addWithAudio, lpMatchWrapTop(dp(6)));
 
@@ -5057,6 +5060,79 @@ public class MainActivity extends Activity {
             }
             writeTestReport("mixed_image_pack_test.txt", report.toString());
         }, "mixed-image-pack-test").start();
+    }
+
+    private void runFusionTest() {
+        new Thread(() -> {
+            StringBuilder report = new StringBuilder("FUSION TEST\n");
+            File output = null;
+            try {
+                File input = new File("/storage/emulated/0/Download/fusion_test.mp4");
+                if (!input.isFile()) throw new IOException("Falta fusion_test.mp4");
+                File dir = new File(getFilesDir(), "diagnostics");
+                if (!dir.isDirectory() && !dir.mkdirs()) {
+                    throw new IOException("No se pudo crear diagnostics");
+                }
+                output = new File(dir, "fusion_" + System.currentTimeMillis() + ".mp4");
+                StickerTranscoder.Result result = StickerTranscoder.transcode(
+                        this, Uri.fromFile(input), output, false,
+                        3_000_000L, 2_000_000L, CropSettings.center(), null);
+                report.append("result=").append(result.width).append("x")
+                        .append(result.height).append(" durationUs=")
+                        .append(result.durationUs).append(" audioPeak=")
+                        .append(result.audioPeak).append("\n");
+                report.append(sampleStats(output));
+                report.append("trace=").append(MediaTrace.path(this)).append("\n");
+            } catch (Exception e) {
+                report.append("FUSION ERROR ").append(e.getClass().getSimpleName())
+                        .append(": ").append(e.getMessage()).append("\n");
+            }
+            writeTestReport("fusion_test.txt", report.toString());
+        }, "fusion-test").start();
+    }
+
+    private String sampleStats(File file) {
+        StringBuilder report = new StringBuilder();
+        android.media.MediaExtractor extractor = new android.media.MediaExtractor();
+        try {
+            extractor.setDataSource(file.getAbsolutePath());
+            report.append("file=").append(file.getName()).append(" bytes=")
+                    .append(file.length()).append(" tracks=")
+                    .append(extractor.getTrackCount()).append("\n");
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                android.media.MediaFormat format = extractor.getTrackFormat(i);
+                String mime = format.getString(android.media.MediaFormat.KEY_MIME);
+                long durationUs = format.containsKey(android.media.MediaFormat.KEY_DURATION)
+                        ? format.getLong(android.media.MediaFormat.KEY_DURATION) : 0;
+                extractor.selectTrack(i);
+                long first = -1;
+                long last = -1;
+                int count = 0;
+                java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(256 * 1024);
+                while (true) {
+                    int size = extractor.readSampleData(buffer, 0);
+                    if (size < 0) break;
+                    long pts = extractor.getSampleTime();
+                    if (first < 0) first = pts;
+                    last = pts;
+                    count++;
+                    extractor.advance();
+                    if (count > 20000) break;
+                }
+                extractor.unselectTrack(i);
+                report.append("track#").append(i).append(" mime=").append(mime)
+                        .append(" durationUs=").append(durationUs)
+                        .append(" samples=").append(count)
+                        .append(" firstUs=").append(first)
+                        .append(" lastUs=").append(last).append("\n");
+            }
+        } catch (Exception e) {
+            report.append("STATS ERROR ").append(e.getClass().getSimpleName())
+                    .append(": ").append(e.getMessage()).append("\n");
+        } finally {
+            extractor.release();
+        }
+        return report.toString();
     }
 
     private void runMixedPackTest() {
@@ -6800,6 +6876,17 @@ public class MainActivity extends Activity {
      */
     void addAnimatedPackWithAudio(final StickerPackBuilder.Pack pack,
                                   final SoundStickerWriter.SoundSticker sound) {
+        addAnimatedPackWithAudio(pack, sound,
+                exportedFile != null && exportedFile.isFile() ? exportedFile : null);
+    }
+
+    void addAnimatedPackWithAudio(final StickerPackBuilder.Pack pack,
+                                  final SoundStickerWriter.SoundSticker sound,
+                                  final File mediaSource) {
+        MediaTrace.log(this, "PACK-AUDIO", "pack=" + (pack == null ? "null" : pack.id)
+                + " animated=" + (pack != null && pack.animated)
+                + " media=" + mediaSource
+                + " exported=" + (exportedFile == null ? "null" : exportedFile));
         if (pack == null || !pack.animated) {
             Toast.makeText(this, "No hay un pack animado para añadir",
                     Toast.LENGTH_LONG).show();
@@ -6811,8 +6898,12 @@ public class MainActivity extends Activity {
             return;
         }
         final PackValidator.Result validation = PackValidator.validate(this, pack);
-        final File media = exportedFile != null && exportedFile.isFile()
-                ? exportedFile : null;
+        final File media = mediaSource != null && mediaSource.isFile()
+                ? mediaSource
+                : (exportedFile != null && exportedFile.isFile() ? exportedFile : null);
+        MediaTrace.log(this, "PACK-AUDIO", "valid=" + validation.ok + " "
+                + validation.message + " media=" + media
+                + " sound=" + (sound == null ? "null" : sound.ogg));
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = dialogPanel();
@@ -7034,6 +7125,7 @@ public class MainActivity extends Activity {
     }
 
     private void launchAddPack(StickerPackBuilder.Pack pack, String pkg) {
+        MediaTrace.log(this, "PACK-ADD", "pack=" + pack.id + " target=" + pkg);
         PackValidator.Result validation = PackValidator.validate(this, pack);
         if (!validation.ok) {
             String text = "PACK NO COMPATIBLE CON WHATSAPP\n" + validation.message;
@@ -7986,6 +8078,22 @@ public class MainActivity extends Activity {
                                 Toast.LENGTH_LONG).show();
                         break;
                     }
+                    case "audio_flow_test": {
+                        Uri test = Uri.parse(
+                                "file:///storage/emulated/0/Download/fusion_test.mp4");
+                        selectedVideo = test;
+                        sourceDurationMs = FrameExtractor.durationMs(this, test);
+                        fragmentStartMs = 0;
+                        fragmentEndMs = sourceDurationMs;
+                        motionSelectedDurations.clear();
+                        motionSelectedDurations.add(5);
+                        updateMotionCards();
+                        createMotionAudioPack();
+                        break;
+                    }
+                    case "fusion_test":
+                        runFusionTest();
+                        break;
                     case "validator_test": {
                         StickerPackBuilder.Pack pack = StickerPackBuilder.lastPack(this);
                         StringBuilder report = new StringBuilder("VALIDATOR TEST\n");
