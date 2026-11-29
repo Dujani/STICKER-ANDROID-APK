@@ -1,10 +1,10 @@
 # Migración a Kotlin y Jetpack Compose
 
-Estado: **toolchain funcional; pantalla Compose retirada a petición del usuario**.
-La app 2.47.0 compila, firma e instala con Gradle + Kotlin + Compose. La mayor
+Estado: **toolchain funcional y buscador ZIP/.STK ya migrado a Compose**.
+La app 2.48.0 compila, firma e instala con Gradle + Kotlin + Compose. La mayor
 parte de la interfaz sigue en Java + Views para no romper el motor ni las
-funciones ya verificadas. La opción “ABRIR CENTRO KOTLIN / COMPOSE” y su
-actividad se eliminaron por completo del código y del manifiesto.
+funciones ya verificadas. La antigua pantalla “Centro Kotlin / Compose” se
+retiró; en su lugar hay una pantalla funcional nueva, `StickerFinderActivity`.
 
 ## 1. Lo que ya está migrado
 
@@ -18,11 +18,13 @@ actividad se eliminaron por completo del código y del manifiesto.
 | `WhatsAppStickerApi` | Migrado a Kotlin |
 | `AudioStickerProviderAdapter` | Migrado a Kotlin |
 | `ComposeHubActivity` | Retirada del código, manifiesto y menús |
+| `StickerFinderActivity` + ViewModel/StateFlow | Buscador ZIP/.STK en Compose |
 | `build.sh` + `gradlew` | Usan Gradle |
 | APK debug firmado e instalado | Verificado |
 
-El toolchain Compose sigue disponible para futuras pantallas, pero no hay
-ninguna pantalla Compose expuesta en la app. La incorporación oficial y la
+El buscador ZIP/.STK es una pantalla Compose real, con ViewModel y StateFlow.
+Usa SAF, escaneo cancelable, filtros, orden, duplicados, selección múltiple e
+importación con `MediaImporter`/`UniversalZip`. La incorporación oficial y la
 whitelist siguen funcionando desde la interfaz Java existente.
 
 ## 2. Toolchain en Termux/ARM64
@@ -78,16 +80,18 @@ Reglas:
 1. **Toolchain Gradle/Kotlin/Compose** — completado.
 2. **Migrar lógica sin tocar UI** — completado para `WhatsAppStickerApi` y
    `AudioStickerProviderAdapter`; pendiente mover más utilidades.
-3. **Pantalla Compose de estado/capacidades/whitelist** — implementada y luego
-   retirada por decisión del usuario; no queda ningún acceso en la aplicación.
-4. **Pantallas Compose** en este orden:
+3. **Pantalla Compose de estado/capacidades/whitelist** — retirada por decisión
+   del usuario.
+4. **Buscador ZIP/.STK en Compose** — completado e integrado sobre el motor
+   existente.
+5. **Resto de pantallas Compose** en este orden:
    - selector A/B/C y destino,
    - duración y plan,
    - resultado MP4,
    - centro de archivos,
    - editor de recorte (el más costoso; puede quedarse en View al principio).
-5. **Navegación** con `NavHost` y una sola `MainActivity`.
-6. **Retirar Views** sólo cuando cada pantalla tenga prueba de regresión.
+6. **Navegación** con `NavHost` y una sola `MainActivity`.
+7. **Retirar Views** sólo cuando cada pantalla tenga prueba de regresión.
 
 ## 5. Lo que falta y por qué no se hizo de golpe
 

@@ -163,6 +163,14 @@
             android:name=".DebugActivity"
             android:exported="false" />
 
+        <!-- Buscador ZIP/.STK en Kotlin + Jetpack Compose. Usa SAF y el
+             importador existente; no duplica el motor. -->
+        <activity
+            android:name=".StickerFinderActivity"
+            android:exported="false"
+            android:label="Buscar ZIP / .STK"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
         <!-- Sólo responde en builds debug: prueba de importación desde Termux. -->
         <receiver
             android:name=".ImportTestReceiver"

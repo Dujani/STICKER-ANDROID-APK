@@ -1856,6 +1856,16 @@ public class MainActivity extends Activity {
         externalLabel.setPadding(0, dp(16), 0, 0);
         card3.addView(externalLabel, lpMatchWrap());
 
+        Button stickerFinder = action("BUSCAR ARCHIVOS ZIP / .STK", false, 0, AMBER);
+        stickerFinder.setOnClickListener(v -> startActivity(
+                new android.content.Intent(this, StickerFinderActivity.class)));
+        addHelpRow(card3, stickerFinder, "BUSCAR ARCHIVOS ZIP / .STK",
+                "Abre el buscador en Kotlin + Jetpack Compose. Permite elegir una "
+                        + "carpeta con SAF, buscar en Descargas, filtrar por ZIP o .STK, "
+                        + "ordenar, detectar duplicados, seleccionar varios paquetes e "
+                        + "importarlos con el mismo motor UniversalZip/PackImporter.",
+                dp(8));
+
         Button shareCenter = action("ABRIR CENTRO DE ARCHIVOS", false, 0, AMBER);
         shareCenter.setOnClickListener(v -> showShareCenter());
         addHelpRow(card3, shareCenter, "COMPARTIR CON OTRAS APLICACIONES",
@@ -5975,6 +5985,35 @@ public class MainActivity extends Activity {
         }, "official-add").start();
     }
 
+    /** Genera un ZIP y un STK válidos para probar el buscador. */
+    private void makeTestZip() {
+        new Thread(() -> {
+            try {
+                Bitmap bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(bitmap);
+                canvas.drawColor(0xFF10232E);
+                Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                paint.setColor(0xFF25D366);
+                canvas.drawCircle(256, 256, 180, paint);
+                paint.setColor(0xFFFFFFFF);
+                paint.setTextSize(58);
+                paint.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText("ZIP", 256, 276, paint);
+                StickerPackBuilder.Pack pack = StickerPackBuilder.buildFromBitmap(
+                        this, bitmap, "buscador-test");
+                bitmap.recycle();
+                File zip = UniversalZip.writeZip(this, pack, pack.stickers,
+                        null, null, null);
+                File stk = UniversalZip.writeStkPackage(this, pack, null, null, null);
+                writeTestReport("test_zip.txt", zip.getAbsolutePath() + "\n"
+                        + stk.getAbsolutePath());
+            } catch (Exception e) {
+                writeTestReport("test_zip.txt", "ERROR "
+                        + e.getClass().getSimpleName() + ": " + e.getMessage());
+            }
+        }, "test-zip").start();
+    }
+
     /** Crea un pack animado real (3 stickers de 5 s) y abre WhatsApp. */
     private void runOfficialAnimatedAddTest(final String requestedTarget,
                                             final String requestedPath) {
@@ -8660,6 +8699,13 @@ public class MainActivity extends Activity {
                         }, 35000);
                         break;
                     }
+                    case "make_test_zip":
+                        makeTestZip();
+                        break;
+                    case "sticker_finder":
+                        startActivity(new android.content.Intent(
+                                this, StickerFinderActivity.class));
+                        break;
                     case "add_modes_test": {
                         StickerPackBuilder.Pack last = StickerPackBuilder.lastPack(this);
                         if (last == null) {

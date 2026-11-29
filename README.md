@@ -2,8 +2,8 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.47.0** (versionCode 79)
-- APK: `apk/StickerWhatsappAndroid-2.47.0-debug.apk`
+- Versión actual: **2.48.0** (versionCode 80)
+- APK: `apk/StickerWhatsappAndroid-2.48.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
 
@@ -165,12 +165,13 @@ instalada.
 - **Toolchain**: Gradle, Kotlin y Compose compilan y firman el APK.
 - **Kotlin**: `WhatsAppStickerApi` y `AudioStickerProviderAdapter` ya están
   migrados a Kotlin.
-- **Compose**: el toolchain y las dependencias Compose siguen configurados,
-  pero la pantalla “Centro Kotlin / Compose” fue retirada por completo de la
-  aplicación a petición del usuario.
-- **Pendiente**: migrar la interfaz de `MainActivity` y los diálogos de Views a
-  Compose. La app sigue siendo mixta Java + Kotlin para no romper el motor ni
-  las funciones ya verificadas. Ver `docs/KOTLIN-COMPOSE-MIGRATION.md`.
+- **Compose**: `StickerFinderActivity` es una pantalla funcional en Compose con
+  ViewModel/StateFlow para buscar e importar ZIP/.STK. La antigua pantalla
+  “Centro Kotlin / Compose” se retiró.
+- **Pendiente**: migrar el resto de la interfaz de `MainActivity` y los
+  diálogos de Views a Compose. La app sigue siendo mixta Java + Kotlin +
+  Compose para no romper el motor ni las funciones ya verificadas. Ver
+  `docs/KOTLIN-COMPOSE-MIGRATION.md`.
 
 ## Probar sin tocar la pantalla
 
@@ -207,6 +208,8 @@ app/src/main/java/com/dujani/soundsticker/
   StickerPackProvider.java ContentProvider del contrato de packs de WhatsApp
   WhatsAppStickerApi.kt    intent oficial y verificación por whitelist (Kotlin)
   AudioStickerProviderAdapter.kt  adaptador futuro de audio (Kotlin)
+  StickerFinderActivity.kt buscador ZIP/.STK en Jetpack Compose
+  StickerFinderViewModel.kt SAF, MediaStore, filtros, duplicados e importación
   DebugActivity.java       panel de diagnóstico (pulsación larga en el título)
 build.gradle.kts           build raíz con AGP 8.10.1 y Kotlin 2.1.21
 app/build.gradle.kts       Android + Compose + dependencias
@@ -247,6 +250,47 @@ build.sh                   compilación/firma/instalación con Gradle
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Buscador ZIP / .STK en Kotlin + Compose (2.48.0)
+
+Nueva opción **BUSCAR ARCHIVOS ZIP / .STK**, situada exactamente encima de
+**ABRIR CENTRO DE ARCHIVOS** en la sección de compartir.
+
+- Pantalla `StickerFinderActivity` en **Kotlin + Jetpack Compose**.
+- Escaneo de carpetas mediante **Storage Access Framework (SAF)**, sin permisos
+  amplios de almacenamiento.
+- Búsqueda en **Descargas** mediante MediaStore, con mensaje claro y fallback a
+  SAF cuando Android no permite el acceso directo.
+- Escaneo recursivo con progreso, contador, archivo actual y cancelación.
+- Filtro **TODOS / ZIP / .STK**, orden por **nombre, fecha o tamaño**.
+- Detección de duplicados por nombre + tamaño.
+- Selección múltiple, seleccionar todo, limpiar selección.
+- Importación múltiple con el motor existente `MediaImporter` /
+  `UniversalZip` / `PackImporter`; no se duplica el motor.
+- Resultado real por archivo: pack válido, medios importados o error
+  (ZIP dañado, sin manifest, no compatible).
+- Desde un pack importado se puede lanzar la incorporación oficial a
+  WhatsApp Messenger o Business.
+- La pantalla usa los colores del tema activo (`ThemeManager`) y Material 3.
+
+### Pruebas reales
+
+```text
+SAF: /sdcard/Download/StickerSearchTest
+  pack_a.zip          9 B
+  sub/pack_a.zip      9 B   → marcados como DUPLICADO
+  paquete_b.STK       9 B
+  valid_pack.zip      29.2 KB
+  valid_pack.stk      29.6 KB
+  nota.txt            ignorado
+
+Filtro ZIP: 3 resultados
+Importar valid_pack.zip:
+  "Pack válido: 3 stickers, estáticos, portada 96×96."
+  Botones WHATSAPP / BUSINESS disponibles.
+Importar pack_a.zip:
+  "zip END header not found" (error real, sin ocultarlo)
+```
 
 ## API oficial de packs y adaptador de audio (2.45.0)
 
