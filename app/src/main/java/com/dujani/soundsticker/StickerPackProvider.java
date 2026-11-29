@@ -3,6 +3,7 @@ package com.dujani.soundsticker;
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.UriMatcher;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
@@ -10,25 +11,51 @@ import android.os.ParcelFileDescriptor;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.util.Collections;
+import java.util.List;
 
 /**
- * Provider del contrato de packs de stickers de WhatsApp. WhatsApp consulta
- * estas URIs cuando se lanza ENABLE_STICKER_PACK y descarga los WebP y el
- * icono del pack.
+ * Provider del contrato oficial de packs de stickers de WhatsApp.
+ *
+ * Contrato: https://github.com/WhatsApp/stickers (Android/README.md)
+ *   <authority>/metadata
+ *   <authority>/metadata/<identifier>
+ *   <authority>/stickers/<identifier>
+ *   <authority>/stickers_asset/<identifier>/<file>
+ *
+ * WhatsApp consulta estas URIs tras ENABLE_STICKER_PACK y descarga los WebP y
+ * la portada. Los nombres de columnas y extras son los oficiales; no se
+ * inventan campos.
  */
 public class StickerPackProvider extends ContentProvider {
 
     private static final String AUTHORITY = StickerPackBuilder.AUTHORITY;
 
+    // Columnas oficiales del contrato.
+    public static final String COL_PACK_IDENTIFIER = "sticker_pack_identifier";
+    public static final String COL_PACK_NAME = "sticker_pack_name";
+    public static final String COL_PACK_PUBLISHER = "sticker_pack_publisher";
+    public static final String COL_PACK_ICON = "sticker_pack_icon";
+    public static final String COL_ANDROID_LINK = "android_play_store_link";
+    public static final String COL_IOS_LINK = "ios_app_download_link";
+    public static final String COL_PUBLISHER_EMAIL = "sticker_pack_publisher_email";
+    public static final String COL_PUBLISHER_WEBSITE = "sticker_pack_publisher_website";
+    public static final String COL_PRIVACY = "sticker_pack_privacy_policy_website";
+    public static final String COL_LICENSE = "sticker_pack_license_agreement_website";
+    public static final String COL_IMAGE_DATA_VERSION = "image_data_version";
+    public static final String COL_AVOID_CACHE = "whatsapp_will_not_cache_stickers";
+    public static final String COL_ANIMATED = "animated_sticker_pack";
+    public static final String COL_STICKER_FILE = "sticker_file_name";
+    public static final String COL_STICKER_EMOJI = "sticker_emoji";
+    public static final String COL_STICKER_ACCESSIBILITY = "sticker_accessibility_text";
+
+    private static final String ANDROID_APP_DOWNLOAD_LINK =
+            "https://play.google.com/store/apps/details?id=com.dujani.soundsticker";
+
     private static final int METADATA_ALL = 1;
     private static final int METADATA_ONE = 2;
     private static final int STICKERS = 3;
     private static final int STICKER_ASSET = 4;
-
-    private static final String ANDROID_APP_DOWNLOAD_LINK =
-            "https://play.google.com/store/apps/details?id=com.dujani.soundsticker";
-    private static final String IOS_APP_DOWNLOAD_LINK =
-            "https://apps.apple.com/app/sound-sticker-studio/id0000000000";
 
     private static final UriMatcher MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
 
@@ -58,45 +85,52 @@ public class StickerPackProvider extends ContentProvider {
         }
         if (code == METADATA_ONE) {
             StickerPackBuilder.Pack pack =
-                    StickerPackBuilder.load(getContext(), uri.getLastPathSegment());
-            if (pack == null) {
-                throw new IllegalArgumentException("Pack desconocido: " + uri);
-            }
-            return metadataCursor(uri, java.util.Collections.singletonList(pack));
+                    StickerPackBuilder.load(getContext(), packId(uri));
+            return metadataCursor(uri, pack == null
+                    ? Collections.<StickerPackBuilder.Pack>emptyList()
+                    : Collections.singletonList(pack));
         }
         if (code == STICKERS) {
             StickerPackBuilder.Pack pack =
-                    StickerPackBuilder.load(getContext(), uri.getLastPathSegment());
-            if (pack == null) {
-                throw new IllegalArgumentException("Pack desconocido: " + uri);
-            }
+                    StickerPackBuilder.load(getContext(), packId(uri));
             MatrixCursor cursor = new MatrixCursor(new String[]{
-                    "sticker_file_name", "sticker_emoji", "is_animated_sticker",
-                    "sticker_accessibility_text"});
-            for (StickerPackBuilder.StickerFile sticker : pack.stickers) {
-                cursor.addRow(new Object[]{sticker.fileName, sticker.emoji,
-                        pack.animated ? 1 : 0, sticker.accessibility});
+                    COL_STICKER_FILE, COL_STICKER_EMOJI, COL_ANIMATED,
+                    COL_STICKER_ACCESSIBILITY});
+            if (pack != null) {
+                for (StickerPackBuilder.StickerFile sticker : pack.stickers) {
+                    cursor.addRow(new Object[]{sticker.fileName, sticker.emoji,
+                            pack.animated ? 1 : 0, sticker.accessibility});
+                }
             }
             return cursor;
         }
         throw new IllegalArgumentException("URI desconocida: " + uri);
     }
 
-    private Cursor metadataCursor(Uri uri, java.util.List<StickerPackBuilder.Pack> packs) {
+    private String packId(Uri uri) {
+        String id = uri.getLastPathSegment();
+        if (id == null || id.isEmpty() || id.contains("..")
+                || id.contains("/") || id.contains("\\")) {
+            return "";
+        }
+        return id;
+    }
+
+    private Cursor metadataCursor(Uri uri, List<StickerPackBuilder.Pack> packs) {
         MatrixCursor cursor = new MatrixCursor(new String[]{
-                "sticker_pack_identifier",
-                "sticker_pack_name",
-                "sticker_pack_publisher",
-                "sticker_pack_icon",
-                "android_play_store_link",
-                "ios_app_download_link",
-                "sticker_pack_publisher_email",
-                "sticker_pack_publisher_website",
-                "sticker_pack_privacy_policy_website",
-                "sticker_pack_license_agreement_website",
-                "image_data_version",
-                "whatsapp_will_not_cache_stickers",
-                "animated_sticker_pack"});
+                COL_PACK_IDENTIFIER,
+                COL_PACK_NAME,
+                COL_PACK_PUBLISHER,
+                COL_PACK_ICON,
+                COL_ANDROID_LINK,
+                COL_IOS_LINK,
+                COL_PUBLISHER_EMAIL,
+                COL_PUBLISHER_WEBSITE,
+                COL_PRIVACY,
+                COL_LICENSE,
+                COL_IMAGE_DATA_VERSION,
+                COL_AVOID_CACHE,
+                COL_ANIMATED});
         for (StickerPackBuilder.Pack pack : packs) {
             cursor.addRow(new Object[]{
                     pack.id,
@@ -104,14 +138,17 @@ public class StickerPackProvider extends ContentProvider {
                     pack.publisher,
                     pack.trayFile,
                     ANDROID_APP_DOWNLOAD_LINK,
-                    IOS_APP_DOWNLOAD_LINK,
                     "",
                     "",
                     "",
                     "",
-                    pack.imageDataVersion,
+                    "",
+                    String.valueOf(pack.imageDataVersion),
                     0,
                     pack.animated ? 1 : 0});
+        }
+        if (getContext() != null) {
+            cursor.setNotificationUri(getContext().getContentResolver(), uri);
         }
         return cursor;
     }
@@ -130,18 +167,17 @@ public class StickerPackProvider extends ContentProvider {
         }
         if (code == STICKER_ASSET) {
             String name = uri.getLastPathSegment();
-            return name != null && name.endsWith(".png") ? "image/png" : "image/webp";
+            return name != null && name.toLowerCase(java.util.Locale.US).endsWith(".png")
+                    ? "image/png" : "image/webp";
         }
         throw new IllegalArgumentException("URI desconocida: " + uri);
     }
 
-    @Override
-    public ParcelFileDescriptor openFile(Uri uri, String mode)
-            throws FileNotFoundException {
+    private File assetFile(Uri uri) throws FileNotFoundException {
         if (MATCHER.match(uri) != STICKER_ASSET) {
             throw new FileNotFoundException("URI no soportada: " + uri);
         }
-        java.util.List<String> segments = uri.getPathSegments();
+        List<String> segments = uri.getPathSegments();
         if (segments.size() != 3) throw new FileNotFoundException("URI inválida: " + uri);
         String id = segments.get(1);
         String fileName = segments.get(2);
@@ -150,7 +186,27 @@ public class StickerPackProvider extends ContentProvider {
         }
         File file = new File(StickerPackBuilder.dir(getContext(), id), fileName);
         if (!file.isFile()) throw new FileNotFoundException(file.getAbsolutePath());
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+        return file;
+    }
+
+    @Override
+    public ParcelFileDescriptor openFile(Uri uri, String mode)
+            throws FileNotFoundException {
+        return ParcelFileDescriptor.open(assetFile(uri),
+                ParcelFileDescriptor.MODE_READ_ONLY);
+    }
+
+    /**
+     * WhatsApp usa openAssetFileDescriptor; el contrato oficial devuelve un
+     * AssetFileDescriptor. Se implementa explícitamente para máxima
+     * compatibilidad con Messenger, Business y versiones antiguas.
+     */
+    @Override
+    public AssetFileDescriptor openAssetFile(Uri uri, String mode)
+            throws FileNotFoundException {
+        ParcelFileDescriptor fd = ParcelFileDescriptor.open(assetFile(uri),
+                ParcelFileDescriptor.MODE_READ_ONLY);
+        return new AssetFileDescriptor(fd, 0, AssetFileDescriptor.UNKNOWN_LENGTH);
     }
 
     @Override

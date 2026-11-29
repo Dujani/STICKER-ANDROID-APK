@@ -428,6 +428,10 @@ public final class WhatsAppIntegrationManager {
             toast(activity, "No hay pack para añadir");
             return;
         }
+        if (activity instanceof MainActivity) {
+            ((MainActivity) activity).showAddPackModes(pack);
+            return;
+        }
         String pkg = packageName(activity);
         if (pkg == null) {
             toast(activity, "WhatsApp no está instalado");
@@ -438,14 +442,7 @@ public final class WhatsAppIntegrationManager {
             toast(activity, "Pack no compatible con WhatsApp: " + validation.message);
             return;
         }
-        Intent intent = new Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK");
-        intent.setPackage(pkg);
-        intent.putExtra("sticker_pack_id", pack.id);
-        intent.putExtra("sticker_pack_authority", StickerPackBuilder.AUTHORITY);
-        intent.putExtra("sticker_pack_name", pack.name);
-        if (activity instanceof MainActivity) {
-            ((MainActivity) activity).pendingPackAnimated = pack.animated;
-        }
+        Intent intent = WhatsAppStickerApi.buildAddIntent(pkg, pack);
         try {
             activity.startActivityForResult(intent, 2001);
         } catch (ActivityNotFoundException e) {

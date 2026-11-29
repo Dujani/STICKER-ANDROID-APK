@@ -2,8 +2,8 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.44.0** (versionCode 76)
-- APK: `apk/StickerWhatsappAndroid-2.44.0-debug.apk`
+- Versión actual: **2.45.0** (versionCode 77)
+- APK: `apk/StickerWhatsappAndroid-2.45.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,45 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## API oficial de packs y adaptador de audio (2.45.0)
+
+- **API oficial de packs**: se auditó y verificó el contrato de
+  <https://github.com/WhatsApp/stickers> sin inventar autoridades, columnas ni
+  extras.
+- `StickerPackProvider` implementa `metadata`, `metadata/<id>`,
+  `stickers/<id>`, `stickers_assets` y `openAssetFile`, con las columnas
+  oficiales y `com.whatsapp.sticker.READ`.
+- `WhatsAppStickerApi` construye el intent oficial y **verifica la
+  incorporación real** con el provider público
+  `sticker_whitelist_check` de Messenger y Business.
+- La UI muestra **AÑADIDO Y VERIFICADO** sólo si whitelist responde `1`.
+  Si no, muestra **NO CONFIRMADO** o **SIN VERIFICACIÓN PÚBLICA**.
+- Nuevo selector de modalidades **A · pack WebP oficial**, **B · MP4
+  audiovisual**, **C · sticker sonoro nativo (no disponible)**.
+- `AudioStickerProviderAdapter` queda como punto único para la futura API de
+  audio; hoy devuelve siempre no disponible y explica por qué.
+- `image_data_version` se puede incrementar y reincorporar el pack para que
+  WhatsApp relea el contenido.
+- Nuevo acceso desde el centro de archivos y desde los submenús de envío.
+
+### Pruebas reales
+
+```text
+Contrato: metadata 5 packs, metadata/id 1 fila, 3 WebP 512×512,
+          portada PNG 96×96, RESULT provider=OK
+
+Estático 3 stickers  → Messenger 2.26.47.10  whitelist=1
+Animado 3×5 s        → Messenger 2.26.47.10  whitelist=1
+Estático 3 stickers  → Business 2.26.47.7    whitelist=1
+```
+
+WhatsApp abrió su actividad oficial y renderizó los stickers desde el
+provider. No se declara audio nativo: el issue oficial 1163 sigue abierto y
+WhatsApp confirmó que la API de audio para terceros todavía no existe.
+
+Documentación completa: `docs/ANDROID-STICKERS-API.md`.
+Plan Kotlin/Compose (no ejecutado): `docs/KOTLIN-COMPOSE-MIGRATION.md`.
 
 ## MP4 múltiples según Duración de stickers (2.44.0)
 

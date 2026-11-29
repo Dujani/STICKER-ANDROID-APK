@@ -136,6 +136,17 @@ public final class PackSendController {
             panel.addView(addWithAudio, lp(dp(6)));
         }
 
+        Button modes = option("MODALIDADES: A PACK · B VÍDEO · C AUDIO NATIVO",
+                palette.accent, () -> {
+            dialog.dismiss();
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).showAddPackModes(pack);
+            } else {
+                WhatsAppIntegrationManager.addPackToWhatsApp(activity, pack);
+            }
+        });
+        panel.addView(modes, lp(dp(6)));
+
         Button zip = option("ENVIAR TODO EN ZIP (WEBP + VÍDEO/AUDIO)",
                 palette.amber, () -> {
             dialog.dismiss();
@@ -551,9 +562,13 @@ public final class PackSendController {
         });
         panel.addView(explorer, lp(dp(6)));
 
-        Button add = option("AÑADIR PACK A MI BANDEJA DE WHATSAPP", palette.green, () -> {
+        Button add = option("AÑADIR PACK A WHATSAPP", palette.green, () -> {
             dialog.dismiss();
-            WhatsAppIntegrationManager.addPackToWhatsApp(activity, pack);
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).showAddPackModes(pack);
+            } else {
+                WhatsAppIntegrationManager.addPackToWhatsApp(activity, pack);
+            }
         });
         panel.addView(add, lp(dp(6)));
 
@@ -635,9 +650,13 @@ public final class PackSendController {
         });
         panel.addView(explorer, lp(dp(6)));
 
-        Button add = option("AÑADIR PACK ANIMADO A MI WHATSAPP", palette.green, () -> {
+        Button add = option("AÑADIR PACK A WHATSAPP (API OFICIAL)", palette.green, () -> {
             dialog.dismiss();
-            WhatsAppIntegrationManager.addPackToWhatsApp(activity, pack);
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).showAddPackModes(pack);
+            } else {
+                WhatsAppIntegrationManager.addPackToWhatsApp(activity, pack);
+            }
         });
         panel.addView(add, lp(dp(6)));
 

@@ -778,6 +778,18 @@ public final class StickerPackBuilder {
         return null;
     }
 
+    /**
+     * Sube image_data_version y guarda el pack. WhatsApp usa este valor para
+     * saber que debe volver a leer el contenido del provider. El identificador
+     * y los archivos no cambian.
+     */
+    public static int bumpImageDataVersion(Context context, Pack pack) {
+        if (pack == null) return 0;
+        pack.imageDataVersion = Math.max(1, pack.imageDataVersion + 1);
+        save(context, pack);
+        return pack.imageDataVersion;
+    }
+
     public static Pack load(Context context, String id) {
         String json = prefs(context).getString("pack:" + id, null);
         if (json == null) return null;

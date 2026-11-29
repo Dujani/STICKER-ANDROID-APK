@@ -13,6 +13,7 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -193,6 +194,8 @@ public class MainActivity extends Activity {
     private long selectedFrameMs;
     private Bitmap selectedFrame512;
     boolean pendingPackAnimated;
+    private String pendingPackId;
+    private String pendingPackPackage;
     private boolean pendingMotionAudio;
     private boolean pendingSendChat;
 
@@ -497,7 +500,7 @@ public class MainActivity extends Activity {
         body.setTextColor(validation.ok ? MUTED : RED);
         body.setPadding(0, dp(8), 0, dp(8));
         panel.addView(body);
-        Button add = action("AÑADIR A MI BANDEJA DE WHATSAPP", true,
+        Button add = action("AÑADIR PACK A WHATSAPP", true,
                 validation.ok ? GREEN : STROKE, contrastText(GREEN));
         add.setEnabled(validation.ok);
         add.setAlpha(validation.ok ? 1f : 0.4f);
@@ -657,7 +660,7 @@ public class MainActivity extends Activity {
             addSelected[0] = addSelectedButton;
             panel.addView(addSelectedButton, lpMatchWrapTop(dp(6)));
 
-            Button add = action("AÑADIR PACK A MI BANDEJA DE WHATSAPP", true,
+            Button add = action("AÑADIR PACK A WHATSAPP", true,
                     validation.ok ? GREEN : STROKE, contrastText(GREEN));
             add.setEnabled(validation.ok);
             add.setAlpha(validation.ok ? 1f : 0.4f);
@@ -3817,26 +3820,55 @@ public class MainActivity extends Activity {
         }
 
         if (requestCode == REQUEST_ADD_PACK) {
-            trace("resultado pack: code=" + resultCode + " data=" + (data == null ? "null" : data.getExtras()));
+            trace("resultado pack: code=" + resultCode + " data="
+                    + (data == null ? "null" : data.getExtras()));
             if (data != null && data.getExtras() != null) {
                 for (String key : data.getExtras().keySet()) {
                     trace("  extra " + key + " = " + data.getExtras().get(key));
                 }
             }
-            if (data != null && data.getBooleanExtra("add_successful", false)) {
-                setStatus("PACK AÑADIDO\nYa aparece en la bandeja de stickers de WhatsApp.\n"
-                        + (pendingPackAnimated
-                        ? "Es un pack de stickers ANIMADOS (sin sonido)."
-                        : "Es un pack WebP de imágenes (sin sonido)."));
-            } else if (data != null && data.getBooleanExtra("already_added", false)) {
-                setStatus("PACK YA AÑADIDO\nEse pack ya estaba en WhatsApp.");
-            } else if (data != null && data.hasExtra("validation_error")) {
-                setStatus("WHATSAPP RECHAZÓ EL PACK\n"
-                        + data.getStringExtra("validation_error"));
-            } else {
-                setStatus("AÑADIR PACK CANCELADO\nNo se añadió el pack a WhatsApp.");
+            final String packId = pendingPackId;
+            final String pkg = pendingPackPackage;
+            final String validationError = data != null
+                    && data.hasExtra("validation_error")
+                    ? data.getStringExtra("validation_error") : null;
+            if (validationError != null) {
+                setStatus("WHATSAPP RECHAZÓ EL PACK\n" + validationError);
+                pendingPackAnimated = false;
+                MediaTrace.log(this, "PACK-ADD-RESULT", "rejected id=" + packId
+                        + " error=" + validationError);
+                return;
             }
-            pendingPackAnimated = false;
+            setStatus("COMPROBANDO INCORPORACIÓN…\nConsultando el provider público "
+                    + "de WhatsApp para «" + packId + "».");
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                int state = WhatsAppStickerApi.queryWhitelist(this, pkg, packId);
+                String targetLabel = pkg != null && pkg.endsWith(".w4b")
+                        ? "WhatsApp Business" : "WhatsApp";
+                if (state == WhatsAppStickerApi.WHITELIST_ADDED) {
+                    setStatus("PACK AÑADIDO Y VERIFICADO\n" + targetLabel
+                            + " confirma el pack mediante su provider público.\n"
+                            + (pendingPackAnimated
+                            ? "Es un pack de stickers ANIMADOS (sin audio)."
+                            : "Es un pack WebP de imágenes (sin audio)."));
+                } else if (state == WhatsAppStickerApi.WHITELIST_NOT_ADDED) {
+                    setStatus("PACK NO CONFIRMADO\n" + targetLabel
+                            + " responde que el pack no está añadido.\n"
+                            + (resultCode == RESULT_OK
+                            ? "Vuelve a intentarlo y pulsa AÑADIR en WhatsApp."
+                            : "La operación se canceló en WhatsApp."));
+                } else {
+                    setStatus("SIN VERIFICACIÓN PÚBLICA\n" + targetLabel
+                            + " no expone el provider de whitelist en esta versión.\n"
+                            + "Comprueba el pack en la bandeja de stickers de WhatsApp; "
+                            + "la app no declara éxito sin confirmación.");
+                }
+                MediaTrace.log(this, "PACK-ADD-RESULT", "id=" + packId + " target="
+                        + pkg + " resultCode=" + resultCode + " whitelist=" + state);
+                pendingPackAnimated = false;
+                pendingPackId = null;
+                pendingPackPackage = null;
+            }, 1600);
             return;
         }
 
@@ -5763,6 +5795,241 @@ public class MainActivity extends Activity {
         }, "trash-persist-read").start();
     }
 
+    /**
+     * Simula exactamente las consultas que hace WhatsApp al provider oficial:
+     * metadata, metadata/id, stickers/id y stickers_asset/id/archivo.
+     */
+    private void runOfficialContractTest() {
+        new Thread(() -> {
+            StringBuilder report = new StringBuilder("OFFICIAL CONTRACT TEST\n");
+            try {
+                Bitmap bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(bitmap);
+                canvas.drawColor(0xFF101820);
+                Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                paint.setColor(0xFF25D366);
+                canvas.drawCircle(256, 256, 190, paint);
+                paint.setColor(0xFFFFFFFF);
+                paint.setTextSize(64);
+                paint.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText("TEST", 256, 286, paint);
+                StickerPackBuilder.Pack pack = StickerPackBuilder.buildFromBitmap(
+                        this, bitmap, "contrato-oficial");
+                bitmap.recycle();
+                String packId = pack.id;
+                writeTestReport("official_pack_id.txt", packId);
+                report.append("pack=").append(packId).append(" stickers=")
+                        .append(pack.stickers.size()).append(" animated=")
+                        .append(pack.animated).append("\n");
+
+                Uri all = Uri.parse("content://" + StickerPackBuilder.AUTHORITY
+                        + "/metadata");
+                try (Cursor cursor = getContentResolver().query(all, null, null, null, null)) {
+                    report.append("metadata rows=")
+                            .append(cursor == null ? -1 : cursor.getCount()).append("\n");
+                    if (cursor != null) {
+                        while (cursor.moveToNext()) {
+                            report.append("  id=").append(cursor.getString(cursor
+                                    .getColumnIndexOrThrow(StickerPackProvider.COL_PACK_IDENTIFIER)))
+                                    .append(" name=").append(cursor.getString(cursor
+                                    .getColumnIndexOrThrow(StickerPackProvider.COL_PACK_NAME)))
+                                    .append(" icon=").append(cursor.getString(cursor
+                                    .getColumnIndexOrThrow(StickerPackProvider.COL_PACK_ICON)))
+                                    .append(" version=").append(cursor.getString(cursor
+                                    .getColumnIndexOrThrow(StickerPackProvider.COL_IMAGE_DATA_VERSION)))
+                                    .append(" animated=").append(cursor.getInt(cursor
+                                    .getColumnIndexOrThrow(StickerPackProvider.COL_ANIMATED)))
+                                    .append("\n");
+                        }
+                    }
+                }
+                Uri one = Uri.parse("content://" + StickerPackBuilder.AUTHORITY
+                        + "/metadata/" + packId);
+                try (Cursor cursor = getContentResolver().query(one, null, null, null, null)) {
+                    report.append("metadata/id rows=")
+                            .append(cursor == null ? -1 : cursor.getCount()).append("\n");
+                }
+                Uri stickers = Uri.parse("content://" + StickerPackBuilder.AUTHORITY
+                        + "/stickers/" + packId);
+                int stickerRows = 0;
+                try (Cursor cursor = getContentResolver().query(
+                        stickers, null, null, null, null)) {
+                    if (cursor != null) {
+                        stickerRows = cursor.getCount();
+                        while (cursor.moveToNext()) {
+                            String file = cursor.getString(cursor.getColumnIndexOrThrow(
+                                    StickerPackProvider.COL_STICKER_FILE));
+                            String emoji = cursor.getString(cursor.getColumnIndexOrThrow(
+                                    StickerPackProvider.COL_STICKER_EMOJI));
+                            Uri asset = Uri.parse("content://" + StickerPackBuilder.AUTHORITY
+                                    + "/stickers_asset/" + packId + "/" + file);
+                            byte[] data;
+                            try (java.io.InputStream in =
+                                         getContentResolver().openInputStream(asset)) {
+                                if (in == null) throw new java.io.IOException("null stream");
+                                java.io.ByteArrayOutputStream out =
+                                        new java.io.ByteArrayOutputStream();
+                                byte[] buffer = new byte[16 * 1024];
+                                int read;
+                                while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+                                data = out.toByteArray();
+                            }
+                            BitmapFactory.Options bounds = new BitmapFactory.Options();
+                            bounds.inJustDecodeBounds = true;
+                            BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+                            boolean good = data.length > 0
+                                    && "image/webp".equals(getContentResolver().getType(asset))
+                                    && bounds.outWidth == 512 && bounds.outHeight == 512;
+                            report.append("  asset ").append(file).append(" bytes=")
+                                    .append(data.length).append(" mime=")
+                                    .append(getContentResolver().getType(asset))
+                                    .append(" size=").append(bounds.outWidth).append("x")
+                                    .append(bounds.outHeight)
+                                    .append(good ? " OK" : " BAD").append(" emoji=")
+                                    .append(emoji).append("\n");
+                        }
+                    }
+                }
+                report.append("stickers rows=").append(stickerRows).append("\n");
+                Uri tray = Uri.parse("content://" + StickerPackBuilder.AUTHORITY
+                        + "/stickers_asset/" + packId + "/" + pack.trayFile);
+                byte[] trayBytes;
+                try (java.io.InputStream in = getContentResolver().openInputStream(tray)) {
+                    if (in == null) throw new java.io.IOException("null tray");
+                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                    byte[] buffer = new byte[16 * 1024];
+                    int read;
+                    while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+                    trayBytes = out.toByteArray();
+                }
+                BitmapFactory.Options trayBounds = new BitmapFactory.Options();
+                trayBounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(trayBytes, 0, trayBytes.length, trayBounds);
+                report.append("tray bytes=").append(trayBytes.length).append(" mime=")
+                        .append(getContentResolver().getType(tray)).append(" size=")
+                        .append(trayBounds.outWidth).append("x").append(trayBounds.outHeight)
+                        .append("\n");
+
+                for (WhatsAppStickerApi.Target target : WhatsAppStickerApi.targets(this)) {
+                    report.append("target ").append(target.packageName).append(" version=")
+                            .append(target.versionName).append(" installed=")
+                            .append(target.installed).append(" addIntent=")
+                            .append(target.addIntent).append(" whitelistProvider=")
+                            .append(target.whitelistProvider).append(" state=")
+                            .append(WhatsAppStickerApi.statusLabel(
+                                    WhatsAppStickerApi.queryWhitelist(this,
+                                            target.packageName, packId)))
+                            .append("\n");
+                }
+                report.append("RESULT provider=OK\n");
+            } catch (Exception e) {
+                report.append("RESULT provider=ERROR ")
+                        .append(e.getClass().getSimpleName()).append(": ")
+                        .append(e.getMessage()).append("\n");
+            }
+            writeTestReport("official_contract_test.txt", report.toString());
+        }, "official-contract").start();
+    }
+
+    /** Crea un pack real y abre la pantalla oficial de WhatsApp para añadirlo. */
+    private void runOfficialAddTest(final String requestedTarget) {
+        new Thread(() -> {
+            try {
+                Bitmap bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(bitmap);
+                canvas.drawColor(0xFF0B3D2E);
+                Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                paint.setColor(0xFF25D366);
+                canvas.drawCircle(256, 256, 190, paint);
+                paint.setColor(0xFFFFFFFF);
+                paint.setTextSize(72);
+                paint.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText("ADD", 256, 282, paint);
+                final StickerPackBuilder.Pack pack = StickerPackBuilder.buildFromBitmap(
+                        this, bitmap, "add-oficial");
+                bitmap.recycle();
+                writeTestReport("official_pack_id.txt", pack.id);
+                String target = requestedTarget;
+                if (target == null || target.isEmpty()) {
+                    for (WhatsAppStickerApi.Target candidate
+                            : WhatsAppStickerApi.targets(this)) {
+                        if (candidate.installed && candidate.enabled
+                                && candidate.addIntent) {
+                            target = candidate.packageName;
+                            break;
+                        }
+                    }
+                }
+                final String finalTarget = target;
+                runOnUiThread(() -> {
+                    if (finalTarget == null) {
+                        setStatus("ERROR\nNingún WhatsApp acepta ENABLE_STICKER_PACK");
+                        return;
+                    }
+                    launchAddPack(pack, finalTarget);
+                });
+            } catch (Exception e) {
+                writeTestReport("official_add_test.txt", "ERROR "
+                        + e.getClass().getSimpleName() + ": " + e.getMessage());
+            }
+        }, "official-add").start();
+    }
+
+    /** Crea un pack animado real (3 stickers de 5 s) y abre WhatsApp. */
+    private void runOfficialAnimatedAddTest(final String requestedTarget,
+                                            final String requestedPath) {
+        new Thread(() -> {
+            try {
+                File source = requestedPath == null || requestedPath.isEmpty()
+                        ? new File("/storage/emulated/0/Download/anim_test.mp4")
+                        : new File(requestedPath);
+                if (!source.isFile()) {
+                    source = new File("/sdcard/Download/anim_test.mp4");
+                }
+                if (!source.isFile()) {
+                    writeTestReport("official_anim_test.txt",
+                            "ERROR falta /sdcard/Download/anim_test.mp4");
+                    return;
+                }
+                final StickerPackBuilder.Pack pack = StickerPackBuilder.buildAnimated(
+                        this, source, source.getName(), 5, 15, 3, null);
+                writeTestReport("official_pack_id.txt", pack.id);
+                String target = requestedTarget;
+                if (target == null || target.isEmpty()) target = "com.whatsapp";
+                final String finalTarget = target;
+                runOnUiThread(() -> launchAddPack(pack, finalTarget));
+            } catch (Exception e) {
+                writeTestReport("official_anim_test.txt", "ERROR "
+                        + e.getClass().getSimpleName() + ": " + e.getMessage());
+            }
+        }, "official-anim-add").start();
+    }
+
+    /** Verifica con el provider público si WhatsApp incorporó el pack. */
+    private void runOfficialVerifyTest(final String requestedId) {
+        new Thread(() -> {
+            String packId = requestedId;
+            if (packId == null || packId.isEmpty()) {
+                try {
+                    packId = new String(java.nio.file.Files.readAllBytes(
+                            new File(getFilesDir(), "official_pack_id.txt").toPath()),
+                            java.nio.charset.StandardCharsets.UTF_8).trim();
+                } catch (Exception ignored) {
+                }
+            }
+            StringBuilder report = new StringBuilder("OFFICIAL VERIFY\npack=")
+                    .append(packId).append("\n");
+            for (WhatsAppStickerApi.Target target : WhatsAppStickerApi.targets(this)) {
+                int state = WhatsAppStickerApi.queryWhitelist(this,
+                        target.packageName, packId);
+                report.append(target.packageName).append(" ").append(target.label)
+                        .append(" whitelist=").append(state).append(" (")
+                        .append(WhatsAppStickerApi.statusLabel(state)).append(")\n");
+            }
+            writeTestReport("official_verify.txt", report.toString());
+        }, "official-verify").start();
+    }
+
     private void writeTestReport(String name, String text) {
         try (java.io.FileOutputStream out = new java.io.FileOutputStream(
                 new java.io.File(getFilesDir(), name))) {
@@ -5850,6 +6117,19 @@ public class MainActivity extends Activity {
                     null);
         });
         panel.addView(export, lpMatchWrapTop(dp(8)));
+
+        Button addLast = action("AÑADIR ÚLTIMO PACK A WHATSAPP (API OFICIAL)",
+                false, GREEN, GREEN);
+        addLast.setOnClickListener(v -> {
+            StickerPackBuilder.Pack last = StickerPackBuilder.lastPack(this);
+            if (last == null || last.stickers.isEmpty()) {
+                Toast.makeText(this, "Crea un pack primero", Toast.LENGTH_LONG).show();
+                return;
+            }
+            dialog.dismiss();
+            showAddPackModes(last);
+        });
+        panel.addView(addLast, lpMatchWrapTop(dp(6)));
 
         if (!files.isEmpty()) {
             LinearLayout list = new LinearLayout(this);
@@ -6960,6 +7240,9 @@ public class MainActivity extends Activity {
                 + validation.message
                 + "\n\nPuedes compartir el MP4 con audio como archivo multimedia.";
         explanation += "\n\nCAPACIDADES\n" + capabilities.summary;
+        explanation += "\n\nAUDIO NATIVO\n"
+                + AudioStickerProviderAdapter.Registry.current(this)
+                .unavailableReason(this);
         body.setText(explanation);
         body.setTextSize(9);
         body.setTextColor(TEXT);
@@ -6968,9 +7251,11 @@ public class MainActivity extends Activity {
 
         if (validation.ok) {
             for (final String target : packages) {
-                String label = target.endsWith(".w4b")
-                        ? "AÑADIR A WHATSAPP BUSINESS (SILENCIOSO)"
-                        : "AÑADIR A WHATSAPP MESSENGER (SILENCIOSO)";
+                int state = WhatsAppStickerApi.queryWhitelist(this, target, pack.id);
+                String label = (target.endsWith(".w4b")
+                        ? "AÑADIR A WHATSAPP BUSINESS"
+                        : "AÑADIR A WHATSAPP MESSENGER")
+                        + " · " + WhatsAppStickerApi.statusLabel(state);
                 Button add = action(label, true, GREEN, contrastText(GREEN));
                 add.setOnClickListener(v -> {
                     dialog.dismiss();
@@ -7021,6 +7306,13 @@ public class MainActivity extends Activity {
             panel.addView(createInWhatsApp, lpMatchWrapTop(dp(6)));
         }
 
+        Button modes = action("VER MODALIDADES A · B · C", false, ACCENT, ACCENT);
+        modes.setOnClickListener(v -> {
+            dialog.dismiss();
+            showAddPackModes(pack);
+        });
+        panel.addView(modes, lpMatchWrapTop(dp(6)));
+
         if (sound != null && sound.webp != null && sound.ogg != null) {
             Button shareSound = action("COMPARTIR WEBP + OGG (AUDIO)", false,
                     AMBER, AMBER);
@@ -7056,18 +7348,19 @@ public class MainActivity extends Activity {
         panel.addView(title);
         TextView body = new TextView(this);
         body.setText("El contrato público de packs de WhatsApp solo admite WebP: este pack "
-                + "se añadirá animado pero SIN audio.\n\nPara que se escuche el audio, usa "
-                + "«AÑADIR CON AUDIO (BAILEYS)» o el creador de sound stickers de WhatsApp. "
-                + "El ZIP también conserva el MP4 y el par WebP + Ogg.");
+                + "se añadirá animado pero SIN audio. No existe API pública para audio "
+                + "dentro del pack.\n\nEl audio se conserva en el MP4 H.264/AAC y en el "
+                + "par WebP + Ogg, que puedes compartir aparte. Para intentar el creador "
+                + "nativo de stickers de WhatsApp, guarda el MP4 en la galería.");
         body.setTextSize(9);
         body.setTextColor(TEXT);
         body.setPadding(0, dp(8), 0, dp(8));
         panel.addView(body);
-        Button go = action("AÑADIR SIN AUDIO", true, AMBER, contrastText(AMBER));
+        Button go = action("ELEGIR DESTINO Y VERIFICAR", true, AMBER, contrastText(AMBER));
         go.setOnClickListener(v -> {
             dialog.dismiss();
             pendingPackAnimated = true;
-            launchAddPack(pack, whatsAppPackage());
+            showAddPackModes(pack);
         });
         panel.addView(go, lpMatchWrapTop(dp(6)));
         Button cancel = action("CANCELAR", false, STROKE, TEXT);
@@ -7193,6 +7486,11 @@ public class MainActivity extends Activity {
     }
 
     private void launchAddPack(StickerPackBuilder.Pack pack, String pkg) {
+        if (pack == null) return;
+        if (pkg == null) {
+            showAddPackModes(pack);
+            return;
+        }
         MediaTrace.log(this, "PACK-ADD", "pack=" + pack.id + " target=" + pkg);
         PackValidator.Result validation = PackValidator.validate(this, pack);
         if (!validation.ok) {
@@ -7201,20 +7499,152 @@ public class MainActivity extends Activity {
             Toast.makeText(this, text, Toast.LENGTH_LONG).show();
             return;
         }
-        Intent intent = new Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK");
-        intent.setPackage(pkg);
-        intent.putExtra("sticker_pack_id", pack.id);
-        intent.putExtra("sticker_pack_authority", StickerPackBuilder.AUTHORITY);
-        intent.putExtra("sticker_pack_name", pack.name);
+        int already = WhatsAppStickerApi.queryWhitelist(this, pkg, pack.id);
+        if (already == WhatsAppStickerApi.WHITELIST_ADDED) {
+            Toast.makeText(this, "Este pack ya está verificado en "
+                    + (pkg.endsWith(".w4b") ? "WhatsApp Business" : "WhatsApp"),
+                    Toast.LENGTH_LONG).show();
+        }
+        pendingPackAnimated = pack.animated;
+        pendingPackId = pack.id;
+        pendingPackPackage = pkg;
+        Intent intent = WhatsAppStickerApi.buildAddIntent(pkg, pack);
         try {
             startActivityForResult(intent, REQUEST_ADD_PACK);
             trace("ENABLE_STICKER_PACK -> " + pack.id + " stickers=" + pack.stickers.size()
-                    + " animated=" + pack.animated);
+                    + " animated=" + pack.animated + " target=" + pkg);
             setStatus("ESPERANDO A WHATSAPP\nConfirma el pack «" + pack.name
-                    + "» en la pantalla de WhatsApp.");
+                    + "» en la pantalla de WhatsApp.\nDespués se verificará con el "
+                    + "provider público de whitelist.");
         } catch (ActivityNotFoundException e) {
             setStatus("ERROR\nWhatsApp no acepta el intent de packs en esta versión.");
+        } catch (RuntimeException e) {
+            setStatus("ERROR\nNo se pudo abrir WhatsApp: " + e.getClass().getSimpleName());
         }
+    }
+
+    /** Selector de modalidades A/B/C y destino Messenger/Business. */
+    void showAddPackModes(final StickerPackBuilder.Pack pack) {
+        if (pack == null) return;
+        final PackValidator.Result validation = PackValidator.validate(this, pack);
+        final List<WhatsAppStickerApi.Target> targets = WhatsAppStickerApi.targets(this);
+        final AudioStickerProviderAdapter adapter =
+                AudioStickerProviderAdapter.Registry.current(this);
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+
+        TextView title = new TextView(this);
+        title.setText("AÑADIR PACK A WHATSAPP");
+        title.setTextSize(13);
+        title.setTextColor(GREEN);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        TextView body = new TextView(this);
+        String text = (validation.ok ? validation.message
+                : "El pack no cumple el contrato oficial:\n" + validation.message)
+                + "\n\nA · STICKER NATIVO CONVENCIONAL (API OFICIAL)\n"
+                + "WhatsApp incorpora los WebP y reproduce la animación. El audio NO "
+                + "forma parte del pack: el contrato oficial no tiene campo de audio."
+                + "\n\nB · VÍDEO AUDIOVISUAL (MP4 H.264/AAC)\n"
+                + "Se comparte como vídeo normal con su audio sincronizado."
+                + "\n\nC · STICKER SONORO NATIVO\n"
+                + adapter.unavailableReason(this);
+        body.setText(text);
+        body.setTextSize(9);
+        body.setTextColor(MUTED);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+
+        Button verify = action("VERIFICAR ESTADO DEL PACK", false, ACCENT, ACCENT);
+        verify.setOnClickListener(v -> {
+            StringBuilder report = new StringBuilder();
+            for (WhatsAppStickerApi.Target target : targets) {
+                if (!target.installed) continue;
+                int state = WhatsAppStickerApi.queryWhitelist(this,
+                        target.packageName, pack.id);
+                if (report.length() > 0) report.append('\n');
+                report.append(target.label).append(": ")
+                        .append(WhatsAppStickerApi.statusLabel(state));
+            }
+            Toast.makeText(this, report.length() == 0
+                    ? "WhatsApp no está instalado" : report.toString(),
+                    Toast.LENGTH_LONG).show();
+        });
+        panel.addView(verify, lpMatchWrapTop(dp(6)));
+
+        boolean anyTarget = false;
+        for (final WhatsAppStickerApi.Target target : targets) {
+            if (!target.installed || !target.enabled) continue;
+            anyTarget = true;
+            int state = WhatsAppStickerApi.queryWhitelist(this,
+                    target.packageName, pack.id);
+            String label = (validation.ok ? "AÑADIR A " : "NO COMPATIBLE · ")
+                    + target.label.toUpperCase(java.util.Locale.US)
+                    + " · " + WhatsAppStickerApi.statusLabel(state);
+            Button add = action(label, validation.ok, GREEN, contrastText(GREEN));
+            add.setEnabled(validation.ok);
+            add.setAlpha(validation.ok ? 1f : 0.4f);
+            add.setOnClickListener(v -> {
+                if (!validation.ok) return;
+                dialog.dismiss();
+                launchAddPack(pack, target.packageName);
+            });
+            panel.addView(add, lpMatchWrapTop(dp(6)));
+        }
+        if (!anyTarget) {
+            TextView none = new TextView(this);
+            none.setText("No hay WhatsApp Messenger ni Business activos. "
+                    + "Instálalos o actívalos para usar la API oficial de packs.");
+            none.setTextSize(9);
+            none.setTextColor(RED);
+            none.setPadding(0, dp(6), 0, 0);
+            panel.addView(none);
+        }
+
+        // Actualización real del contenido: sube image_data_version y vuelve a
+        // lanzar la incorporación para que WhatsApp relea el provider.
+        for (final WhatsAppStickerApi.Target target : targets) {
+            if (!target.installed || !target.enabled) continue;
+            if (WhatsAppStickerApi.queryWhitelist(this, target.packageName, pack.id)
+                    != WhatsAppStickerApi.WHITELIST_ADDED) continue;
+            Button update = action("ACTUALIZAR CONTENIDO EN "
+                    + target.label.toUpperCase(java.util.Locale.US), false,
+                    ACCENT, ACCENT);
+            update.setOnClickListener(v -> {
+                dialog.dismiss();
+                int version = StickerPackBuilder.bumpImageDataVersion(this, pack);
+                Toast.makeText(this, "image_data_version=" + version
+                        + ". WhatsApp releerá el pack.", Toast.LENGTH_LONG).show();
+                launchAddPack(pack, target.packageName);
+            });
+            panel.addView(update, lpMatchWrapTop(dp(6)));
+            break;
+        }
+
+        final File media = exportedFile != null && exportedFile.isFile()
+                ? exportedFile : null;
+        if (media != null) {
+            Button share = action("B · COMPARTIR MP4 AUDIOVISUAL", false,
+                    AMBER, AMBER);
+            share.setOnClickListener(v -> {
+                dialog.dismiss();
+                WhatsAppIntegrationManager.shareFileAny(this, media, "video/mp4");
+            });
+            panel.addView(share, lpMatchWrapTop(dp(6)));
+        }
+
+        Button nativeAudio = action("C · STICKER SONORO NATIVO (NO DISPONIBLE)",
+                false, STROKE, MUTED);
+        nativeAudio.setOnClickListener(v -> Toast.makeText(this,
+                adapter.unavailableReason(this), Toast.LENGTH_LONG).show());
+        panel.addView(nativeAudio, lpMatchWrapTop(dp(6)));
+
+        Button close = action("CERRAR", false, STROKE, TEXT);
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, lpMatchWrapTop(dp(10)));
+        showDialogWindow(dialog, panel);
     }
 
     // -------------------------------------------------------- fotogramas
@@ -8230,6 +8660,28 @@ public class MainActivity extends Activity {
                         }, 35000);
                         break;
                     }
+                    case "add_modes_test": {
+                        StickerPackBuilder.Pack last = StickerPackBuilder.lastPack(this);
+                        if (last == null) {
+                            setStatus("No hay pack para mostrar");
+                        } else {
+                            showAddPackModes(last);
+                        }
+                        break;
+                    }
+                    case "official_contract_test":
+                        runOfficialContractTest();
+                        break;
+                    case "official_add_test":
+                        runOfficialAddTest(intent.getStringExtra("test_target"));
+                        break;
+                    case "official_add_animated_test":
+                        runOfficialAnimatedAddTest(intent.getStringExtra("test_target"),
+                                intent.getStringExtra("test_path"));
+                        break;
+                    case "official_verify":
+                        runOfficialVerifyTest(intent.getStringExtra("test_pack_id"));
+                        break;
                     case "capabilities_test": {
                         WhatsAppCapabilities caps = WhatsAppCapabilities.detect(this);
                         StringBuilder report = new StringBuilder("CAPABILITIES\n")
