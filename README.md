@@ -2,8 +2,8 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.40.0** (versionCode 71)
-- APK: `apk/StickerWhatsappAndroid-2.40.0-debug.apk`
+- Versión actual: **2.40.1** (versionCode 72)
+- APK: `apk/StickerWhatsappAndroid-2.40.1-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 
@@ -233,6 +233,40 @@ en Android Studio (AGP 8.10.1, JDK 17+).
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Carga automática y botón MP4 (2.40.1)
+
+- Eliminado el botón **CARGAR VIDEO** de FUENTE.
+- Al elegir un vídeo, se carga y activa automáticamente:
+  - duración real,
+  - fotogramas y fotograma central,
+  - ENTREGA y guía de recorte,
+  - duración de stickers y vista previa,
+  - packs, movimiento, audio y compartir.
+- La generación real del MP4 se movió a STICKERS como **GENERAR MP4 CON AUDIO**, junto a:
+  - repetir si el vídeo es corto,
+  - progreso,
+  - **PROBAR AUDIO**.
+- `ELEGIR VÍDEO` solicita permiso persistente para conservar el acceso.
+- También se cargan automáticamente los vídeos abiertos/compartidos con la app.
+
+### Prueba de carga automática
+Vídeo de 6 s:
+
+```text
+selected=true
+duration=6000
+frames=12
+selectedFrame=6
+export=true
+addPack=true
+addSticker=true
+motionShare=true
+motionAudio=true
+animated=true
+```
+
+Sin crashes nuevos.
 
 ## Duración de stickers: multiselección y segmentación (2.40.0)
 

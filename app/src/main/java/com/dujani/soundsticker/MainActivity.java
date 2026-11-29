@@ -209,7 +209,7 @@ public class MainActivity extends Activity {
             extractFrames(selectedVideo);
             setStatus(exportedFile != null
                     ? "SESIÓN RESTAURADA\nSticker listo en la galería.\nPuedes probarlo o abrir WhatsApp."
-                    : "SESIÓN RESTAURADA\nVídeo cargado. Pulsa CARGAR VIDEO");
+                    : "SESIÓN RESTAURADA\nVídeo cargado y funciones activas.");
         }
         maybeRequestLegacyStoragePermission();
         handleTestIntent(getIntent());
@@ -1413,12 +1413,12 @@ public class MainActivity extends Activity {
                         + "El MP4 final conserva el audio y se puede usar en el creador "
                         + "nativo. Si lo desactivas, el sticker dura lo que dure el vídeo.", dp(10));
 
-        exportButton = action("CARGAR VIDEO", true, ACCENT, 0xFF021018);
+        exportButton = action("GENERAR MP4 CON AUDIO", true, ACCENT, 0xFF021018);
         exportButton.setOnClickListener(v -> {
             testMode = false;
             exportSticker();
         });
-        addHelpRow(card2, exportButton, "CARGAR VIDEO",
+        addHelpRow(card2, exportButton, "GENERAR MP4 CON AUDIO",
                 "Convierte el vídeo a un MP4 de sticker: 512×512, H.264 y AAC 48 kHz mono.\n\n"
                         + "MediaCodec decodifica, OpenGL ES recorta y escala en la GPU, "
                         + "MediaCodec vuelve a codificar y MediaMuxer empaqueta. Al terminar "
@@ -1448,9 +1448,8 @@ public class MainActivity extends Activity {
         card2.removeView(exportButton);
         card2.removeView(loopSwitch);
         card2.removeView(progressBox);
-        card1.addView(exportButton, lpMatchWrapTop(dp(8)));
-        card1.addView(loopSwitch, lpMatchWrapTop(dp(8)));
-        card1.addView(progressBox, lpMatchWrapTop(dp(8)));
+        // El vídeo se carga automáticamente al elegirlo; estos controles
+        // pertenecen a la generación del MP4 y se muestran en STICKERS.
 
         LinearLayout playerCard = card("03", "ENTREGA", "", "");
         entregVideoView = new NativeVideoPlayer(this);
@@ -1654,6 +1653,19 @@ public class MainActivity extends Activity {
         card3.removeView(previewCaption);
         card3.removeView(preview);
         card3.removeView(playButton);
+
+        TextView mp4Label = new TextView(this);
+        mp4Label.setText("MP4 CON AUDIO PARA EL CREADOR DE WHATSAPP");
+        mp4Label.setTextSize(9);
+        mp4Label.setLetterSpacing(0.12f);
+        mp4Label.setTextColor(MUTED);
+        mp4Label.setPadding(0, dp(12), 0, 0);
+        card3.addView(mp4Label);
+
+        card3.addView(exportButton, lpMatchWrapTop(dp(8)));
+        card3.addView(loopSwitch, lpMatchWrapTop(dp(8)));
+        card3.addView(progressBox, lpMatchWrapTop(dp(8)));
+        card3.addView(playButton, lpMatchWrapTop(dp(8)));
 
         addStickerButton = action("AÑADIR STICKER", true, ACCENT, 0xFF021018);
         addStickerButton.setOnClickListener(v -> addStickerFromCurrentMode(false));
@@ -3531,7 +3543,7 @@ public class MainActivity extends Activity {
         String text = label == null ? "" : label.toUpperCase(java.util.Locale.US);
         if (text.contains("ELEGIR VÍDEO")) return "pick";
         if (text.contains("REPETIR")) return "loop";
-        if (text.contains("CARGAR VIDEO")) return "export";
+        if (text.contains("GENERAR MP4")) return "export";
         if (text.contains("GENERAR STICKER")) return "export";
         if (text.contains("PROBAR AUDIO")) return "play";
         if (text.contains("VIDEO CON AUDIO")) return "videoaudio";
@@ -3760,7 +3772,8 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("video/*");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(intent, PICK_VIDEO);
     }
 
@@ -3977,6 +3990,7 @@ public class MainActivity extends Activity {
                         fragmentEndMs = sourceDurationMs;
                     }
                     updateMotionCards();
+                    updateUi();
                 }
                 String sizeText = size > 0 ? " · " + formatSize(size) : "";
                 sourceInfo.setText(name + "\n" + finalDetails + sizeText
@@ -7719,7 +7733,7 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode != REQUEST_LEGACY_WRITE) return;
         if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            setStatus("PERMISO CONCEDIDO\nPulsa de nuevo CARGAR VIDEO");
+            setStatus("PERMISO CONCEDIDO\nVuelve a elegir el vídeo con ELEGIR VÍDEO");
         } else {
             Toast.makeText(this, "Se necesita permiso de almacenamiento para guardar el sticker",
                     Toast.LENGTH_LONG).show();
@@ -7830,6 +7844,32 @@ public class MainActivity extends Activity {
                     case "duration_plan_test":
                         runDurationPlanTest();
                         break;
+                    case "auto_load_test": {
+                        Uri test = Uri.parse(
+                                "file:///storage/emulated/0/Download/auto_test.mp4");
+                        useVideoAsSource(test);
+                        new android.os.Handler(Looper.getMainLooper()).postDelayed(() -> {
+                            String report = "AUTO LOAD\n"
+                                    + "selected=" + (selectedVideo != null) + "\n"
+                                    + "duration=" + sourceDurationMs + "\n"
+                                    + "frames=" + frames.size() + "\n"
+                                    + "selectedFrame=" + selectedFrameIndex + "\n"
+                                    + "export=" + (exportButton != null
+                                    && exportButton.isEnabled()) + "\n"
+                                    + "addPack=" + (addPackButton != null
+                                    && addPackButton.isEnabled()) + "\n"
+                                    + "addSticker=" + (addStickerButton != null
+                                    && addStickerButton.isEnabled()) + "\n"
+                                    + "motionShare=" + (createMotionShareButton != null
+                                    && createMotionShareButton.isEnabled()) + "\n"
+                                    + "motionAudio=" + (createMotionAudioShareButton != null
+                                    && createMotionAudioShareButton.isEnabled()) + "\n"
+                                    + "animated=" + (animatedButton != null
+                                    && animatedButton.isEnabled());
+                            writeTestReport("auto_load_test.txt", report);
+                        }, 9000);
+                        break;
+                    }
                     case "duration_ui_test":
                         sourceDurationMs = 120000;
                         fragmentStartMs = 25000;
