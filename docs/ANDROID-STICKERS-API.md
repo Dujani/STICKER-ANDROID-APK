@@ -1,6 +1,6 @@
 # API oficial de packs de stickers de WhatsApp
 
-Documento técnico de la integración de **Laboratorio de Stickers 2.45.0**.
+Documento técnico de la integración de **Laboratorio de Stickers 2.46.0**.
 Fecha de verificación: 29 de noviembre de 2026.
 Dispositivo: nubia NX789J, Android 16 (API 36), ARM64.
 

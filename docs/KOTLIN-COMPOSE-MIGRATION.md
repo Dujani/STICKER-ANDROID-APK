@@ -1,31 +1,53 @@
-# Plan de migración a Kotlin y Jetpack Compose
+# Migración a Kotlin y Jetpack Compose
 
-Estado actual: **no ejecutada**. La app 2.45.0 sigue siendo Java + Views con
-build manual (`build.sh`, `aapt`, `javac`, `d8`, `apksigner`). Este documento
-explica por qué y cómo hacerla sin romper la integración oficial ya verificada.
+Estado: **en curso, con toolchain funcional y primera pantalla Compose**.
+La app 2.46.0 compila, firma e instala con Gradle + Kotlin + Compose. La mayor
+parte de la interfaz antigua sigue en Java + Views para no romper el motor ni
+las funciones ya verificadas.
 
-## 1. Por qué no se migró en esta entrega
+## 1. Lo que ya está migrado
 
-El entorno de compilación es Termux/ARM64 con:
+| Elemento | Estado |
+| --- | --- |
+| Gradle 8.14.3 | Funcionando |
+| AGP 8.10.1 | Funcionando |
+| Kotlin 2.1.21 + Compose compiler | Funcionando |
+| AndroidX Compose BOM 2025.05.01 + Material 3 | Funcionando |
+| `settings.gradle.kts`, `build.gradle.kts`, `app/build.gradle.kts` | Migrados |
+| `WhatsAppStickerApi` | Migrado a Kotlin |
+| `AudioStickerProviderAdapter` | Migrado a Kotlin |
+| `ComposeHubActivity` | Pantalla real en Compose |
+| `build.sh` + `gradlew` | Usan Gradle |
+| APK debug firmado e instalado | Verificado |
 
-- JDK 21,
-- `aapt`, `d8`, `apksigner`,
-- `android.jar` API 37,
+`ComposeHubActivity` no duplica lógica: consume las mismas clases del motor,
+consulta la whitelist oficial y lanza el intent oficial de WhatsApp. Se abre
+desde **ABRIR CENTRO KOTLIN / COMPOSE** en la pantalla principal.
 
-pero **sin**:
+## 2. Toolchain en Termux/ARM64
 
-- Gradle,
-- Kotlin compiler (`kotlinc`),
-- Android Gradle Plugin,
-- AndroidX Compose (runtime, compiler plugin, Material 3),
-- Android Studio.
+El `aapt2` nativo de Termux puede fallar por símbolos de protobuf. Para usar el
+`aapt2` oficial x86_64 se instala `qemu-user-x86-64` y un rootfs mínimo:
 
-`MainActivity.java` tiene más de 8.000 líneas y concentra UI, exportación,
-packs, audio, galería, SAF, temas y pruebas. Reescribirla a Compose sin
-toolchain y sin poder compilar produciría una regresión segura. Por eso se
-priorizó la API oficial, que ya funciona y está verificada.
+```bash
+pkg install openjdk-21 unzip dpkg qemu-user-x86-64
+./tools/setup-gradle-termux.sh
+./build.sh
+```
 
-## 2. Arquitectura objetivo
+El script crea:
+
+- `~/gradle-8.14.3`
+- `~/android-sdk/build-tools/35.0.0`
+- `~/android-sdk/platforms/android-36`
+- `~/android-sdk/aapt2-qemu-root` (libc6 + libgcc x86_64)
+- `~/android-sdk/aapt2-qemu/aapt2` (wrapper qemu)
+- `local.properties`
+
+`gradlew` pasa `-Pandroid.aapt2FromMavenOverride` al wrapper. No se modifica
+ningún binario del SDK.
+
+## 3. Arquitectura objetivo
 
 ```text
 app/
@@ -50,35 +72,35 @@ Reglas:
 - `AudioStickerProviderAdapter` sigue siendo el único punto de audio nativo.
 - Los tests de whitelist se mantienen como criterio de aceptación.
 
-## 3. Fases
+## 4. Fases
 
-1. **Preparar Gradle** (fuera de Termux o con Android Studio):
-   - AGP compatible con compileSdk 37,
-   - Kotlin 2.x,
-   - Compose BOM,
-   - `androidx.activity:activity-compose`,
-   - `androidx.lifecycle:lifecycle-viewmodel-compose`.
-2. **Mover lógica sin tocar UI**:
-   - `StickerPackBuilder`, `PackValidator`, `StickerTranscoder`,
-     `WhatsAppStickerApi`, `StickerPackProvider` a Kotlin o mantener Java
-     interoperable.
-   - Tests instrumentados del provider y de whitelist.
-3. **Pantallas Compose** en este orden:
-   - estado/capacidades y whitelist,
-   - selector A/B/C,
+1. **Toolchain Gradle/Kotlin/Compose** — completado.
+2. **Migrar lógica sin tocar UI** — completado para `WhatsAppStickerApi` y
+   `AudioStickerProviderAdapter`; pendiente mover más utilidades.
+3. **Pantalla Compose de estado/capacidades/whitelist** — completada.
+4. **Pantallas Compose** en este orden:
+   - selector A/B/C y destino,
    - duración y plan,
    - resultado MP4,
    - centro de archivos,
    - editor de recorte (el más costoso; puede quedarse en View al principio).
-4. **Navegación** con `NavHost` y una sola `MainActivity`.
-5. **Retirar Views** sólo cuando cada pantalla tenga prueba de regresión.
+5. **Navegación** con `NavHost` y una sola `MainActivity`.
+6. **Retirar Views** sólo cuando cada pantalla tenga prueba de regresión.
 
-## 4. Criterios de aceptación de la migración
+## 5. Lo que falta y por qué no se hizo de golpe
 
-- Mismos packs, mismos identificadores y misma autoridad.
-- `ENABLE_STICKER_PACK` y whitelist siguen funcionando en Messenger y Business.
+`MainActivity.java` supera 8.000 líneas y concentra UI, exportación, packs,
+audio, galería, SAF, temas y pruebas. Reescribirla entera sin pruebas
+instrumentadas rompería funciones que ya están verificadas contra WhatsApp.
+La migración correcta es incremental: cada pantalla Compose debe conservar el
+mismo provider, los mismos identificadores y la misma verificación.
+
+## 6. Criterios de aceptación
+
+- Mismos packs, identificadores y autoridad.
+- `ENABLE_STICKER_PACK` y whitelist funcionando en Messenger y Business.
 - MP4 H.264/AAC con PTS desde 0.
 - Sin regresiones en SAF, galería, papelera, temas y nombres.
 - Pruebas reales en Android 16 antes de publicar.
-
-Mientras no se cumpla esto, la app permanece en Java + Views y así se informa.
+- La UI completa en Compose sólo se declara terminada cuando se cumplan los
+  puntos anteriores en todas las pantallas.

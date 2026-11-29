@@ -163,6 +163,14 @@
             android:name=".DebugActivity"
             android:exported="false" />
 
+        <!-- Pantalla nueva en Kotlin + Jetpack Compose. Reutiliza el motor y
+             el provider Java ya probados; no duplica multimedia. -->
+        <activity
+            android:name=".ComposeHubActivity"
+            android:exported="false"
+            android:label="Centro Kotlin Compose"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
         <!-- Sólo responde en builds debug: prueba de importación desde Termux. -->
         <receiver
             android:name=".ImportTestReceiver"

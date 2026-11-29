@@ -2,13 +2,13 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.45.0** (versionCode 77)
-- APK: `apk/StickerWhatsappAndroid-2.45.0-debug.apk`
+- Versión actual: **2.46.0** (versionCode 78)
+- APK: `apk/StickerWhatsappAndroid-2.46.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
-- Compilable desde Termux sin Android Studio
+- Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
 
 Proyecto Android para RedMagic 10 Pro / Android 16 / ARM64, compatible con
-Android 12–17 (API 31–37), compilable y depurable desde Termux sin Android Studio.
+Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, Kotlin y Jetpack Compose.
 
 ## Qué hace la app
 
@@ -128,37 +128,49 @@ Cada acción tiene su propio “?” con la explicación detallada.
   recibe “the calling package is not trusted”. Por eso el botón abre WhatsApp
   para que elijas el chat y envíes el sticker desde la bandeja.
 
-## Compilar en Termux
+## Compilar en Termux (Gradle + Kotlin + Compose)
 
-Paquetes necesarios:
+El proyecto ya usa **Gradle 8.14.3**, **Kotlin 2.1.21** y **AndroidX Compose**
+(BOM 2025.05.01, Material 3). `build.sh` es ahora un envoltorio de Gradle.
+
+Preparación única del toolchain en Termux/ARM64:
 
 ```bash
-pkg install openjdk-21 aapt d8 apksigner python3
+pkg install openjdk-21 unzip dpkg qemu-user-x86-64
+./tools/setup-gradle-termux.sh
 ```
 
-Plataforma Android (solo la primera vez):
+El script descarga Gradle, build-tools 35, la plataforma 36, un rootfs mínimo
+x86_64 para ejecutar el `aapt2` oficial con `qemu-x86_64`, crea el wrapper
+`~/android-sdk/aapt2-qemu/aapt2`, acepta licencias y genera `local.properties`.
+En Android/ARM64 el `aapt2` nativo de Termux puede fallar por símbolos de
+protobuf; por eso se usa el binario oficial bajo emulación.
 
 ```bash
-mkdir -p ~/android-sdk/platforms && cd ~/android-sdk
-curl -L -o platform.zip https://dl.google.com/android/repository/platform-37.0_r02.zip
-unzip -q platform.zip -d platforms
-```
-
-El script usa `$HOME/android-sdk/platforms/android-37.0/android.jar` por defecto
-(cambiable con `ANDROID_SDK_ROOT` y `ANDROID_PLATFORM`). No hace falta Gradle:
-`build.sh` usa `aapt`, `javac`, `d8`, un alineador propio en Python y
-`apksigner`.
-
-```bash
-./build.sh            # compila y copia el APK a out/ y a /sdcard/Download
+./build.sh            # Gradle :app:assembleDebug + copia a out/ y Download
 ./build.sh -i         # compila e instala por adb
 ./build.sh -i -l      # compila, instala y abre
 ./build.sh -c -i -l   # limpia, compila, instala y abre
 ./build.sh -L         # muestra los últimos logs del proceso
+./gradlew tasks       # tareas Gradle directas
 ```
 
-El keystore de depuración se crea automáticamente en
-`~/.android/debug.keystore` (alias `androiddebugkey`, contraseña `android`).
+El APK Gradle queda en `app/build/outputs/apk/debug/app-debug.apk`. La firma
+de depuración usa `~/.android/debug.keystore` (alias `androiddebugkey`,
+contraseña `android`) para conservar las actualizaciones sobre la app ya
+instalada.
+
+### Estado de la migración
+
+- **Toolchain**: Gradle, Kotlin y Compose compilan y firman el APK.
+- **Kotlin**: `WhatsAppStickerApi` y `AudioStickerProviderAdapter` ya están
+  migrados a Kotlin.
+- **Compose**: `ComposeHubActivity` es una pantalla real en Compose que lista
+  packs, consulta whitelist y abre la incorporación oficial.
+- **Pendiente**: migrar el resto de `MainActivity` y los diálogos de Views a
+  Compose. La app sigue siendo mixta Java + Kotlin + Compose para no romper el
+  motor ni las funciones ya verificadas. Ver
+  `docs/KOTLIN-COMPOSE-MIGRATION.md`.
 
 ## Probar sin tocar la pantalla
 
@@ -193,14 +205,17 @@ app/src/main/java/com/dujani/soundsticker/
   StickerPackBuilder.java  packs WebP (imágenes y animados), tray y metadatos
   AnimatedWebpEncoder.java VP8 + contenedor RIFF/WebP animado
   StickerPackProvider.java ContentProvider del contrato de packs de WhatsApp
+  WhatsAppStickerApi.kt    intent oficial y verificación por whitelist (Kotlin)
+  AudioStickerProviderAdapter.kt  adaptador futuro de audio (Kotlin)
+  ComposeHubActivity.kt    pantalla nueva en Jetpack Compose
   DebugActivity.java       panel de diagnóstico (pulsación larga en el título)
-tools/zipalign.py          alineación de 4 bytes para resources.arsc (zipalign)
-tools/make_icon.py         icono PNG sin dependencias
-build.sh                   compilación/firma/instalación en Termux
+build.gradle.kts           build raíz con AGP 8.10.1 y Kotlin 2.1.21
+app/build.gradle.kts       Android + Compose + dependencias
+settings.gradle.kts        repositorios y módulo :app
+gradlew                    atajo Gradle para Termux
+tools/setup-gradle-termux.sh  prepara Gradle, aapt2/qemu y licencias
+build.sh                   compilación/firma/instalación con Gradle
 ```
-
-También se mantienen `build.gradle` y `settings.gradle` para abrir el proyecto
-en Android Studio (AGP 8.10.1, JDK 17+).
 
 ## Correcciones incluidas
 
@@ -271,7 +286,7 @@ provider. No se declara audio nativo: el issue oficial 1163 sigue abierto y
 WhatsApp confirmó que la API de audio para terceros todavía no existe.
 
 Documentación completa: `docs/ANDROID-STICKERS-API.md`.
-Plan Kotlin/Compose (no ejecutado): `docs/KOTLIN-COMPOSE-MIGRATION.md`.
+Plan y estado Kotlin/Compose: `docs/KOTLIN-COMPOSE-MIGRATION.md`.
 
 ## MP4 múltiples según Duración de stickers (2.44.0)
 
@@ -364,7 +379,7 @@ Se añadió `WhatsAppCapabilities`:
 - Formatos imagen/GIF/WebP + audio externo en un MP4: no implementado; el motor
   actual parte de vídeo con su audio.
 - Pruebas dentro de WhatsApp no ejecutadas para no modificar la cuenta.
-- Kotlin/Compose no migrado; el proyecto sigue en Java + Views con build manual.
+- Kotlin/Compose: el toolchain Gradle/Kotlin/Compose, dos clases core y una pantalla Compose ya están migrados; queda el resto de la UI en Views.
 
 ## Diagnóstico y reparación del motor de fusión (2.42.0)
 
@@ -427,7 +442,7 @@ El MP4 fusionado contiene ambas pistas y se conserva para vista previa, historia
 
 ### Pruebas no ejecutadas
 - Aceptación final dentro de WhatsApp para no modificar la cuenta del usuario.
-- Migración a Kotlin/Compose: el proyecto sigue en Java + Views con build manual.
+- Migración a Kotlin/Compose: toolchain y pantalla Compose listos; el resto de la UI sigue en Views.
 
 ## Pack animado con audio e importación (2.41.0)
 
@@ -463,7 +478,7 @@ El contrato público de packs no admite audio dentro del WebP. La opción no fal
 - No se ejecutó la aceptación final dentro de WhatsApp para no modificar la cuenta del usuario; se validó el contrato y el Intent.
 
 ### Limitación de arquitectura
-El proyecto sigue siendo Java + Views con build manual; no se migró a Kotlin/Compose para no romper la app existente. El motor nuevo usa las mismas APIs nativas y el mismo almacenamiento.
+El motor nuevo usa las mismas APIs nativas y el mismo almacenamiento. La app es mixta: el build ya es Gradle + Kotlin + Compose, pero la mayor parte de la UI antigua sigue en Views para no romper el motor.
 
 ## Carga automática y botón MP4 (2.40.1)
 
@@ -663,7 +678,7 @@ Módulo de diagnóstico integrado en la app, accesible con **◈ ABRIR STICKERTE
 - Sin crashes nuevos.
 
 ### Limitación de arquitectura
-El proyecto existente es **Java + Views** y se compila manualmente con `aapt/javac/d8` (sin Gradle, Kotlin ni Compose). Migrar a Kotlin/Compose exigiría cambiar el sistema de compilación y podría romper la app. El dashboard se implementó con la misma separación data/domain/ui y Views nativas equivalentes, conservando todas las funciones. Si se requiere Compose, hay que hacer una migración completa del build.
+Histórico: el dashboard se implementó en Views nativas sobre el proyecto Java. El build ya migró a Gradle + Kotlin + Jetpack Compose y existe `ComposeHubActivity`; queda migrar el resto de pantallas de Views de forma incremental para no romper el motor.
 
 ## Centro de archivos, papelera y formatos (2.35.0)
 
