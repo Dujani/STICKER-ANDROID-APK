@@ -323,7 +323,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 Typeface.create("sans-serif", Typeface.BOLD));
         title.setLetterSpacing(0.04f);
         texts.addView(title);
-        TextView subtitle = text("DE STICKERS • 512 × 512", 9f,
+        TextView subtitle = text("DE STICKERS", 9f,
                 scheme.accent, DashboardTheme.mono());
         subtitle.setLetterSpacing(0.12f);
         texts.addView(subtitle);

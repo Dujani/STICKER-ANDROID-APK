@@ -2,8 +2,8 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.39.0** (versionCode 69)
-- APK: `apk/StickerWhatsappAndroid-2.39.0-debug.apk`
+- Versión actual: **2.39.1** (versionCode 70)
+- APK: `apk/StickerWhatsappAndroid-2.39.1-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux sin Android Studio
 

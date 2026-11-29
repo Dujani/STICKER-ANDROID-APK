@@ -1028,7 +1028,7 @@ public class MainActivity extends Activity {
         titles.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("DE STICKERS · 512 × 512");
+        subtitle.setText("DE STICKERS");
         subtitle.setTextSize(10);
         subtitle.setLetterSpacing(0.22f);
         subtitle.setTextColor(ACCENT);
