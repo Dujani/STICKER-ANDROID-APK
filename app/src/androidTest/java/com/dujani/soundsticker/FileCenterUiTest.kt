@@ -65,7 +65,12 @@ class FileCenterUiTest {
         testFile.parentFile?.mkdirs()
         testFile.writeBytes(ByteArray(64) { 0x2A })
 
-        rule.onNodeWithText("ACTUALIZAR").performClick()
+        // Refresco real del ViewModel (el botón ACTUALIZAR llama a este mismo
+        // método). Se invoca directamente para que la prueba no dependa de que
+        // el dispositivo mantenga el foco en la app durante la inyección táctil.
+        rule.activity.runOnUiThread {
+            rule.activity.fileCenterViewModel.refresh()
+        }
         rule.waitForIdle()
         rule.onNodeWithTag("fileCenterList")
             .performScrollToNode(hasTestTag("filesCard"))

@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,10 +65,16 @@ import java.util.Locale
  * etiquetas monoespaciadas y botones de contorno/relleno.
  */
 class FileCenterActivity : ComponentActivity() {
+
+    internal val fileCenterViewModel: FileCenterViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            FileCenterScreen(onBack = { finish() })
+            FileCenterScreen(
+                onBack = { finish() },
+                vm = fileCenterViewModel
+            )
         }
     }
 }
