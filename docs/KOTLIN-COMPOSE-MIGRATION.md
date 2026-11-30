@@ -1,11 +1,10 @@
 # Migración a Kotlin y Jetpack Compose
 
-Estado: **toolchain funcional y cuatro secciones ya migradas a Compose**.
-La app 2.49.0 compila, firma e instala con Gradle + Kotlin + Compose. La
-pantalla principal y el flujo de fuente/duración siguen en Java + Views para
-no romper el motor ni las funciones ya verificadas. La antigua pantalla
-“Centro Kotlin / Compose” se retiró; en su lugar hay pantallas funcionales
-nuevas para buscador, centro de archivos, resultado MP4 y temas.
+Estado: **menú principal, fuente/duración y cuatro secciones en Compose**.
+La app 2.50.0 compila, firma e instala con Gradle + Kotlin + Compose. El menú
+principal, la fuente/duración, el buscador, el centro de archivos, el resultado
+MP4 y los temas ya están en Compose. Los diálogos de recorte, packs y envío
+siguen en Views y se abren desde **Herramientas avanzadas**.
 
 ## 1. Lo que ya está migrado
 
@@ -22,8 +21,10 @@ nuevas para buscador, centro de archivos, resultado MP4 y temas.
 | `StickerFinderActivity` + ViewModel/StateFlow | Buscador .ZIP/.STK en Compose |
 | `FileCenterActivity` + ViewModel | Centro de Archivos en Compose |
 | `Mp4ResultActivity` | Resultado MP4 en Compose |
-| `ThemePresetActivity` | Selector de 15 temas y aleatorio en Compose |
-| `ComposeLabUi.kt` | Tema y fondo futurista compartido |
+| `ThemePresetActivity` | Selector de 15 temas, fondos y aleatorio |
+| `ComposeMainActivity` | Menú principal + Navigation Compose |
+| `SourceDurationActivity` + ViewModel | Fuente, duración y exportación MP4 |
+| `ComposeLabUi.kt` | Tema y 6 fondos animados compartidos |
 | `build.sh` + `gradlew` | Usan Gradle |
 | APK debug firmado e instalado | Verificado |
 
@@ -32,9 +33,15 @@ Las pantallas Compose nuevas usan ViewModel/StateFlow cuando gestionan estado
 Archivos comparte `ShareableFiles` con la pantalla antigua. La incorporación
 oficial y la whitelist siguen funcionando desde la interfaz Java existente.
 
-`ThemeManager` incorpora 15 presets globales y selección aleatoria. El preset
-se guarda y `MainActivity.recreate()` vuelve a aplicar el palette a todas las
-Views, por lo que el cambio de tema alcanza también la interfaz antigua.
+`ThemeManager` incorpora 15 presets globales, selección aleatoria y 6 fondos
+animados. El preset se guarda y `MainActivity.recreate()` vuelve a aplicar el
+palette a todas las Views. Las pantallas Compose usan `LabBackground`.
+
+`ComposeMainActivity` es el launcher y usa Navigation Compose (`home` y
+`source`). `SourceDurationActivity` reutiliza `StickerPlan` y
+`StickerTranscoder`, publica los MP4 en galería y abre `Mp4ResultActivity`.
+
+Pruebas instrumentadas: `ComposeHomeTest` y `ZipSlipTest`, 2/2 correctas.
 
 ## 2. Toolchain en Termux/ARM64
 

@@ -2,8 +2,8 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.49.0** (versionCode 81)
-- APK: `apk/StickerWhatsappAndroid-2.49.0-debug.apk`
+- Versión actual: **2.50.0** (versionCode 82)
+- APK: `apk/StickerWhatsappAndroid-2.50.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
 
@@ -252,6 +252,34 @@ build.sh                   compilación/firma/instalación con Gradle
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Menú Compose, Fuente/Duración, Navigation y fondos (2.50.0)
+
+- **Menú principal en Kotlin + Jetpack Compose** (`ComposeMainActivity`), ahora
+  es el launcher de la app.
+- **Navigation Compose** para las rutas `home` y `source`.
+- **Fuente y duración migradas a Compose** (`SourceDurationActivity` +
+  `SourceDurationViewModel`):
+  - selector SAF de vídeo,
+  - duración y plan de segmentos con `StickerPlan`,
+  - exportación con el mismo `StickerTranscoder`,
+  - un MP4 por segmento, H.264/AAC, 512×512, PTS desde 0,
+  - publicación en galería y resultado en `Mp4ResultActivity`.
+- **Fondos animados configurables**: Malla, Partículas, Matrix, Galaxia,
+  Nebulosa y Circuitos, dibujados en un único `Canvas` compartido.
+- **Pruebas instrumentadas**:
+  - `ComposeHomeTest`: menú Compose y navegación a Fuente/Duración.
+  - `ZipSlipTest`: rutas `../../` y `../` no escapan de la carpeta del pack.
+  - Resultado: `2/2 tests completed. (0 failed)`.
+- **Exportación real verificada** con un vídeo de 29 s y plan 2×10 s + 1×5 s:
+  - 3 MP4 generados,
+  - H.264 + AAC verificados por `StickerTranscoder`,
+  - audio y vídeo con timestamps desde 0.
+
+La pantalla antigua de Views sigue accesible como **Herramientas avanzadas**
+para recorte fino, fotogramas, packs y envío. Faltan esos diálogos, los 12
+idiomas, la personalización completa de densidad/tarjetas/navegación y el
+rediseño de todas las pantallas restantes. No se declara la migración total.
 
 ## Buscador .ZIP / .STK en Kotlin + Compose (2.48.0)
 

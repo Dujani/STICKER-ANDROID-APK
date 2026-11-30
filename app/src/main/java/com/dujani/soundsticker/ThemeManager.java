@@ -17,6 +17,16 @@ public final class ThemeManager {
     public static final int MODE_DARK = 4;
     public static final int MODE_PRESET = 5;
 
+    public static final int BG_GRID = 0;
+    public static final int BG_PARTICLES = 1;
+    public static final int BG_MATRIX = 2;
+    public static final int BG_GALAXY = 3;
+    public static final int BG_NEBULA = 4;
+    public static final int BG_CIRCUITS = 5;
+    public static final String[] BG_NAMES = {
+            "Malla", "Partículas", "Matrix", "Galaxia", "Nebulosa", "Circuitos"
+    };
+
     public static final String[] PRESET_NAMES = {
             "Cyberpunk Neon", "Matrix Green", "Holographic Blue", "Purple Quantum",
             "Red Plasma", "Electric Cyan", "Aurora", "Deep Space", "Dark Glass",
@@ -182,6 +192,16 @@ public final class ThemeManager {
 
     public static void setCustom(Context context, String key, int color) {
         prefs(context).edit().putInt("custom_" + key, color).apply();
+    }
+
+    public static int getBackgroundStyle(Context context) {
+        return Math.max(0, Math.min(BG_NAMES.length - 1,
+                prefs(context).getInt("bg_style", BG_GRID)));
+    }
+
+    public static void setBackgroundStyle(Context context, int style) {
+        prefs(context).edit().putInt("bg_style",
+                Math.max(0, Math.min(BG_NAMES.length - 1, style))).apply();
     }
 
     public static int getPreset(Context context) {

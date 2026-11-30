@@ -32,15 +32,21 @@
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <activity
-            android:name=".MainActivity"
+            android:name=".ComposeMainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden"
-            android:launchMode="singleTop">
+            android:theme="@android:style/Theme.Material.NoActionBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
 
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:launchMode="singleTop">
             <!-- App Links: https://dujani.github.io/sticker-pack/?url=...
                  El archivo assetlinks.json se publica en la raíz del sitio. -->
             <intent-filter android:autoVerify="true">
@@ -169,6 +175,13 @@
             android:name=".StickerFinderActivity"
             android:exported="false"
             android:label="Buscar .ZIP / .STK"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!-- Fuente y duración en Kotlin + Jetpack Compose. -->
+        <activity
+            android:name=".SourceDurationActivity"
+            android:exported="false"
+            android:label="Fuente y duración"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <!-- Resultado de exportación MP4 en Kotlin + Jetpack Compose. -->
