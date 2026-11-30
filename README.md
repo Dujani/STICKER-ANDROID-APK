@@ -253,11 +253,11 @@ build.sh                   compilación/firma/instalación con Gradle
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
 
-## Menú Compose, Fuente/Duración, Navigation y fondos (2.50.0)
+## Fuente/Duración, Navigation y fondos (2.50.0)
 
-- **Menú principal en Kotlin + Jetpack Compose** (`ComposeMainActivity`), ahora
-  es el launcher de la app.
-- **Navigation Compose** para las rutas `home` y `source`.
+- **La interfaz principal vuelve a ser la de siempre** (`MainActivity`, Views):
+  es de nuevo el launcher. El menú Compose (`ComposeMainActivity`) y su prueba
+  `ComposeHomeTest` se retiraron del código y del manifiesto.
 - **Fuente y duración migradas a Compose** (`SourceDurationActivity` +
   `SourceDurationViewModel`):
   - selector SAF de vídeo,
@@ -268,18 +268,19 @@ build.sh                   compilación/firma/instalación con Gradle
 - **Fondos animados configurables**: Malla, Partículas, Matrix, Galaxia,
   Nebulosa y Circuitos, dibujados en un único `Canvas` compartido.
 - **Pruebas instrumentadas**:
-  - `ComposeHomeTest`: menú Compose y navegación a Fuente/Duración.
   - `ZipSlipTest`: rutas `../../` y `../` no escapan de la carpeta del pack.
-  - Resultado: `2/2 tests completed. (0 failed)`.
+  - Resultado: `1/1 tests completed. (0 failed)`.
 - **Exportación real verificada** con un vídeo de 29 s y plan 2×10 s + 1×5 s:
   - 3 MP4 generados,
   - H.264 + AAC verificados por `StickerTranscoder`,
   - audio y vídeo con timestamps desde 0.
 
-La pantalla antigua de Views sigue accesible como **Herramientas avanzadas**
-para recorte fino, fotogramas, packs y envío. Faltan esos diálogos, los 12
-idiomas, la personalización completa de densidad/tarjetas/navegación y el
-rediseño de todas las pantallas restantes. No se declara la migración total.
+La pantalla de Views es de nuevo la **interfaz principal** y conserva recorte
+fino, fotogramas, packs y envío. Las pantallas Compose añadidas (buscador,
+centro de archivos, temas, fuente/duración y MP4) siguen accesibles desde sus
+opciones del menú. Faltan los diálogos antiguos migrados, los 12 idiomas, la
+personalización completa de densidad/tarjetas/navegación y el rediseño de todas
+las pantallas restantes. No se declara la migración total.
 
 ## Buscador .ZIP / .STK en Kotlin + Compose (2.48.0)
 

@@ -22,7 +22,7 @@ siguen en Views y se abren desde **Herramientas avanzadas**.
 | `FileCenterActivity` + ViewModel | Centro de Archivos en Compose |
 | `Mp4ResultActivity` | Resultado MP4 en Compose |
 | `ThemePresetActivity` | Selector de 15 temas, fondos y aleatorio |
-| `ComposeMainActivity` | Menú principal + Navigation Compose |
+| `ComposeMainActivity` | Retirada: MainActivity vuelve a ser el launcher |
 | `SourceDurationActivity` + ViewModel | Fuente, duración y exportación MP4 |
 | `ComposeLabUi.kt` | Tema y 6 fondos animados compartidos |
 | `build.sh` + `gradlew` | Usan Gradle |
@@ -37,11 +37,12 @@ oficial y la whitelist siguen funcionando desde la interfaz Java existente.
 animados. El preset se guarda y `MainActivity.recreate()` vuelve a aplicar el
 palette a todas las Views. Las pantallas Compose usan `LabBackground`.
 
-`ComposeMainActivity` es el launcher y usa Navigation Compose (`home` y
-`source`). `SourceDurationActivity` reutiliza `StickerPlan` y
-`StickerTranscoder`, publica los MP4 en galería y abre `Mp4ResultActivity`.
+`MainActivity` (Views) es de nuevo el launcher. El menú Compose
+(`ComposeMainActivity`) y su prueba `ComposeHomeTest` se eliminaron del código,
+del manifiesto y de los tests. `SourceDurationActivity` reutiliza `StickerPlan`
+y `StickerTranscoder`, publica los MP4 en galería y abre `Mp4ResultActivity`.
 
-Pruebas instrumentadas: `ComposeHomeTest` y `ZipSlipTest`, 2/2 correctas.
+Pruebas instrumentadas: `ZipSlipTest`, 1/1 correcta.
 
 ## 2. Toolchain en Termux/ARM64
 
