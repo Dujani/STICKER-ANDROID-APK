@@ -1,6 +1,7 @@
 package com.dujani.soundsticker
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -11,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
@@ -33,11 +35,37 @@ class PackImporterTest {
         InstrumentationRegistry.getInstrumentation().targetContext
     private val createdDirs = mutableListOf<File>()
     private val createdFiles = mutableListOf<File>()
+    private lateinit var packPrefs: SharedPreferences
+    private var savedLastId: String? = null
+    private var savedLastName: String? = null
+    private var savedLastAnimated: Boolean = false
+
+    @Before
+    fun snapshotAppState() {
+        // Importar un pack lo registra en las preferencias reales de la app.
+        // Se guardan y restauran para que las pruebas no cambien el último pack.
+        packPrefs = context.getSharedPreferences("sticker_packs", Context.MODE_PRIVATE)
+        savedLastId = packPrefs.getString("last_pack_id", null)
+        savedLastName = packPrefs.getString("last_pack_name", null)
+        savedLastAnimated = packPrefs.getBoolean("last_pack_animated", false)
+    }
 
     @After
     fun cleanup() {
-        createdDirs.forEach { it.deleteRecursively() }
+        val edit = packPrefs.edit()
+        createdDirs.forEach {
+            edit.remove("pack:" + it.name)
+            it.deleteRecursively()
+        }
         createdFiles.forEach { it.delete() }
+        if (savedLastId == null) {
+            edit.remove("last_pack_id").remove("last_pack_name").remove("last_pack_animated")
+        } else {
+            edit.putString("last_pack_id", savedLastId)
+                .putString("last_pack_name", savedLastName)
+                .putBoolean("last_pack_animated", savedLastAnimated)
+        }
+        edit.commit()
     }
 
     @Test

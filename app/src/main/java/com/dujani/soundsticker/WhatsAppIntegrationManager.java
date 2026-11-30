@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
+import android.media.MediaMetadataRetriever;
 import android.os.Parcelable;
 import android.widget.Toast;
 
@@ -213,19 +214,32 @@ public final class WhatsAppIntegrationManager {
     public static void shareFileAny(Activity activity, File file, String mime) {
         if (!validate(activity, file)) return;
         try {
-            Uri uri = StickerPackShare.uriFor(activity, file);
-            MediaTrace.log(activity, "SHARE", "file=" + file + " uri=" + uri
-                    + " mime=" + mimeOf(file, mime));
-            Intent intent = new Intent(Intent.ACTION_SEND);
-            intent.setType(mimeOf(file, mime));
-            intent.putExtra(Intent.EXTRA_STREAM, uri);
-            intent.putExtra(Intent.EXTRA_TITLE, file.getName());
-            intent.putExtra(Intent.EXTRA_SUBJECT, file.getName());
-            intent.setClipData(ClipData.newRawUri(file.getName(), uri));
+            Intent intent = buildSingleFileIntent(activity, file, mimeOf(file, mime));
+            MediaTrace.log(activity, "SHARE", "file=" + file + " mime=" + intent.getType());
             shareAny(activity, intent, "Compartir " + file.getName());
         } catch (RuntimeException e) {
             toast(activity, "No se pudo preparar el archivo: " + safeMessage(e));
         }
+    }
+
+    /**
+     * Construye un envío de UN solo archivo con URI de FileProvider, ClipData y
+     * permiso de lectura. Es el único contrato que WhatsApp acepta desde apps
+     * externas: con ACTION_SEND_MULTIPLE responde «No se puede compartir más de
+     * 1 archivo».
+     */
+    static Intent buildSingleFileIntent(Context context, File file, String mime)
+            throws RuntimeException {
+        Uri uri = StickerPackShare.uriFor(context, file);
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType(mime == null || mime.trim().isEmpty()
+                ? StickerPackShare.mimeFor(file) : mime);
+        intent.putExtra(Intent.EXTRA_STREAM, uri);
+        intent.putExtra(Intent.EXTRA_TITLE, file.getName());
+        intent.putExtra(Intent.EXTRA_SUBJECT, file.getName());
+        intent.setClipData(ClipData.newRawUri(file.getName(), uri));
+        prepareIntent(intent);
+        return intent;
     }
 
     /** Abre un archivo generado con otra aplicación (visor, explorador, etc.). */
@@ -286,6 +300,16 @@ public final class WhatsAppIntegrationManager {
                                        List<StickerPackBuilder.StickerFile> stickers,
                                        boolean whatsAppOnly) {
         if (pack == null || stickers == null || stickers.isEmpty()) return;
+        if (whatsAppOnly) {
+            // WhatsApp rechaza ACTION_SEND_MULTIPLE con «No se puede compartir
+            // más de 1 archivo». Se envía un único .wastickers con la selección.
+            if (stickers.size() == 1) {
+                shareOneWebp(activity, pack, stickers.get(0));
+            } else {
+                sharePackArchive(activity, pack, stickers);
+            }
+            return;
+        }
         List<Uri> uris = new ArrayList<>();
         File dir = StickerPackBuilder.dir(activity, pack.id);
         for (StickerPackBuilder.StickerFile sticker : stickers) {
@@ -323,6 +347,41 @@ public final class WhatsAppIntegrationManager {
         startWebpShare(activity, pack, stickers, true);
     }
 
+    /**
+     * Empaqueta la selección como un único .wastickers y lo envía a WhatsApp.
+     * WhatsApp solo acepta un archivo por envío externo; el ZIP conserva todos
+     * los stickers elegidos y el destinatario puede abrirlo con esta app.
+     */
+    private static void sharePackArchive(Activity activity, StickerPackBuilder.Pack pack,
+                                         List<StickerPackBuilder.StickerFile> stickers) {
+        final boolean subset = stickers.size() != pack.stickers.size();
+        Toast.makeText(activity,
+                "WhatsApp solo admite 1 archivo: preparando el pack .wastickers…",
+                Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                final File file = subset
+                        ? StickerPackShare.writeSubset(activity, pack, stickers)
+                        : StickerPackShare.write(activity, pack);
+                MediaTrace.log(activity, "SHARE", "pack=" + pack.id
+                        + " file=" + file.getName() + " stickers=" + stickers.size());
+                activity.runOnUiThread(() -> {
+                    try {
+                        Intent intent = buildSingleFileIntent(activity, file,
+                                StickerPackShare.MIME);
+                        share(activity, intent, "Enviar pack de stickers");
+                    } catch (RuntimeException e) {
+                        toast(activity, "No se pudo preparar el pack: "
+                                + safeMessage(e));
+                    }
+                });
+            } catch (Exception e) {
+                activity.runOnUiThread(() -> toast(activity,
+                        "No se pudo crear el pack para WhatsApp: " + safeMessage(e)));
+            }
+        }, "share-pack").start();
+    }
+
     public static void shareSoundFiles(Activity activity, MediaItem item) {
         if (item == null || item.file == null || item.audioFile == null) {
             toast(activity, "El par WebP + Ogg no está completo");
@@ -330,20 +389,30 @@ public final class WhatsAppIntegrationManager {
         }
         if (!validate(activity, item.file) || !validate(activity, item.audioFile)) return;
         try {
-            Uri webp = StickerPackShare.uriFor(activity, item.file);
-            Uri ogg = StickerPackShare.uriFor(activity, item.audioFile);
-            Intent intent = new Intent(Intent.ACTION_SEND_MULTIPLE);
-            intent.setType("*/*");
-            ArrayList<Uri> uris = new ArrayList<>();
-            uris.add(webp);
-            uris.add(ogg);
-            intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
-            ClipData clip = ClipData.newRawUri(item.name, webp);
-            clip.addItem(new ClipData.Item(ogg));
-            intent.setClipData(clip);
-            share(activity, intent, "Enviar WebP + Ogg");
+            // WhatsApp solo acepta un archivo por envío: se manda el WebP.
+            // El OGG se ofrece aparte con ENVIAR SOLO AUDIO (OGG).
+            Intent intent = buildSingleFileIntent(activity, item.file, "image/webp");
+            toast(activity, "WhatsApp admite 1 archivo: se envía el WebP. "
+                    + "Usa «ENVIAR SOLO AUDIO» para el OGG.");
+            share(activity, intent, "Enviar sticker WebP");
         } catch (RuntimeException e) {
             toast(activity, "No se pudo preparar el audio: " + safeMessage(e));
+        }
+    }
+
+    /** Envía solo el OGG. WhatsApp no acepta WebP + OGG en el mismo envío. */
+    public static void shareAudioFile(Activity activity, File audio) {
+        if (audio == null || !audio.isFile()) {
+            toast(activity, "El audio OGG no existe");
+            return;
+        }
+        if (!validate(activity, audio)) return;
+        try {
+            Intent intent = buildSingleFileIntent(activity, audio,
+                    StickerPackShare.mimeFor(audio));
+            share(activity, intent, "Enviar audio OGG");
+        } catch (RuntimeException e) {
+            toast(activity, "No se pudo compartir el audio: " + safeMessage(e));
         }
     }
 
@@ -393,17 +462,55 @@ public final class WhatsAppIntegrationManager {
             return;
         }
         if (!validate(activity, item.file)) return;
+        String mime = videoMimeFor(item.file);
+        if (mime == null) {
+            toast(activity, "Este archivo no es un vídeo MP4/WebM compatible. "
+                    + "Usa el MP4 generado o «COMPARTIR VÍDEO CON OTRA APP».");
+            return;
+        }
         try {
-            Uri uri = StickerPackShare.uriFor(activity, item.file);
-            Intent intent = new Intent(Intent.ACTION_SEND);
-            intent.setType("video/mp4");
-            intent.putExtra(Intent.EXTRA_STREAM, uri);
-            intent.putExtra(Intent.EXTRA_TITLE, item.name);
-            intent.setClipData(ClipData.newRawUri(item.name, uri));
+            Intent intent = buildSingleFileIntent(activity, item.file, mime);
+            mediaTraceShareVideo(activity, item, mime);
             share(activity, intent, "Enviar vídeo con audio");
         } catch (RuntimeException e) {
             toast(activity, "No se pudo compartir el vídeo: " + safeMessage(e));
         }
+    }
+
+    private static void mediaTraceShareVideo(Activity activity, MediaItem item, String mime) {
+        MediaTrace.log(activity, "SHARE", "video=" + item.file + " mime=" + mime
+                + " durationMs=" + item.durationMs + " hasAudio=" + item.hasAudio);
+    }
+
+    /**
+     * MIME real del vídeo. Evita anunciar video/mp4 a un archivo que solo se
+     * renombró a .mp4 al importarlo (MKV, WebM, MOV…), que WhatsApp rechaza.
+     */
+    static String videoMimeFor(File file) {
+        if (file == null || !file.isFile() || file.length() == 0) return null;
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(file.getAbsolutePath());
+            String mime = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
+            if (mime != null && mime.startsWith("video/")) return mime;
+        } catch (Exception ignored) {
+        } finally {
+            try {
+                retriever.release();
+            } catch (Exception ignored) {
+            }
+        }
+        try (java.io.FileInputStream in = new java.io.FileInputStream(file)) {
+            byte[] header = new byte[12];
+            int read = in.read(header);
+            if (read == 12 && header[4] == 'f' && header[5] == 't'
+                    && header[6] == 'y' && header[7] == 'p') {
+                return "video/mp4";
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     public static void openWhatsApp(Activity activity) {

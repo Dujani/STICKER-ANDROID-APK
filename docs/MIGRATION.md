@@ -11,7 +11,7 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 | Archivos Kotlin | 17 (≈5 200 líneas) |
 | Layouts XML | 0 (toda la UI es programática o Compose) |
 | Locales (`res/values-*`) | Solo `values` (textos en español dentro del código) |
-| Pruebas instrumentadas | 10 clases, 25 pruebas |
+| Pruebas instrumentadas | 12 clases, 34 pruebas |
 | Launcher | `MainActivity` (Views) — referencia visual maestra |
 
 ### Arquitectura actual
@@ -59,6 +59,26 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
   instancia), exportación real ZIP/STK, papelera, búsqueda e importación.
 
 ## 3. Fase B — Módulos migrados
+
+### Compartición con WhatsApp y calidad de movimiento (2.55.0)
+
+- **Reproducido en dispositivo**: al enviar 3 WebP de un pack, WhatsApp
+  muestra «No se puede compartir más de 1 archivo». La misma limitación aplica
+  a WebP + OGG.
+- **Corrección**: los packs se envían como un único `.wastickers` mediante
+  `ACTION_SEND` (URI de FileProvider, `ClipData` y permiso de lectura). La
+  selección parcial usa `StickerPackShare.writeSubset` con su propio manifest.
+- **Audio**: botones separados para WebP y OGG; nunca se lanzan dos archivos a
+  WhatsApp.
+- **Vídeo**: `videoMimeFor` valida la pista de vídeo y la firma `ftyp` antes de
+  anunciar `video/mp4`; un archivo renombrado ya no se comparte con MIME falso.
+- **Calidad**: `AnimatedWebpEncoder` pasa a 15 fps y usa una escalera de
+  bitrate calculada con el presupuesto real (500 KB × 95 % / duración), en vez
+  de 400 kbps fijos. Medido en dispositivo: 512×512, 15 fps, 150 fotogramas y
+  367–382 KB para 5/10 s.
+- **Pruebas**: `ShareContractTest` (4) verifica el ZIP único, la selección,
+  el ClipData/URI y el MIME de vídeo; `AnimatedQualityTest` (5) fija 512×512,
+  15 fps y el aprovechamiento del presupuesto.
 
 ### `PackValidator`, `PackTypeDetector`, `FileNaming` (Java → Kotlin, 2.54.0)
 
@@ -131,17 +151,19 @@ documentarse aquí antes de retirar el archivo Java.
 - **No** hay traducciones: todos los textos están en español dentro del código.
   La internacionalización exige extraer cadenas y crear `values-xx`, lo que se
   hará junto a la migración de cada pantalla.
-- Los cuatro errores de compartición siguen pendientes de reproducción y
-  corrección; no se declaran resueltos.
-- No se dispone de un segundo dispositivo/cuenta para verificar recepción real
-  de stickers; no se inventan resultados.
+- La causa de los fallos de compartición de packs (WhatsApp solo acepta un
+  archivo) está reproducida y corregida. Queda pendiente verificar la
+  recepción real en un segundo dispositivo/cuenta: no se inventan resultados.
+  El vídeo con audio comparte el MP4; la validez de códecs se comprueba antes
+  de enviarlo, pero la aceptación final depende de WhatsApp.
 
 ## 6. Próximos hitos medibles
 
 1. Migrar `ThemeManager` + `MediaItem` + `CropSettings` con pruebas, y
    continuar con `UniversalZip`/`TrashManager`.
 2. Extraer cadenas del panel principal a `strings.xml` (es) y añadir `values-en`.
-3. Reproducir y corregir los 4 errores de compartición con matriz de pruebas.
+3. Verificar en un segundo dispositivo la recepción del `.wastickers` y del
+   MP4 con audio.
 4. Migrar `UniversalZip`/`TrashManager` y consolidar el Centro de Archivos.
 5. Evaluar runtime Node.js ARM64 y terminal (requiere binarios y decisión de
    distribución; hoy no está instalado).

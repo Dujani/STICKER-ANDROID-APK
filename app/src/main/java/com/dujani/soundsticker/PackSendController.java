@@ -252,9 +252,9 @@ public final class PackSendController {
             preview.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             preview.setPadding(dp(8), dp(8), dp(4), dp(8));
             preview.setOnClickListener(v -> {
-                if (!file.isFile()) {
-                    Toast.makeText(activity, "El sticker no existe en disco",
-                            Toast.LENGTH_LONG).show();
+                if (!file.isFile() || file.length() == 0) {
+                    Toast.makeText(activity, "El sticker no existe o está vacío en disco. "
+                            + "Vuelve a crear el pack.", Toast.LENGTH_LONG).show();
                     return;
                 }
                 showStickerPreview(pack, sticker, video);
@@ -262,6 +262,12 @@ public final class PackSendController {
             row.addView(preview);
 
             row.setOnClickListener(v -> {
+                if (!file.isFile() || file.length() == 0) {
+                    Toast.makeText(activity, "«" + sticker.fileName + "» está vacío. "
+                            + "Vuelve a crear el pack para poder compartirlo.",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
                 if (selected.contains(sticker)) {
                     selected.remove(sticker);
                     check.setChecked(false);
@@ -270,7 +276,7 @@ public final class PackSendController {
                     check.setChecked(true);
                 }
                 if (sendSelected[0] != null) {
-                    sendSelected[0].setText("ENVIAR SELECCIONADOS A WHATSAPP (" + selected.size() + ")");
+                    sendSelected[0].setText("ENVIAR SELECCIÓN A WHATSAPP (" + selected.size() + ")");
                 }
             });
             list.addView(row, lp(dp(5)));
@@ -282,7 +288,7 @@ public final class PackSendController {
         scrollLp.topMargin = dp(6);
         panel.addView(scroll, scrollLp);
 
-        Button send = option("ENVIAR SELECCIONADOS A WHATSAPP (0)", palette.green, () -> {
+        Button send = option("ENVIAR SELECCIÓN A WHATSAPP (0)", palette.green, () -> {
             if (selected.isEmpty()) {
                 Toast.makeText(activity, "Selecciona al menos un sticker",
                         Toast.LENGTH_SHORT).show();
@@ -572,7 +578,7 @@ public final class PackSendController {
         });
         panel.addView(add, lp(dp(6)));
 
-        Button share = option("ENVIAR TODOS LOS STICKERS .WEBP A WHATSAPP",
+        Button share = option("ENVIAR PACK (.WASTICKERS) A WHATSAPP",
                 palette.muted, () -> {
             dialog.dismiss();
             WhatsAppIntegrationManager.shareAllWebps(activity, pack);
@@ -588,12 +594,11 @@ public final class PackSendController {
         panel.addView(shareOther, lp(dp(6)));
 
         TextView note = new TextView(activity);
-        note.setText("El archivo saliente son los " + pack.stickers.size()
-                + " stickers .webp reales (no un ZIP): WhatsApp los abre como imágenes o "
-                + "stickers. Formato validado: 512×512 WebP estático ≤100 KB, 3–30 stickers "
-                + "y portada PNG 96×96 ≤50 KB. Para el pack completo con metadatos usa el "
-                + "enlace App Link o el ZIP; WhatsApp no permite a una app externa enviar "
-                + "la tarjeta nativa de pack directamente al chat.");
+        note.setText("WhatsApp solo acepta 1 archivo por envío externo, así que se "
+                + "envía el pack completo como un único .wastickers (portada, nombre, autor "
+                + "y los " + pack.stickers.size() + " stickers). El destinatario lo abre con "
+                + "esta app para añadirlo. Formato validado: 512×512 WebP estático ≤100 KB, "
+                + "3–30 stickers y portada PNG 96×96 ≤50 KB.");
         note.setTextSize(8);
         note.setTextColor(palette.muted);
         note.setPadding(0, dp(8), 0, 0);
@@ -669,7 +674,7 @@ public final class PackSendController {
         });
         panel.addView(addWithAudio, lp(dp(6)));
 
-        Button share = option("COMPARTIR TODOS LOS WEBP ANIMADOS A WHATSAPP",
+        Button share = option("ENVIAR PACK ANIMADO (.WASTICKERS) A WHATSAPP",
                 palette.muted, () -> {
             dialog.dismiss();
             WhatsAppIntegrationManager.shareAllWebps(activity, pack);
@@ -688,7 +693,9 @@ public final class PackSendController {
         note.setText("Formato validado: 512×512 WebP animado ≤500 KB y ≤10 s por sticker, "
                 + "3–30 stickers, portada PNG 96×96 ≤50 KB. El enlace importa el pack en "
                 + "el teléfono del destinatario y le ofrece añadirlo a WhatsApp con "
-                + "ENABLE_STICKER_PACK. No se envía ningún MP4 como pack nativo.");
+                + "ENABLE_STICKER_PACK. No se envía ningún MP4 como pack nativo. "
+                + "El envío directo a WhatsApp es un único .wastickers porque la app externa "
+                + "no puede mandar varios archivos en el mismo envío.");
         note.setTextSize(8);
         note.setTextColor(palette.muted);
         note.setPadding(0, dp(8), 0, 0);

@@ -2,7 +2,7 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.54.0** (versionCode 87)
+- Versión actual: **2.55.0** (versionCode 88)
 - APK: `apk/StickerWhatsappAndroid-2.50.0-debug.apk` (histórico) y `out/SoundStickerStudio-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
@@ -252,6 +252,30 @@ build.sh                   compilación/firma/instalación con Gradle
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Compartición corregida y movimiento en HD (2.55.0)
+
+- **Causa real de los fallos de pack**: WhatsApp solo acepta **un archivo** por
+  envío externo. Con 3 WebP respondía «No se puede compartir más de 1
+  archivo». Ahora el pack completo o la selección salen como un único
+  `.wastickers` (portada, manifest y los stickers elegidos) y el destinatario
+  lo abre con la app.
+- **WebP + OGG**: tampoco se pueden enviar juntos. Se separaron en
+  «ENVIAR STICKER WEBP A UN CHAT (SIN AUDIO)» y «ENVIAR SOLO AUDIO (OGG) A UN
+  CHAT».
+- **Vídeo individual**: se detecta el MIME real con `MediaMetadataRetriever`
+  y la firma `ftyp`. Ya no se anuncia `video/mp4` para un MKV/WebM renombrado;
+  si no es compatible se muestra un error claro.
+- **Movimiento HD (con y sin audio)**: los WebP animados se codifican a
+  **512×512 y 15 fps** (antes 10 fps) y el bitrate se calcula según la
+  duración para llenar hasta el 95 % de los 500 KB de WhatsApp. Un sticker de
+  10 s usa ~380 kbps y uno de 5 s ~760 kbps, en vez del tope fijo de 400 kbps
+  que desperdiciaba casi la mitad del presupuesto. Verificado en dispositivo:
+  150 fotogramas/10 s, 512×512, ~373–382 KB por sticker.
+- **Pruebas nuevas**: `ShareContractTest` (4) y `AnimatedQualityTest` (5). La
+  suite completa pasa **34/34** en el dispositivo.
+- Verificado en WhatsApp real: el selector muestra «1 seleccionado» con el
+  `.wastickers`, sin el error de varios archivos.
 
 ## Módulos de validación y nombres en Kotlin (2.54.0)
 

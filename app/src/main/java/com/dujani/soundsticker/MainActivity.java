@@ -840,10 +840,16 @@ public class MainActivity extends Activity {
             });
             panel.addView(add, lpMatchWrapTop(dp(6)));
 
-            Button pair = action("ENVIAR WEBP + OGG A UN CHAT", true,
-                    ACCENT, contrastText(ACCENT));
+            Button pair = action("ENVIAR STICKER WEBP A UN CHAT (SIN AUDIO)",
+                    true, ACCENT, contrastText(ACCENT));
             pair.setOnClickListener(v -> WhatsAppIntegrationManager.shareSoundFiles(this, item));
             panel.addView(pair, lpMatchWrapTop(dp(6)));
+
+            Button audioOnly = action("ENVIAR SOLO AUDIO (OGG) A UN CHAT",
+                    false, STROKE, TEXT);
+            audioOnly.setOnClickListener(v ->
+                    WhatsAppIntegrationManager.shareAudioFile(this, item.audioFile));
+            panel.addView(audioOnly, lpMatchWrapTop(dp(6)));
 
             Button saveWebp = action("GUARDAR WEBP COMO… (ELEGIR CARPETA)",
                     false, STROKE, TEXT);

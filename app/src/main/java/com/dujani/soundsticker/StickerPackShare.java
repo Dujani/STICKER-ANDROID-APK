@@ -31,6 +31,27 @@ public final class StickerPackShare {
     }
 
     public static File write(Context context, StickerPackBuilder.Pack pack) throws IOException {
+        return writeInternal(context, pack, pack.stickers, "");
+    }
+
+    /**
+     * Igual que write(), pero incluye solo los stickers indicados. Se usa para
+     * enviar una selección a WhatsApp como un único archivo .wastickers, porque
+     * WhatsApp rechaza ACTION_SEND_MULTIPLE con «No se puede compartir más de 1
+     * archivo».
+     */
+    public static File writeSubset(Context context, StickerPackBuilder.Pack pack,
+                                   java.util.List<StickerPackBuilder.StickerFile> stickers)
+            throws IOException {
+        if (stickers == null || stickers.isEmpty()) {
+            throw new IOException("La selección no tiene stickers");
+        }
+        return writeInternal(context, pack, stickers, "-sel" + stickers.size());
+    }
+
+    private static File writeInternal(Context context, StickerPackBuilder.Pack pack,
+                                      java.util.List<StickerPackBuilder.StickerFile> stickers,
+                                      String suffix) throws IOException {
         File dir = new File(context.getFilesDir(), "shared");
         if (!dir.isDirectory() && !dir.mkdirs()) {
             throw new IOException("No se pudo crear la carpeta para compartir");
@@ -38,15 +59,17 @@ public final class StickerPackShare {
         String safe = pack.name.replaceAll("[^A-Za-z0-9._ -]", "_").trim();
         if (safe.isEmpty()) safe = "pack";
         if (safe.length() > 70) safe = safe.substring(0, 70);
-        File out = new File(dir, safe + ".wastickers");
+        File out = new File(dir, safe + suffix + ".wastickers");
         if (out.exists() && !out.delete()) {
             throw new IOException("No se pudo sobrescribir el archivo del pack");
         }
 
+        boolean subset = !suffix.isEmpty();
         JSONObject manifest = new JSONObject();
         try {
-            manifest.put("identifier", pack.id);
-            manifest.put("name", pack.name);
+            manifest.put("identifier", subset
+                    ? pack.id + ".sel." + System.currentTimeMillis() : pack.id);
+            manifest.put("name", subset ? pack.name + " (selección)" : pack.name);
             manifest.put("publisher", pack.publisher);
             manifest.put("tray_image_file", pack.trayFile);
             manifest.put("image_data_version", String.valueOf(pack.imageDataVersion));
@@ -54,15 +77,15 @@ public final class StickerPackShare {
             manifest.put("animated_sticker_pack", pack.animated);
             manifest.put("android_play_store_link", "");
             manifest.put("ios_app_download_link", "");
-            JSONArray stickers = new JSONArray();
-            for (StickerPackBuilder.StickerFile sticker : pack.stickers) {
+            JSONArray items = new JSONArray();
+            for (StickerPackBuilder.StickerFile sticker : stickers) {
                 JSONObject item = new JSONObject();
                 item.put("image_file", sticker.fileName);
                 item.put("emojis", new JSONArray().put(sticker.emoji));
                 item.put("accessibility_text", sticker.accessibility);
-                stickers.put(item);
+                items.put(item);
             }
-            manifest.put("stickers", stickers);
+            manifest.put("stickers", items);
         } catch (Exception e) {
             throw new IOException("No se pudo crear manifest.json", e);
         }
@@ -75,7 +98,7 @@ public final class StickerPackShare {
             zip.closeEntry();
 
             addFile(zip, new File(packDir, pack.trayFile), pack.trayFile);
-            for (StickerPackBuilder.StickerFile sticker : pack.stickers) {
+            for (StickerPackBuilder.StickerFile sticker : stickers) {
                 addFile(zip, new File(packDir, sticker.fileName), sticker.fileName);
             }
         }

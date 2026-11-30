@@ -25,10 +25,38 @@ import java.util.List;
 public final class AnimatedWebpEncoder {
 
     public static final int SIZE = 512;
-    public static final int FPS = 10;
+    public static final int FPS = 15;
     public static final int FRAME_DURATION_MS = 1000 / FPS;
+    private static final long FRAME_US = 1_000_000L / FPS;
     public static final int MAX_BYTES = 500_000;
     private static final int BITRATE = 240_000;
+
+    /**
+     * Escalera de bitrates que aprovecha todo el presupuesto de WhatsApp
+     * (500 KB por sticker). Antes se empezaba siempre en 400 kbps, así que un
+     * sticker de 5 s podía usar solo ~250 KB y perdía detalle. Ahora se parte
+     * del bitrate que llenaría el 95 % del límite y se baja un 25 % por intento.
+     */
+    public static int[] qualityBitrateLadder(long durationUs) {
+        double seconds = Math.max(0.3, Math.min(30.0, durationUs / 1_000_000.0));
+        int budgetBits = (int) (MAX_BYTES * 8 * 0.95);
+        int start = (int) Math.min(1_200_000, budgetBits / seconds);
+        start = Math.max(30_000, (start / 10_000) * 10_000);
+        int[] ladder = new int[9];
+        int count = 0;
+        int bitrate = start;
+        while (count < ladder.length - 1 && bitrate > 40_000) {
+            ladder[count++] = bitrate;
+            int next = (int) (bitrate * 0.75);
+            next = (next / 10_000) * 10_000;
+            if (next >= bitrate) next = bitrate - 10_000;
+            bitrate = next;
+        }
+        ladder[count++] = 30_000;
+        int[] result = new int[count];
+        System.arraycopy(ladder, 0, result, 0, count);
+        return result;
+    }
 
     public interface Listener {
         void onProgress(int percent, String stage);
@@ -106,7 +134,7 @@ public final class AnimatedWebpEncoder {
             long segmentDurationUs = endUs - startUs;
             long nextRelUs = 0;
             int fed = 0;
-            int maxFrames = (int) (segmentDurationUs / 100_000L) + 2;
+            int maxFrames = (int) (segmentDurationUs / FRAME_US) + 2;
 
             while (!outputDone) {
                 if (!inputDone) {
@@ -143,10 +171,10 @@ public final class AnimatedWebpEncoder {
                                 if (image != null) {
                                     byte[] yuv = toYuv(image, choice.colorFormat);
                                     image.close();
-                                    feedEncoder(encoder, yuv, fed * 100_000L, info);
+                                    feedEncoder(encoder, yuv, fed * FRAME_US, info);
                                     drainEncoder(encoder, frames, info);
                                     fed++;
-                                    nextRelUs += 100_000L;
+                                    nextRelUs += FRAME_US;
                                     if (listener != null) {
                                         int percent = (int) Math.min(96,
                                                 relUs * 100 / Math.max(1, segmentDurationUs));
@@ -167,7 +195,7 @@ public final class AnimatedWebpEncoder {
             while ((inIndex = encoder.dequeueInputBuffer(10_000)) < 0) {
                 drainEncoder(encoder, frames, info);
             }
-            encoder.queueInputBuffer(inIndex, 0, 0, fed * 100_000L,
+            encoder.queueInputBuffer(inIndex, 0, 0, fed * FRAME_US,
                     MediaCodec.BUFFER_FLAG_END_OF_STREAM);
             while (!drainEncooderUntilEos(encoder, frames, info)) {
                 // seguir drenando

@@ -476,8 +476,6 @@ public final class StickerPackBuilder {
             long segmentUs = Math.min(effectiveSegment * 1_000_000L, totalUs);
             final int uniqueSegments = Math.max(1,
                     (int) (totalUs / Math.max(1L, segmentUs)));
-            int[] bitrates = {400_000, 360_000, 320_000, 280_000, 240_000,
-                    200_000, 160_000, 120_000, 80_000, 60_000, 40_000, 30_000};
             for (int i = 0; i < segments; i++) {
                 String fileName = "sticker_" + (i + 1) + ".webp";
                 File out = new File(dir, fileName);
@@ -500,6 +498,7 @@ public final class StickerPackBuilder {
                     startUs = Math.max(0, totalUs - segmentUs);
                     endUs = totalUs;
                 }
+                int[] bitrates = AnimatedWebpEncoder.qualityBitrateLadder(endUs - startUs);
                 IOException lastError = null;
                 boolean ok = false;
                 for (int bitrate : bitrates) {
@@ -598,8 +597,6 @@ public final class StickerPackBuilder {
         if (!dir.isDirectory() && !dir.mkdirs()) {
             throw new IOException("No se pudo crear la carpeta del pack animado");
         }
-        int[] bitrates = {400_000, 360_000, 320_000, 280_000, 240_000,
-                200_000, 160_000, 120_000, 80_000, 60_000, 40_000, 30_000};
         int total = segments.size();
         for (int i = 0; i < total; i++) {
             StickerPlan.Segment segment = segments.get(i);
@@ -608,6 +605,7 @@ public final class StickerPackBuilder {
             long startUs = Math.max(0, (segment.startMs - baseOffsetMs) * 1000L);
             long endUs = Math.max(startUs + 300_000L,
                     (segment.endMs - baseOffsetMs) * 1000L);
+            int[] bitrates = AnimatedWebpEncoder.qualityBitrateLadder(endUs - startUs);
             IOException lastError = null;
             boolean ok = false;
             for (int bitrate : bitrates) {
