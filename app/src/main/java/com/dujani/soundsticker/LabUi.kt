@@ -1,0 +1,453 @@
+package com.dujani.soundsticker
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+
+/**
+ * Componentes compartidos que reproducen el lenguaje visual de la pantalla
+ * principal (Views): fondo oscuro con degradado tenue, tarjetas con borde de
+ * 1 dp y esquinas de 20 dp, etiquetas monoespaciadas y botones de contorno o
+ * relleno con el mismo radio y tipografía.
+ *
+ * Se usan en las pantallas Compose secundarias para que no parezcan otra app.
+ */
+enum class LabActionStyle {
+    FILLED_ACCENT,
+    OUTLINE_ACCENT,
+    OUTLINE_GREEN,
+    FILLED_GREEN,
+    OUTLINE_AMBER,
+    OUTLINE_WHITE,
+    OUTLINE_MUTED,
+    FILLED_RED,
+    OUTLINE_RED
+}
+
+fun labBlend(from: Int, to: Int, amount: Float): Color {
+    val a = Color(from)
+    val b = Color(to)
+    return Color(
+        red = a.red + (b.red - a.red) * amount,
+        green = a.green + (b.green - a.green) * amount,
+        blue = a.blue + (b.blue - a.blue) * amount,
+        alpha = 1f
+    )
+}
+
+fun labContrast(color: Color): Color =
+    if (color.luminance() > 0.5f) Color(0xFF07131B) else Color.White
+
+/**
+ * Paleta del tema aplicado, recargada al volver a primer plano. Así los
+ * contornos y colores de las pantallas Compose se adaptan al tema nuevo sin
+ * tener que cerrar la pantalla, y nunca se quedan con un borde fijo.
+ */
+@Composable
+fun rememberLabPalette(): ThemeManager.Palette {
+    val context = LocalContext.current
+    var palette by remember { mutableStateOf(ThemeManager.load(context)) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                palette = ThemeManager.load(context)
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return palette
+}
+
+/** Fondo idéntico al de MainActivity: degradado sutil, sin animaciones. */
+@Composable
+fun LabLegacyBackground(palette: ThemeManager.Palette) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        labBlend(palette.bg, palette.accent, 0.07f),
+                        Color(palette.bg),
+                        labBlend(palette.bg, 0xFF000000.toInt(), 0.30f)
+                    )
+                )
+            )
+    )
+}
+
+@Composable
+fun LabHeader(
+    palette: ThemeManager.Palette,
+    title: String,
+    subtitle: String,
+    onBack: (() -> Unit)? = null
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painter = painterResource(R.mipmap.ic_launcher),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+            )
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(start = 14.dp)
+            ) {
+                Text(
+                    "LABORATORIO",
+                    color = Color(palette.text),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                )
+                Text(
+                    "DE STICKERS",
+                    color = Color(palette.accent),
+                    fontSize = 9.sp,
+                    letterSpacing = 2.sp
+                )
+            }
+            if (onBack != null) {
+                val shape = RoundedCornerShape(12.dp)
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(shape)
+                        .background(Color(palette.accent).copy(alpha = 0.10f))
+                        .border(
+                            1.dp,
+                            Color(palette.accent).copy(alpha = 0.55f),
+                            shape
+                        )
+                        .clickable { onBack() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "✕",
+                        color = Color(palette.accent),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            title,
+            color = Color(palette.accent),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.4.sp
+        )
+        Text(
+            subtitle,
+            color = Color(palette.muted),
+            fontSize = 8.sp,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 1.sp
+        )
+    }
+}
+
+@Composable
+fun LabCard(
+    palette: ThemeManager.Palette,
+    number: String,
+    title: String,
+    sectionColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color(palette.card))
+            .border(1.dp, Color(palette.stroke), shape)
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(32.dp, 24.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(sectionColor.copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    number,
+                    color = sectionColor,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                title,
+                color = Color(palette.text),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        content()
+    }
+}
+
+@Composable
+fun LabSectionLabel(text: String, palette: ThemeManager.Palette) {
+    Text(
+        text,
+        color = Color(palette.muted),
+        fontSize = 8.5.sp,
+        fontFamily = FontFamily.Monospace,
+        letterSpacing = 1.2.sp
+    )
+}
+
+@Composable
+fun LabAction(
+    label: String,
+    style: LabActionStyle,
+    palette: ThemeManager.Palette,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val color = when (style) {
+        LabActionStyle.FILLED_ACCENT, LabActionStyle.OUTLINE_ACCENT -> palette.accent
+        LabActionStyle.OUTLINE_GREEN, LabActionStyle.FILLED_GREEN -> palette.green
+        LabActionStyle.OUTLINE_AMBER -> palette.amber
+        LabActionStyle.OUTLINE_WHITE -> palette.text
+        LabActionStyle.OUTLINE_MUTED -> palette.muted
+        LabActionStyle.FILLED_RED, LabActionStyle.OUTLINE_RED -> palette.red
+    }
+    val filled = style == LabActionStyle.FILLED_ACCENT ||
+        style == LabActionStyle.FILLED_GREEN ||
+        style == LabActionStyle.FILLED_RED
+    val content = if (filled) labContrast(Color(color)) else Color(color)
+    val alpha = if (enabled) 1f else 0.35f
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier
+            .heightIn(min = if (compact) 40.dp else 46.dp)
+            .clip(shape)
+            .background(
+                if (filled) Color(color).copy(alpha = alpha) else Color.Transparent
+            )
+            .border(1.5.dp, Color(color).copy(alpha = alpha), shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(
+                horizontal = if (compact) 8.dp else 14.dp,
+                vertical = if (compact) 8.dp else 10.dp
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = content.copy(alpha = alpha),
+            fontSize = if (compact) 9.sp else 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = if (compact) 0.5.sp else 1.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun LabChip(
+    label: String,
+    selected: Boolean,
+    palette: ThemeManager.Palette,
+    color: Color,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(if (selected) color.copy(alpha = 0.18f) else Color.Transparent)
+            .border(
+                1.dp,
+                if (selected) color else Color(palette.stroke),
+                shape
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Text(
+            label,
+            color = if (selected) color else Color(palette.muted),
+            fontSize = 9.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            letterSpacing = 0.6.sp
+        )
+    }
+}
+
+@Composable
+fun LabMessage(
+    text: String,
+    palette: ThemeManager.Palette,
+    color: Color,
+    onDismiss: () -> Unit
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(color.copy(alpha = 0.12f))
+            .border(1.dp, color.copy(alpha = 0.55f), shape)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text,
+            modifier = Modifier.weight(1f),
+            color = Color(palette.text),
+            fontSize = 9.sp,
+            fontFamily = FontFamily.Monospace
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "OK",
+            color = color,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clickable { onDismiss() }
+                .padding(4.dp)
+        )
+    }
+}
+
+@Composable
+fun LabDialog(
+    title: String,
+    palette: ThemeManager.Palette,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(18.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val shape = RoundedCornerShape(22.dp)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(Color(palette.card))
+                    .border(
+                        1.dp,
+                        Color(palette.accent).copy(alpha = 0.45f),
+                        shape
+                    )
+                    .padding(20.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        modifier = Modifier.weight(1f),
+                        color = Color(palette.accent),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp
+                    )
+                    Text(
+                        "×",
+                        color = Color(palette.muted),
+                        fontSize = 20.sp,
+                        modifier = Modifier
+                            .clickable { onDismiss() }
+                            .padding(4.dp)
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                content()
+            }
+        }
+    }
+}
+
+/** Padding estándar de las pantallas secundarias, igual que la principal. */
+val LabScreenPadding = PaddingValues(
+    start = 20.dp,
+    top = 20.dp,
+    end = 20.dp,
+    bottom = 28.dp
+)
+
+/** Separación estándar entre tarjetas. */
+val LabCardSpacing = 14.dp
+
+/** Fila de acciones con separación uniforme. */
+@Composable
+fun LabActionsRow(content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        content()
+    }
+}

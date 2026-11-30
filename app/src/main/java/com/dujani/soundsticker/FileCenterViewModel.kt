@@ -28,6 +28,7 @@ data class FileCenterState(
     val files: List<FileCenterItem> = emptyList(),
     val loading: Boolean = true,
     val trashCount: Int = 0,
+    val trashEntries: List<TrashManager.Entry> = emptyList(),
     val message: String? = null
 )
 
@@ -54,16 +55,17 @@ class FileCenterViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
                 val trash = try {
-                    TrashManager.list(getApplication()).size
+                    TrashManager.list(getApplication())
                 } catch (_: Exception) {
-                    0
+                    emptyList()
                 }
                 files to trash
             }
             _state.update {
                 it.copy(
                     files = snapshot.first,
-                    trashCount = snapshot.second,
+                    trashEntries = snapshot.second,
+                    trashCount = snapshot.second.size,
                     loading = false
                 )
             }
@@ -84,6 +86,84 @@ class FileCenterViewModel(application: Application) : AndroidViewModel(applicati
                         (e.message ?: e.javaClass.simpleName))
                 }
             }
+        }
+    }
+
+    fun loadTrash() {
+        viewModelScope.launch {
+            val entries = withContext(Dispatchers.IO) {
+                try {
+                    TrashManager.list(getApplication())
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+            _state.update { it.copy(trashEntries = entries, trashCount = entries.size) }
+        }
+    }
+
+    /** Mueve varios archivos a la papelera y resume el resultado real. */
+    fun trashItems(items: List<FileCenterItem>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            val summary = withContext(Dispatchers.IO) {
+                var ok = 0
+                var failed = 0
+                var firstError: String? = null
+                for (item in items) {
+                    try {
+                        TrashManager.moveToTrash(getApplication(), item.file)
+                        ok++
+                    } catch (e: Exception) {
+                        failed++
+                        if (firstError == null) {
+                            firstError = e.message ?: e.javaClass.simpleName
+                        }
+                    }
+                }
+                Triple(ok, failed, firstError)
+            }
+            val text = buildString {
+                append(summary.first).append(" archivo")
+                append(if (summary.first == 1) "" else "s")
+                append(" movido")
+                append(if (summary.first == 1) "" else "s")
+                append(" a la papelera")
+                if (summary.second > 0) {
+                    append(" · ").append(summary.second).append(" con error")
+                    summary.third?.let { append(": ").append(it) }
+                }
+            }
+            _state.update { it.copy(message = text) }
+            refresh()
+        }
+    }
+
+    fun restoreEntries(entries: List<TrashManager.Entry>) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                TrashManager.restore(
+                    getApplication(),
+                    entries,
+                    TrashManager.ConflictPolicy.KEEP_BOTH
+                )
+            }
+            _state.update { it.copy(message = "Restauración: " + result.summary()) }
+            refresh()
+        }
+    }
+
+    fun deleteEntries(entries: List<TrashManager.Entry>) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                TrashManager.deletePermanently(getApplication(), entries)
+            }
+            _state.update {
+                it.copy(message = "Eliminación permanente: " + result.summary())
+            }
+            refresh()
         }
     }
 

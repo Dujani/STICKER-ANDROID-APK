@@ -69,7 +69,7 @@ fun SourceDurationScreen(
 ) {
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
-    val palette = remember { ThemeManager.load(context) }
+    val palette = rememberLabPalette()
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->

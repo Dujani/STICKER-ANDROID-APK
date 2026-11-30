@@ -9,7 +9,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,25 +21,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,8 +39,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,30 +58,40 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Centro de Archivos migrado a Kotlin + Jetpack Compose. */
+/**
+ * Centro de Archivos migrado a Kotlin + Jetpack Compose. Usa el mismo
+ * lenguaje visual que la pantalla principal (LabUi.kt): tarjetas numeradas,
+ * etiquetas monoespaciadas y botones de contorno/relleno.
+ */
 class FileCenterActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val palette = ThemeManager.load(this)
         setContent {
-            LabTheme(palette) {
-                FileCenterScreen()
-            }
+            FileCenterScreen(onBack = { finish() })
         }
     }
 }
 
 @Composable
-private fun FileCenterScreen(vm: FileCenterViewModel = viewModel()) {
+private fun FileCenterScreen(
+    onBack: () -> Unit,
+    vm: FileCenterViewModel = viewModel()
+) {
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
-    val palette = remember { ThemeManager.load(context) }
+    val palette = rememberLabPalette()
     val scope = rememberCoroutineScope()
 
     var filter by remember { mutableStateOf<String?>(null) }
     var sort by remember { mutableStateOf(StickerSort.DATE) }
     var pendingSave by remember { mutableStateOf<File?>(null) }
     var pendingTrash by remember { mutableStateOf<FileCenterItem?>(null) }
+    var exportPack by remember { mutableStateOf<StickerPackBuilder.Pack?>(null) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportedResult by remember { mutableStateOf<File?>(null) }
+    var addPack by remember { mutableStateOf<StickerPackBuilder.Pack?>(null) }
+    var cleanupOpen by remember { mutableStateOf(false) }
+    var trashOpen by remember { mutableStateOf(false) }
 
     val saveLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
@@ -105,7 +112,8 @@ private fun FileCenterScreen(vm: FileCenterViewModel = viewModel()) {
             }
             Toast.makeText(
                 context,
-                if (error == null) "Guardado: ${source.name}" else "Error al guardar: $error",
+                if (error == null) "Guardado: ${source.name}"
+                else "Error al guardar: $error",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -124,197 +132,284 @@ private fun FileCenterScreen(vm: FileCenterViewModel = viewModel()) {
 
     val totalBytes = state.files.sumOf { it.size }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
-        Box(Modifier.fillMaxSize()) {
-            LabBackground(palette)
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("◈", color = Color(palette.amber), fontSize = 16.sp)
-                    Spacer(Modifier.width(7.dp))
-                    Column {
-                        Text(
-                            "CENTRO DE ARCHIVOS",
-                            color = Color(palette.accent),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.3.sp
-                        )
-                        Text(
-                            "LAB // STORAGE GRID",
-                            color = Color(palette.amber),
-                            fontSize = 7.5.sp,
-                            letterSpacing = 1.sp
-                        )
-                    }
-                }
+    Box(Modifier.fillMaxSize()) {
+        LabLegacyBackground(palette)
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("fileCenterList"),
+            contentPadding = LabScreenPadding,
+            verticalArrangement = Arrangement.spacedBy(LabCardSpacing)
+        ) {
+            item {
+                LabHeader(
+                    palette = palette,
+                    title = "CENTRO DE ARCHIVOS",
+                    subtitle = "SAF · FILEPROVIDER · PAPELERA",
+                    onBack = onBack
+                )
+            }
 
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = Color(palette.card).copy(alpha = 0.78f)
-                    ),
-                    border = BorderStroke(
-                        1.dp, Color(palette.accent).copy(alpha = 0.35f)
-                    )
+            item {
+                LabCard(
+                    palette = palette,
+                    number = "01",
+                    title = "RESUMEN",
+                    sectionColor = Color(palette.accent)
                 ) {
                     Row(
-                        Modifier.fillMaxWidth().padding(12.dp),
+                        Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column {
                             Text(
                                 "${state.files.size} archivos",
+                                color = Color(palette.text),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 ShareableFiles.formatSize(totalBytes),
+                                color = Color(palette.muted),
                                 fontSize = 9.sp,
-                                color = Color(palette.muted)
+                                fontFamily = FontFamily.Monospace
                             )
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 "PAPELERA ${state.trashCount}",
+                                color = Color(palette.amber),
                                 fontSize = 9.sp,
-                                color = Color(palette.amber)
+                                fontFamily = FontFamily.Monospace
                             )
                             Text(
                                 "SAF · FILEPROVIDER",
+                                color = Color(palette.muted),
                                 fontSize = 8.sp,
-                                color = Color(palette.muted)
+                                fontFamily = FontFamily.Monospace
                             )
                         }
                     }
                 }
+            }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
+            item {
+                LabCard(
+                    palette = palette,
+                    number = "02",
+                    title = "FILTROS Y ORDEN",
+                    sectionColor = Color(palette.green)
                 ) {
-                    FilterChip(
-                        selected = filter == null,
-                        onClick = { filter = null },
-                        label = { Text("TODO", fontSize = 8.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(palette.accent).copy(alpha = 0.28f)
-                        )
-                    )
-                    listOf("zip", "stk", "webp", "mp4", "png", "ogg").forEach { ext ->
-                        FilterChip(
-                            selected = filter == ext,
-                            onClick = { filter = if (filter == ext) null else ext },
-                            label = { Text(ext.uppercase(Locale.US), fontSize = 8.sp) }
-                        )
+                    LabSectionLabel("TIPO DE ARCHIVO", palette)
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        LabChip(
+                            "TODO",
+                            filter == null,
+                            palette,
+                            Color(palette.accent)
+                        ) { filter = null }
+                        listOf("zip", "stk", "webp", "mp4", "png", "ogg")
+                            .forEach { ext ->
+                                LabChip(
+                                    ext.uppercase(Locale.US),
+                                    filter == ext,
+                                    palette,
+                                    Color(palette.accent)
+                                ) {
+                                    filter = if (filter == ext) null else ext
+                                }
+                            }
                     }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("ORDEN", fontSize = 8.sp, color = Color(palette.muted))
-                    listOf(
-                        "FECHA" to StickerSort.DATE,
-                        "NOMBRE" to StickerSort.NAME,
-                        "TAMAÑO" to StickerSort.SIZE
-                    ).forEach { (label, mode) ->
-                        TextButton(onClick = { sort = mode }) {
-                            Text(
+                    Spacer(Modifier.height(12.dp))
+                    LabSectionLabel("ORDENAR POR", palette)
+                    Spacer(Modifier.height(8.dp))
+                    LabActionsRow {
+                        listOf(
+                            "FECHA" to StickerSort.DATE,
+                            "NOMBRE" to StickerSort.NAME,
+                            "TAMAÑO" to StickerSort.SIZE
+                        ).forEach { (label, mode) ->
+                            LabChip(
                                 label,
-                                fontSize = 8.sp,
-                                fontWeight = if (sort == mode) FontWeight.Bold
-                                else FontWeight.Normal
-                            )
+                                sort == mode,
+                                palette,
+                                Color(palette.green)
+                            ) { sort = mode }
                         }
                     }
                 }
+            }
 
-                state.message?.let { message ->
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = Color(palette.amber).copy(alpha = 0.14f)
+            state.message?.let { message ->
+                item {
+                    LabMessage(
+                        message,
+                        palette,
+                        Color(palette.amber),
+                        { vm.clearMessage() }
+                    )
+                }
+            }
+
+            item {
+                LabCard(
+                    palette = palette,
+                    number = "03",
+                    title = "ARCHIVOS",
+                    sectionColor = Color(palette.amber),
+                    modifier = Modifier.testTag("filesCard")
+                ) {
+                    Text(
+                        "${filtered.size} archivo(s) · " +
+                            ShareableFiles.formatSize(totalBytes),
+                        color = Color(palette.muted),
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    if (state.loading) {
+                        Text(
+                            "Leyendo almacenamiento…",
+                            color = Color(palette.muted),
+                            fontSize = 9.sp
                         )
-                    ) {
-                        Row(
-                            Modifier.padding(9.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    } else if (filtered.isEmpty()) {
+                        Text(
+                            "No hay archivos con este filtro. Crea un pack, " +
+                                "exporta un MP4 o importa un ZIP/.STK.",
+                            color = Color(palette.muted),
+                            fontSize = 9.sp,
+                            lineHeight = 13.sp
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(340.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Text(message, modifier = Modifier.weight(1f), fontSize = 9.sp)
-                            TextButton(onClick = { vm.clearMessage() }) {
-                                Text("OK", fontSize = 9.sp)
+                            items(filtered, key = { it.id }) { item ->
+                                FileCenterRow(
+                                    item = item,
+                                    palette = palette,
+                                    onShare = {
+                                        WhatsAppIntegrationManager.shareFileAny(
+                                            context as ComponentActivity,
+                                            item.file,
+                                            item.mime
+                                        )
+                                    },
+                                    onOpen = {
+                                        WhatsAppIntegrationManager.openFile(
+                                            context as ComponentActivity,
+                                            item.file,
+                                            item.mime
+                                        )
+                                    },
+                                    onSave = {
+                                        pendingSave = item.file
+                                        saveLauncher.launch(item.name)
+                                    },
+                                    onTrash = { pendingTrash = item }
+                                )
                             }
                         }
                     }
                 }
+            }
 
-                if (state.loading) {
-                    Text("Leyendo almacenamiento…", fontSize = 10.sp)
-                } else if (filtered.isEmpty()) {
+            item {
+                LabCard(
+                    palette = palette,
+                    number = "04",
+                    title = "OPCIONES AVANZADAS",
+                    sectionColor = Color(palette.red),
+                    modifier = Modifier.testTag("advancedCard")
+                ) {
                     Text(
-                        "No hay archivos con este filtro. Crea un pack, exporta un MP4 " +
-                            "o importa un ZIP/.STK.",
-                        fontSize = 10.sp,
-                        color = Color(palette.muted)
+                        "Las mismas acciones del centro clásico, desplegadas " +
+                            "aquí con este diseño. No se abre otra pantalla.",
+                        color = Color(palette.muted),
+                        fontSize = 9.5.sp,
+                        lineHeight = 14.sp
                     )
-                }
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    items(filtered, key = { it.id }) { item ->
-                        FileCenterRow(
-                            item = item,
-                            palette = palette,
-                            onShare = {
-                                WhatsAppIntegrationManager.shareFileAny(
-                                    context as ComponentActivity, item.file, item.mime
-                                )
-                            },
-                            onOpen = {
-                                WhatsAppIntegrationManager.openFile(
-                                    context as ComponentActivity, item.file, item.mime
-                                )
-                            },
-                            onSave = {
-                                pendingSave = item.file
-                                saveLauncher.launch(item.name)
-                            },
-                            onTrash = { pendingTrash = item }
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            val intent = Intent(context, MainActivity::class.java)
-                                .putExtra("open_legacy_center", true)
-                            try {
-                                context.startActivity(intent)
-                            } catch (_: ActivityNotFoundException) {
-                                Toast.makeText(context, "No se pudo abrir",
-                                    Toast.LENGTH_SHORT).show()
+                    Spacer(Modifier.height(12.dp))
+                    LabSectionLabel("EXPORTAR Y COMPARTIR", palette)
+                    Spacer(Modifier.height(8.dp))
+                    LabAction(
+                        "EXPORTAR CON FORMATO… (ZIP / STK / WEBP)",
+                        LabActionStyle.OUTLINE_GREEN,
+                        palette,
+                        {
+                            val pack = StickerPackBuilder.lastPack(context)
+                            if (pack == null || pack.stickers.isEmpty()) {
+                                Toast.makeText(
+                                    context,
+                                    "Crea un pack primero",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            } else {
+                                exportPack = pack
                             }
                         },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("OPCIONES AVANZADAS", fontSize = 9.sp)
-                    }
-                    Button(
-                        onClick = { vm.refresh() },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(palette.accent),
-                            contentColor = Color(palette.bg)
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LabAction(
+                        "AÑADIR ÚLTIMO PACK A WHATSAPP (API OFICIAL)",
+                        LabActionStyle.OUTLINE_GREEN,
+                        palette,
+                        {
+                            val pack = StickerPackBuilder.lastPack(context)
+                            if (pack == null || pack.stickers.isEmpty()) {
+                                Toast.makeText(
+                                    context,
+                                    "Crea un pack primero",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            } else {
+                                addPack = pack
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    LabSectionLabel("MANTENIMIENTO", palette)
+                    Spacer(Modifier.height(8.dp))
+                    LabAction(
+                        "LIMPIAR CENTRO (MOVER A PAPELERA)",
+                        LabActionStyle.OUTLINE_RED,
+                        palette,
+                        {
+                            vm.refresh()
+                            cleanupOpen = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LabAction(
+                        "PAPELERA DE RECICLAJE (${state.trashCount})",
+                        LabActionStyle.OUTLINE_AMBER,
+                        palette,
+                        {
+                            vm.loadTrash()
+                            trashOpen = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    LabActionsRow {
+                        LabAction(
+                            "ACTUALIZAR",
+                            LabActionStyle.FILLED_ACCENT,
+                            palette,
+                            { vm.refresh() },
+                            modifier = Modifier.weight(1f)
                         )
-                    ) {
-                        Text("ACTUALIZAR", fontSize = 9.sp)
                     }
                 }
             }
@@ -322,26 +417,599 @@ private fun FileCenterScreen(vm: FileCenterViewModel = viewModel()) {
     }
 
     pendingTrash?.let { item ->
-        AlertDialog(
-            onDismissRequest = { pendingTrash = null },
-            title = { Text("MOVER A LA PAPELERA", fontSize = 12.sp) },
-            text = {
-                Text(
-                    "«${item.name}» se moverá a la papelera de la app. " +
-                        "Podrás restaurarlo desde Opciones avanzadas.",
-                    fontSize = 10.sp
+        LabDialog(
+            title = "MOVER A LA PAPELERA",
+            palette = palette,
+            onDismiss = { pendingTrash = null }
+        ) {
+            Text(
+                "«${item.name}» se moverá a la papelera de la app. " +
+                    "Podrás restaurarlo desde Opciones avanzadas.",
+                color = Color(palette.muted),
+                fontSize = 10.sp,
+                lineHeight = 15.sp
+            )
+            Spacer(Modifier.height(14.dp))
+            LabActionsRow {
+                LabAction(
+                    "CANCELAR",
+                    LabActionStyle.OUTLINE_MUTED,
+                    palette,
+                    { pendingTrash = null },
+                    modifier = Modifier.weight(1f)
                 )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.trash(item)
-                    pendingTrash = null
-                }) { Text("MOVER") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingTrash = null }) { Text("CANCELAR") }
+                LabAction(
+                    "MOVER",
+                    LabActionStyle.FILLED_RED,
+                    palette,
+                    {
+                        vm.trash(item)
+                        pendingTrash = null
+                    },
+                    modifier = Modifier.weight(1f)
+                )
             }
+        }
+    }
+
+    // ---------------------------------------------------- Exportar con formato
+    if (exportPack != null && !exporting && exportedResult == null) {
+        val pack = exportPack!!
+        val single = pack.stickers.size == 1
+        val runExport: (ComposeExportFormat) -> Unit = { format ->
+            exportPack = null
+            exporting = true
+            scope.launch {
+                val outcome = withContext(Dispatchers.IO) {
+                    try {
+                        when (format) {
+                            ComposeExportFormat.ZIP -> UniversalZip.writeZip(
+                                context, pack, pack.stickers, null, null, null
+                            )
+                            ComposeExportFormat.STK_PACKAGE ->
+                                UniversalZip.writeStkPackage(
+                                    context, pack, pack.stickers, null, null, null
+                                )
+                            ComposeExportFormat.STK_SINGLE ->
+                                UniversalZip.writeStkSingle(
+                                    context, pack, pack.stickers[0],
+                                    null, null, null
+                                )
+                            ComposeExportFormat.WEBP_SINGLE ->
+                                UniversalZip.writeWebpSingle(
+                                    context, pack, pack.stickers[0]
+                                )
+                        }
+                    } catch (e: Exception) {
+                        e
+                    }
+                }
+                exporting = false
+                if (outcome is File) {
+                    exportedResult = outcome
+                    vm.refresh()
+                } else {
+                    val error = (outcome as? Exception)?.let {
+                        it.message ?: it.javaClass.simpleName
+                    } ?: "error desconocido"
+                    Toast.makeText(
+                        context,
+                        "No se pudo exportar: $error",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+        LabDialog(
+            title = "ELEGIR FORMATO DE EXPORTACIÓN",
+            palette = palette,
+            onDismiss = { exportPack = null }
+        ) {
+            Text(
+                "${pack.stickers.size} sticker(s) · la fecha y el contador se " +
+                    "asignan automáticamente.\nFormatos compatibles: " +
+                    if (single) "ZIP, STK comprimido, STK individual y WebP individual."
+                    else "ZIP y STK comprimido (varios stickers).",
+                color = Color(palette.muted),
+                fontSize = 9.5.sp,
+                lineHeight = 14.sp
+            )
+            Spacer(Modifier.height(12.dp))
+            LabAction(
+                "ZIP COMPRIMIDO",
+                LabActionStyle.FILLED_ACCENT,
+                palette,
+                { runExport(ComposeExportFormat.ZIP) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            LabAction(
+                "STK COMPRIMIDO",
+                LabActionStyle.FILLED_GREEN,
+                palette,
+                { runExport(ComposeExportFormat.STK_PACKAGE) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (single) {
+                Spacer(Modifier.height(6.dp))
+                LabAction(
+                    "STK INDIVIDUAL",
+                    LabActionStyle.OUTLINE_GREEN,
+                    palette,
+                    { runExport(ComposeExportFormat.STK_SINGLE) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                LabAction(
+                    "WEBP INDIVIDUAL",
+                    LabActionStyle.OUTLINE_ACCENT,
+                    palette,
+                    { runExport(ComposeExportFormat.WEBP_SINGLE) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            LabAction(
+                "CANCELAR",
+                LabActionStyle.OUTLINE_MUTED,
+                palette,
+                { exportPack = null },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    if (exporting) {
+        LabDialog(
+            title = "EXPORTANDO",
+            palette = palette,
+            onDismiss = {}
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    color = Color(palette.accent),
+                    modifier = Modifier.size(26.dp),
+                    strokeWidth = 2.5.dp
+                )
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    "Generando el archivo con fecha actual y contador propio…",
+                    color = Color(palette.muted),
+                    fontSize = 9.5.sp,
+                    lineHeight = 14.sp
+                )
+            }
+        }
+    }
+
+    exportedResult?.let { file ->
+        LabDialog(
+            title = "ARCHIVO EXPORTADO",
+            palette = palette,
+            onDismiss = { exportedResult = null }
+        ) {
+            Text(
+                file.name,
+                color = Color(palette.text),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "${ShareableFiles.formatSize(file.length())} · " +
+                    StickerPackShare.mimeFor(file),
+                color = Color(palette.muted),
+                fontSize = 8.5.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Spacer(Modifier.height(12.dp))
+            LabAction(
+                "COMPARTIR CON OTRA APP",
+                LabActionStyle.FILLED_ACCENT,
+                palette,
+                {
+                    WhatsAppIntegrationManager.shareFileAny(
+                        context as ComponentActivity,
+                        file,
+                        StickerPackShare.mimeFor(file)
+                    )
+                    exportedResult = null
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            LabAction(
+                "GUARDAR EN LA CARPETA QUE ELIJA (SAF)",
+                LabActionStyle.OUTLINE_GREEN,
+                palette,
+                {
+                    pendingSave = file
+                    saveLauncher.launch(file.name)
+                    exportedResult = null
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            LabAction(
+                "CERRAR",
+                LabActionStyle.OUTLINE_MUTED,
+                palette,
+                { exportedResult = null },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    // ------------------------------------------------- Añadir pack a WhatsApp
+    addPack?.let { pack ->
+        val validation = remember(pack) {
+            PackValidator.validate(context, pack)
+        }
+        val targets = remember(pack) {
+            WhatsAppStickerApi.targets(context)
+        }
+        val available = targets.filter { it.installed && it.enabled }
+        LabDialog(
+            title = "AÑADIR PACK A WHATSAPP",
+            palette = palette,
+            onDismiss = { addPack = null }
+        ) {
+            Text(
+                (if (validation.ok) validation.message
+                else "El pack no cumple el contrato oficial:\n" + validation.message),
+                color = if (validation.ok) Color(palette.green) else Color(palette.red),
+                fontSize = 9.5.sp,
+                lineHeight = 14.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "A · Sticker nativo convencional (API oficial). WhatsApp " +
+                    "incorpora los WebP y reproduce la animación; el audio NO " +
+                    "forma parte del pack.\n\nB · Vídeo MP4 audiovisual con su " +
+                    "audio sincronizado (se comparte como vídeo).\n\nC · Sticker " +
+                    "sonoro nativo: no disponible con la API pública.",
+                color = Color(palette.muted),
+                fontSize = 8.5.sp,
+                lineHeight = 13.sp
+            )
+            Spacer(Modifier.height(12.dp))
+            if (available.isEmpty()) {
+                Text(
+                    "No hay WhatsApp Messenger ni Business activos. " +
+                        "Instálalos o actívalos para usar la API oficial.",
+                    color = Color(palette.red),
+                    fontSize = 9.sp
+                )
+            }
+            available.forEach { target ->
+                val status = remember(pack, target.packageName) {
+                    WhatsAppStickerApi.queryWhitelist(
+                        context, target.packageName, pack.id
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                LabAction(
+                    "AÑADIR A ${target.label.uppercase(Locale.US)} · " +
+                        WhatsAppStickerApi.statusLabel(status),
+                    LabActionStyle.OUTLINE_GREEN,
+                    palette,
+                    {
+                        try {
+                            context.startActivity(
+                                WhatsAppStickerApi.buildAddIntent(
+                                    target.packageName, pack
+                                )
+                            )
+                            Toast.makeText(
+                                context,
+                                "Confirma el pack en WhatsApp",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            addPack = null
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(
+                                context,
+                                "WhatsApp no acepta el intent de packs en esta versión",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } catch (e: RuntimeException) {
+                            Toast.makeText(
+                                context,
+                                "No se pudo abrir WhatsApp: " +
+                                    e.javaClass.simpleName,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    },
+                    enabled = validation.ok,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            LabAction(
+                "VERIFICAR ESTADO DEL PACK",
+                LabActionStyle.OUTLINE_ACCENT,
+                palette,
+                {
+                    val report = targets.filter { it.installed }
+                        .joinToString("\n") { target ->
+                            target.label + ": " + WhatsAppStickerApi.statusLabel(
+                                WhatsAppStickerApi.queryWhitelist(
+                                    context, target.packageName, pack.id
+                                )
+                            )
+                        }
+                    Toast.makeText(
+                        context,
+                        report.ifEmpty { "WhatsApp no está instalado" },
+                        Toast.LENGTH_LONG
+                    ).show()
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            LabAction(
+                "CERRAR",
+                LabActionStyle.OUTLINE_MUTED,
+                palette,
+                { addPack = null },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    // ------------------------------------------------------ Limpiar centro
+    if (cleanupOpen) {
+        val files = state.files
+        var selected by remember(cleanupOpen) { mutableStateOf(setOf<String>()) }
+        LabDialog(
+            title = "LIMPIAR CENTRO DE ARCHIVOS",
+            palette = palette,
+            onDismiss = { cleanupOpen = false }
+        ) {
+            Text(
+                "${selected.size} seleccionados de ${files.size}. Se moverán a " +
+                    "la papelera y podrás restaurarlos.",
+                color = if (selected.isEmpty()) Color(palette.muted)
+                else Color(palette.red),
+                fontSize = 9.5.sp,
+                lineHeight = 14.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            if (files.isEmpty()) {
+                Text(
+                    "No hay archivos en el Centro de archivos.",
+                    color = Color(palette.muted),
+                    fontSize = 9.5.sp
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(files, key = { it.id }) { item ->
+                        val on = item.id in selected
+                        SelectableRow(
+                            title = item.name,
+                            meta = ShareableFiles.formatSize(item.size) + " · " +
+                                item.extension.uppercase(Locale.US),
+                            selected = on,
+                            palette = palette,
+                            accent = Color(palette.red)
+                        ) {
+                            selected = if (on) selected - item.id
+                            else selected + item.id
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                LabActionsRow {
+                    LabAction(
+                        "TODOS",
+                        LabActionStyle.OUTLINE_WHITE,
+                        palette,
+                        { selected = files.map { it.id }.toSet() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    LabAction(
+                        "NINGUNO",
+                        LabActionStyle.OUTLINE_MUTED,
+                        palette,
+                        { selected = emptySet() },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            LabActionsRow {
+                LabAction(
+                    "CANCELAR",
+                    LabActionStyle.OUTLINE_MUTED,
+                    palette,
+                    { cleanupOpen = false },
+                    modifier = Modifier.weight(1f)
+                )
+                LabAction(
+                    "ENVIAR (${selected.size})",
+                    LabActionStyle.FILLED_RED,
+                    palette,
+                    {
+                        val chosen = files.filter { it.id in selected }
+                        vm.trashItems(chosen)
+                        cleanupOpen = false
+                    },
+                    enabled = selected.isNotEmpty(),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ Papelera
+    if (trashOpen) {
+        val entries = state.trashEntries
+        var selected by remember(trashOpen) { mutableStateOf(setOf<String>()) }
+        LabDialog(
+            title = "PAPELERA DE RECICLAJE",
+            palette = palette,
+            onDismiss = { trashOpen = false }
+        ) {
+            if (entries.isEmpty()) {
+                Text(
+                    "La papelera está vacía. Los archivos que envíes desde " +
+                        "«Limpiar centro» aparecerán aquí y podrás restaurarlos.",
+                    color = Color(palette.muted),
+                    fontSize = 9.5.sp,
+                    lineHeight = 14.sp
+                )
+            } else {
+                Text(
+                    "${selected.size} seleccionados de ${entries.size}",
+                    color = if (selected.isEmpty()) Color(palette.muted)
+                    else Color(palette.amber),
+                    fontSize = 9.5.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(entries, key = { it.id }) { entry ->
+                        val on = entry.id in selected
+                        SelectableRow(
+                            title = entry.displayName,
+                            meta = entry.mime + " · " +
+                                ShareableFiles.formatSize(entry.size) + "\nEliminado: " +
+                                formatDate(entry.deletedAt),
+                            selected = on,
+                            palette = palette,
+                            accent = Color(palette.amber)
+                        ) {
+                            selected = if (on) selected - entry.id
+                            else selected + entry.id
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                LabActionsRow {
+                    LabAction(
+                        "RESTAURAR (${selected.size})",
+                        LabActionStyle.OUTLINE_GREEN,
+                        palette,
+                        {
+                            vm.restoreEntries(entries.filter { it.id in selected })
+                            selected = emptySet()
+                        },
+                        enabled = selected.isNotEmpty(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    LabAction(
+                        "RESTAURAR TODOS",
+                        LabActionStyle.FILLED_GREEN,
+                        palette,
+                        {
+                            vm.restoreEntries(entries)
+                            selected = emptySet()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                LabActionsRow {
+                    LabAction(
+                        "ELIMINAR (${selected.size})",
+                        LabActionStyle.FILLED_RED,
+                        palette,
+                        {
+                            vm.deleteEntries(entries.filter { it.id in selected })
+                            selected = emptySet()
+                        },
+                        enabled = selected.isNotEmpty(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    LabAction(
+                        "VACIAR PAPELERA",
+                        LabActionStyle.OUTLINE_RED,
+                        palette,
+                        {
+                            vm.emptyTrash()
+                            selected = emptySet()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            LabAction(
+                "CERRAR",
+                LabActionStyle.OUTLINE_MUTED,
+                palette,
+                { trashOpen = false },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+private enum class ComposeExportFormat {
+    ZIP,
+    STK_PACKAGE,
+    STK_SINGLE,
+    WEBP_SINGLE
+}
+
+@Composable
+private fun SelectableRow(
+    title: String,
+    meta: String,
+    selected: Boolean,
+    palette: ThemeManager.Palette,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                if (selected) accent.copy(alpha = 0.16f) else Color(palette.card)
+            )
+            .border(
+                if (selected) 2.dp else 1.dp,
+                if (selected) accent else Color(palette.stroke),
+                shape
+            )
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            if (selected) "●" else "○",
+            color = accent,
+            fontSize = 13.sp
         )
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                color = Color(palette.text),
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                meta,
+                color = Color(palette.muted),
+                fontSize = 7.5.sp,
+                fontFamily = FontFamily.Monospace,
+                lineHeight = 11.sp
+            )
+        }
     }
 }
 
@@ -354,63 +1022,84 @@ private fun FileCenterRow(
     onSave: () -> Unit,
     onTrash: () -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = Color(palette.card).copy(alpha = 0.80f)
-        ),
-        border = BorderStroke(1.dp, Color(palette.stroke).copy(alpha = 0.65f)),
-        shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color(palette.card))
+            .border(1.dp, Color(palette.stroke), shape)
+            .padding(10.dp)
     ) {
-        Column(Modifier.padding(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "▣",
-                    color = Color(palette.accent),
-                    fontSize = 13.sp
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    item.name,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    item.extension.uppercase(Locale.US),
-                    fontSize = 7.5.sp,
-                    color = Color(palette.amber)
-                )
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "${ShareableFiles.formatSize(item.size)} · ${formatDate(item.modified)}" +
-                    "\n${item.mime}",
-                fontSize = 8.sp,
-                color = Color(palette.muted)
+                item.name,
+                modifier = Modifier.weight(1f),
+                color = Color(palette.text),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Row(
-                Modifier.fillMaxWidth().padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                SmallAction("COMPARTIR", palette.accent, onShare, Modifier.weight(1f))
-                SmallAction("ABRIR", palette.muted, onOpen, Modifier.weight(1f))
-                SmallAction("GUARDAR", palette.green, onSave, Modifier.weight(1f))
-                SmallAction("BORRAR", palette.red, onTrash, Modifier.weight(1f))
-            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                item.extension.uppercase(Locale.US),
+                color = Color(palette.amber),
+                fontSize = 7.5.sp,
+                fontFamily = FontFamily.Monospace
+            )
         }
-    }
-}
-
-@Composable
-private fun SmallAction(
-    label: String,
-    color: Int,
-    onClick: () -> Unit,
-    modifier: Modifier
-) {
-    TextButton(onClick = onClick, modifier = modifier) {
-        Text(label, fontSize = 7.5.sp, color = Color(color))
+        Text(
+            "${ShareableFiles.formatSize(item.size)} · ${formatDate(item.modified)}",
+            color = Color(palette.muted),
+            fontSize = 8.sp,
+            fontFamily = FontFamily.Monospace
+        )
+        Text(
+            item.mime,
+            color = Color(palette.muted),
+            fontSize = 7.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            LabAction(
+                "COMPARTIR",
+                LabActionStyle.OUTLINE_ACCENT,
+                palette,
+                onShare,
+                compact = true,
+                modifier = Modifier.weight(1f)
+            )
+            LabAction(
+                "ABRIR",
+                LabActionStyle.OUTLINE_MUTED,
+                palette,
+                onOpen,
+                compact = true,
+                modifier = Modifier.weight(1f)
+            )
+            LabAction(
+                "GUARDAR",
+                LabActionStyle.OUTLINE_GREEN,
+                palette,
+                onSave,
+                compact = true,
+                modifier = Modifier.weight(1f)
+            )
+            LabAction(
+                "BORRAR",
+                LabActionStyle.OUTLINE_RED,
+                palette,
+                onTrash,
+                compact = true,
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 }
 

@@ -56,7 +56,7 @@ class Mp4ResultActivity : ComponentActivity() {
 @Composable
 private fun Mp4ResultScreen(paths: List<String>) {
     val context = LocalContext.current
-    val palette = remember { ThemeManager.load(context) }
+    val palette = rememberLabPalette()
     val files = remember(paths) {
         paths.map { File(it) }.filter { it.isFile }
     }

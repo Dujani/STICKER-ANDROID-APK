@@ -52,15 +52,8 @@ public final class GlassCardView extends FrameLayout {
         super.onSizeChanged(w, h, oldw, oldh);
         width = w;
         height = h;
-        glass.setShader(new LinearGradient(0, 0, w, h,
-                new int[]{scheme.glassStrong, scheme.glass,
-                        DashboardTheme.withAlpha(scheme.bgTop, 0xC0)},
-                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-        highlight.setShader(new LinearGradient(0, 0, 0, h,
-                new int[]{0x1AFFFFFF, 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
-        shimmer.setShader(new LinearGradient(0, 0, Math.max(1f, w * 0.45f), 0,
-                new int[]{0x00FFFFFF, 0x14FFFFFF, 0x00FFFFFF},
-                null, Shader.TileMode.CLAMP));
+        // Superficie sólida, igual que las tarjetas de MainActivity.
+        glass.setColor(scheme.glassStrong);
     }
 
     @Override
@@ -68,28 +61,9 @@ public final class GlassCardView extends FrameLayout {
         float inset = stroke.getStrokeWidth() / 2f;
         canvas.drawRoundRect(inset, inset, width - inset, height - inset,
                 radius, radius, glass);
-        // Reflejo superior.
-        canvas.drawRoundRect(inset, inset, width - inset, height * 0.46f,
-                radius, radius, highlight);
         canvas.drawRoundRect(inset, inset, width - inset, height - inset,
                 radius, radius, stroke);
-
-        if (shimmerEnabled && scheme.uiStyle != ThemeManager.STYLE_M3
-                && animationsEnabled && running && width > 0) {
-            float period = 5.2f;
-            float t = ((SystemClock.uptimeMillis() - start) / 1000f) % period;
-            float progress = t / period;
-            float sweepWidth = width * 0.45f;
-            float x = -sweepWidth + progress * (width + sweepWidth * 2f);
-            canvas.save();
-            canvas.clipRect(inset, inset, width - inset, height - inset);
-            canvas.translate(x, 0);
-            canvas.drawRect(0, 0, sweepWidth, height, shimmer);
-            canvas.restore();
-        }
         super.dispatchDraw(canvas);
-        if (shimmerEnabled && scheme.uiStyle != ThemeManager.STYLE_M3
-                && animationsEnabled && running) postInvalidateOnAnimation();
     }
 
     @Override

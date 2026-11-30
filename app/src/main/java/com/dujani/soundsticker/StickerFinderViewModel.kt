@@ -3,6 +3,7 @@ package com.dujani.soundsticker
 import android.app.Application
 import android.content.ContentUris
 import android.net.Uri
+import android.os.Environment
 import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
 
 enum class StickerFileKind { ZIP, STK }
@@ -57,7 +59,8 @@ data class StickerFinderState(
     val sort: StickerSort = StickerSort.NAME,
     val importing: Boolean = false,
     val message: String? = null,
-    val outcomes: List<StickerImportOutcome> = emptyList()
+    val outcomes: List<StickerImportOutcome> = emptyList(),
+    val needsAllFilesAccess: Boolean = false
 )
 
 /**
@@ -189,72 +192,42 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    /** Consulta Descargas; si Android lo bloquea, la UI indica usar SAF. */
-    fun scanDownloads() {
+    /**
+     * Busca .zip y .stk en todas las carpetas del dispositivo usando
+     * MediaStore.Files de cada volumen externo (almacenamiento interno y
+     * tarjetas SD). No se limita a Descargas.
+     *
+     * Android 11+ puede ocultar archivos que pertenecen a otras apps; si el
+     * sistema devuelve una lista vacía o bloquea la consulta, la UI lo dice y
+     * ofrece ELEGIR CARPETA (SAF), que sí da acceso real a esa carpeta.
+     */
+    fun hasAllFilesAccess(): Boolean = Environment.isExternalStorageManager()
+
+    fun scanAll() {
         scanJob?.cancel()
+        val app = getApplication<Application>()
+        if (!Environment.isExternalStorageManager()) {
+            _state.value = StickerFinderState(
+                message = "Para buscar en todas las carpetas, concede " +
+                    "\"Acceso a todos los archivos\" a la app. Solo se usa para " +
+                    "leer .zip y .stk en este dispositivo.",
+                needsAllFilesAccess = true
+            )
+            return
+        }
         _state.value = StickerFinderState(scanning = true)
         scanJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                val projection = arrayOf(
-                    MediaStore.Downloads._ID,
-                    MediaStore.Downloads.DISPLAY_NAME,
-                    MediaStore.Downloads.SIZE,
-                    MediaStore.Downloads.DATE_MODIFIED,
-                    MediaStore.Downloads.RELATIVE_PATH
-                )
-                val selection =
-                    "(${MediaStore.Downloads.DISPLAY_NAME} LIKE ?) OR " +
-                        "(${MediaStore.Downloads.DISPLAY_NAME} LIKE ?)"
-                val args = arrayOf("%.zip", "%.stk")
-                val found = ArrayList<FoundStickerFile>()
-                getApplication<Application>().contentResolver.query(
-                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                    projection,
-                    selection,
-                    args,
-                    null
-                )?.use { cursor ->
-                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
-                    val nameCol = cursor.getColumnIndexOrThrow(
-                        MediaStore.Downloads.DISPLAY_NAME
-                    )
-                    val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads.SIZE)
-                    val dateCol = cursor.getColumnIndexOrThrow(
-                        MediaStore.Downloads.DATE_MODIFIED
-                    )
-                    val pathCol = cursor.getColumnIndexOrThrow(
-                        MediaStore.Downloads.RELATIVE_PATH
-                    )
-                    while (cursor.moveToNext()) {
-                        ensureActive()
-                        val name = cursor.getString(nameCol) ?: continue
-                        val lower = name.lowercase(Locale.US)
-                        val kind = when {
-                            lower.endsWith(".zip") -> StickerFileKind.ZIP
-                            lower.endsWith(".stk") -> StickerFileKind.STK
-                            else -> continue
-                        }
-                        val id = cursor.getLong(idCol)
-                        val base = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-                        found.add(
-                            FoundStickerFile(
-                                uri = ContentUris.withAppendedId(base, id),
-                                name = name,
-                                size = cursor.getLong(sizeCol),
-                                modified = cursor.getLong(dateCol) * 1000L,
-                                path = (cursor.getString(pathCol) ?: "") + name,
-                                kind = kind
-                            )
-                        )
-                    }
-                }
-                val withDuplicates = markDuplicates(found)
+                val found = LinkedHashMap<String, FoundStickerFile>()
+                scanFileSystem(app, found)
+                val withDuplicates = markDuplicates(found.values.toList())
                 _state.update {
                     it.copy(
                         scanning = false,
                         files = withDuplicates,
                         message = if (withDuplicates.isEmpty())
-                            "No hay .zip ni .stk visibles en Descargas. Usa ELEGIR CARPETA."
+                            "No se encontraron .zip ni .stk en el almacenamiento. " +
+                                "Usa ELEGIR CARPETA para abrir una carpeta concreta."
                         else null
                     )
                 }
@@ -265,13 +238,83 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                 _state.update {
                     it.copy(
                         scanning = false,
-                        message = "Android no permite leer Descargas directamente. " +
-                            "Usa ELEGIR CARPETA y selecciona Descargas. (" +
+                        message = "No se pudo recorrer el almacenamiento. " +
+                            "Usa ELEGIR CARPETA y selecciona la carpeta. (" +
                             (e.message ?: e.javaClass.simpleName) + ")"
                     )
                 }
             }
         }
+    }
+
+    /**
+     * Recorre el almacenamiento externo completo con acceso directo a archivos
+     * (MANAGE_EXTERNAL_STORAGE). Se omiten Android/data y Android/obb, que
+     * contienen datos privados de otras apps y millones de archivos.
+     */
+    private fun scanFileSystem(
+        app: Application,
+        found: MutableMap<String, FoundStickerFile>
+    ) {
+        val queue = ArrayDeque<Pair<File, Int>>()
+        for (root in externalRoots(app)) {
+            if (root.isDirectory) queue.add(root to 0)
+        }
+        var visited = 0
+        while (queue.isNotEmpty()) {
+            if (scanJob?.isActive != true) return
+            val (dir, depth) = queue.removeFirst()
+            val children = try {
+                dir.listFiles()
+            } catch (_: SecurityException) {
+                null
+            } ?: continue
+            for (child in children) {
+                if (child.isDirectory) {
+                    if (depth >= 14) continue
+                    val name = child.name
+                    if (name.equals("Android", ignoreCase = true)) continue
+                    if (name.startsWith(".")) continue
+                    queue.add(child to depth + 1)
+                } else {
+                    val lower = child.name.lowercase(Locale.US)
+                    val kind = when {
+                        lower.endsWith(".zip") -> StickerFileKind.ZIP
+                        lower.endsWith(".stk") -> StickerFileKind.STK
+                        else -> continue
+                    }
+                    val uri = Uri.fromFile(child)
+                    found[uri.toString()] = FoundStickerFile(
+                        uri = uri,
+                        name = child.name,
+                        size = child.length(),
+                        modified = child.lastModified(),
+                        path = child.parent ?: "",
+                        kind = kind
+                    )
+                }
+            }
+            visited++
+            if (visited % 15 == 0) {
+                _state.update {
+                    it.copy(scanned = visited, current = dir.name)
+                }
+            }
+        }
+        _state.update { it.copy(scanned = visited, current = "") }
+    }
+
+    private fun externalRoots(app: Application): List<File> {
+        val roots = LinkedHashSet<File>()
+        Environment.getExternalStorageDirectory()?.let { roots.add(it) }
+        app.getExternalFilesDirs(null).forEach { dir ->
+            var current: File? = dir
+            while (current != null && !current.name.equals("Android", true)) {
+                current = current.parentFile
+            }
+            current?.parentFile?.let { roots.add(it) }
+        }
+        return roots.toList()
     }
 
     fun importSelected() {

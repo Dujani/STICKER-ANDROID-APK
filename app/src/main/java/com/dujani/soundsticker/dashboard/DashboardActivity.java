@@ -93,12 +93,13 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
 
     private void buildShell() {
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(scheme.bgTop);
-        DashboardBackgroundView background = new DashboardBackgroundView(this, scheme);
-        background.setContentDescription("Fondo tecnológico animado");
-        root.addView(background, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
+        // Mismo fondo que la pantalla principal: degradado tenue sin animación.
+        GradientDrawable background = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{DashboardTheme.blend(scheme.bgTop, scheme.accent, 0.07f),
+                        scheme.bgTop,
+                        DashboardTheme.blend(scheme.bgTop, Color.BLACK, 0.30f)});
+        root.setBackground(background);
 
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -258,7 +259,11 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         TextView close = text("←", 22f, scheme.text, DashboardTheme.medium());
         close.setGravity(Gravity.CENTER);
         close.setContentDescription("Cerrar dashboard");
-        close.setBackground(DashboardTheme.glass(this, 18f, scheme.strokeSoft));
+        GradientDrawable closeBg = new GradientDrawable();
+        closeBg.setColor(Color.TRANSPARENT);
+        closeBg.setCornerRadius(dp(12f * scheme.cornerScale));
+        closeBg.setStroke(dp(1f), DashboardTheme.withAlpha(scheme.accent, 0x88));
+        close.setBackground(closeBg);
         close.setOnClickListener(v -> finish());
         bar.addView(close, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
@@ -268,7 +273,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         titlesLp.leftMargin = dp(10);
         bar.addView(titles, titlesLp);
-        TextView tech = text("STICKERTECH", 10f, scheme.accent,
+        TextView tech = text("INFORMACIÓN", 10f, scheme.accent,
                 DashboardTheme.mono());
         tech.setLetterSpacing(0.22f);
         titles.addView(tech);
@@ -520,8 +525,11 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 DashboardTheme.medium());
         back.setGravity(Gravity.CENTER);
         back.setPadding(dp(14), dp(13), dp(14), dp(13));
-        back.setBackground(DashboardTheme.glass(this, 16f,
-                DashboardTheme.withAlpha(scheme.accent, 0x88)));
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(Color.TRANSPARENT);
+        shape.setCornerRadius(dp(14f * scheme.cornerScale));
+        shape.setStroke(dp(1.5f), scheme.accent);
+        back.setBackground(shape);
         back.setOnClickListener(v -> finish());
         return back;
     }
@@ -538,7 +546,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
     }
 
     private TextView sectionLabel(String text) {
-        TextView label = text(text, 8.5f, scheme.cyan,
+        TextView label = text(text, 8.5f, scheme.muted,
                 DashboardTheme.mono());
         label.setLetterSpacing(0.2f);
         label.setPadding(0, 0, 0, 0);

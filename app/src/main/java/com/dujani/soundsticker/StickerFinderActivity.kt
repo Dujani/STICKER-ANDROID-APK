@@ -1,22 +1,20 @@
 package com.dujani.soundsticker
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,42 +23,35 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.text.SimpleDateFormat
@@ -71,29 +62,28 @@ import java.util.Locale
  * Buscador real de paquetes .zip y .stk con SAF, MediaStore, escaneo
  * cancelable, filtros, orden, duplicados, selección múltiple e importación
  * mediante el motor existente (MediaImporter/UniversalZip).
+ *
+ * La interfaz usa los mismos componentes que la pantalla principal
+ * (LabUi.kt): fondo, tarjetas numeradas, etiquetas monoespaciadas y botones
+ * de contorno/relleno con los mismos radios y colores.
  */
 class StickerFinderActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val palette = ThemeManager.load(this)
         setContent {
-            FinderTheme(palette) {
-                StickerFinderScreen()
-            }
+            StickerFinderScreen(onBack = { finish() })
         }
     }
 }
 
 @Composable
-private fun FinderTheme(palette: ThemeManager.Palette, content: @Composable () -> Unit) {
-    LabTheme(palette, content)
-}
-
-@Composable
-private fun StickerFinderScreen(vm: StickerFinderViewModel = viewModel()) {
+private fun StickerFinderScreen(
+    onBack: () -> Unit,
+    vm: StickerFinderViewModel = viewModel()
+) {
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
-    val palette = remember { ThemeManager.load(context) }
+    val palette = rememberLabPalette()
 
     val folderLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -110,6 +100,26 @@ private fun StickerFinderScreen(vm: StickerFinderViewModel = viewModel()) {
         }
     }
 
+    val manageLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (Environment.isExternalStorageManager()) vm.scanAll()
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME &&
+                vm.hasAllFilesAccess() &&
+                vm.state.value.needsAllFilesAccess
+            ) {
+                vm.scanAll()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val filtered = remember(state.files, state.filter, state.sort) {
         val list = state.files.filter {
             state.filter == null || it.kind == state.filter
@@ -121,199 +131,233 @@ private fun StickerFinderScreen(vm: StickerFinderViewModel = viewModel()) {
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
-        Box(Modifier.fillMaxSize()) {
-            LabBackground(palette)
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.fillMaxSize()) {
+        LabLegacyBackground(palette)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = LabScreenPadding,
+            verticalArrangement = Arrangement.spacedBy(LabCardSpacing)
+        ) {
+            item {
+                LabHeader(
+                    palette = palette,
+                    title = "BUSCADOR .ZIP / .STK",
+                    subtitle = "SAF · MEDIASTORE · IMPORTADOR EXISTENTE",
+                    onBack = onBack
+                )
+            }
+
+            item {
+                LabCard(
+                    palette = palette,
+                    number = "01",
+                    title = "BUSCAR PAQUETES",
+                    sectionColor = Color(palette.accent)
+                ) {
                     Text(
-                        "◈",
-                        color = Color(palette.amber),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        "BUSCAR recorre todas las carpetas del dispositivo. " +
+                            "ELEGIR CARPETA abre solo la carpeta que selecciones y " +
+                            "muestra al instante sus archivos .zip y .stk, según " +
+                            "los filtros de abajo.",
+                        color = Color(palette.muted),
+                        fontSize = 9.5.sp,
+                        lineHeight = 14.sp
                     )
-                    Spacer(Modifier.width(7.dp))
-                    Column {
-                        Text(
-                            "BUSCADOR .ZIP / .STK",
-                            color = Color(palette.accent),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp
+                    Spacer(Modifier.height(12.dp))
+                    LabActionsRow {
+                        LabAction(
+                            "ELEGIR CARPETA",
+                            LabActionStyle.FILLED_ACCENT,
+                            palette,
+                            { folderLauncher.launch(null) },
+                            modifier = Modifier.weight(1f)
                         )
+                        LabAction(
+                            "BUSCAR",
+                            LabActionStyle.OUTLINE_WHITE,
+                            palette,
+                            { vm.scanAll() },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (state.needsAllFilesAccess) {
+                        Spacer(Modifier.height(12.dp))
                         Text(
-                            "SCAN // SAF · MEDIASTORE · IMPORT ENGINE",
+                            "Android 11+ exige \"Acceso a todos los archivos\" para " +
+                                "recorrer todas las carpetas. Solo se leen .zip y .stk.",
                             color = Color(palette.amber),
-                            fontSize = 7.5.sp,
-                            letterSpacing = 1.sp
+                            fontSize = 8.5.sp,
+                            lineHeight = 12.sp
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        LabAction(
+                            "CONCEDER ACCESO",
+                            LabActionStyle.FILLED_ACCENT,
+                            palette,
+                            { openAllFilesSettings(context, manageLauncher) },
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
-                Text(
-                    "Escanea carpetas con SAF, detecta duplicados y reutiliza el " +
-                        "importador existente. Sin permisos amplios de almacenamiento.",
-                    color = Color(palette.muted),
-                    fontSize = 10.sp
-                )
+            }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            item {
+                LabCard(
+                    palette = palette,
+                    number = "02",
+                    title = "FILTROS Y ORDEN",
+                    sectionColor = Color(palette.green)
                 ) {
-                    Button(
-                        onClick = { folderLauncher.launch(null) },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(palette.accent),
-                            contentColor = Color(palette.bg)
-                        )
-                    ) {
-                        Text("ELEGIR CARPETA", fontSize = 10.sp)
+                    LabSectionLabel("TIPO DE ARCHIVO", palette)
+                    Spacer(Modifier.height(8.dp))
+                    LabActionsRow {
+                        LabChip(
+                            "TODOS",
+                            state.filter == null,
+                            palette,
+                            Color(palette.accent)
+                        ) { vm.setFilter(null) }
+                        LabChip(
+                            "ZIP",
+                            state.filter == StickerFileKind.ZIP,
+                            palette,
+                            Color(palette.accent)
+                        ) { vm.setFilter(StickerFileKind.ZIP) }
+                        LabChip(
+                            ".STK",
+                            state.filter == StickerFileKind.STK,
+                            palette,
+                            Color(palette.accent)
+                        ) { vm.setFilter(StickerFileKind.STK) }
                     }
-                    OutlinedButton(
-                        onClick = { vm.scanDownloads() },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("DESCARGAS", fontSize = 10.sp)
+                    Spacer(Modifier.height(12.dp))
+                    LabSectionLabel("ORDENAR POR", palette)
+                    Spacer(Modifier.height(8.dp))
+                    LabActionsRow {
+                        LabChip(
+                            "NOMBRE",
+                            state.sort == StickerSort.NAME,
+                            palette,
+                            Color(palette.green)
+                        ) { vm.setSort(StickerSort.NAME) }
+                        LabChip(
+                            "FECHA",
+                            state.sort == StickerSort.DATE,
+                            palette,
+                            Color(palette.green)
+                        ) { vm.setSort(StickerSort.DATE) }
+                        LabChip(
+                            "TAMAÑO",
+                            state.sort == StickerSort.SIZE,
+                            palette,
+                            Color(palette.green)
+                        ) { vm.setSort(StickerSort.SIZE) }
                     }
                 }
+            }
 
-                if (state.scanning) {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = Color(palette.card).copy(alpha = 0.85f)
-                        ),
-                        border = BorderStroke(1.dp, Color(palette.accent).copy(alpha = 0.5f))
-                    ) {
-                        Column(Modifier.padding(12.dp)) {
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = Color(palette.accent)
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "Analizando… ${state.scanned} archivos" +
-                                    if (state.current.isNotEmpty())
-                                        " · ${state.current}" else "",
-                                fontSize = 9.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            TextButton(onClick = { vm.cancelScan() }) {
-                                Text("CANCELAR BÚSQUEDA", fontSize = 9.sp)
-                            }
-                        }
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = state.filter == null,
-                        onClick = { vm.setFilter(null) },
-                        label = { Text("TODOS", fontSize = 9.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(palette.accent).copy(alpha = 0.30f)
-                        )
-                    )
-                    FilterChip(
-                        selected = state.filter == StickerFileKind.ZIP,
-                        onClick = { vm.setFilter(StickerFileKind.ZIP) },
-                        label = { Text("ZIP", fontSize = 9.sp) }
-                    )
-                    FilterChip(
-                        selected = state.filter == StickerFileKind.STK,
-                        onClick = { vm.setFilter(StickerFileKind.STK) },
-                        label = { Text(".STK", fontSize = 9.sp) }
+            state.message?.let { message ->
+                item {
+                    LabMessage(
+                        message,
+                        palette,
+                        Color(palette.amber),
+                        { vm.clearMessage() }
                     )
                 }
+            }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("ORDEN", fontSize = 8.sp, color = Color(palette.muted))
-                    SortChip("NOMBRE", state.sort == StickerSort.NAME) {
-                        vm.setSort(StickerSort.NAME)
-                    }
-                    SortChip("FECHA", state.sort == StickerSort.DATE) {
-                        vm.setSort(StickerSort.DATE)
-                    }
-                    SortChip("TAMAÑO", state.sort == StickerSort.SIZE) {
-                        vm.setSort(StickerSort.SIZE)
-                    }
-                }
-
-                state.message?.let { message ->
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = Color(palette.amber).copy(alpha = 0.14f)
-                        ),
-                        border = BorderStroke(
-                            1.dp, Color(palette.amber).copy(alpha = 0.5f)
-                        )
-                    ) {
-                        Row(
-                            Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                message,
-                                modifier = Modifier.weight(1f),
-                                fontSize = 9.sp
-                            )
-                            TextButton(onClick = { vm.clearMessage() }) {
-                                Text("OK", fontSize = 9.sp)
-                            }
-                        }
-                    }
-                }
-
-                Text(
-                    "${filtered.size} resultado(s) · ${state.selected.size} seleccionado(s)",
-                    fontSize = 9.sp,
-                    color = Color(palette.muted)
-                )
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+            item {
+                LabCard(
+                    palette = palette,
+                    number = "03",
+                    title = "RESULTADOS",
+                    sectionColor = Color(palette.amber)
                 ) {
-                    items(filtered, key = { it.id }) { file ->
-                        FileRow(
-                            file = file,
-                            checked = file.id in state.selected,
-                            palette = palette,
-                            onToggle = { vm.toggle(file) }
-                        )
-                    }
-                }
+                    Text(
+                        "${filtered.size} resultado(s) · " +
+                            "${state.selected.size} seleccionado(s)",
+                        color = Color(palette.muted),
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = { vm.selectAll(filtered) }) {
-                        Text("TODO", fontSize = 9.sp)
-                    }
-                    TextButton(onClick = { vm.clearSelection() }) {
-                        Text("NADA", fontSize = 9.sp)
-                    }
-                    Button(
-                        onClick = { vm.importSelected() },
-                        enabled = state.selected.isNotEmpty() && !state.importing,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(palette.green),
-                            contentColor = Color(palette.bg)
+                    if (state.scanning) {
+                        Spacer(Modifier.height(10.dp))
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp),
+                            color = Color(palette.accent),
+                            trackColor = Color(palette.stroke).copy(alpha = 0.35f)
                         )
-                    ) {
+                        Spacer(Modifier.height(8.dp))
                         Text(
+                            "Analizando… ${state.scanned} archivos" +
+                                if (state.current.isNotEmpty()) " · ${state.current}" else "",
+                            color = Color(palette.muted),
+                            fontSize = 8.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        LabAction(
+                            "CANCELAR BÚSQUEDA",
+                            LabActionStyle.OUTLINE_AMBER,
+                            palette,
+                            { vm.cancelScan() }
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    if (filtered.isEmpty()) {
+                        Text(
+                            if (state.scanning) "Buscando paquetes…"
+                            else "Sin resultados. Elige una carpeta o pulsa Buscar.",
+                            color = Color(palette.muted),
+                            fontSize = 9.sp,
+                            lineHeight = 13.sp
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(340.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            items(filtered, key = { it.id }) { file ->
+                                FileRow(
+                                    file = file,
+                                    checked = file.id in state.selected,
+                                    palette = palette,
+                                    onToggle = { vm.toggle(file) }
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    LabActionsRow {
+                        LabAction(
+                            "TODO",
+                            LabActionStyle.OUTLINE_MUTED,
+                            palette,
+                            { vm.selectAll(filtered) }
+                        )
+                        LabAction(
+                            "NADA",
+                            LabActionStyle.OUTLINE_MUTED,
+                            palette,
+                            { vm.clearSelection() }
+                        )
+                        LabAction(
                             if (state.importing) "IMPORTANDO…"
                             else "IMPORTAR (${state.selected.size})",
-                            fontSize = 10.sp
+                            LabActionStyle.FILLED_GREEN,
+                            palette,
+                            { vm.importSelected() },
+                            enabled = state.selected.isNotEmpty() && !state.importing,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -329,29 +373,25 @@ private fun StickerFinderScreen(vm: StickerFinderViewModel = viewModel()) {
             onAdd = { packId, pkg ->
                 val pack = StickerPackBuilder.load(context, packId)
                 if (pack == null) {
-                    Toast.makeText(context, "El pack importado ya no existe",
-                        Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        context,
+                        "El pack importado ya no existe",
+                        Toast.LENGTH_LONG
+                    ).show()
                 } else {
                     try {
-                        context.startActivity(WhatsAppStickerApi.buildAddIntent(pkg, pack))
+                        context.startActivity(
+                            WhatsAppStickerApi.buildAddIntent(pkg, pack)
+                        )
                     } catch (_: ActivityNotFoundException) {
-                        Toast.makeText(context,
+                        Toast.makeText(
+                            context,
                             "WhatsApp no acepta packs en esta versión",
-                            Toast.LENGTH_LONG).show()
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             }
-        )
-    }
-}
-
-@Composable
-private fun SortChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick) {
-        Text(
-            label,
-            fontSize = 8.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
         )
     }
 }
@@ -363,58 +403,84 @@ private fun FileRow(
     palette: ThemeManager.Palette,
     onToggle: () -> Unit
 ) {
-    Card(
-        onClick = onToggle,
-        colors = CardDefaults.cardColors(
-            containerColor = if (checked) Color(palette.accent).copy(alpha = 0.16f)
-            else Color(palette.card).copy(alpha = 0.82f)
-        ),
-        border = BorderStroke(
-            1.dp,
-            if (checked) Color(palette.accent).copy(alpha = 0.7f)
-            else Color(palette.stroke).copy(alpha = 0.55f)
-        ),
-        shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(12.dp)
+    val borderColor =
+        if (checked) Color(palette.accent) else Color(palette.stroke)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                if (checked) Color(palette.accent).copy(alpha = 0.14f)
+                else Color(palette.card)
+            )
+            .border(1.dp, borderColor, shape)
+            .clickable { onToggle() }
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(9.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .border(
+                    1.dp,
+                    if (checked) Color(palette.accent) else Color(palette.stroke),
+                    CircleShape
+                ),
+            contentAlignment = Alignment.Center
         ) {
-            Checkbox(checked = checked, onCheckedChange = { onToggle() })
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        file.name,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        if (file.kind == StickerFileKind.STK) ".STK" else ".ZIP",
-                        fontSize = 8.sp,
-                        color = Color(palette.accent)
-                    )
-                    if (file.duplicate) {
-                        Spacer(Modifier.width(5.dp))
-                        Text("DUPLICADO", fontSize = 7.sp, color = Color(palette.amber))
-                    }
-                }
-                Text(
-                    "${formatBytes(file.size)} · ${formatDate(file.modified)}",
-                    fontSize = 8.sp,
-                    color = Color(palette.muted)
+            if (checked) {
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(Color(palette.accent))
                 )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    file.path,
-                    fontSize = 7.5.sp,
-                    color = Color(palette.muted),
+                    file.name,
+                    modifier = Modifier.weight(1f, fill = false),
+                    color = Color(palette.text),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (file.kind == StickerFileKind.STK) ".STK" else ".ZIP",
+                    color = Color(palette.accent),
+                    fontSize = 8.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                if (file.duplicate) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "DUPLICADO",
+                        color = Color(palette.amber),
+                        fontSize = 7.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
             }
+            Text(
+                "${formatBytes(file.size)} · ${formatDate(file.modified)}",
+                color = Color(palette.muted),
+                fontSize = 8.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                file.path,
+                color = Color(palette.muted),
+                fontSize = 7.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -426,56 +492,106 @@ private fun ImportOutcomesDialog(
     onDismiss: () -> Unit,
     onAdd: (String, String) -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("RESULTADO DE IMPORTACIÓN", fontSize = 12.sp) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .height(320.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                outcomes.forEach { outcome ->
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (outcome.ok)
-                                Color(palette.green).copy(alpha = 0.12f)
-                            else Color(palette.red).copy(alpha = 0.12f)
-                        )
-                    ) {
-                        Column(Modifier.padding(9.dp)) {
-                            Text(
-                                outcome.name,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(outcome.message, fontSize = 8.sp)
-                            if (outcome.ok && outcome.packId != null) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    TextButton(onClick = {
-                                        onAdd(outcome.packId, WhatsAppStickerApi.CONSUMER_PACKAGE)
-                                    }) {
-                                        Text("WHATSAPP", fontSize = 8.sp)
-                                    }
-                                    TextButton(onClick = {
-                                        onAdd(outcome.packId, WhatsAppStickerApi.BUSINESS_PACKAGE)
-                                    }) {
-                                        Text("BUSINESS", fontSize = 8.sp)
-                                    }
+    LabDialog(
+        title = "RESULTADO DE IMPORTACIÓN",
+        palette = palette,
+        onDismiss = onDismiss
+    ) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = 360.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            outcomes.forEach { outcome ->
+                val color =
+                    if (outcome.ok) Color(palette.green) else Color(palette.red)
+                val shape = RoundedCornerShape(12.dp)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(color.copy(alpha = 0.10f))
+                        .border(1.dp, color.copy(alpha = 0.55f), shape)
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        outcome.name,
+                        color = Color(palette.text),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        outcome.message,
+                        color = Color(palette.muted),
+                        fontSize = 8.5.sp,
+                        lineHeight = 12.sp
+                    )
+                    if (outcome.ok && outcome.packId != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LabAction(
+                                "WHATSAPP",
+                                LabActionStyle.OUTLINE_GREEN,
+                                palette,
+                                {
+                                    onAdd(
+                                        outcome.packId,
+                                        WhatsAppStickerApi.CONSUMER_PACKAGE
+                                    )
                                 }
-                            }
+                            )
+                            LabAction(
+                                "BUSINESS",
+                                LabActionStyle.OUTLINE_GREEN,
+                                palette,
+                                {
+                                    onAdd(
+                                        outcome.packId,
+                                        WhatsAppStickerApi.BUSINESS_PACKAGE
+                                    )
+                                }
+                            )
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("CERRAR") }
         }
+        Spacer(Modifier.height(12.dp))
+        LabAction(
+            "CERRAR",
+            LabActionStyle.OUTLINE_ACCENT,
+            palette,
+            onDismiss,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+private fun openAllFilesSettings(
+    context: Context,
+    launcher: androidx.activity.result.ActivityResultLauncher<Intent>
+) {
+    val perApp = Intent(
+        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+        Uri.parse("package:${context.packageName}")
     )
+    try {
+        launcher.launch(perApp)
+        return
+    } catch (_: ActivityNotFoundException) {
+    }
+    try {
+        launcher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(
+            context,
+            "Abre Ajustes > Aplicaciones > Acceso a todos los archivos",
+            Toast.LENGTH_LONG
+        ).show()
+    }
 }
 
 private fun formatBytes(bytes: Long): String = when {

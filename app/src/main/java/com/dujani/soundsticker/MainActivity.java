@@ -605,7 +605,8 @@ public class MainActivity extends Activity {
                 see.setText("VER");
                 see.setTextSize(8);
                 see.setTextColor(ACCENT);
-                see.setPadding(dp(6), dp(8), dp(4), dp(8));
+                see.setPadding(dp(8), dp(6), dp(8), dp(6));
+                see.setBackground(panelStroke(8));
                 see.setOnClickListener(v -> new PackSendController(this).showSticker(pack, sticker));
                 row.addView(see);
                 row.setOnClickListener(v -> {
@@ -1031,7 +1032,7 @@ public class MainActivity extends Activity {
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.mipmap.ic_launcher);
         logo.setClipToOutline(true);
-        logo.setBackground(round(CARD, 14));
+        logo.setBackground(outlined(CARD, 14));
         header.addView(logo, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         LinearLayout titles = new LinearLayout(this);
@@ -1075,7 +1076,8 @@ public class MainActivity extends Activity {
         themeEntry.setLetterSpacing(0.10f);
         themeEntry.setTypeface(Typeface.MONOSPACE);
         themeEntry.setTextColor(ACCENT);
-        themeEntry.setPadding(0, dp(6), 0, 0);
+        themeEntry.setPadding(dp(12), dp(7), dp(12), dp(7));
+        themeEntry.setBackground(panelStroke(12));
         themeEntry.setOnClickListener(v -> showThemeDialog());
         themeColumn.addView(themeEntry);
 
@@ -1093,7 +1095,7 @@ public class MainActivity extends Activity {
         float techRadius = ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX
                 ? 24f : 14f;
         techBg.setCornerRadius(dp(techRadius * ThemeManager.cornerScale(this)));
-        techBg.setStroke(dp(1), 0x882DD4BF);
+        techBg.setStroke(dp(1), withAlpha(blend(ACCENT, TEXT, 0.30f), 0x88));
         techButton.setBackground(techBg);
         techButton.setElevation(dp(5));
         techButton.setOnClickListener(v -> startActivity(
@@ -1363,6 +1365,7 @@ public class MainActivity extends Activity {
         cancelFrames.setTextColor(MUTED);
         cancelFrames.setGravity(Gravity.CENTER);
         cancelFrames.setPadding(dp(10), dp(10), dp(10), dp(10));
+        cancelFrames.setBackground(panelStroke(12));
         cancelFrames.setOnClickListener(v -> exitFrameSelectionMode());
         LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1586,7 +1589,7 @@ public class MainActivity extends Activity {
         frameRow.setPadding(0, dp(8), 0, 0);
         entregFramePreview = new ImageView(this);
         entregFramePreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        entregFramePreview.setBackground(round(panelColor(), 10));
+        entregFramePreview.setBackground(panelStroke(10));
         entregFramePreview.setClipToOutline(true);
         entregFramePreview.setVisibility(View.GONE);
         frameRow.addView(entregFramePreview, new LinearLayout.LayoutParams(dp(72), dp(72)));
@@ -1644,7 +1647,7 @@ public class MainActivity extends Activity {
 
         preview = new ImageView(this);
         preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        preview.setBackground(round(panelColor(), 14));
+        preview.setBackground(panelStroke(14));
         preview.setClipToOutline(true);
         card3.addView(preview, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(150)));
@@ -1986,7 +1989,7 @@ public class MainActivity extends Activity {
         chip.setGravity(Gravity.CENTER);
         chip.setPadding(dp(12), dp(11), dp(12), dp(11));
         chip.setTextColor(selected ? contrastText(ACCENT) : ACCENT);
-        chip.setBackground(selected ? round(ACCENT, 14) : roundStroke(CARD, 14, STROKE));
+        chip.setBackground(selected ? selectedOption(14) : roundStroke(CARD, 14, STROKE));
         return chip;
     }
 
@@ -1995,11 +1998,11 @@ public class MainActivity extends Activity {
         if (modeFrameChip != null) {
             modeFrameChip.setTextColor(video ? ACCENT : contrastText(ACCENT));
             modeFrameChip.setBackground(video ? roundStroke(CARD, 14, STROKE)
-                    : round(ACCENT, 14));
+                    : selectedOption(14));
         }
         if (modeVideoChip != null) {
             modeVideoChip.setTextColor(video ? contrastText(ACCENT) : ACCENT);
-            modeVideoChip.setBackground(video ? round(ACCENT, 14)
+            modeVideoChip.setBackground(video ? selectedOption(14)
                     : roundStroke(CARD, 14, STROKE));
         }
         if (framesScroll != null) framesScroll.setVisibility(video ? View.GONE : View.VISIBLE);
@@ -2238,7 +2241,7 @@ public class MainActivity extends Activity {
         if (nearest != null) thumb.setImageBitmap(nearest.bitmap);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumb.setClipToOutline(true);
-        thumb.setBackground(round(CARD, 14));
+        thumb.setBackground(outlined(CARD, 14));
         header.addView(thumb, new LinearLayout.LayoutParams(dp(62), dp(62)));
 
         LinearLayout titles = new LinearLayout(this);
@@ -2265,6 +2268,7 @@ public class MainActivity extends Activity {
         close.setTextSize(22);
         close.setTextColor(MUTED);
         close.setGravity(Gravity.CENTER);
+        close.setBackground(panelStroke(10));
         close.setOnClickListener(v -> dialog.dismiss());
         header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
         panel.addView(header);
@@ -2520,7 +2524,7 @@ public class MainActivity extends Activity {
 
     private GradientDrawable panelStroke(float radiusDp) {
         return roundStroke(panelColor(), radiusDp,
-                glassStyle ? withAlpha(0xFFFFFFFF, 0x55) : STROKE);
+                glassStyle ? withAlpha(blend(ACCENT, TEXT, 0.35f), 0x55) : STROKE);
     }
 
     private GradientDrawable surface() {
@@ -2531,7 +2535,7 @@ public class MainActivity extends Activity {
                     new int[]{blend(CARD, 0xFFFFFFFF, 0.04f),
                             blend(CARD, BG, 0.10f)});
             miuix.setCornerRadius(dp(30 * ThemeManager.cornerScale(this)));
-            miuix.setStroke(dp(1), withAlpha(0xFFFFFFFF, 0x55));
+            miuix.setStroke(dp(1), withAlpha(blend(ACCENT, TEXT, 0.30f), 0x55));
             return miuix;
         }
         if (!glassStyle) return roundStroke(CARD, 20, STROKE);
@@ -2540,7 +2544,7 @@ public class MainActivity extends Activity {
                 new int[]{withAlpha(CARD, cardOpacity),
                         withAlpha(blend(CARD, BG, 0.35f), cardOpacity)});
         glass.setCornerRadius(dp(22 * ThemeManager.cornerScale(this)));
-        glass.setStroke(dp(1), withAlpha(0xFFFFFFFF, 0x66));
+        glass.setStroke(dp(1), withAlpha(blend(ACCENT, TEXT, 0.30f), 0x66));
         return glass;
     }
 
@@ -2599,7 +2603,7 @@ public class MainActivity extends Activity {
                     GradientDrawable.Orientation.TL_BR,
                     new int[]{withAlpha(CARD, Math.min(245, cardOpacity + 20)),
                             withAlpha(BG, Math.min(245, cardOpacity + 10))});
-            background.setStroke(dp(1), withAlpha(0xFFFFFFFF, 0x77));
+            background.setStroke(dp(1), withAlpha(blend(ACCENT, TEXT, 0.35f), 0x77));
         } else {
             background = new GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
@@ -2666,7 +2670,7 @@ public class MainActivity extends Activity {
         badge.setTextSize(18);
         badge.setTextColor(withAlpha(TEXT, 0xEE));
         badge.setGravity(Gravity.CENTER);
-        badge.setBackground(round(ACCENT, 20));
+        badge.setBackground(outlined(ACCENT, 20));
         header.addView(badge, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView title = new TextView(this);
         title.setText("TEMA");
@@ -2683,6 +2687,7 @@ public class MainActivity extends Activity {
         close.setTextSize(22);
         close.setTextColor(MUTED);
         close.setGravity(Gravity.CENTER);
+        close.setBackground(panelStroke(10));
         close.setOnClickListener(v -> dialog.dismiss());
         header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
         panel.addView(header);
@@ -2883,7 +2888,7 @@ public class MainActivity extends Activity {
         row.addView(label, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         View swatch = new View(this);
-        swatch.setBackground(round(color, 8));
+        swatch.setBackground(outlined(color, 8));
         row.addView(swatch, new LinearLayout.LayoutParams(dp(26), dp(26)));
         parent.addView(row, lpMatchWrapTop(dp(6)));
         row.setOnClickListener(v -> pickColor(name, color, chosen -> {
@@ -2909,7 +2914,7 @@ public class MainActivity extends Activity {
 
         View preview = new View(this);
         final int[] rgb = {Color.red(initial), Color.green(initial), Color.blue(initial)};
-        preview.setBackground(round(initial, 14));
+        preview.setBackground(outlined(initial, 14));
         LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(54));
         previewLp.topMargin = dp(12);
@@ -2924,7 +2929,7 @@ public class MainActivity extends Activity {
 
         Runnable update = () -> {
             int color = Color.rgb(rgb[0], rgb[1], rgb[2]);
-            preview.setBackground(round(color, 14));
+            preview.setBackground(outlined(color, 14));
             hex.setText(String.format(java.util.Locale.US, "#%02X%02X%02X",
                     rgb[0], rgb[1], rgb[2]));
         };
@@ -2982,7 +2987,7 @@ public class MainActivity extends Activity {
             }
             final int color = ThemeManager.SWATCHES[i];
             View swatch = new View(this);
-            swatch.setBackground(round(color, 8));
+            swatch.setBackground(outlined(color, 8));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(30), 1f);
             lp.rightMargin = dp(4);
             swatch.setOnClickListener(v -> {
@@ -3040,6 +3045,7 @@ public class MainActivity extends Activity {
         close.setTextSize(22);
         close.setTextColor(MUTED);
         close.setGravity(Gravity.CENTER);
+        close.setBackground(panelStroke(10));
         close.setOnClickListener(v -> dialog.dismiss());
         header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
         panel.addView(header);
@@ -3059,13 +3065,13 @@ public class MainActivity extends Activity {
             boolean miuix = style[0] == ThemeManager.STYLE_MIUIX;
             m3Chip.setText((m3 ? "● " : "○ ") + "MATERIAL 3");
             m3Chip.setTextColor(m3 ? contrastText(ACCENT) : ACCENT);
-            m3Chip.setBackground(m3 ? round(ACCENT, 12) : panelStroke(12));
+            m3Chip.setBackground(m3 ? selectedOption(12) : panelStroke(12));
             glassChip.setText((glass ? "● " : "○ ") + "LIQUID GLASS");
             glassChip.setTextColor(glass ? contrastText(ACCENT) : ACCENT);
-            glassChip.setBackground(glass ? round(ACCENT, 12) : panelStroke(12));
+            glassChip.setBackground(glass ? selectedOption(12) : panelStroke(12));
             miuixChip.setText((miuix ? "● " : "○ ") + "MIUIX");
             miuixChip.setTextColor(miuix ? contrastText(ACCENT) : ACCENT);
-            miuixChip.setBackground(miuix ? round(ACCENT, 12) : panelStroke(12));
+            miuixChip.setBackground(miuix ? selectedOption(12) : panelStroke(12));
         };
         for (int i = 0; i < 3; i++) {
             TextView chip = i == 0 ? m3Chip : i == 1 ? glassChip : miuixChip;
@@ -3166,13 +3172,13 @@ public class MainActivity extends Activity {
                 for (int j = 0; j < 3; j++) {
                     boolean selected = j == value;
                     chips[j].setTextColor(selected ? contrastText(ACCENT) : ACCENT);
-                    chips[j].setBackground(selected ? round(ACCENT, 12)
+                    chips[j].setBackground(selected ? selectedOption(12)
                             : panelStroke(12));
                 }
             });
             boolean selected = i == bottom[0];
             chip.setTextColor(selected ? contrastText(ACCENT) : ACCENT);
-            chip.setBackground(selected ? round(ACCENT, 12)
+            chip.setBackground(selected ? selectedOption(12)
                     : panelStroke(12));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -3275,6 +3281,7 @@ public class MainActivity extends Activity {
         close.setTextSize(22);
         close.setTextColor(MUTED);
         close.setGravity(Gravity.CENTER);
+        close.setBackground(panelStroke(10));
         close.setOnClickListener(v -> dialog.dismiss());
         header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
         panel.addView(header);
@@ -3295,7 +3302,7 @@ public class MainActivity extends Activity {
             chip.setPadding(dp(4), dp(10), dp(4), dp(10));
             boolean selected = i == globalMode;
             chip.setTextColor(selected ? contrastText(ACCENT) : ACCENT);
-            chip.setBackground(selected ? round(ACCENT, 10) : panelStroke(10));
+            chip.setBackground(selected ? selectedOption(10) : panelStroke(10));
             chip.setOnClickListener(v -> {
                 ThemeManager.setGlobalOptionMode(this, value);
                 dialog.dismiss();
@@ -3330,7 +3337,7 @@ public class MainActivity extends Activity {
             state.setTextColor(MUTED);
             row.addView(state);
             View swatch = new View(this);
-            swatch.setBackground(round(style.custom ? style.color1 : ACCENT, 8));
+            swatch.setBackground(outlined(style.custom ? style.color1 : ACCENT, 8));
             LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(20), dp(20));
             swLp.leftMargin = dp(8);
             row.addView(swatch, swLp);
@@ -3394,7 +3401,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < 4; i++) {
                 boolean selected = mode[0] == i;
                 chips[i].setTextColor(selected ? contrastText(ACCENT) : ACCENT);
-                chips[i].setBackground(selected ? round(ACCENT, 10) : panelStroke(10));
+                chips[i].setBackground(selected ? selectedOption(10) : panelStroke(10));
             }
         };
         LinearLayout styleRow = new LinearLayout(this);
@@ -3435,7 +3442,7 @@ public class MainActivity extends Activity {
         final Runnable refreshSwatches = () -> {
             for (int i = 0; i < 3; i++) {
                 if (swatches[i] != null) {
-                    swatches[i].setBackground(round(colors[i][0], 8));
+                    swatches[i].setBackground(outlined(colors[i][0], 8));
                 }
             }
         };
@@ -3505,7 +3512,7 @@ public class MainActivity extends Activity {
         badge.setTypeface(Typeface.DEFAULT_BOLD);
         badge.setTextColor(contrastText(ACCENT));
         badge.setGravity(Gravity.CENTER);
-        badge.setBackground(round(ACCENT, 20));
+        badge.setBackground(outlined(ACCENT, 20));
         header.addView(badge, new LinearLayout.LayoutParams(dp(34), dp(34)));
 
         TextView heading = new TextView(this);
@@ -3524,6 +3531,7 @@ public class MainActivity extends Activity {
         close.setTextSize(22);
         close.setTextColor(MUTED);
         close.setGravity(Gravity.CENTER);
+        close.setBackground(panelStroke(10));
         close.setOnClickListener(v -> dialog.dismiss());
         header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
         panel.addView(header);
@@ -3610,17 +3618,21 @@ public class MainActivity extends Activity {
         boolean miuix = ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX;
         float radius = miuix ? 24 : 14;
         int textColorFinal;
+        int contour = style.outline ? stroke
+                : withAlpha(blend(c1, TEXT, 0.35f), 0x66);
         if (mode == ThemeManager.OPTION_SOLID) {
             shape = round(c1, radius);
             textColorFinal = contrastText(c1);
-            if (style.outline) shape.setStroke(dp(1.5f), stroke);
+            shape.setStroke(dp(1.5f), contour);
         } else if (mode == ThemeManager.OPTION_GRADIENT) {
             shape = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                     new int[]{c1, c2});
             shape.setCornerRadius(dp(radius * ThemeManager.cornerScale(this)));
             textColorFinal = contrastText(c1);
-            if (style.outline) shape.setStroke(dp(1.5f), stroke);
+            shape.setStroke(dp(1.5f), contour);
         } else if (mode == ThemeManager.OPTION_TRANSPARENT) {
+            shape = round(0x00000000, radius);
+            shape.setStroke(dp(1.5f), contour);
             textColorFinal = c1;
         } else {
             shape = miuix ? round(withAlpha(c1, 0x18), radius)
@@ -3654,6 +3666,18 @@ public class MainActivity extends Activity {
         GradientDrawable drawable = round(color, radiusDp);
         drawable.setStroke(dp(1), strokeColor);
         return drawable;
+    }
+
+    /** Opción seleccionada: relleno + contorno visible que sigue al tema. */
+    private GradientDrawable selectedOption(float radiusDp) {
+        return roundStroke(ACCENT, radiusDp,
+                withAlpha(blend(ACCENT, TEXT, 0.30f), 0xCC));
+    }
+
+    /** Cualquier superficie/opción con contorno derivado del tema. */
+    private GradientDrawable outlined(int fillColor, float radiusDp) {
+        return roundStroke(fillColor, radiusDp,
+                withAlpha(blend(fillColor, TEXT, 0.35f), 0xAA));
     }
 
     private static double luminance(int color) {
@@ -8093,7 +8117,7 @@ public class MainActivity extends Activity {
         thumb.setImageBitmap(frames.get(index).bitmap);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumb.setClipToOutline(true);
-        thumb.setBackground(round(CARD, 14));
+        thumb.setBackground(outlined(CARD, 14));
         header.addView(thumb, new LinearLayout.LayoutParams(dp(62), dp(62)));
 
         LinearLayout titles = new LinearLayout(this);
@@ -8120,6 +8144,7 @@ public class MainActivity extends Activity {
         close.setTextSize(22);
         close.setTextColor(MUTED);
         close.setGravity(Gravity.CENTER);
+        close.setBackground(panelStroke(10));
         close.setOnClickListener(v -> dialog.dismiss());
         header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
         panel.addView(header);
@@ -8655,6 +8680,11 @@ public class MainActivity extends Activity {
                     case "sticker_finder":
                         startActivity(new android.content.Intent(
                                 this, StickerFinderActivity.class));
+                        break;
+                    case "dashboard":
+                        startActivity(new android.content.Intent(
+                                this,
+                                com.dujani.soundsticker.dashboard.DashboardActivity.class));
                         break;
                     case "add_modes_test": {
                         StickerPackBuilder.Pack last = StickerPackBuilder.lastPack(this);

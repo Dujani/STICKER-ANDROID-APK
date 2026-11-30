@@ -253,6 +253,50 @@ build.sh                   compilación/firma/instalación con Gradle
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
 
+## Contornos en toda la interfaz (2.52.0)
+
+- Todas las tarjetas, opciones, chips seleccionados, botones rellenos, menús,
+  submenús, diálogos, cierres y la pantalla principal mantienen un **contorno
+  visible**. No se elimina al cambiar de tema.
+- El color del contorno se calcula con la paleta aplicada (`ACCENT`, `TEXT`,
+  `STROKE`) y no con blanco fijo, de modo que se adapta a cada tema.
+- En Compose, `rememberLabPalette()` (LabUi.kt) recarga la paleta al volver a
+  primer plano; la usan Centro de Archivos, Buscador, Temas, MP4 y Duración.
+- En Views, `action()` dibuja contorno incluso en modo transparente o si el
+  usuario desactiva «Contorno»; los chips seleccionados usan
+  `selectedOption()` y los cierres «×» tienen borde propio.
+
+## Opciones avanzadas dentro del Centro de Archivos (2.52.0)
+
+- La tarjeta **04 · OPCIONES AVANZADAS** está desplegada dentro del propio
+  Centro de Archivos, con el mismo diseño; ya no abre el diálogo clásico de
+  `MainActivity`.
+- Incluye **EXPORTAR CON FORMATO… (ZIP / STK / WEBP)** con exportación real
+  mediante `UniversalZip` y resultado para compartir o guardar con SAF.
+- **AÑADIR ÚLTIMO PACK A WHATSAPP (API OFICIAL)** con validación, estado de
+  whitelist y apertura del intent oficial.
+- **LIMPIAR CENTRO** con selección múltiple y envío real a la papelera.
+- **PAPELERA DE RECICLAJE** con restaurar seleccionados/todos, eliminar
+  permanentemente y vaciar.
+- Pruebas instrumentadas: `FileCenterUiTest` cubre tarjetas 01–04, listado
+  real, filtros, limpiar y papelera.
+
+## Buscador: BUSCAR vs ELEGIR CARPETA
+
+- **BUSCAR** recorre todas las carpetas del almacenamiento (interno y SD) y
+  lista los `.zip` y `.stk` encontrados. En Android 11+ requiere el permiso
+  especial **Acceso a todos los archivos**; la pantalla lo explica y ofrece el
+  botón **CONCEDER ACCESO**. Solo se usa para leer paquetes en local.
+- **ELEGIR CARPETA** abre el selector SAF y, al confirmar, escanea únicamente
+  esa carpeta (incluidas sus subcarpetas) y muestra sus `.zip`/`.stk` al
+  instante. Los chips **TODOS / ZIP / .STK** del apartado FILTROS Y ORDEN
+  deciden qué se muestra.
+- La lista conserva orden, duplicados, selección múltiple e importación con el
+  motor existente.
+- Pruebas instrumentadas nuevas: `StickerFinderUiTest` (BUSCAR real sobre el
+  almacenamiento), `ThemePresetUiTest` (selección de preset) y
+  `DashboardUiTest` (INFORMACIÓN con datos reales). Resultado: 4/4.
+
 ## Fuente/Duración, Navigation y fondos (2.50.0)
 
 - **La interfaz principal vuelve a ser la de siempre** (`MainActivity`, Views):
