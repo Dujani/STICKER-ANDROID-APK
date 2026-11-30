@@ -253,6 +253,18 @@ build.sh                   compilación/firma/instalación con Gradle
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
 
+## Migración a Kotlin y auditoría (2.53.0)
+
+- Auditoría completa y plan por fases en [`docs/MIGRATION.md`](docs/MIGRATION.md).
+- `PackImporter` migrado de Java a Kotlin conservando el contrato
+  `@JvmStatic` para los llamadores Java: importación de `.wastickers` desde
+  URL/ZIP, límites 3–30 stickers, 512×512, 100/500 KB, portada 96×96 y
+  protección contra ZIP Slip.
+- Pruebas nuevas `PackImporterTest` con ZIP reales: pack válido, rutas
+  `../../` neutralizadas, manifest ausente y pack con menos de 3 stickers.
+- La opción del panel principal se llama **BUSCAR ARCHIVOS ZIP / .STK** y
+  sigue situada justo encima de **ABRIR CENTRO DE ARCHIVOS**.
+
 ## Aplicar temas sin cerrar la aplicación (2.52.1)
 
 - `MainActivity.applyThemeLive()` reconstruye la interfaz con la nueva paleta

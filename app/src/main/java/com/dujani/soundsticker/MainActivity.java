@@ -1862,10 +1862,10 @@ public class MainActivity extends Activity {
         externalLabel.setPadding(0, dp(16), 0, 0);
         card3.addView(externalLabel, lpMatchWrap());
 
-        Button stickerFinder = action("BUSCAR ARCHIVO .ZIP / .STK", false, 0, AMBER);
+        Button stickerFinder = action("BUSCAR ARCHIVOS ZIP / .STK", false, 0, AMBER);
         stickerFinder.setOnClickListener(v -> startActivity(
                 new android.content.Intent(this, StickerFinderActivity.class)));
-        addHelpRow(card3, stickerFinder, "BUSCAR ARCHIVO .ZIP / .STK",
+        addHelpRow(card3, stickerFinder, "BUSCAR ARCHIVOS ZIP / .STK",
                 "Abre el buscador en Kotlin + Jetpack Compose. Permite elegir una "
                         + "carpeta con SAF, buscar en Descargas, filtrar por ZIP o .STK, "
                         + "ordenar, detectar duplicados, seleccionar varios paquetes e "
