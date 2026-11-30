@@ -2,8 +2,8 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.48.0** (versionCode 80)
-- APK: `apk/StickerWhatsappAndroid-2.48.0-debug.apk`
+- Versión actual: **2.49.0** (versionCode 81)
+- APK: `apk/StickerWhatsappAndroid-2.49.0-debug.apk`
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
 
@@ -168,9 +168,11 @@ instalada.
 - **Compose**: `StickerFinderActivity` es una pantalla funcional en Compose con
   ViewModel/StateFlow para buscar e importar ZIP/.STK. La antigua pantalla
   “Centro Kotlin / Compose” se retiró.
-- **Pendiente**: migrar el resto de la interfaz de `MainActivity` y los
-  diálogos de Views a Compose. La app sigue siendo mixta Java + Kotlin +
-  Compose para no romper el motor ni las funciones ya verificadas. Ver
+- **Pendiente**: migrar **fuente y duración** y el resto de diálogos de
+  `MainActivity` a Compose, además del rediseño futurista completo de todas las
+  pantallas, fondos animados configurables, personalización de densidad y los
+  12 idiomas. La app sigue siendo mixta Java + Kotlin + Compose para no romper
+  el motor ni las funciones ya verificadas. Ver
   `docs/KOTLIN-COMPOSE-MIGRATION.md`.
 
 ## Probar sin tocar la pantalla
@@ -208,7 +210,7 @@ app/src/main/java/com/dujani/soundsticker/
   StickerPackProvider.java ContentProvider del contrato de packs de WhatsApp
   WhatsAppStickerApi.kt    intent oficial y verificación por whitelist (Kotlin)
   AudioStickerProviderAdapter.kt  adaptador futuro de audio (Kotlin)
-  StickerFinderActivity.kt buscador ZIP/.STK en Jetpack Compose
+  StickerFinderActivity.kt buscador .ZIP/.STK en Jetpack Compose
   StickerFinderViewModel.kt SAF, MediaStore, filtros, duplicados e importación
   DebugActivity.java       panel de diagnóstico (pulsación larga en el título)
 build.gradle.kts           build raíz con AGP 8.10.1 y Kotlin 2.1.21
@@ -251,9 +253,9 @@ build.sh                   compilación/firma/instalación con Gradle
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
 
-## Buscador ZIP / .STK en Kotlin + Compose (2.48.0)
+## Buscador .ZIP / .STK en Kotlin + Compose (2.48.0)
 
-Nueva opción **BUSCAR ARCHIVOS ZIP / .STK**, situada exactamente encima de
+Nueva opción **BUSCAR ARCHIVO .ZIP / .STK**, situada exactamente encima de
 **ABRIR CENTRO DE ARCHIVOS** en la sección de compartir.
 
 - Pantalla `StickerFinderActivity` en **Kotlin + Jetpack Compose**.
@@ -271,7 +273,19 @@ Nueva opción **BUSCAR ARCHIVOS ZIP / .STK**, situada exactamente encima de
   (ZIP dañado, sin manifest, no compatible).
 - Desde un pack importado se puede lanzar la incorporación oficial a
   WhatsApp Messenger o Business.
-- La pantalla usa los colores del tema activo (`ThemeManager`) y Material 3.
+- La pantalla usa el fondo futurista compartido y los colores del tema activo.
+- **Centro de Archivos** migrado a Compose: lista los archivos reales, filtra por
+  ZIP/STK/WEBP/MP4/PNG/OGG, ordena, comparte, abre, guarda con SAF y mueve a la
+  papelera. Conserva un puente a las opciones avanzadas antiguas.
+- **Resultado MP4** migrado a Compose: lista los MP4 generados, comparte
+  individual o todos, abre el archivo y abre WhatsApp.
+- **15 temas futuristas** globales en `ThemeManager`: Cyberpunk Neon, Matrix
+  Green, Holographic Blue, Purple Quantum, Red Plasma, Electric Cyan, Aurora,
+  Deep Space, Dark Glass, Titanium, Digital Core, Synthwave, Neon Minimal,
+  Quantum Violet y Futuristic White. Incluye selección aleatoria sin repetir el
+  anterior y pantalla Compose de selección.
+- El tema elegido se guarda y se aplica a las pantallas de Views mediante
+  `ThemeManager.load()`, además de a las pantallas Compose.
 
 ### Pruebas reales
 

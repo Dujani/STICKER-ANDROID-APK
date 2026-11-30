@@ -9,7 +9,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -79,20 +86,7 @@ class StickerFinderActivity : ComponentActivity() {
 
 @Composable
 private fun FinderTheme(palette: ThemeManager.Palette, content: @Composable () -> Unit) {
-    val scheme = darkColorScheme(
-        primary = Color(palette.accent),
-        onPrimary = Color(palette.bg),
-        secondary = Color(palette.amber),
-        onSecondary = Color(palette.bg),
-        background = Color(palette.bg),
-        onBackground = Color(palette.text),
-        surface = Color(palette.card),
-        onSurface = Color(palette.text),
-        surfaceVariant = Color(palette.card),
-        onSurfaceVariant = Color(palette.muted),
-        error = Color(palette.red)
-    )
-    MaterialTheme(colorScheme = scheme, content = content)
+    LabTheme(palette, content)
 }
 
 @Composable
@@ -127,32 +121,42 @@ private fun StickerFinderScreen(vm: StickerFinderViewModel = viewModel()) {
         }
     }
 
-    val background = Brush.verticalGradient(
-        listOf(
-            Color(palette.bg),
-            Color(palette.card).copy(alpha = 0.82f),
-            Color(palette.bg)
-        )
-    )
-
     Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
-        Box(Modifier.fillMaxSize().background(background)) {
+        Box(Modifier.fillMaxSize()) {
+            LabBackground(palette)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 14.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    "BUSCADOR ZIP / .STK",
-                    color = Color(palette.accent),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "◈",
+                        color = Color(palette.amber),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Column {
+                        Text(
+                            "BUSCADOR .ZIP / .STK",
+                            color = Color(palette.accent),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp
+                        )
+                        Text(
+                            "SCAN // SAF · MEDIASTORE · IMPORT ENGINE",
+                            color = Color(palette.amber),
+                            fontSize = 7.5.sp,
+                            letterSpacing = 1.sp
+                        )
+                    }
+                }
                 Text(
                     "Escanea carpetas con SAF, detecta duplicados y reutiliza el " +
-                        "importador existente. No se piden permisos amplios de almacenamiento.",
+                        "importador existente. Sin permisos amplios de almacenamiento.",
                     color = Color(palette.muted),
                     fontSize = 10.sp
                 )

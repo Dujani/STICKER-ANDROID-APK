@@ -163,12 +163,33 @@
             android:name=".DebugActivity"
             android:exported="false" />
 
-        <!-- Buscador ZIP/.STK en Kotlin + Jetpack Compose. Usa SAF y el
+        <!-- Buscador .ZIP/.STK en Kotlin + Jetpack Compose. Usa SAF y el
              importador existente; no duplica el motor. -->
         <activity
             android:name=".StickerFinderActivity"
             android:exported="false"
-            android:label="Buscar ZIP / .STK"
+            android:label="Buscar .ZIP / .STK"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!-- Resultado de exportación MP4 en Kotlin + Jetpack Compose. -->
+        <activity
+            android:name=".Mp4ResultActivity"
+            android:exported="false"
+            android:label="MP4 generados"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!-- Selector global de los 15 temas futuristas en Compose. -->
+        <activity
+            android:name=".ThemePresetActivity"
+            android:exported="false"
+            android:label="Temas futuristas"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!-- Centro de Archivos migrado a Kotlin + Jetpack Compose. -->
+        <activity
+            android:name=".FileCenterActivity"
+            android:exported="false"
+            android:label="Centro de Archivos"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <!-- Sólo responde en builds debug: prueba de importación desde Termux. -->

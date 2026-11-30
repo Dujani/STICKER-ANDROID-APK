@@ -1,10 +1,11 @@
 # Migración a Kotlin y Jetpack Compose
 
-Estado: **toolchain funcional y buscador ZIP/.STK ya migrado a Compose**.
-La app 2.48.0 compila, firma e instala con Gradle + Kotlin + Compose. La mayor
-parte de la interfaz sigue en Java + Views para no romper el motor ni las
-funciones ya verificadas. La antigua pantalla “Centro Kotlin / Compose” se
-retiró; en su lugar hay una pantalla funcional nueva, `StickerFinderActivity`.
+Estado: **toolchain funcional y cuatro secciones ya migradas a Compose**.
+La app 2.49.0 compila, firma e instala con Gradle + Kotlin + Compose. La
+pantalla principal y el flujo de fuente/duración siguen en Java + Views para
+no romper el motor ni las funciones ya verificadas. La antigua pantalla
+“Centro Kotlin / Compose” se retiró; en su lugar hay pantallas funcionales
+nuevas para buscador, centro de archivos, resultado MP4 y temas.
 
 ## 1. Lo que ya está migrado
 
@@ -18,14 +19,22 @@ retiró; en su lugar hay una pantalla funcional nueva, `StickerFinderActivity`.
 | `WhatsAppStickerApi` | Migrado a Kotlin |
 | `AudioStickerProviderAdapter` | Migrado a Kotlin |
 | `ComposeHubActivity` | Retirada del código, manifiesto y menús |
-| `StickerFinderActivity` + ViewModel/StateFlow | Buscador ZIP/.STK en Compose |
+| `StickerFinderActivity` + ViewModel/StateFlow | Buscador .ZIP/.STK en Compose |
+| `FileCenterActivity` + ViewModel | Centro de Archivos en Compose |
+| `Mp4ResultActivity` | Resultado MP4 en Compose |
+| `ThemePresetActivity` | Selector de 15 temas y aleatorio en Compose |
+| `ComposeLabUi.kt` | Tema y fondo futurista compartido |
 | `build.sh` + `gradlew` | Usan Gradle |
 | APK debug firmado e instalado | Verificado |
 
-El buscador ZIP/.STK es una pantalla Compose real, con ViewModel y StateFlow.
-Usa SAF, escaneo cancelable, filtros, orden, duplicados, selección múltiple e
-importación con `MediaImporter`/`UniversalZip`. La incorporación oficial y la
-whitelist siguen funcionando desde la interfaz Java existente.
+Las pantallas Compose nuevas usan ViewModel/StateFlow cuando gestionan estado
+(buscador y centro de archivos), SAF y los mismos motores Java. El Centro de
+Archivos comparte `ShareableFiles` con la pantalla antigua. La incorporación
+oficial y la whitelist siguen funcionando desde la interfaz Java existente.
+
+`ThemeManager` incorpora 15 presets globales y selección aleatoria. El preset
+se guarda y `MainActivity.recreate()` vuelve a aplicar el palette a todas las
+Views, por lo que el cambio de tema alcanza también la interfaz antigua.
 
 ## 2. Toolchain en Termux/ARM64
 
@@ -82,16 +91,21 @@ Reglas:
    `AudioStickerProviderAdapter`; pendiente mover más utilidades.
 3. **Pantalla Compose de estado/capacidades/whitelist** — retirada por decisión
    del usuario.
-4. **Buscador ZIP/.STK en Compose** — completado e integrado sobre el motor
+4. **Buscador .ZIP/.STK en Compose** — completado e integrado sobre el motor
    existente.
-5. **Resto de pantallas Compose** en este orden:
+5. **Centro de Archivos en Compose** — completado, con puente temporal a las
+   opciones avanzadas antiguas.
+6. **Resultado MP4 en Compose** — completado.
+7. **15 temas futuristas + aleatorio** — completado y aplicado globalmente a
+   las Views mediante `ThemeManager`.
+8. **Resto de pantallas Compose** en este orden:
    - selector A/B/C y destino,
    - duración y plan,
    - resultado MP4,
    - centro de archivos,
    - editor de recorte (el más costoso; puede quedarse en View al principio).
-6. **Navegación** con `NavHost` y una sola `MainActivity`.
-7. **Retirar Views** sólo cuando cada pantalla tenga prueba de regresión.
+9. **Navegación** con `NavHost` y una sola `MainActivity`.
+10. **Retirar Views** sólo cuando cada pantalla tenga prueba de regresión.
 
 ## 5. Lo que falta y por qué no se hizo de golpe
 

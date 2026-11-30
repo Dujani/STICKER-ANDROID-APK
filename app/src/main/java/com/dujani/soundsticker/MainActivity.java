@@ -82,6 +82,7 @@ public class MainActivity extends Activity {
     private static final int PICK_VIDEO = 1001;
     private static final int REQUEST_LEGACY_WRITE = 1002;
     private static final int REQUEST_ADD_PACK = 2001;
+    private static final int REQUEST_THEME_PRESET = 2002;
     private static final int PICK_STICKER_FILE = 1003;
     private static final int REQUEST_SAVE_DOCUMENT = 3001;
 
@@ -217,6 +218,7 @@ public class MainActivity extends Activity {
         }
         maybeRequestLegacyStoragePermission();
         handleTestIntent(getIntent());
+        handleUiIntent(getIntent());
         handleDeepLink(getIntent());
     }
 
@@ -225,6 +227,7 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         handleTestIntent(intent);
+        handleUiIntent(intent);
         handleDeepLink(intent);
     }
 
@@ -1856,10 +1859,10 @@ public class MainActivity extends Activity {
         externalLabel.setPadding(0, dp(16), 0, 0);
         card3.addView(externalLabel, lpMatchWrap());
 
-        Button stickerFinder = action("BUSCAR ARCHIVOS ZIP / .STK", false, 0, AMBER);
+        Button stickerFinder = action("BUSCAR ARCHIVO .ZIP / .STK", false, 0, AMBER);
         stickerFinder.setOnClickListener(v -> startActivity(
                 new android.content.Intent(this, StickerFinderActivity.class)));
-        addHelpRow(card3, stickerFinder, "BUSCAR ARCHIVOS ZIP / .STK",
+        addHelpRow(card3, stickerFinder, "BUSCAR ARCHIVO .ZIP / .STK",
                 "Abre el buscador en Kotlin + Jetpack Compose. Permite elegir una "
                         + "carpeta con SAF, buscar en Descargas, filtrar por ZIP o .STK, "
                         + "ordenar, detectar duplicados, seleccionar varios paquetes e "
@@ -1867,7 +1870,8 @@ public class MainActivity extends Activity {
                 dp(8));
 
         Button shareCenter = action("ABRIR CENTRO DE ARCHIVOS", false, 0, AMBER);
-        shareCenter.setOnClickListener(v -> showShareCenter());
+        shareCenter.setOnClickListener(v -> startActivity(
+                new android.content.Intent(this, FileCenterActivity.class)));
         addHelpRow(card3, shareCenter, "COMPARTIR CON OTRAS APLICACIONES",
                 "Muestra los archivos generados (ZIP, .STK, WebP, MP4, OGG). "
                         + "Desde ahí puedes COMPARTIR con cualquier app, GUARDAR en la "
@@ -2697,6 +2701,14 @@ public class MainActivity extends Activity {
                 mode == ThemeManager.MODE_LIGHT, ThemeManager.MODE_LIGHT, dialog);
         addThemeModeRow(content, "MATERIAL OSCURO", "Interfaz oscura equilibrada",
                 mode == ThemeManager.MODE_DARK, ThemeManager.MODE_DARK, dialog);
+
+        Button presetsButton = action("PRESETS FUTURISTAS · 15 TEMAS", false, 0, AMBER);
+        presetsButton.setOnClickListener(v -> {
+            dialog.dismiss();
+            startActivityForResult(new android.content.Intent(
+                    this, ThemePresetActivity.class), REQUEST_THEME_PRESET);
+        });
+        content.addView(presetsButton, lpMatchWrapTop(dp(10)));
 
         Button styleButton = action("ESTILO DE INTERFAZ Y BARRAS", false, 0, ACCENT);
         styleButton.setOnClickListener(v -> {
@@ -3805,6 +3817,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == REQUEST_THEME_PRESET) {
+            if (resultCode == RESULT_OK) recreate();
+            return;
+        }
 
         if (requestCode == REQUEST_SAVE_DOCUMENT) {
             final File source = pendingSaveFile;
@@ -7100,34 +7117,7 @@ public class MainActivity extends Activity {
     }
 
     private List<File> collectShareableFiles() {
-        List<File> files = new ArrayList<>();
-        addShareableFiles(files, new File(getFilesDir(), "shared"), null);
-        File packs = new File(getFilesDir(), "stickerpacks");
-        File[] packDirs = packs.listFiles();
-        if (packDirs != null) {
-            for (File dir : packDirs) {
-                if (dir.isDirectory()) {
-                    addShareableFiles(files, dir, new String[]{".webp", ".png"});
-                }
-            }
-        }
-        addShareableFiles(files, new File(getFilesDir(), "motion"),
-                new String[]{".mp4"});
-
-        // Quita duplicados y ordena por fecha descendente.
-        List<File> unique = new ArrayList<>();
-        java.util.HashSet<String> seen = new java.util.HashSet<>();
-        for (File file : files) {
-            try {
-                String key = file.getCanonicalPath();
-                if (seen.add(key)) unique.add(file);
-            } catch (IOException ignored) {
-                unique.add(file);
-            }
-        }
-        java.util.Collections.sort(unique,
-                (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-        return unique.size() > 80 ? new ArrayList<>(unique.subList(0, 80)) : unique;
+        return ShareableFiles.collect(this);
     }
 
     private void addShareableFiles(List<File> out, File dir, String[] extensions) {
@@ -8435,79 +8425,13 @@ public class MainActivity extends Activity {
 
     private void showMp4ListDialog(final List<File> files) {
         if (files == null || files.isEmpty()) return;
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("MP4 GENERADOS · " + files.size());
-        title.setTextSize(13);
-        title.setTextColor(GREEN);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        panel.addView(title);
-        TextView hint = new TextView(this);
-        hint.setText("Cada archivo conserva la duración calculada en «Duración de stickers».");
-        hint.setTextSize(9);
-        hint.setTextColor(MUTED);
-        hint.setPadding(0, dp(6), 0, dp(8));
-        panel.addView(hint);
-
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        for (final File file : files) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(dp(10), dp(8), dp(10), dp(8));
-            row.setBackground(panelStroke(10));
-            TextView name = new TextView(this);
-            name.setText(file.getName());
-            name.setTextSize(9.5f);
-            name.setTextColor(TEXT);
-            name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            name.setMaxLines(2);
-            row.addView(name);
-            TextView meta = new TextView(this);
-            meta.setText(formatSize(file.length()) + " · MP4 H.264/AAC");
-            meta.setTextSize(8);
-            meta.setTextColor(MUTED);
-            row.addView(meta);
-            LinearLayout actions = new LinearLayout(this);
-            actions.setOrientation(LinearLayout.HORIZONTAL);
-            Button share = action("COMPARTIR", false, ACCENT, ACCENT);
-            share.setTextSize(8);
-            share.setOnClickListener(v -> WhatsAppIntegrationManager.shareFileAny(
-                    this, file, "video/mp4"));
-            Button open = action("ABRIR", false, STROKE, TEXT);
-            open.setTextSize(8);
-            open.setOnClickListener(v -> WhatsAppIntegrationManager.openFile(
-                    this, file, "video/mp4"));
-            actions.addView(share, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            openLp.leftMargin = dp(4);
-            actions.addView(open, openLp);
-            row.addView(actions, lpMatchWrapTop(dp(6)));
-            list.addView(row, lpMatchWrapTop(dp(6)));
+        ArrayList<String> paths = new ArrayList<>();
+        for (File file : files) {
+            if (file != null && file.isFile()) paths.add(file.getAbsolutePath());
         }
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(list);
-        panel.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(320)));
-
-        if (files.size() > 1) {
-            Button all = action("COMPARTIR TODOS LOS MP4", true,
-                    GREEN, contrastText(GREEN));
-            all.setOnClickListener(v -> WhatsAppIntegrationManager.shareFilesAny(
-                    this, files, "video/mp4", "Compartir MP4"));
-            panel.addView(all, lpMatchWrapTop(dp(8)));
-        }
-        Button whatsapp = action("ABRIR WHATSAPP", false, GREEN, GREEN);
-        whatsapp.setOnClickListener(v -> WhatsAppIntegrationManager.openWhatsApp(this));
-        panel.addView(whatsapp, lpMatchWrapTop(dp(6)));
-        Button close = action("CERRAR", false, STROKE, TEXT);
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
+        if (paths.isEmpty()) return;
+        startActivity(new android.content.Intent(this, Mp4ResultActivity.class)
+                .putStringArrayListExtra("paths", paths));
     }
 
     private Uri publishToGallery(File source) throws IOException {
@@ -8572,6 +8496,24 @@ public class MainActivity extends Activity {
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
                     REQUEST_LEGACY_WRITE);
+        }
+    }
+
+    /** Puente temporal para abrir opciones avanzadas que aún viven en Views. */
+    private void handleUiIntent(Intent intent) {
+        if (intent == null) return;
+        if (intent.getBooleanExtra("open_legacy_center", false)) {
+            new Handler(Looper.getMainLooper()).postDelayed(this::showShareCenter, 300);
+        }
+        if (intent.getBooleanExtra("open_export_format", false)) {
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                StickerPackBuilder.Pack pack = StickerPackBuilder.lastPack(this);
+                if (pack != null && !pack.stickers.isEmpty()) {
+                    showExportFormatFor(pack, new ArrayList<>(pack.stickers));
+                } else {
+                    setStatus("No hay pack para exportar");
+                }
+            }, 300);
         }
     }
 
@@ -8701,6 +8643,14 @@ public class MainActivity extends Activity {
                     }
                     case "make_test_zip":
                         makeTestZip();
+                        break;
+                    case "theme_presets":
+                        startActivityForResult(new android.content.Intent(
+                                this, ThemePresetActivity.class), REQUEST_THEME_PRESET);
+                        break;
+                    case "file_center":
+                        startActivity(new android.content.Intent(
+                                this, FileCenterActivity.class));
                         break;
                     case "sticker_finder":
                         startActivity(new android.content.Intent(

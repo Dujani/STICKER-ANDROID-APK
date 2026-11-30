@@ -15,6 +15,63 @@ public final class ThemeManager {
     public static final int MODE_YOU = 2;
     public static final int MODE_LIGHT = 3;
     public static final int MODE_DARK = 4;
+    public static final int MODE_PRESET = 5;
+
+    public static final String[] PRESET_NAMES = {
+            "Cyberpunk Neon", "Matrix Green", "Holographic Blue", "Purple Quantum",
+            "Red Plasma", "Electric Cyan", "Aurora", "Deep Space", "Dark Glass",
+            "Titanium", "Digital Core", "Synthwave", "Neon Minimal",
+            "Quantum Violet", "Futuristic White"
+    };
+
+    // bg, card, stroke, text, muted, accent, green, amber, red, sec1..sec4
+    private static final int[][] PRESET_COLORS = {
+            {0xFF05010F, 0xFF12061F, 0xFF3B0A5C, 0xFFF5E9FF, 0xFFB49ACB,
+             0xFFFF2BD6, 0xFF00F5A0, 0xFFFFD60A, 0xFFFF3B5C,
+             0xFFFF2BD6, 0xFF00F5A0, 0xFFFFD60A, 0xFF7C3AED},
+            {0xFF000A05, 0xFF02150C, 0xFF064E3B, 0xFFD1FAE5, 0xFF6EE7B7,
+             0xFF00FF7F, 0xFF22C55E, 0xFFFDE047, 0xFFFB7185,
+             0xFF00FF7F, 0xFF22C55E, 0xFFFDE047, 0xFF2DD4BF},
+            {0xFF030A1A, 0xFF07162E, 0xFF123B66, 0xFFE0F2FE, 0xFF7DD3FC,
+             0xFF38BDF8, 0xFF2DD4BF, 0xFFFBBF24, 0xFFFB7185,
+             0xFF38BDF8, 0xFF2DD4BF, 0xFFFBBF24, 0xFF818CF8},
+            {0xFF0B0418, 0xFF170A2B, 0xFF3B1D66, 0xFFF3E8FF, 0xFFC4B5FD,
+             0xFFA855F7, 0xFF34D399, 0xFFFBBF24, 0xFFFB7185,
+             0xFFA855F7, 0xFF34D399, 0xFFFBBF24, 0xFFF472B6},
+            {0xFF120305, 0xFF22070B, 0xFF5C1018, 0xFFFFE4E6, 0xFFFCA5A5,
+             0xFFFF3B5C, 0xFF22C55E, 0xFFFFB020, 0xFFFF6B81,
+             0xFFFF3B5C, 0xFFFF6B81, 0xFFFFB020, 0xFF22C55E},
+            {0xFF001014, 0xFF001E26, 0xFF064E5C, 0xFFCFFAFE, 0xFF67E8F9,
+             0xFF22D3EE, 0xFF34D399, 0xFFFFD166, 0xFFFF6B81,
+             0xFF22D3EE, 0xFF34D399, 0xFFFFD166, 0xFF818CF8},
+            {0xFF06121A, 0xFF0A2230, 0xFF145A6A, 0xFFE6FFFA, 0xFF99F6E4,
+             0xFF2DD4BF, 0xFF86EFAC, 0xFFFDE68A, 0xFFFCA5A5,
+             0xFF2DD4BF, 0xFF86EFAC, 0xFFFDE68A, 0xFFC4B5FD},
+            {0xFF02040A, 0xFF060B18, 0xFF152238, 0xFFE2E8F0, 0xFF94A3B8,
+             0xFF60A5FA, 0xFF34D399, 0xFFFBBF24, 0xFFFB7185,
+             0xFF60A5FA, 0xFF34D399, 0xFFFBBF24, 0xFFA78BFA},
+            {0xFF05080C, 0xFF0E151D, 0xFF26384A, 0xFFE8F0F8, 0xFFA8BAC9,
+             0xFF7DD3FC, 0xFF6EE7B7, 0xFFFCD34D, 0xFFFDA4AF,
+             0xFF7DD3FC, 0xFF6EE7B7, 0xFFFCD34D, 0xFFC4B5FD},
+            {0xFF0B0D10, 0xFF171B21, 0xFF3A4654, 0xFFF1F5F9, 0xFFAAB6C4,
+             0xFFCBD5E1, 0xFF94A3B8, 0xFFFCD34D, 0xFFF87171,
+             0xFFCBD5E1, 0xFF94A3B8, 0xFFFCD34D, 0xFF7DD3FC},
+            {0xFF00110D, 0xFF00251C, 0xFF04543F, 0xFFCCFBF1, 0xFF5EEAD4,
+             0xFF00FFC8, 0xFF4ADE80, 0xFFFDE047, 0xFFFB7185,
+             0xFF00FFC8, 0xFF4ADE80, 0xFFFDE047, 0xFF38BDF8},
+            {0xFF14021A, 0xFF26052E, 0xFF5B1266, 0xFFFFE4FF, 0xFFF0ABFC,
+             0xFFFF4FD8, 0xFF22D3EE, 0xFFFFD166, 0xFFFF6B81,
+             0xFFFF4FD8, 0xFF22D3EE, 0xFFFFD166, 0xFFA78BFA},
+            {0xFF08090B, 0xFF121417, 0xFF2A2E35, 0xFFF4F4F5, 0xFFA1A1AA,
+             0xFFE4E4E7, 0xFF4ADE80, 0xFFFACC15, 0xFFF87171,
+             0xFFE4E4E7, 0xFF4ADE80, 0xFFFACC15, 0xFF60A5FA},
+            {0xFF080317, 0xFF130A2A, 0xFF3A1D6E, 0xFFF5F3FF, 0xFFC4B5FD,
+             0xFF8B5CF6, 0xFF2DD4BF, 0xFFFBBF24, 0xFFFB7185,
+             0xFF8B5CF6, 0xFF2DD4BF, 0xFFFBBF24, 0xFFF472B6},
+            {0xFFF7FAFC, 0xFFFFFFFF, 0xFFCBD5E1, 0xFF0F172A, 0xFF64748B,
+             0xFF0891B2, 0xFF059669, 0xFFD97706, 0xFFDC2626,
+             0xFF0891B2, 0xFF059669, 0xFFD97706, 0xFF7C3AED}
+    };
 
     public static final int STYLE_M3 = 0;
     public static final int STYLE_GLASS = 1;
@@ -127,6 +184,47 @@ public final class ThemeManager {
         prefs(context).edit().putInt("custom_" + key, color).apply();
     }
 
+    public static int getPreset(Context context) {
+        return Math.max(0, Math.min(PRESET_NAMES.length - 1,
+                prefs(context).getInt("preset_index", 0)));
+    }
+
+    public static void setPreset(Context context, int index) {
+        int value = Math.max(0, Math.min(PRESET_NAMES.length - 1, index));
+        prefs(context).edit().putInt("preset_index", value)
+                .putInt("theme_mode", MODE_PRESET).apply();
+    }
+
+    public static void randomPreset(Context context) {
+        int previous = getPreset(context);
+        int next = previous;
+        java.util.Random random = new java.util.Random();
+        for (int i = 0; i < 20 && next == previous; i++) {
+            next = random.nextInt(PRESET_NAMES.length);
+        }
+        setPreset(context, next);
+    }
+
+    public static Palette preset(int index) {
+        int safe = Math.max(0, Math.min(PRESET_COLORS.length - 1, index));
+        int[] c = PRESET_COLORS[safe];
+        Palette p = new Palette();
+        p.bg = c[0];
+        p.card = c[1];
+        p.stroke = c[2];
+        p.text = c[3];
+        p.muted = c[4];
+        p.accent = c[5];
+        p.green = c[6];
+        p.amber = c[7];
+        p.red = c[8];
+        p.section[0] = c[9];
+        p.section[1] = c[10];
+        p.section[2] = c[11];
+        p.section[3] = c[12];
+        return p;
+    }
+
     public static Palette load(Context context) {
         switch (getMode(context)) {
             case MODE_AMOLED:
@@ -137,6 +235,8 @@ public final class ThemeManager {
                 return light();
             case MODE_DARK:
                 return dark();
+            case MODE_PRESET:
+                return preset(getPreset(context));
             case MODE_CUSTOM:
             default:
                 return custom(context);
