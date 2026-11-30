@@ -7,11 +7,11 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 
 | Métrica | Valor |
 |---|---|
-| Archivos Java | 49 (≈20 360 líneas) |
-| Archivos Kotlin | 14 (≈4 810 líneas) |
+| Archivos Java | 46 (≈20 100 líneas) |
+| Archivos Kotlin | 17 (≈5 200 líneas) |
 | Layouts XML | 0 (toda la UI es programática o Compose) |
 | Locales (`res/values-*`) | Solo `values` (textos en español dentro del código) |
-| Pruebas instrumentadas | 7 clases, 10 pruebas |
+| Pruebas instrumentadas | 10 clases, 25 pruebas |
 | Launcher | `MainActivity` (Views) — referencia visual maestra |
 
 ### Arquitectura actual
@@ -58,9 +58,33 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 - Verificado en dispositivo: aplicación de tema sin cerrar la app (misma
   instancia), exportación real ZIP/STK, papelera, búsqueda e importación.
 
-## 3. Fase B — Módulo migrado en esta fase
+## 3. Fase B — Módulos migrados
 
-### `PackImporter` (Java → Kotlin)
+### `PackValidator`, `PackTypeDetector`, `FileNaming` (Java → Kotlin, 2.54.0)
+
+- **Originales**: `PackValidator.java` (170 líneas), `PackTypeDetector.java`
+  (26), `FileNaming.java` (118).
+- **Nuevos objetos Kotlin** en el mismo paquete, con `@JvmStatic` en las
+  funciones y `@JvmField` en `PackValidator.Result` y
+  `FileNaming.Reservation.file`/`category`; los llamadores Java
+  (`MainActivity`, `PackSendController`, `UniversalZip`, `StickerPackBuilder`,
+  `MediaImporter`, `ImportTestReceiver`, `WhatsAppIntegrationManager`)
+  compilan sin cambios.
+- **Comportamiento conservado**: reglas 3–30, 512×512, 100/500 KB, 10 s,
+  portada 96×96 ≤50 KB, rechazo de mezcla estático/animado, lectura de chunks
+  RIFF/VP8X/ANIM/ANMF; contadores independientes por categoría con formato
+  `STK_PK-AAAA-MM-DD-WA0001.ext` y rollback del número.
+- **Pruebas nuevas** (archivos reales, 15 en total):
+  - `PackValidatorTest` (7): pack válido con WebP 512 reales; tamaño 256
+    rechazado con medida; menos de 3; portada 128; sticker ausente; mezcla
+    estático+animado usando un WebP 512 real con chunk `ANIM`; parser de
+    animación/duración y archivos que no son WebP.
+  - `FileNamingTest` (5): numeración consecutiva, rollback, contadores
+    independientes, no sobrescribir un nombre existente, fecha ISO.
+  - `PackTypeDetectorTest` (3): pack nulo, etiquetas por tipo real, pack vacío.
+- **Resultado**: 15/15 nuevas y **25/25** en la suite completa del dispositivo.
+
+### `PackImporter` (Java → Kotlin, 2.53.0)
 
 - **Original**: `PackImporter.java` (262 líneas).
 - **Nuevo**: `PackImporter.kt` (objeto Kotlin, mismo paquete).
@@ -83,8 +107,9 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 
 ## 4. Módulos Java pendientes (orden propuesto)
 
-1. **Bajo riesgo, base**: `FileNaming`, `PackTypeDetector`, `PackValidator`,
-   `MediaItem`, `CropSettings`, `ThemeManager` (con pruebas de paleta/presets).
+1. **Bajo riesgo, base**: `MediaItem`, `CropSettings`, `ThemeManager` (con
+   pruebas de paleta/presets). `FileNaming`, `PackTypeDetector` y
+   `PackValidator` ya están en Kotlin.
 2. **Archivos**: `TrashManager`, `UniversalZip`, `SharedFileProvider`.
 3. **Packs**: `StickerPackBuilder`, `PackSendController`, `PackUploader`,
    `StickerPackShare` (crítico para los 4 errores de compartición).
@@ -98,7 +123,7 @@ documentarse aquí antes de retirar el archivo Java.
 
 ## 5. Diferencias y limitaciones honestas
 
-- **No** se ha completado la migración total a Kotlin/Compose: quedan 49
+- **No** se ha completado la migración total a Kotlin/Compose: quedan 46
   archivos Java, incluida la pantalla principal.
 - **No** existe terminal integrada, runtime Node.js, FFmpeg/FFprobe ni Baileys.
 - **No** hay audio sticker nativo: la API pública de WhatsApp no lo permite;
@@ -113,7 +138,8 @@ documentarse aquí antes de retirar el archivo Java.
 
 ## 6. Próximos hitos medibles
 
-1. Migrar `ThemeManager` + `PackValidator` + `PackTypeDetector` con pruebas.
+1. Migrar `ThemeManager` + `MediaItem` + `CropSettings` con pruebas, y
+   continuar con `UniversalZip`/`TrashManager`.
 2. Extraer cadenas del panel principal a `strings.xml` (es) y añadir `values-en`.
 3. Reproducir y corregir los 4 errores de compartición con matriz de pruebas.
 4. Migrar `UniversalZip`/`TrashManager` y consolidar el Centro de Archivos.

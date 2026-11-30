@@ -2,8 +2,8 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.50.0** (versionCode 82)
-- APK: `apk/StickerWhatsappAndroid-2.50.0-debug.apk`
+- Versión actual: **2.54.0** (versionCode 87)
+- APK: `apk/StickerWhatsappAndroid-2.50.0-debug.apk` (histórico) y `out/SoundStickerStudio-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
 
@@ -252,6 +252,23 @@ build.sh                   compilación/firma/instalación con Gradle
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Módulos de validación y nombres en Kotlin (2.54.0)
+
+- `PackValidator`, `PackTypeDetector` y `FileNaming` migrados de Java a
+  Kotlin con el mismo comportamiento y contrato para los llamadores Java:
+  constantes públicas, `Result.ok`/`Result.message`, `isAnimatedWebp()`,
+  `animationDurationMs()`, `reserve()`, `Reservation.file`, `commit()` y
+  `rollback()` siguen disponibles sin cambios.
+- `PackValidator` conserva las reglas de WhatsApp (3–30 stickers, 512×512,
+  100/500 KB, 10 s, portada 96×96 ≤50 KB, rechazo de packs mixtos) y la
+  lectura de chunks RIFF/WebP.
+- `FileNaming` conserva los cuatro contadores independientes
+  (`ZIP`, `STK_PACKAGE`, `STK_SINGLE`, `WEBP_SINGLE`), el formato
+  `STK_PK-AAAA-MM-DD-WA0001.zip` y el rollback del número.
+- Pruebas nuevas con archivos reales: `PackValidatorTest` (7),
+  `FileNamingTest` (5) y `PackTypeDetectorTest` (3). La suite completa pasa
+  **25/25** en el dispositivo.
 
 ## Migración a Kotlin y auditoría (2.53.0)
 
