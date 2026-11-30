@@ -253,6 +253,20 @@ build.sh                   compilación/firma/instalación con Gradle
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
 
+## Aplicar temas sin cerrar la aplicación (2.52.1)
+
+- `MainActivity.applyThemeLive()` reconstruye la interfaz con la nueva paleta
+  dentro de la **misma actividad**: ya no se usa `recreate()` al cambiar de
+  tema, así que la app no se cierra ni se reinicia.
+- Se conserva el estado visible: registro, posición de desplazamiento, modo
+  FOTOGRAMA/VÍDEO, fotogramas extraídos y el fotograma seleccionado.
+- Todos los puntos de tema (presets futuristas, aleatorio, colores
+  personalizados, redondeo de contornos, estilo de interfaz, fondos de las
+  opciones y el regreso de «Presets futuristas») aplican en vivo.
+- Prueba `MainActivityThemeTest`: aplica un tema y verifica que la instancia de
+  `MainActivity` sigue viva (sin `finish`, sin `isDestroyed`) y que el cambio
+  se refleja al instante.
+
 ## Contornos en toda la interfaz (2.52.0)
 
 - Todas las tarjetas, opciones, chips seleccionados, botones rellenos, menús,

@@ -2,13 +2,12 @@ package com.dujani.soundsticker
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -72,11 +71,17 @@ class FileCenterUiTest {
             rule.activity.fileCenterViewModel.refresh()
         }
         rule.waitForIdle()
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.activity.fileCenterViewModel.state.value.files
+                .any { it.name == testName }
+        }
         rule.onNodeWithTag("fileCenterList")
             .performScrollToNode(hasTestTag("filesCard"))
-        rule.waitUntil(timeoutMillis = 20_000) {
-            rule.onAllNodesWithText(testName).fetchSemanticsNodes().isNotEmpty()
-        }
+        val total = rule.activity.fileCenterViewModel.state.value.files.size
+        rule.onNodeWithText("$total archivo(s)", substring = true)
+            .assertIsDisplayed()
+        rule.onNodeWithTag("filesInnerList")
+            .performScrollToNode(hasText(testName))
         rule.onNodeWithText(testName).assertIsDisplayed()
         assertTrue(
             "El archivo de prueba no tiene acciones",
@@ -89,6 +94,8 @@ class FileCenterUiTest {
 
         rule.onNodeWithText("TODO").performClick()
         rule.waitForIdle()
+        rule.onNodeWithTag("filesInnerList")
+            .performScrollToNode(hasText(testName))
         rule.onNodeWithText(testName).assertIsDisplayed()
 
         // Opciones avanzadas desplegadas dentro del mismo centro, sin abrir

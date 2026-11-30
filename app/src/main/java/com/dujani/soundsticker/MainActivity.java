@@ -1956,6 +1956,59 @@ public class MainActivity extends Activity {
         updatePreview();
     }
 
+    /**
+     * Aplica el tema en vivo: reconstruye la interfaz con la nueva paleta sin
+     * recrear la actividad, de modo que la app no se cierra ni se reinicia.
+     * Conserva el estado visible (registro, scroll, modo y fotogramas).
+     */
+    private void applyThemeLive() {
+        CharSequence previousStatus = status == null ? null : status.getText();
+        int scrollY = mainScroll == null ? 0 : mainScroll.getScrollY();
+        boolean wasVideo = stickerModeVideo;
+        int previousFrame = selectedFrameIndex;
+        long previousFrameMs = selectedFrameMs;
+
+        if (fragmentVideoView != null) {
+            try {
+                fragmentVideoView.pause();
+            } catch (RuntimeException ignored) {
+            }
+            if (fragmentLoop != null) fragmentVideoView.removeCallbacks(fragmentLoop);
+        }
+        if (entregVideoView != null) {
+            try {
+                entregVideoView.pause();
+            } catch (RuntimeException ignored) {
+            }
+            if (entregLoop != null) entregVideoView.removeCallbacks(entregLoop);
+        }
+
+        applyPalette(ThemeManager.load(this));
+        configureWindow();
+        buildUi();
+        updateUi();
+        setStickerMode(wasVideo);
+
+        if (!frames.isEmpty()) {
+            populateFrames();
+            if (previousFrame >= 0 && previousFrame < frames.size()) {
+                selectedFrameIndex = previousFrame;
+                selectedFrameMs = previousFrameMs;
+                framesHint.setTextColor(ACCENT);
+                framesHint.setText("Fotograma elegido: " + formatTime(previousFrameMs)
+                        + " · AÑADIR STICKER lo añadirá solo.");
+            }
+        }
+
+        if (previousStatus != null && status != null && previousStatus.length() > 0) {
+            status.setText(previousStatus);
+        }
+        if (mainScroll != null) {
+            final int target = scrollY;
+            mainScroll.post(() -> mainScroll.scrollTo(0, target));
+        }
+    }
+
     private Bitmap makeBackdrop() {
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         int width = Math.max(360, metrics.widthPixels / 2);
@@ -2763,7 +2816,7 @@ public class MainActivity extends Activity {
             reset.setOnClickListener(v -> {
                 ThemeManager.resetCustom(this);
                 dialog.dismiss();
-                recreate();
+                applyThemeLive();
             });
             actions.addView(reset, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -2771,7 +2824,7 @@ public class MainActivity extends Activity {
             random.setOnClickListener(v -> {
                 ThemeManager.randomize(this);
                 dialog.dismiss();
-                recreate();
+                applyThemeLive();
             });
             LinearLayout.LayoutParams randomLp = new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -2810,7 +2863,7 @@ public class MainActivity extends Activity {
                         ThemeManager.setCornerPercent(MainActivity.this,
                                 seekBar.getProgress());
                         dialog.dismiss();
-                        recreate();
+                        applyThemeLive();
                     }
                 });
         LinearLayout presets = new LinearLayout(this);
@@ -2825,7 +2878,7 @@ public class MainActivity extends Activity {
             preset.setOnClickListener(v -> {
                 ThemeManager.setCornerPercent(this, value);
                 dialog.dismiss();
-                recreate();
+                applyThemeLive();
             });
             LinearLayout.LayoutParams presetLp = new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -2870,7 +2923,7 @@ public class MainActivity extends Activity {
         row.setOnClickListener(v -> {
             ThemeManager.setMode(this, mode);
             dialog.dismiss();
-            recreate();
+            applyThemeLive();
         });
     }
 
@@ -2895,7 +2948,7 @@ public class MainActivity extends Activity {
             ThemeManager.setCustom(this, key, chosen);
             ThemeManager.setMode(this, ThemeManager.MODE_CUSTOM);
             if (parentDialog != null) parentDialog.dismiss();
-            recreate();
+            applyThemeLive();
         }));
     }
 
@@ -3200,7 +3253,7 @@ public class MainActivity extends Activity {
             ThemeManager.setGlassBlur(this, blur[0]);
             ThemeManager.setBottomStyle(this, bottom[0]);
             dialog.dismiss();
-            recreate();
+            applyThemeLive();
         });
         LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -3306,7 +3359,7 @@ public class MainActivity extends Activity {
             chip.setOnClickListener(v -> {
                 ThemeManager.setGlobalOptionMode(this, value);
                 dialog.dismiss();
-                recreate();
+                applyThemeLive();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -3361,7 +3414,7 @@ public class MainActivity extends Activity {
         reset.setOnClickListener(v -> {
             ThemeManager.clearOptionOverrides(this);
             dialog.dismiss();
-            recreate();
+            applyThemeLive();
         });
         actions.addView(reset, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -3486,7 +3539,7 @@ public class MainActivity extends Activity {
             ThemeManager.setOptionColor(this, key, ThemeManager.COLOR_BORDER, stroke[0]);
             ThemeManager.setOptionOutline(this, key, outline[0]);
             dialog.dismiss();
-            recreate();
+            applyThemeLive();
         });
         LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -3843,7 +3896,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
 
         if (requestCode == REQUEST_THEME_PRESET) {
-            if (resultCode == RESULT_OK) recreate();
+            if (resultCode == RESULT_OK) applyThemeLive();
             return;
         }
 
@@ -9001,7 +9054,7 @@ public class MainActivity extends Activity {
         int setCorner = intent.getIntExtra("set_corner", -1);
         if (setCorner >= 1 && setCorner <= 100) {
             ThemeManager.setCornerPercent(this, setCorner);
-            recreate();
+            applyThemeLive();
             return;
         }
         if (intent.getBooleanExtra("video_mode", false)) {
@@ -9177,7 +9230,7 @@ public class MainActivity extends Activity {
             } else {
                 ThemeManager.setUiStyle(this, ThemeManager.STYLE_M3);
             }
-            recreate();
+            applyThemeLive();
             return;
         }
         String themeMode = intent.getStringExtra("theme_mode");
@@ -9187,7 +9240,7 @@ public class MainActivity extends Activity {
             } else if ("dark".equalsIgnoreCase(themeMode)) {
                 ThemeManager.setMode(this, ThemeManager.MODE_DARK);
             }
-            recreate();
+            applyThemeLive();
             return;
         }
 

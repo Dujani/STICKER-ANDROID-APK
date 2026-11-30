@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
@@ -85,7 +86,12 @@ private fun FileCenterScreen(
     vm: FileCenterViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    val state by vm.state.collectAsStateWithLifecycle()
+    // El listado debe seguir actualizándose aunque la actividad quede en
+    // segundo plano (por ejemplo, al volver de otra app); solo se detiene al
+    // destruirse la pantalla.
+    val state by vm.state.collectAsStateWithLifecycle(
+        minActiveState = Lifecycle.State.CREATED
+    )
     val palette = rememberLabPalette()
     val scope = rememberCoroutineScope()
 
@@ -296,7 +302,8 @@ private fun FileCenterScreen(
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(340.dp),
+                                .height(340.dp)
+                                .testTag("filesInnerList"),
                             verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             items(filtered, key = { it.id }) { item ->
