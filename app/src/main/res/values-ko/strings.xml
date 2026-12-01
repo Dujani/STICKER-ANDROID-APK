@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="finder_title">.ZIP / .STK 검색</string>
+    <string name="finder_subtitle">SAF · MEDIASTORE · 기존 가져오기</string>
+    <string name="finder_card_search">패키지 검색</string>
+    <string name="finder_help">검색은 기기의 모든 폴더를 스캔합니다. 폴더 선택은 선택한 폴더만 열고 아래 필터에 따라 .zip 및 .stk 파일을 즉시 표시합니다.</string>
+    <string name="finder_choose_folder">폴더 선택</string>
+    <string name="finder_search">검색</string>
+    <string name="finder_access_warning">모든 폴더를 검색하려면 Android 11+에서 “모든 파일 액세스”가 필요합니다. .zip 및 .stk만 읽습니다.</string>
+    <string name="finder_grant">액세스 허용</string>
+    <string name="finder_filters">필터 및 정렬</string>
+    <string name="finder_file_type">파일 유형</string>
+    <string name="finder_all">전체</string>
+    <string name="finder_sort_by">정렬 기준</string>
+    <string name="finder_name">이름</string>
+    <string name="finder_date">날짜</string>
+    <string name="finder_size">크기</string>
+    <string name="finder_results">결과</string>
+    <string name="finder_results_count">%1$d개 결과 · %2$d개 선택됨</string>
+    <string name="finder_analyzing">분석 중… %1$d개 파일</string>
+    <string name="finder_analyzing_current">분석 중… %1$d개 파일 · %2$s</string>
+    <string name="finder_cancel">검색 취소</string>
+    <string name="finder_searching">패키지 찾는 중…</string>
+    <string name="finder_empty">결과가 없습니다. 폴더를 선택하거나 검색을 누르세요.</string>
+    <string name="finder_duplicate">중복</string>
+    <string name="finder_select_all">전체</string>
+    <string name="finder_select_none">없음</string>
+    <string name="finder_importing">가져오는 중…</string>
+    <string name="finder_import_count">가져오기 (%1$d)</string>
+    <string name="finder_outcomes">가져오기 결과</string>
+    <string name="finder_pack_gone">가져온 패키지가 더 이상 없습니다</string>
+    <string name="finder_no_whatsapp">이 버전의 WhatsApp은 패키지를 지원하지 않습니다</string>
+    <string name="finder_settings_hint">설정 › 앱 › 모든 파일 액세스를 여세요</string>
+    <string name="finder_unknown_size">알 수 없는 크기</string>
+    <string name="finder_unknown_date">알 수 없는 날짜</string>
+    <string name="finder_close">닫기</string>
+    <string name="finder_err_open">선택한 폴더를 열 수 없습니다</string>
+    <string name="finder_err_too_big">폴더가 너무 큽니다(30,000개 이상 항목)</string>
+    <string name="finder_empty_folder">해당 폴더에서 .zip 또는 .stk 파일을 찾지 못했습니다.</string>
+    <string name="finder_cancelled_partial">검색이 취소되었습니다. 부분 결과는 유지됩니다.</string>
+    <string name="finder_error">검색 오류: %1$s</string>
+    <string name="finder_need_access">모든 폴더를 검색하려면 앱에 “모든 파일 액세스”를 부여하세요. 이 기기에서 .zip 및 .stk를 읽는 데만 사용됩니다.</string>
+    <string name="finder_empty_all">저장소에서 .zip 또는 .stk를 찾지 못했습니다. 폴더 선택으로 특정 폴더를 여세요.</string>
+    <string name="finder_cancelled">검색이 취소되었습니다.</string>
+    <string name="finder_error_walk">저장소를 스캔할 수 없습니다. 폴더 선택으로 폴더를 선택하세요. (%1$s)</string>
+    <string name="finder_media_imported">%1$d개 미디어 항목을 앱 저장소로 가져왔습니다.</string>
+    <string name="finder_no_compatible">패키지에 호환되는 스티커나 미디어가 없습니다.</string>
+    <string name="finder_import_summary">%1$d/%2$d개 파일을 가져왔습니다.</string>
+    <string name="finder_root_folder">폴더</string>
+    <string name="theme_title">테마 및 배경</string>
+    <string name="theme_subtitle">15개 프리셋 · 6개 배경 · 전체 변경</string>
+    <string name="theme_card_global">전체 테마</string>
+    <string name="theme_global_help">테마는 메인 화면, 메뉴, 대화상자, 보조 화면에 적용됩니다. 적용할 때 저장됩니다.</string>
+    <string name="theme_apply">테마 적용</string>
+    <string name="theme_random">무작위</string>
+    <string name="theme_card_bg">애니메이션 배경</string>
+    <string name="theme_bg_help">미래형 배경을 사용하는 화면들이 공유하는 하나의 Canvas에 그려집니다.</string>
+    <string name="theme_card_presets">프리셋 · %1$d</string>
+    <string name="theme_footer">활성 테마는 ThemeManager에 저장되며 앱을 다시 시작하면 복원됩니다.</string>
+    <string name="theme_active">● 활성</string>
+    <string name="theme_inactive">○</string>
+    <string name="language_card">앱 언어</string>
+    <string name="language_help">전체 인터페이스에 적용됩니다. 변경하면 화면이 다시 시작됩니다.</string>
+    <string name="language_system">시스템</string>
+    <string-array name="bg_names">
+        <item>메시</item>
+        <item>입자</item>
+        <item>매트릭스</item>
+        <item>은하</item>
+        <item>성운</item>
+        <item>회로</item>
+    </string-array>
+</resources>

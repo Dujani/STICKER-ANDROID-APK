@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -41,6 +42,10 @@ import java.util.Locale
 
 /** Resultado de exportación MP4 migrado a Kotlin + Jetpack Compose. */
 class Mp4ResultActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleManager.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val paths = intent.getStringArrayListExtra("paths") ?: arrayListOf()

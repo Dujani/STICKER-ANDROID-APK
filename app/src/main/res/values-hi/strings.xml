@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="finder_title">.ZIP / .STK खोजें</string>
+    <string name="finder_subtitle">SAF · MEDIASTORE · मौजूदा इम्पोर्टर</string>
+    <string name="finder_card_search">पैकेज खोजें</string>
+    <string name="finder_help">खोजें डिवाइस के सभी फ़ोल्डरों को स्कैन करता है। फ़ोल्डर चुनें केवल चुने हुए फ़ोल्डर को खोलता है और नीचे के फ़िल्टर के अनुसार उसकी .zip और .stk फ़ाइलें तुरंत दिखाता है।</string>
+    <string name="finder_choose_folder">फ़ोल्डर चुनें</string>
+    <string name="finder_search">खोजें</string>
+    <string name="finder_access_warning">सभी फ़ोल्डरों को स्कैन करने के लिए Android 11+ में “सभी फ़ाइलों तक पहुँच” चाहिए। केवल .zip और .stk पढ़ी जाती हैं।</string>
+    <string name="finder_grant">पहुँच दें</string>
+    <string name="finder_filters">फ़िल्टर और क्रम</string>
+    <string name="finder_file_type">फ़ाइल प्रकार</string>
+    <string name="finder_all">सभी</string>
+    <string name="finder_sort_by">क्रमबद्ध करें</string>
+    <string name="finder_name">नाम</string>
+    <string name="finder_date">तारीख़</string>
+    <string name="finder_size">आकार</string>
+    <string name="finder_results">परिणाम</string>
+    <string name="finder_results_count">%1$d परिणाम · %2$d चयनित</string>
+    <string name="finder_analyzing">विश्लेषण… %1$d फ़ाइलें</string>
+    <string name="finder_analyzing_current">विश्लेषण… %1$d फ़ाइलें · %2$s</string>
+    <string name="finder_cancel">खोज रद्द करें</string>
+    <string name="finder_searching">पैकेज खोजे जा रहे हैं…</string>
+    <string name="finder_empty">कोई परिणाम नहीं। फ़ोल्डर चुनें या खोजें दबाएँ।</string>
+    <string name="finder_duplicate">डुप्लिकेट</string>
+    <string name="finder_select_all">सभी</string>
+    <string name="finder_select_none">कोई नहीं</string>
+    <string name="finder_importing">इम्पोर्ट हो रहा है…</string>
+    <string name="finder_import_count">इम्पोर्ट (%1$d)</string>
+    <string name="finder_outcomes">इम्पोर्ट परिणाम</string>
+    <string name="finder_pack_gone">इम्पोर्ट किया गया पैक अब मौजूद नहीं है</string>
+    <string name="finder_no_whatsapp">WhatsApp इस संस्करण में पैक स्वीकार नहीं करता</string>
+    <string name="finder_settings_hint">सेटिंग्स › ऐप्स › सभी फ़ाइलों तक पहुँच खोलें</string>
+    <string name="finder_unknown_size">अज्ञात आकार</string>
+    <string name="finder_unknown_date">अज्ञात तारीख़</string>
+    <string name="finder_close">बंद करें</string>
+    <string name="finder_err_open">चुना गया फ़ोल्डर खोल नहीं सका</string>
+    <string name="finder_err_too_big">फ़ोल्डर बहुत बड़ा है (30,000 से अधिक आइटम)</string>
+    <string name="finder_empty_folder">उस फ़ोल्डर में कोई .zip या .stk फ़ाइल नहीं मिली।</string>
+    <string name="finder_cancelled_partial">खोज रद्द हुई। आंशिक परिणाम सुरक्षित हैं।</string>
+    <string name="finder_error">खोज त्रुटि: %1$s</string>
+    <string name="finder_need_access">सभी फ़ोल्डरों में खोजने के लिए ऐप को “सभी फ़ाइलों तक पहुँच” दें। इसका उपयोग केवल इस डिवाइस पर .zip और .stk पढ़ने के लिए होता है।</string>
+    <string name="finder_empty_all">स्टोरेज में कोई .zip या .stk नहीं मिला। किसी विशेष फ़ोल्डर को खोलने के लिए फ़ोल्डर चुनें का उपयोग करें।</string>
+    <string name="finder_cancelled">खोज रद्द हुई।</string>
+    <string name="finder_error_walk">स्टोरेज स्कैन नहीं हो सका। फ़ोल्डर चुनें का उपयोग करके फ़ोल्डर चुनें। (%1$s)</string>
+    <string name="finder_media_imported">ऐप स्टोरेज में %1$d मीडिया आइटम इम्पोर्ट किए गए।</string>
+    <string name="finder_no_compatible">पैकेज में कोई संगत स्टिकर या मीडिया नहीं है।</string>
+    <string name="finder_import_summary">%1$d/%2$d फ़ाइलें सफलतापूर्वक इम्पोर्ट हुईं।</string>
+    <string name="finder_root_folder">फ़ोल्डर</string>
+    <string name="theme_title">थीम और बैकग्राउंड</string>
+    <string name="theme_subtitle">15 प्रीसेट · 6 बैकग्राउंड · ग्लोबल बदलाव</string>
+    <string name="theme_card_global">ग्लोबल थीम</string>
+    <string name="theme_global_help">थीम मुख्य स्क्रीन, मेन्यू, डायलॉग और दूसरी स्क्रीन पर लागू होती है। लागू करने पर सहेजी जाती है।</string>
+    <string name="theme_apply">थीम लागू करें</string>
+    <string name="theme_random">यादृच्छिक</string>
+    <string name="theme_card_bg">एनिमेटेड बैकग्राउंड</string>
+    <string name="theme_bg_help">भविष्यवादी बैकग्राउंड वाली स्क्रीनों द्वारा साझा एक ही Canvas पर बनाया जाता है।</string>
+    <string name="theme_card_presets">प्रीसेट · %1$d</string>
+    <string name="theme_footer">सक्रिय थीम ThemeManager में सहेजी जाती है और ऐप फिर से खुलने पर बहाल होती है।</string>
+    <string name="theme_active">● सक्रिय</string>
+    <string name="theme_inactive">○</string>
+    <string name="language_card">ऐप की भाषा</string>
+    <string name="language_help">पूरे इंटरफ़ेस पर लागू होती है। बदलने पर स्क्रीन फिर से शुरू होती है।</string>
+    <string name="language_system">सिस्टम</string>
+    <string-array name="bg_names">
+        <item>जाल</item>
+        <item>कण</item>
+        <item>मैट्रिक्स</item>
+        <item>आकाशगंगा</item>
+        <item>नीहारिका</item>
+        <item>सर्किट</item>
+    </string-array>
+</resources>

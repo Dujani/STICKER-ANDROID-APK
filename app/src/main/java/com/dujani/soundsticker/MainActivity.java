@@ -1,5 +1,6 @@
 package com.dujani.soundsticker;
 
+import android.content.Context;
 import android.Manifest;
 import android.app.Activity;
 import android.app.Dialog;
@@ -77,6 +78,11 @@ import java.util.Locale;
 import java.util.Map;
 
 public class MainActivity extends Activity {
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(LocaleManager.wrap(newBase));
+    }
+
     private static final String TAG = "SoundStickerStudio";
 
     private static final int PICK_VIDEO = 1001;

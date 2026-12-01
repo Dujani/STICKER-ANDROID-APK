@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="finder_title">البحث عن ‎.ZIP / .STK‎</string>
+    <string name="finder_subtitle">SAF · MEDIASTORE · المستورد الحالي</string>
+    <string name="finder_card_search">البحث عن الحزم</string>
+    <string name="finder_help">يبحث زر البحث في جميع مجلدات الجهاز. يفتح زر اختيار مجلد المجلد المحدد فقط ويعرض ملفات ‎.zip‎ و‎.stk‎ فورًا وفق المرشحات أدناه.</string>
+    <string name="finder_choose_folder">اختيار مجلد</string>
+    <string name="finder_search">بحث</string>
+    <string name="finder_access_warning">يتطلب Android 11+ «الوصول إلى جميع الملفات» لمسح جميع المجلدات. تتم قراءة ملفات ‎.zip‎ و‎.stk‎ فقط.</string>
+    <string name="finder_grant">منح الوصول</string>
+    <string name="finder_filters">المرشحات والترتيب</string>
+    <string name="finder_file_type">نوع الملف</string>
+    <string name="finder_all">الكل</string>
+    <string name="finder_sort_by">الترتيب حسب</string>
+    <string name="finder_name">الاسم</string>
+    <string name="finder_date">التاريخ</string>
+    <string name="finder_size">الحجم</string>
+    <string name="finder_results">النتائج</string>
+    <string name="finder_results_count">%1$d نتيجة · %2$d محدد</string>
+    <string name="finder_analyzing">جارٍ التحليل… %1$d ملفًا</string>
+    <string name="finder_analyzing_current">جارٍ التحليل… %1$d ملفًا · %2$s</string>
+    <string name="finder_cancel">إلغاء البحث</string>
+    <string name="finder_searching">جارٍ البحث عن الحزم…</string>
+    <string name="finder_empty">لا نتائج. اختر مجلدًا أو اضغط بحث.</string>
+    <string name="finder_duplicate">مكرر</string>
+    <string name="finder_select_all">الكل</string>
+    <string name="finder_select_none">لا شيء</string>
+    <string name="finder_importing">جارٍ الاستيراد…</string>
+    <string name="finder_import_count">استيراد (%1$d)</string>
+    <string name="finder_outcomes">نتيجة الاستيراد</string>
+    <string name="finder_pack_gone">الحزمة المستوردة لم تعد موجودة</string>
+    <string name="finder_no_whatsapp">WhatsApp لا يقبل الحزم في هذا الإصدار</string>
+    <string name="finder_settings_hint">افتح الإعدادات › التطبيقات › الوصول إلى جميع الملفات</string>
+    <string name="finder_unknown_size">حجم غير معروف</string>
+    <string name="finder_unknown_date">تاريخ غير معروف</string>
+    <string name="finder_close">إغلاق</string>
+    <string name="finder_err_open">تعذّر فتح المجلد المحدد</string>
+    <string name="finder_err_too_big">المجلد كبير جدًا (أكثر من 30,000 عنصر)</string>
+    <string name="finder_empty_folder">لم يتم العثور على ملفات ‎.zip‎ أو ‎.stk‎ في ذلك المجلد.</string>
+    <string name="finder_cancelled_partial">أُلغي البحث. تم الاحتفاظ بالنتائج الجزئية.</string>
+    <string name="finder_error">خطأ في البحث: %1$s</string>
+    <string name="finder_need_access">للبحث في جميع المجلدات، امنح التطبيق «الوصول إلى جميع الملفات». يُستخدم فقط لقراءة ‎.zip‎ و‎.stk‎ على هذا الجهاز.</string>
+    <string name="finder_empty_all">لم يتم العثور على ‎.zip‎ أو ‎.stk‎ في التخزين. استخدم اختيار مجلد لفتح مجلد معين.</string>
+    <string name="finder_cancelled">أُلغي البحث.</string>
+    <string name="finder_error_walk">تعذّر مسح التخزين. استخدم اختيار مجلد وحدد المجلد. (%1$s)</string>
+    <string name="finder_media_imported">تم استيراد %1$d عنصر وسائط إلى تخزين التطبيق.</string>
+    <string name="finder_no_compatible">لا تحتوي الحزمة على ملصقات أو وسائط متوافقة.</string>
+    <string name="finder_import_summary">تم استيراد %1$d/%2$d ملفًا بنجاح.</string>
+    <string name="finder_root_folder">مجلد</string>
+    <string name="theme_title">السمات والخلفيات</string>
+    <string name="theme_subtitle">15 إعدادًا · 6 خلفيات · تغيير عام</string>
+    <string name="theme_card_global">السمة العامة</string>
+    <string name="theme_global_help">تُطبَّق السمة على الشاشة الرئيسية والقوائم والحوارات والشاشات الثانوية. تُحفظ عند التطبيق.</string>
+    <string name="theme_apply">تطبيق السمة</string>
+    <string name="theme_random">عشوائي</string>
+    <string name="theme_card_bg">خلفية متحركة</string>
+    <string name="theme_bg_help">تُرسم على Canvas واحد مشترك بين الشاشات التي تستخدم الخلفية المستقبلية.</string>
+    <string name="theme_card_presets">الإعدادات · %1$d</string>
+    <string name="theme_footer">تُحفظ السمة النشطة في ThemeManager وتُستعاد عند إعادة تشغيل التطبيق.</string>
+    <string name="theme_active">● نشطة</string>
+    <string name="theme_inactive">○</string>
+    <string name="language_card">لغة التطبيق</string>
+    <string name="language_help">تُطبَّق على الواجهة كاملة. تُعاد الشاشة عند التغيير.</string>
+    <string name="language_system">النظام</string>
+    <string-array name="bg_names">
+        <item>شبكة</item>
+        <item>جسيمات</item>
+        <item>مصفوفة</item>
+        <item>مجرة</item>
+        <item>سديم</item>
+        <item>دوائر</item>
+    </string-array>
+</resources>

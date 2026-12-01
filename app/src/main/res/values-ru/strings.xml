@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="finder_title">ПОИСК .ZIP / .STK</string>
+    <string name="finder_subtitle">SAF · MEDIASTORE · СУЩЕСТВУЮЩИЙ ИМПОРТЁР</string>
+    <string name="finder_card_search">ПОИСК ПАКЕТОВ</string>
+    <string name="finder_help">ПОИСК проходит по всем папкам устройства. ВЫБРАТЬ ПАПКУ открывает только выбранную папку и сразу показывает её файлы .zip и .stk с учётом фильтров ниже.</string>
+    <string name="finder_choose_folder">ВЫБРАТЬ ПАПКУ</string>
+    <string name="finder_search">ПОИСК</string>
+    <string name="finder_access_warning">Android 11+ требует «Доступ ко всем файлам» для поиска по всем папкам. Читаются только .zip и .stk.</string>
+    <string name="finder_grant">ПРЕДОСТАВИТЬ ДОСТУП</string>
+    <string name="finder_filters">ФИЛЬТРЫ И СОРТИРОВКА</string>
+    <string name="finder_file_type">ТИП ФАЙЛА</string>
+    <string name="finder_all">ВСЕ</string>
+    <string name="finder_sort_by">СОРТИРОВАТЬ ПО</string>
+    <string name="finder_name">ИМЯ</string>
+    <string name="finder_date">ДАТА</string>
+    <string name="finder_size">РАЗМЕР</string>
+    <string name="finder_results">РЕЗУЛЬТАТЫ</string>
+    <string name="finder_results_count">Результатов: %1$d · выбрано: %2$d</string>
+    <string name="finder_analyzing">Анализ… файлов: %1$d</string>
+    <string name="finder_analyzing_current">Анализ… файлов: %1$d · %2$s</string>
+    <string name="finder_cancel">ОТМЕНИТЬ ПОИСК</string>
+    <string name="finder_searching">Поиск пакетов…</string>
+    <string name="finder_empty">Нет результатов. Выберите папку или нажмите «Поиск».</string>
+    <string name="finder_duplicate">ДУБЛИКАТ</string>
+    <string name="finder_select_all">ВСЕ</string>
+    <string name="finder_select_none">НИЧЕГО</string>
+    <string name="finder_importing">ИМПОРТ…</string>
+    <string name="finder_import_count">ИМПОРТ (%1$d)</string>
+    <string name="finder_outcomes">РЕЗУЛЬТАТ ИМПОРТА</string>
+    <string name="finder_pack_gone">Импортированный пакет больше не существует</string>
+    <string name="finder_no_whatsapp">WhatsApp не принимает пакеты в этой версии</string>
+    <string name="finder_settings_hint">Откройте Настройки › Приложения › Доступ ко всем файлам</string>
+    <string name="finder_unknown_size">размер неизвестен</string>
+    <string name="finder_unknown_date">дата неизвестна</string>
+    <string name="finder_close">ЗАКРЫТЬ</string>
+    <string name="finder_err_open">Не удалось открыть выбранную папку</string>
+    <string name="finder_err_too_big">Папка слишком большая (более 30 000 элементов)</string>
+    <string name="finder_empty_folder">В этой папке не найдены файлы .zip или .stk.</string>
+    <string name="finder_cancelled_partial">Поиск отменён. Частичные результаты сохранены.</string>
+    <string name="finder_error">Ошибка поиска: %1$s</string>
+    <string name="finder_need_access">Чтобы искать во всех папках, предоставьте приложению «Доступ ко всем файлам». Он используется только для чтения .zip и .stk на этом устройстве.</string>
+    <string name="finder_empty_all">В хранилище не найдены .zip или .stk. Используйте ВЫБРАТЬ ПАПКУ, чтобы открыть нужную папку.</string>
+    <string name="finder_cancelled">Поиск отменён.</string>
+    <string name="finder_error_walk">Не удалось просмотреть хранилище. Используйте ВЫБРАТЬ ПАПКУ и выберите папку. (%1$s)</string>
+    <string name="finder_media_imported">Медиаэлементов импортировано в хранилище приложения: %1$d.</string>
+    <string name="finder_no_compatible">Пакет не содержит совместимых стикеров или медиа.</string>
+    <string name="finder_import_summary">Успешно импортировано файлов: %1$d из %2$d.</string>
+    <string name="finder_root_folder">папка</string>
+    <string name="theme_title">ТЕМЫ И ФОНЫ</string>
+    <string name="theme_subtitle">15 ПРЕСЕТОВ · 6 ФОНОВ · ГЛОБАЛЬНОЕ ИЗМЕНЕНИЕ</string>
+    <string name="theme_card_global">ГЛОБАЛЬНАЯ ТЕМА</string>
+    <string name="theme_global_help">Тема применяется к главному экрану, меню, диалогам и второстепенным экранам. Сохраняется при применении.</string>
+    <string name="theme_apply">ПРИМЕНИТЬ ТЕМУ</string>
+    <string name="theme_random">СЛУЧАЙНО</string>
+    <string name="theme_card_bg">АНИМИРОВАННЫЙ ФОН</string>
+    <string name="theme_bg_help">Рисуется на едином Canvas, общем для экранов с футуристическим фоном.</string>
+    <string name="theme_card_presets">ПРЕСЕТЫ · %1$d</string>
+    <string name="theme_footer">Активная тема сохраняется в ThemeManager и восстанавливается при перезапуске приложения.</string>
+    <string name="theme_active">● АКТИВНА</string>
+    <string name="theme_inactive">○</string>
+    <string name="language_card">ЯЗЫК ПРИЛОЖЕНИЯ</string>
+    <string name="language_help">Применяется ко всему интерфейсу. При смене экран перезапускается.</string>
+    <string name="language_system">СИСТЕМА</string>
+    <string-array name="bg_names">
+        <item>Сетка</item>
+        <item>Частицы</item>
+        <item>Матрица</item>
+        <item>Галактика</item>
+        <item>Туманность</item>
+        <item>Схемы</item>
+    </string-array>
+</resources>

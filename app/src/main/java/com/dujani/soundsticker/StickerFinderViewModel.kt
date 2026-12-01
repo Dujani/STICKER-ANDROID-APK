@@ -75,6 +75,9 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
 
     private var scanJob: Job? = null
 
+    private fun str(id: Int, vararg args: Any): String =
+        getApplication<Application>().getString(id, *args)
+
     fun setFilter(filter: StickerFileKind?) {
         _state.update { it.copy(filter = filter) }
     }
@@ -109,9 +112,9 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
         scanJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val root = DocumentFile.fromTreeUri(getApplication(), treeUri)
-                    ?: throw IllegalArgumentException("No se pudo abrir la carpeta elegida")
+                    ?: throw IllegalArgumentException(str(R.string.finder_err_open))
                 val queue = ArrayDeque<Pair<DocumentFile, String>>()
-                queue.add(root to (root.name ?: "carpeta"))
+                queue.add(root to (root.name ?: str(R.string.finder_root_folder)))
                 val found = ArrayList<FoundStickerFile>()
                 var visited = 0
                 var scanned = 0
@@ -126,9 +129,7 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                     for (child in children) {
                         ensureActive()
                         if (++visited > 30_000) {
-                            throw IllegalStateException(
-                                "La carpeta es demasiado grande (más de 30.000 elementos)"
-                            )
+                            throw IllegalStateException(str(R.string.finder_err_too_big))
                         }
                         val name = child.name ?: continue
                         if (child.isDirectory) {
@@ -168,7 +169,7 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                         current = "",
                         files = withDuplicates,
                         message = if (withDuplicates.isEmpty())
-                            "No se encontraron archivos .zip ni .stk en esa carpeta."
+                            str(R.string.finder_empty_folder)
                         else null
                     )
                 }
@@ -176,7 +177,7 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                 _state.update {
                     it.copy(
                         scanning = false,
-                        message = "Búsqueda cancelada. Se conservan los resultados parciales."
+                        message = str(R.string.finder_cancelled_partial)
                     )
                 }
                 throw e
@@ -184,8 +185,10 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                 _state.update {
                     it.copy(
                         scanning = false,
-                        message = "Error al buscar: " +
-                            (e.message ?: e.javaClass.simpleName)
+                        message = str(
+                            R.string.finder_error,
+                            e.message ?: e.javaClass.simpleName
+                        )
                     )
                 }
             }
@@ -208,9 +211,7 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
         val app = getApplication<Application>()
         if (!Environment.isExternalStorageManager()) {
             _state.value = StickerFinderState(
-                message = "Para buscar en todas las carpetas, concede " +
-                    "\"Acceso a todos los archivos\" a la app. Solo se usa para " +
-                    "leer .zip y .stk en este dispositivo.",
+                message = str(R.string.finder_need_access),
                 needsAllFilesAccess = true
             )
             return
@@ -226,21 +227,23 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                         scanning = false,
                         files = withDuplicates,
                         message = if (withDuplicates.isEmpty())
-                            "No se encontraron .zip ni .stk en el almacenamiento. " +
-                                "Usa ELEGIR CARPETA para abrir una carpeta concreta."
+                            str(R.string.finder_empty_all)
                         else null
                     )
                 }
             } catch (e: CancellationException) {
-                _state.update { it.copy(scanning = false, message = "Búsqueda cancelada.") }
+                _state.update {
+                    it.copy(scanning = false, message = str(R.string.finder_cancelled))
+                }
                 throw e
             } catch (e: Exception) {
                 _state.update {
                     it.copy(
                         scanning = false,
-                        message = "No se pudo recorrer el almacenamiento. " +
-                            "Usa ELEGIR CARPETA y selecciona la carpeta. (" +
-                            (e.message ?: e.javaClass.simpleName) + ")"
+                        message = str(
+                            R.string.finder_error_walk,
+                            e.message ?: e.javaClass.simpleName
+                        )
                     )
                 }
             }
@@ -347,8 +350,10 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                             StickerImportOutcome(
                                 name = file.name,
                                 ok = true,
-                                message = "${content.media.size} elemento(s) multimedia " +
-                                    "importados al almacenamiento de la app."
+                                message = str(
+                                    R.string.finder_media_imported,
+                                    content.media.size
+                                )
                             )
                         )
                     } else {
@@ -356,7 +361,7 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                             StickerImportOutcome(
                                 name = file.name,
                                 ok = false,
-                                message = "El paquete no contiene stickers ni medios compatibles."
+                                message = str(R.string.finder_no_compatible)
                             )
                         )
                     }
@@ -375,8 +380,11 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                     importing = false,
                     selected = emptySet(),
                     outcomes = outcomes,
-                    message = "${outcomes.count { o -> o.ok }}/${outcomes.size} " +
-                        "archivo(s) importados correctamente."
+                    message = str(
+                        R.string.finder_import_summary,
+                        outcomes.count { o -> o.ok },
+                        outcomes.size
+                    )
                 )
             }
         }

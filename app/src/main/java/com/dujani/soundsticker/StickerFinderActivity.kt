@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +69,10 @@ import java.util.Locale
  * de contorno/relleno con los mismos radios y colores.
  */
 class StickerFinderActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleManager.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -141,8 +146,8 @@ private fun StickerFinderScreen(
             item {
                 LabHeader(
                     palette = palette,
-                    title = "BUSCADOR .ZIP / .STK",
-                    subtitle = "SAF · MEDIASTORE · IMPORTADOR EXISTENTE",
+                    title = stringResource(R.string.finder_title),
+                    subtitle = stringResource(R.string.finder_subtitle),
                     onBack = onBack
                 )
             }
@@ -151,14 +156,11 @@ private fun StickerFinderScreen(
                 LabCard(
                     palette = palette,
                     number = "01",
-                    title = "BUSCAR PAQUETES",
+                    title = stringResource(R.string.finder_card_search),
                     sectionColor = Color(palette.accent)
                 ) {
                     Text(
-                        "BUSCAR recorre todas las carpetas del dispositivo. " +
-                            "ELEGIR CARPETA abre solo la carpeta que selecciones y " +
-                            "muestra al instante sus archivos .zip y .stk, según " +
-                            "los filtros de abajo.",
+                        stringResource(R.string.finder_help),
                         color = Color(palette.muted),
                         fontSize = 9.5.sp,
                         lineHeight = 14.sp
@@ -166,14 +168,14 @@ private fun StickerFinderScreen(
                     Spacer(Modifier.height(12.dp))
                     LabActionsRow {
                         LabAction(
-                            "ELEGIR CARPETA",
+                            stringResource(R.string.finder_choose_folder),
                             LabActionStyle.FILLED_ACCENT,
                             palette,
                             { folderLauncher.launch(null) },
                             modifier = Modifier.weight(1f)
                         )
                         LabAction(
-                            "BUSCAR",
+                            stringResource(R.string.finder_search),
                             LabActionStyle.OUTLINE_WHITE,
                             palette,
                             { vm.scanAll() },
@@ -183,15 +185,14 @@ private fun StickerFinderScreen(
                     if (state.needsAllFilesAccess) {
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            "Android 11+ exige \"Acceso a todos los archivos\" para " +
-                                "recorrer todas las carpetas. Solo se leen .zip y .stk.",
+                            stringResource(R.string.finder_access_warning),
                             color = Color(palette.amber),
                             fontSize = 8.5.sp,
                             lineHeight = 12.sp
                         )
                         Spacer(Modifier.height(8.dp))
                         LabAction(
-                            "CONCEDER ACCESO",
+                            stringResource(R.string.finder_grant),
                             LabActionStyle.FILLED_ACCENT,
                             palette,
                             { openAllFilesSettings(context, manageLauncher) },
@@ -205,14 +206,14 @@ private fun StickerFinderScreen(
                 LabCard(
                     palette = palette,
                     number = "02",
-                    title = "FILTROS Y ORDEN",
+                    title = stringResource(R.string.finder_filters),
                     sectionColor = Color(palette.green)
                 ) {
-                    LabSectionLabel("TIPO DE ARCHIVO", palette)
+                    LabSectionLabel(stringResource(R.string.finder_file_type), palette)
                     Spacer(Modifier.height(8.dp))
                     LabActionsRow {
                         LabChip(
-                            "TODOS",
+                            stringResource(R.string.finder_all),
                             state.filter == null,
                             palette,
                             Color(palette.accent)
@@ -231,23 +232,23 @@ private fun StickerFinderScreen(
                         ) { vm.setFilter(StickerFileKind.STK) }
                     }
                     Spacer(Modifier.height(12.dp))
-                    LabSectionLabel("ORDENAR POR", palette)
+                    LabSectionLabel(stringResource(R.string.finder_sort_by), palette)
                     Spacer(Modifier.height(8.dp))
                     LabActionsRow {
                         LabChip(
-                            "NOMBRE",
+                            stringResource(R.string.finder_name),
                             state.sort == StickerSort.NAME,
                             palette,
                             Color(palette.green)
                         ) { vm.setSort(StickerSort.NAME) }
                         LabChip(
-                            "FECHA",
+                            stringResource(R.string.finder_date),
                             state.sort == StickerSort.DATE,
                             palette,
                             Color(palette.green)
                         ) { vm.setSort(StickerSort.DATE) }
                         LabChip(
-                            "TAMAÑO",
+                            stringResource(R.string.finder_size),
                             state.sort == StickerSort.SIZE,
                             palette,
                             Color(palette.green)
@@ -271,12 +272,15 @@ private fun StickerFinderScreen(
                 LabCard(
                     palette = palette,
                     number = "03",
-                    title = "RESULTADOS",
+                    title = stringResource(R.string.finder_results),
                     sectionColor = Color(palette.amber)
                 ) {
                     Text(
-                        "${filtered.size} resultado(s) · " +
-                            "${state.selected.size} seleccionado(s)",
+                        stringResource(
+                            R.string.finder_results_count,
+                            filtered.size,
+                            state.selected.size
+                        ),
                         color = Color(palette.muted),
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace
@@ -293,8 +297,15 @@ private fun StickerFinderScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Analizando… ${state.scanned} archivos" +
-                                if (state.current.isNotEmpty()) " · ${state.current}" else "",
+                            if (state.current.isEmpty()) {
+                                stringResource(R.string.finder_analyzing, state.scanned)
+                            } else {
+                                stringResource(
+                                    R.string.finder_analyzing_current,
+                                    state.scanned,
+                                    state.current
+                                )
+                            },
                             color = Color(palette.muted),
                             fontSize = 8.sp,
                             maxLines = 1,
@@ -302,7 +313,7 @@ private fun StickerFinderScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         LabAction(
-                            "CANCELAR BÚSQUEDA",
+                            stringResource(R.string.finder_cancel),
                             LabActionStyle.OUTLINE_AMBER,
                             palette,
                             { vm.cancelScan() }
@@ -312,8 +323,8 @@ private fun StickerFinderScreen(
                     Spacer(Modifier.height(10.dp))
                     if (filtered.isEmpty()) {
                         Text(
-                            if (state.scanning) "Buscando paquetes…"
-                            else "Sin resultados. Elige una carpeta o pulsa Buscar.",
+                            if (state.scanning) stringResource(R.string.finder_searching)
+                            else stringResource(R.string.finder_empty),
                             color = Color(palette.muted),
                             fontSize = 9.sp,
                             lineHeight = 13.sp
@@ -339,20 +350,23 @@ private fun StickerFinderScreen(
                     Spacer(Modifier.height(12.dp))
                     LabActionsRow {
                         LabAction(
-                            "TODO",
+                            stringResource(R.string.finder_select_all),
                             LabActionStyle.OUTLINE_MUTED,
                             palette,
                             { vm.selectAll(filtered) }
                         )
                         LabAction(
-                            "NADA",
+                            stringResource(R.string.finder_select_none),
                             LabActionStyle.OUTLINE_MUTED,
                             palette,
                             { vm.clearSelection() }
                         )
                         LabAction(
-                            if (state.importing) "IMPORTANDO…"
-                            else "IMPORTAR (${state.selected.size})",
+                            if (state.importing) stringResource(R.string.finder_importing)
+                            else stringResource(
+                                R.string.finder_import_count,
+                                state.selected.size
+                            ),
                             LabActionStyle.FILLED_GREEN,
                             palette,
                             { vm.importSelected() },
@@ -375,7 +389,7 @@ private fun StickerFinderScreen(
                 if (pack == null) {
                     Toast.makeText(
                         context,
-                        "El pack importado ya no existe",
+                        context.getString(R.string.finder_pack_gone),
                         Toast.LENGTH_LONG
                     ).show()
                 } else {
@@ -386,7 +400,7 @@ private fun StickerFinderScreen(
                     } catch (_: ActivityNotFoundException) {
                         Toast.makeText(
                             context,
-                            "WhatsApp no acepta packs en esta versión",
+                            context.getString(R.string.finder_no_whatsapp),
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -403,6 +417,7 @@ private fun FileRow(
     palette: ThemeManager.Palette,
     onToggle: () -> Unit
 ) {
+    val context = LocalContext.current
     val shape = RoundedCornerShape(12.dp)
     val borderColor =
         if (checked) Color(palette.accent) else Color(palette.stroke)
@@ -461,7 +476,7 @@ private fun FileRow(
                 if (file.duplicate) {
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        "DUPLICADO",
+                        stringResource(R.string.finder_duplicate),
                         color = Color(palette.amber),
                         fontSize = 7.sp,
                         fontFamily = FontFamily.Monospace
@@ -469,7 +484,7 @@ private fun FileRow(
                 }
             }
             Text(
-                "${formatBytes(file.size)} · ${formatDate(file.modified)}",
+                "${formatBytes(context, file.size)} · ${formatDate(context, file.modified)}",
                 color = Color(palette.muted),
                 fontSize = 8.sp,
                 fontFamily = FontFamily.Monospace
@@ -493,7 +508,7 @@ private fun ImportOutcomesDialog(
     onAdd: (String, String) -> Unit
 ) {
     LabDialog(
-        title = "RESULTADO DE IMPORTACIÓN",
+        title = stringResource(R.string.finder_outcomes),
         palette = palette,
         onDismiss = onDismiss
     ) {
@@ -561,7 +576,7 @@ private fun ImportOutcomesDialog(
         }
         Spacer(Modifier.height(12.dp))
         LabAction(
-            "CERRAR",
+            stringResource(R.string.finder_close),
             LabActionStyle.OUTLINE_ACCENT,
             palette,
             onDismiss,
@@ -588,19 +603,19 @@ private fun openAllFilesSettings(
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(
             context,
-            "Abre Ajustes > Aplicaciones > Acceso a todos los archivos",
+            context.getString(R.string.finder_settings_hint),
             Toast.LENGTH_LONG
         ).show()
     }
 }
 
-private fun formatBytes(bytes: Long): String = when {
-    bytes <= 0 -> "tamaño desconocido"
+private fun formatBytes(context: Context, bytes: Long): String = when {
+    bytes <= 0 -> context.getString(R.string.finder_unknown_size)
     bytes < 1024 -> "$bytes B"
     bytes < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
     else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 }
 
-private fun formatDate(millis: Long): String =
-    if (millis <= 0) "fecha desconocida"
+private fun formatDate(context: Context, millis: Long): String =
+    if (millis <= 0) context.getString(R.string.finder_unknown_date)
     else SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(millis))

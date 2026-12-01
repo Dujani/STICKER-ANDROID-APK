@@ -1,6 +1,6 @@
 # Auditoría y plan de migración — Laboratorio de Stickers
 
-Fecha: 2026-12-01 · Versión auditada: 2.52.1 → 2.57.0
+Fecha: 2026-12-01 · Versión auditada: 2.52.1 → 2.58.0
 Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 
 ## 1. Estado real del proyecto
@@ -8,10 +8,10 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 | Métrica | Valor |
 |---|---|
 | Archivos Java | 42 (≈19 500 líneas) |
-| Archivos Kotlin | 21 (≈6 000 líneas) |
+| Archivos Kotlin | 22 (≈6 200 líneas) |
 | Layouts XML | 0 (toda la UI es programática o Compose) |
 | Locales (`res/values-*`) | Solo `values` (textos en español dentro del código) |
-| Pruebas instrumentadas | 16 clases, 56 pruebas |
+| Pruebas instrumentadas | 19 clases, 65 pruebas |
 | Launcher | `MainActivity` (Views) — referencia visual maestra |
 
 ### Arquitectura actual
@@ -48,7 +48,7 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 | Información / Diagnóstico | Compose + Java | Funcional |
 | Diálogos de main (tema, opciones, envío, packs) | Views | Funcionales, con contornos adaptativos |
 | Terminal / Node.js / Baileys | — | **No implementado** |
-| Idiomas adicionales | — | **No implementado** |
+| Idiomas adicionales | Compose (Buscador y Temas) | 12 locales, RTL y detección del sistema; resto de pantallas pendiente |
 
 ## 2. Fase A — Línea base verificada
 
@@ -59,6 +59,22 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
   instancia), exportación real ZIP/STK, papelera, búsqueda e importación.
 
 ## 3. Fase B — Módulos migrados
+
+### Internacionalización (2.58.0)
+
+- **Infraestructura**: `LocaleManager` + `AppLanguage` con 12 idiomas, opción
+  SISTEMA, detección del idioma de Android y `wrap()` que aplica locale y
+  `layoutDirection` al Context de cada Activity (`attachBaseContext` en las 8
+  activities).
+- **Recursos**: `values` (español) y `values-en/pt/fr/de/it/ru/hi/ar/zh/ja/ko`
+  con 62 cadenas del buscador y de Temas, además del array `bg_names`.
+- **UI**: tarjeta 04 de idioma en Temas, con recreación inmediata; buscador
+  completamente traducido, incluidos mensajes del ViewModel.
+- **Pruebas**: `LocaleManagerTest` (6), `LanguageSwitchUiTest` (2) y
+  `FinderLocaleUiTest` (1). Se comprueba el texto real, el RTL de árabe y el
+  fallback a español para idiomas no admitidos. Suite **65/65**.
+- **Pendiente**: extraer las cadenas de `MainActivity`, Centro de Archivos,
+  Duración y Resultado MP4; no se declara traducción total.
 
 ### `ThemeManager` (Java → Kotlin, 2.57.0)
 
@@ -151,9 +167,9 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 
 ## 4. Módulos Java pendientes (orden propuesto)
 
-1. **Bajo riesgo, base**: `ThemeManager` (con pruebas de paleta/presets).
-   `FileNaming`, `PackTypeDetector`, `PackValidator`, `MediaItem`,
-   `CropSettings` y `MediaTrace` ya están en Kotlin.
+1. **Bajo riesgo, base**: `FileNaming`, `PackTypeDetector`, `PackValidator`,
+   `MediaItem`, `CropSettings`, `MediaTrace` y `ThemeManager` ya están en
+   Kotlin. Continuar con `UniversalZip`/`TrashManager`.
 2. **Archivos**: `TrashManager`, `UniversalZip`, `SharedFileProvider`.
 3. **Packs**: `StickerPackBuilder`, `PackSendController`, `PackUploader`,
    `StickerPackShare` (crítico para los 4 errores de compartición).
@@ -167,14 +183,14 @@ documentarse aquí antes de retirar el archivo Java.
 
 ## 5. Diferencias y limitaciones honestas
 
-- **No** se ha completado la migración total a Kotlin/Compose: quedan 43
+- **No** se ha completado la migración total a Kotlin/Compose: quedan 42
   archivos Java, incluida la pantalla principal.
 - **No** existe terminal integrada, runtime Node.js, FFmpeg/FFprobe ni Baileys.
 - **No** hay audio sticker nativo: la API pública de WhatsApp no lo permite;
   `AudioStickerProviderAdapter` lo declara y no simula compatibilidad.
-- **No** hay traducciones: todos los textos están en español dentro del código.
-  La internacionalización exige extraer cadenas y crear `values-xx`, lo que se
-  hará junto a la migración de cada pantalla.
+- **Traducción parcial**: el buscador ZIP/.STK y Temas ya usan 12 locales con
+  RTL y detección del sistema. `MainActivity`, Centro de Archivos, Duración y
+  Resultado MP4 todavía tienen textos en español; se extraerán por módulos.
 - La causa de los fallos de compartición de packs (WhatsApp solo acepta un
   archivo) está reproducida y corregida. Queda pendiente verificar la
   recepción real en un segundo dispositivo/cuenta: no se inventan resultados.
@@ -183,11 +199,10 @@ documentarse aquí antes de retirar el archivo Java.
 
 ## 6. Próximos hitos medibles
 
-1. Migrar `ThemeManager` con pruebas de paletas/presets y continuar con
-   `UniversalZip`/`TrashManager`.
-2. Extraer cadenas del panel principal a `strings.xml` (es) y añadir `values-en`.
+1. Migrar `UniversalZip`/`TrashManager` y consolidar el Centro de Archivos.
+2. Extraer las cadenas de `MainActivity` y del resto de pantallas a
+   `strings.xml`, ampliando los 12 locales ya creados.
 3. Verificar en un segundo dispositivo la recepción del `.wastickers` y del
    MP4 con audio.
-4. Migrar `UniversalZip`/`TrashManager` y consolidar el Centro de Archivos.
-5. Evaluar runtime Node.js ARM64 y terminal (requiere binarios y decisión de
+4. Evaluar runtime Node.js ARM64 y terminal (requiere binarios y decisión de
    distribución; hoy no está instalado).

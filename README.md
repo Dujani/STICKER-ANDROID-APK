@@ -2,7 +2,7 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.57.0** (versionCode 90)
+- Versión actual: **2.58.0** (versionCode 91)
 - APK: `apk/StickerWhatsappAndroid-2.50.0-debug.apk` (histórico) y `out/SoundStickerStudio-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
@@ -170,9 +170,10 @@ instalada.
   “Centro Kotlin / Compose” se retiró.
 - **Pendiente**: migrar **fuente y duración** y el resto de diálogos de
   `MainActivity` a Compose, además del rediseño futurista completo de todas las
-  pantallas, fondos animados configurables, personalización de densidad y los
-  12 idiomas. La app sigue siendo mixta Java + Kotlin + Compose para no romper
-  el motor ni las funciones ya verificadas. Ver
+  pantallas, fondos animados configurables y personalización de densidad. El
+  idioma ya funciona en el buscador y en Temas (12 locales + RTL); falta
+  extraer el resto de textos. La app sigue siendo mixta Java + Kotlin + Compose
+  para no romper el motor ni las funciones ya verificadas. Ver
   `docs/KOTLIN-COMPOSE-MIGRATION.md`.
 
 ## Probar sin tocar la pantalla
@@ -252,6 +253,29 @@ build.sh                   compilación/firma/instalación con Gradle
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## Idioma real: 12 locales, RTL y detección del sistema (2.58.0)
+
+- `LocaleManager` + `AppLanguage` añaden **12 idiomas**: español, inglés,
+  portugués, francés, alemán, italiano, ruso, hindi, árabe, chino simplificado,
+  japonés y coreano. El idioma se guarda en `app_locale` y se aplica con
+  `attachBaseContext` en las 8 activities, por lo que `getString`,
+  `stringResource`, los formatos de fecha y la dirección **RTL** cambian de
+  verdad, no solo la etiqueta del menú.
+- **Detección del sistema**: sin preferencia guardada se usa el idioma de
+  Android si está entre los 12; si no, se mantiene el español. La opción
+  **SISTEMA** vuelve a ese comportamiento automático.
+- **Pantalla Temas y fondos**: texto completo traducido y nueva tarjeta
+  **04 · IDIOMA DE LA APP** con los 12 idiomas y SISTEMA; al elegir se recrea
+  la pantalla conservando el tema.
+- **Buscador ZIP/.STK**: títulos, filtros, orden, progreso, selección,
+  importación y mensajes de error/éxito traducidos en los 12 idiomas.
+- **Pruebas nuevas**: `LocaleManagerTest` (6), `LanguageSwitchUiTest` (2) y
+  `FinderLocaleUiTest` (1). Suite completa **65/65** en el dispositivo,
+  incluida la comprobación de `LAYOUT_DIRECTION_RTL` en árabe.
+- **Pendiente honesto**: la pantalla principal (Views) y las demás pantallas
+  aún conservan textos en español; se extraerán por módulos. No se declara la
+  app completamente traducida.
 
 ## ThemeManager en Kotlin (2.57.0)
 
@@ -419,9 +443,10 @@ build.sh                   compilación/firma/instalación con Gradle
 La pantalla de Views es de nuevo la **interfaz principal** y conserva recorte
 fino, fotogramas, packs y envío. Las pantallas Compose añadidas (buscador,
 centro de archivos, temas, fuente/duración y MP4) siguen accesibles desde sus
-opciones del menú. Faltan los diálogos antiguos migrados, los 12 idiomas, la
-personalización completa de densidad/tarjetas/navegación y el rediseño de todas
-las pantallas restantes. No se declara la migración total.
+opciones del menú. Faltan los diálogos antiguos migrados, completar la
+traducción del panel principal y las pantallas restantes, la personalización
+completa de densidad/tarjetas/navegación y el rediseño de todas las pantallas
+restantes. No se declara la migración total.
 
 ## Buscador .ZIP / .STK en Kotlin + Compose (2.48.0)
 

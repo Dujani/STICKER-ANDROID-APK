@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="finder_title">搜索 .ZIP / .STK</string>
+    <string name="finder_subtitle">SAF · MEDIASTORE · 现有导入器</string>
+    <string name="finder_card_search">搜索压缩包</string>
+    <string name="finder_help">“搜索”会扫描设备上的所有文件夹。“选择文件夹”只打开你选择的文件夹，并按下方筛选条件立即显示其中的 .zip 和 .stk 文件。</string>
+    <string name="finder_choose_folder">选择文件夹</string>
+    <string name="finder_search">搜索</string>
+    <string name="finder_access_warning">Android 11+ 需要“所有文件访问权限”才能扫描所有文件夹。仅读取 .zip 和 .stk 文件。</string>
+    <string name="finder_grant">授予权限</string>
+    <string name="finder_filters">筛选与排序</string>
+    <string name="finder_file_type">文件类型</string>
+    <string name="finder_all">全部</string>
+    <string name="finder_sort_by">排序方式</string>
+    <string name="finder_name">名称</string>
+    <string name="finder_date">日期</string>
+    <string name="finder_size">大小</string>
+    <string name="finder_results">结果</string>
+    <string name="finder_results_count">%1$d 个结果 · 已选 %2$d 个</string>
+    <string name="finder_analyzing">正在分析… %1$d 个文件</string>
+    <string name="finder_analyzing_current">正在分析… %1$d 个文件 · %2$s</string>
+    <string name="finder_cancel">取消搜索</string>
+    <string name="finder_searching">正在查找压缩包…</string>
+    <string name="finder_empty">没有结果。请选择文件夹或点击搜索。</string>
+    <string name="finder_duplicate">重复</string>
+    <string name="finder_select_all">全选</string>
+    <string name="finder_select_none">全不选</string>
+    <string name="finder_importing">正在导入…</string>
+    <string name="finder_import_count">导入 (%1$d)</string>
+    <string name="finder_outcomes">导入结果</string>
+    <string name="finder_pack_gone">导入的压缩包已不存在</string>
+    <string name="finder_no_whatsapp">此版本的 WhatsApp 不接受压缩包</string>
+    <string name="finder_settings_hint">打开 设置 › 应用 › 所有文件访问权限</string>
+    <string name="finder_unknown_size">大小未知</string>
+    <string name="finder_unknown_date">日期未知</string>
+    <string name="finder_close">关闭</string>
+    <string name="finder_err_open">无法打开所选文件夹</string>
+    <string name="finder_err_too_big">文件夹过大（超过 30,000 个项目）</string>
+    <string name="finder_empty_folder">该文件夹中未找到 .zip 或 .stk 文件。</string>
+    <string name="finder_cancelled_partial">搜索已取消，保留部分结果。</string>
+    <string name="finder_error">搜索错误：%1$s</string>
+    <string name="finder_need_access">要搜索所有文件夹，请授予应用“所有文件访问权限”。该权限仅用于在此设备上读取 .zip 和 .stk。</string>
+    <string name="finder_empty_all">存储中未找到 .zip 或 .stk。请使用“选择文件夹”打开指定文件夹。</string>
+    <string name="finder_cancelled">搜索已取消。</string>
+    <string name="finder_error_walk">无法扫描存储。请使用“选择文件夹”并选择文件夹。(%1$s)</string>
+    <string name="finder_media_imported">已将 %1$d 个媒体项目导入应用存储。</string>
+    <string name="finder_no_compatible">压缩包中没有兼容的贴纸或媒体。</string>
+    <string name="finder_import_summary">成功导入 %1$d/%2$d 个文件。</string>
+    <string name="finder_root_folder">文件夹</string>
+    <string name="theme_title">主题与背景</string>
+    <string name="theme_subtitle">15 个预设 · 6 种背景 · 全局更改</string>
+    <string name="theme_card_global">全局主题</string>
+    <string name="theme_global_help">主题会应用到主屏幕、菜单、对话框和次要屏幕。应用后即保存。</string>
+    <string name="theme_apply">应用主题</string>
+    <string name="theme_random">随机</string>
+    <string name="theme_card_bg">动态背景</string>
+    <string name="theme_bg_help">由使用未来风格背景的屏幕共享同一个 Canvas 绘制。</string>
+    <string name="theme_card_presets">预设 · %1$d</string>
+    <string name="theme_footer">当前主题保存在 ThemeManager 中，应用重新启动后恢复。</string>
+    <string name="theme_active">● 已启用</string>
+    <string name="theme_inactive">○</string>
+    <string name="language_card">应用语言</string>
+    <string name="language_help">应用于整个界面。更改后屏幕会重新启动。</string>
+    <string name="language_system">系统</string>
+    <string-array name="bg_names">
+        <item>网格</item>
+        <item>粒子</item>
+        <item>矩阵</item>
+        <item>星系</item>
+        <item>星云</item>
+        <item>电路</item>
+    </string-array>
+</resources>

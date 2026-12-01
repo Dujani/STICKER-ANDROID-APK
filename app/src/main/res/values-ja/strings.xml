@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="finder_title">.ZIP / .STK 検索</string>
+    <string name="finder_subtitle">SAF · MEDIASTORE · 既存インポーター</string>
+    <string name="finder_card_search">パッケージを検索</string>
+    <string name="finder_help">「検索」は端末内のすべてのフォルダーを走査します。「フォルダーを選択」は選んだフォルダーだけを開き、下のフィルターに従って .zip と .stk をすぐに表示します。</string>
+    <string name="finder_choose_folder">フォルダーを選択</string>
+    <string name="finder_search">検索</string>
+    <string name="finder_access_warning">すべてのフォルダーを走査するには、Android 11+ で「すべてのファイルへのアクセス」が必要です。読み取るのは .zip と .stk のみです。</string>
+    <string name="finder_grant">アクセスを許可</string>
+    <string name="finder_filters">フィルターと並び順</string>
+    <string name="finder_file_type">ファイルの種類</string>
+    <string name="finder_all">すべて</string>
+    <string name="finder_sort_by">並び替え</string>
+    <string name="finder_name">名前</string>
+    <string name="finder_date">日付</string>
+    <string name="finder_size">サイズ</string>
+    <string name="finder_results">結果</string>
+    <string name="finder_results_count">%1$d 件の結果 · %2$d 件選択中</string>
+    <string name="finder_analyzing">分析中… %1$d ファイル</string>
+    <string name="finder_analyzing_current">分析中… %1$d ファイル · %2$s</string>
+    <string name="finder_cancel">検索をキャンセル</string>
+    <string name="finder_searching">パッケージを検索中…</string>
+    <string name="finder_empty">結果はありません。フォルダーを選ぶか検索を押してください。</string>
+    <string name="finder_duplicate">重複</string>
+    <string name="finder_select_all">すべて</string>
+    <string name="finder_select_none">なし</string>
+    <string name="finder_importing">インポート中…</string>
+    <string name="finder_import_count">インポート (%1$d)</string>
+    <string name="finder_outcomes">インポート結果</string>
+    <string name="finder_pack_gone">インポートしたパッケージは存在しません</string>
+    <string name="finder_no_whatsapp">このバージョンの WhatsApp はパッケージを受け付けません</string>
+    <string name="finder_settings_hint">設定 › アプリ › すべてのファイルへのアクセス を開いてください</string>
+    <string name="finder_unknown_size">サイズ不明</string>
+    <string name="finder_unknown_date">日付不明</string>
+    <string name="finder_close">閉じる</string>
+    <string name="finder_err_open">選択したフォルダーを開けませんでした</string>
+    <string name="finder_err_too_big">フォルダーが大きすぎます（30,000 項目以上）</string>
+    <string name="finder_empty_folder">そのフォルダーに .zip または .stk ファイルは見つかりませんでした。</string>
+    <string name="finder_cancelled_partial">検索をキャンセルしました。部分的な結果は保持されます。</string>
+    <string name="finder_error">検索エラー: %1$s</string>
+    <string name="finder_need_access">すべてのフォルダーを検索するには、アプリに「すべてのファイルへのアクセス」を許可してください。この端末で .zip と .stk を読み取るためだけに使われます。</string>
+    <string name="finder_empty_all">ストレージに .zip または .stk が見つかりません。「フォルダーを選択」で特定のフォルダーを開いてください。</string>
+    <string name="finder_cancelled">検索をキャンセルしました。</string>
+    <string name="finder_error_walk">ストレージを走査できませんでした。「フォルダーを選択」でフォルダーを選んでください。(%1$s)</string>
+    <string name="finder_media_imported">%1$d 件のメディアをアプリのストレージにインポートしました。</string>
+    <string name="finder_no_compatible">パッケージに互換性のあるステッカーやメディアがありません。</string>
+    <string name="finder_import_summary">%1$d/%2$d ファイルを正常にインポートしました。</string>
+    <string name="finder_root_folder">フォルダー</string>
+    <string name="theme_title">テーマと背景</string>
+    <string name="theme_subtitle">15 プリセット · 6 背景 · 全体変更</string>
+    <string name="theme_card_global">全体テーマ</string>
+    <string name="theme_global_help">テーマはメイン画面、メニュー、ダイアログ、サブ画面に適用されます。適用時に保存されます。</string>
+    <string name="theme_apply">テーマを適用</string>
+    <string name="theme_random">ランダム</string>
+    <string name="theme_card_bg">アニメーション背景</string>
+    <string name="theme_bg_help">未来的な背景を使う画面で共有される単一の Canvas に描画されます。</string>
+    <string name="theme_card_presets">プリセット · %1$d</string>
+    <string name="theme_footer">有効なテーマは ThemeManager に保存され、アプリ再起動時に復元されます。</string>
+    <string name="theme_active">● 有効</string>
+    <string name="theme_inactive">○</string>
+    <string name="language_card">アプリの言語</string>
+    <string name="language_help">インターフェース全体に適用されます。変更時に画面が再起動します。</string>
+    <string name="language_system">システム</string>
+    <string-array name="bg_names">
+        <item>メッシュ</item>
+        <item>粒子</item>
+        <item>マトリックス</item>
+        <item>銀河</item>
+        <item>星雲</item>
+        <item>回路</item>
+    </string-array>
+</resources>

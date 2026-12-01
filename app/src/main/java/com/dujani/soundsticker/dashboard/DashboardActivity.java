@@ -1,5 +1,7 @@
 package com.dujani.soundsticker.dashboard;
 
+import com.dujani.soundsticker.LocaleManager;
+
 import android.animation.ObjectAnimator;
 import android.animation.StateListAnimator;
 import android.animation.ValueAnimator;
@@ -43,6 +45,11 @@ import java.util.Locale;
  * separación data/domain/ui y todos los datos son reales.
  */
 public final class DashboardActivity extends Activity implements DashboardViewModel.Listener {
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(LocaleManager.wrap(newBase));
+    }
+
 
     private DashboardViewModel viewModel;
     private ScrollView scroll;

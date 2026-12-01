@@ -26,19 +26,27 @@ class ThemePresetUiTest {
 
     @Test
     fun temasUsaTarjetasYSeleccionaPreset() {
-        rule.onNodeWithText("TEMAS Y FONDOS").assertIsDisplayed()
-        rule.onNodeWithText("APLICAR TEMA").assertIsDisplayed()
-        rule.onNodeWithText("ALEATORIO").assertIsDisplayed()
-        rule.onNodeWithText("FONDO ANIMADO").assertIsDisplayed()
-        rule.onNodeWithText("PRESETS · ${ThemeManager.PRESET_NAMES.size}")
+        val activity = rule.activity
+        rule.onNodeWithText(activity.getString(R.string.theme_title))
             .assertIsDisplayed()
+        rule.onNodeWithText(activity.getString(R.string.theme_apply))
+            .assertIsDisplayed()
+        rule.onNodeWithText(activity.getString(R.string.theme_random))
+            .assertIsDisplayed()
+        rule.onNodeWithText(activity.getString(R.string.theme_card_bg))
+            .assertIsDisplayed()
+        rule.onNodeWithText(
+            activity.getString(R.string.theme_card_presets, ThemeManager.PRESET_NAMES.size)
+        ).assertIsDisplayed()
 
         val before = ThemeManager.getPreset(rule.activity)
         val targetIndex = 3
         val targetName = ThemeManager.PRESET_NAMES[targetIndex]
         rule.onNodeWithText(targetName).performClick()
 
-        rule.onNode(hasText(targetName) and hasText("● ACTIVO"))
+        rule.onNode(
+            hasText(targetName) and hasText(activity.getString(R.string.theme_active))
+        )
             .performScrollTo()
             .assertIsDisplayed()
         assertEquals(

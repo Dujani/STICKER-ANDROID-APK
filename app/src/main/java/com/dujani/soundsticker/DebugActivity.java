@@ -1,5 +1,6 @@
 package com.dujani.soundsticker;
 
+import android.content.Context;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
@@ -22,6 +23,11 @@ import android.widget.Toast;
  * rápido si MediaStore, los permisos o los archivos temporales fallan.
  */
 public class DebugActivity extends Activity {
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(LocaleManager.wrap(newBase));
+    }
+
 
     private TextView report;
 

@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import android.content.Context
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -66,6 +67,10 @@ import java.util.Locale
  * etiquetas monoespaciadas y botones de contorno/relleno.
  */
 class FileCenterActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleManager.wrap(newBase))
+    }
+
 
     internal val fileCenterViewModel: FileCenterViewModel by viewModels()
 

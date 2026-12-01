@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -33,6 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,9 +48,15 @@ import androidx.compose.ui.unit.sp
  * preset en ThemeManager y MainActivity se recrea con la nueva paleta.
  */
 class ThemePresetActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleManager.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val activity = this
+        val currentLanguage = LocaleManager.current(activity)
+        val followSystem = LocaleManager.isSystem(activity)
         setContent {
             var selected by remember { mutableIntStateOf(ThemeManager.getPreset(activity)) }
             var background by remember {
@@ -57,6 +67,8 @@ class ThemePresetActivity : ComponentActivity() {
                 palette = palette,
                 selected = selected,
                 background = background,
+                currentLanguage = currentLanguage,
+                followSystem = followSystem,
                 onSelect = { selected = it },
                 onBackground = {
                     background = it
@@ -72,6 +84,10 @@ class ThemePresetActivity : ComponentActivity() {
                     activity.setResult(RESULT_OK)
                     activity.finish()
                 },
+                onLanguage = { language ->
+                    LocaleManager.set(activity, language)
+                    activity.recreate()
+                },
                 onBack = { activity.finish() }
             )
         }
@@ -83,25 +99,31 @@ private fun ThemePresetScreen(
     palette: ThemeManager.Palette,
     selected: Int,
     background: Int,
+    currentLanguage: AppLanguage,
+    followSystem: Boolean,
     onSelect: (Int) -> Unit,
     onBackground: (Int) -> Unit,
     onApply: () -> Unit,
     onRandom: () -> Unit,
+    onLanguage: (AppLanguage?) -> Unit,
     onBack: () -> Unit
 ) {
     val names = ThemeManager.PRESET_NAMES
+    val backgroundNames = stringArrayResource(R.array.bg_names)
     Box(Modifier.fillMaxSize()) {
         LabLegacyBackground(palette)
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("theme_list"),
             contentPadding = LabScreenPadding,
             verticalArrangement = Arrangement.spacedBy(LabCardSpacing)
         ) {
             item {
                 LabHeader(
                     palette = palette,
-                    title = "TEMAS Y FONDOS",
-                    subtitle = "15 PRESETS · 6 FONDOS · CAMBIO GLOBAL",
+                    title = stringResource(R.string.theme_title),
+                    subtitle = stringResource(R.string.theme_subtitle),
                     onBack = onBack
                 )
             }
@@ -110,12 +132,11 @@ private fun ThemePresetScreen(
                 LabCard(
                     palette = palette,
                     number = "01",
-                    title = "TEMA GLOBAL",
+                    title = stringResource(R.string.theme_card_global),
                     sectionColor = Color(palette.accent)
                 ) {
                     Text(
-                        "El tema se aplica a la pantalla principal, menús, " +
-                            "diálogos y pantallas secundarias. Se guarda al aplicar.",
+                        stringResource(R.string.theme_global_help),
                         color = Color(palette.muted),
                         fontSize = 9.5.sp,
                         lineHeight = 14.sp
@@ -123,14 +144,14 @@ private fun ThemePresetScreen(
                     Spacer(Modifier.height(12.dp))
                     LabActionsRow {
                         LabAction(
-                            "APLICAR TEMA",
+                            stringResource(R.string.theme_apply),
                             LabActionStyle.FILLED_ACCENT,
                             palette,
                             onApply,
                             modifier = Modifier.weight(1f)
                         )
                         LabAction(
-                            "ALEATORIO",
+                            stringResource(R.string.theme_random),
                             LabActionStyle.OUTLINE_WHITE,
                             palette,
                             onRandom,
@@ -144,12 +165,11 @@ private fun ThemePresetScreen(
                 LabCard(
                     palette = palette,
                     number = "02",
-                    title = "FONDO ANIMADO",
+                    title = stringResource(R.string.theme_card_bg),
                     sectionColor = Color(palette.green)
                 ) {
                     Text(
-                        "Se dibuja en un único Canvas compartido por las " +
-                            "pantallas que usan el fondo futurista.",
+                        stringResource(R.string.theme_bg_help),
                         color = Color(palette.muted),
                         fontSize = 9.sp,
                         lineHeight = 13.sp
@@ -159,7 +179,7 @@ private fun ThemePresetScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.horizontalScroll(rememberScrollState())
                     ) {
-                        ThemeManager.BG_NAMES.forEachIndexed { index, name ->
+                        backgroundNames.forEachIndexed { index, name ->
                             LabChip(
                                 name,
                                 background == index,
@@ -175,7 +195,7 @@ private fun ThemePresetScreen(
                 LabCard(
                     palette = palette,
                     number = "03",
-                    title = "PRESETS · ${names.size}",
+                    title = stringResource(R.string.theme_card_presets, names.size),
                     sectionColor = Color(palette.amber)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -194,9 +214,51 @@ private fun ThemePresetScreen(
             }
 
             item {
+                LabCard(
+                    palette = palette,
+                    number = "04",
+                    title = stringResource(R.string.language_card),
+                    sectionColor = Color(palette.red)
+                ) {
+                    Text(
+                        stringResource(R.string.language_help),
+                        color = Color(palette.muted),
+                        fontSize = 9.sp,
+                        lineHeight = 13.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        (listOf<AppLanguage?>(null) + AppLanguage.values().toList())
+                            .chunked(3)
+                            .forEach { row ->
+                                LabActionsRow {
+                                    row.forEach { language ->
+                                        if (language == null) {
+                                            LabChip(
+                                                stringResource(R.string.language_system),
+                                                followSystem,
+                                                palette,
+                                                Color(palette.red)
+                                            ) { onLanguage(null) }
+                                        } else {
+                                            LabChip(
+                                                language.nativeName,
+                                                !followSystem &&
+                                                    currentLanguage == language,
+                                                palette,
+                                                Color(palette.red)
+                                            ) { onLanguage(language) }
+                                        }
+                                    }
+                                }
+                            }
+                    }
+                }
+            }
+
+            item {
                 Text(
-                    "El tema activo se guarda en ThemeManager y se restaura al " +
-                        "reiniciar la aplicación.",
+                    stringResource(R.string.theme_footer),
                     color = Color(palette.muted),
                     fontSize = 8.sp,
                     fontFamily = FontFamily.Monospace,
@@ -261,7 +323,8 @@ private fun PresetRow(
             )
         }
         Text(
-            if (selected) "● ACTIVO" else "○",
+            if (selected) stringResource(R.string.theme_active)
+            else stringResource(R.string.theme_inactive),
             color = if (selected) Color(palette.green) else Color(palette.muted),
             fontSize = 8.sp,
             fontFamily = FontFamily.Monospace
