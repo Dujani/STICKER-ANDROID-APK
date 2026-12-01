@@ -1,17 +1,17 @@
 # Auditoría y plan de migración — Laboratorio de Stickers
 
-Fecha: 2026-11-30 · Versión auditada: 2.52.1 → 2.53.0
+Fecha: 2026-12-01 · Versión auditada: 2.52.1 → 2.57.0
 Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 
 ## 1. Estado real del proyecto
 
 | Métrica | Valor |
 |---|---|
-| Archivos Java | 43 (≈20 000 líneas) |
-| Archivos Kotlin | 20 (≈5 500 líneas) |
+| Archivos Java | 42 (≈19 500 líneas) |
+| Archivos Kotlin | 21 (≈6 000 líneas) |
 | Layouts XML | 0 (toda la UI es programática o Compose) |
 | Locales (`res/values-*`) | Solo `values` (textos en español dentro del código) |
-| Pruebas instrumentadas | 15 clases, 46 pruebas |
+| Pruebas instrumentadas | 16 clases, 56 pruebas |
 | Launcher | `MainActivity` (Views) — referencia visual maestra |
 
 ### Arquitectura actual
@@ -59,6 +59,20 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
   instancia), exportación real ZIP/STK, papelera, búsqueda e importación.
 
 ## 3. Fase B — Módulos migrados
+
+### `ThemeManager` (Java → Kotlin, 2.57.0)
+
+- **Original**: `ThemeManager.java` (538 líneas).
+- **Contrato conservado**: constantes de modo/fondo/estilo/opción/color,
+  `KEY_*`, paletas públicas (`load`, `light`, `dark`, `amoled`, `you`,
+  `custom`, `preset`), `Palette` y `OptionStyle` con campos públicos,
+  `optionStyle`, overrides (`setOptionMode/Color/Outline`,
+  `clearOptionOverrides`), esquinas (`cornerScale`), opacidad/blur/estilo
+  inferior y `randomize`/`randomPreset`/`resetCustom`.
+- **Compatibilidad Java**: constantes `const val` y arrays `@JvmField`;
+  los colores grandes usan campos `@JvmField` para seguir siendo estáticos.
+- **Pruebas nuevas**: `ThemeManagerTest` (10), con instantánea y restauración
+  de `shared_prefs/theme.xml`. Suite completa **56/56**.
 
 ### `MediaItem`, `CropSettings`, `MediaTrace` (Java → Kotlin, 2.56.0)
 

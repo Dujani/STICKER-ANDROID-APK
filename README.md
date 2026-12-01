@@ -2,7 +2,7 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.56.0** (versionCode 89)
+- Versión actual: **2.57.0** (versionCode 90)
 - APK: `apk/StickerWhatsappAndroid-2.50.0-debug.apk` (histórico) y `out/SoundStickerStudio-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
@@ -252,6 +252,22 @@ build.sh                   compilación/firma/instalación con Gradle
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## ThemeManager en Kotlin (2.57.0)
+
+- `ThemeManager` migrado de Java (538 líneas) a un objeto Kotlin conservando
+  **todo** el contrato estático: modos (`MODE_CUSTOM/AMOLED/YOU/LIGHT/DARK/
+  PRESET`), fondos, estilos de UI y opciones, claves `custom_*`, colores
+  públicos, `SWATCHES`, `OPTIONS`, `BG_NAMES`, `PRESET_NAMES`, `Palette` y
+  `OptionStyle` siguen accesibles desde Java sin cambios.
+- Se mantienen los 15 presets, las paletas clara/oscura/AMOLED/You, el
+  personalizado, `randomize()`, `randomPreset()`, el redondeo de esquinas y
+  los overrides por opción (`optionStyle`, `clearOptionOverrides`).
+- Pruebas nuevas: `ThemeManagerTest` (10) con restauración de preferencias
+  para no contaminar el tema del dispositivo. La suite completa pasa
+  **56/56** en el dispositivo.
+- Verificado en dispositivo: la app arranca con el tema guardado y los
+  cambios de tema siguen aplicándose en vivo.
 
 ## MediaItem, CropSettings y MediaTrace en Kotlin (2.56.0)
 
