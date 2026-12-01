@@ -2,7 +2,7 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.55.0** (versionCode 88)
+- Versión actual: **2.56.0** (versionCode 89)
 - APK: `apk/StickerWhatsappAndroid-2.50.0-debug.apk` (histórico) y `out/SoundStickerStudio-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
@@ -252,6 +252,20 @@ build.sh                   compilación/firma/instalación con Gradle
   (el primer intento generaba 718496 bytes y WhatsApp rechazaba el pack).
 - Selector de duración del movimiento: 5 s (6), 10 s (3), 20 s (3 × 10 s) y 30 s (3 × 10 s).
 - Modo FOTOGRAMA/VÍDEO y ayuda contextual con “?”.
+
+## MediaItem, CropSettings y MediaTrace en Kotlin (2.56.0)
+
+- `MediaItem` migrado a Kotlin con sus dos constructores (vídeo y sonido),
+  campos públicos `@JvmField` (`file`, `name`, `mime`, `durationMs`,
+  `hasAudio`, `audioFile`, `soundSticker`) y sin cambios para los llamadores
+  Java (`MediaImporter`, `UniversalZip`, `MainActivity`).
+- `CropSettings` migrado con `centerX`/`centerY`/`zoom` públicos, `center()`,
+  `copy()`, `isDefault()`, `clampFor()` y `sourceRect()` idénticos; el recorte
+  sigue siendo cuadrado y nunca sale de la imagen.
+- `MediaTrace` migrado como objeto Kotlin con `log()` y `path()` estáticos;
+  mantiene el límite de 512 KB del registro y acepta contexto nulo.
+- Pruebas nuevas: `CropSettingsTest` (7), `MediaItemTest` (2) y
+  `MediaTraceTest` (3). La suite completa pasa **46/46** en el dispositivo.
 
 ## Compartición corregida y movimiento en HD (2.55.0)
 

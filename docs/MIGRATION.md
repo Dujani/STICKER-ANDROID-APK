@@ -7,11 +7,11 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 
 | Métrica | Valor |
 |---|---|
-| Archivos Java | 46 (≈20 100 líneas) |
-| Archivos Kotlin | 17 (≈5 200 líneas) |
+| Archivos Java | 43 (≈20 000 líneas) |
+| Archivos Kotlin | 20 (≈5 500 líneas) |
 | Layouts XML | 0 (toda la UI es programática o Compose) |
 | Locales (`res/values-*`) | Solo `values` (textos en español dentro del código) |
-| Pruebas instrumentadas | 12 clases, 34 pruebas |
+| Pruebas instrumentadas | 15 clases, 46 pruebas |
 | Launcher | `MainActivity` (Views) — referencia visual maestra |
 
 ### Arquitectura actual
@@ -59,6 +59,16 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
   instancia), exportación real ZIP/STK, papelera, búsqueda e importación.
 
 ## 3. Fase B — Módulos migrados
+
+### `MediaItem`, `CropSettings`, `MediaTrace` (Java → Kotlin, 2.56.0)
+
+- **Originales**: `MediaItem.java` (32 líneas), `CropSettings.java` (67),
+  `MediaTrace.java` (46).
+- **Contrato conservado**: constructores de `MediaItem`, campos públicos
+  (`@JvmField`), `CropSettings.center()/copy()/isDefault()/clampFor()/
+  sourceRect()` y `MediaTrace.log()/path()/newOperation()` con `@JvmStatic`.
+- **Pruebas nuevas**: `CropSettingsTest` (7), `MediaItemTest` (2),
+  `MediaTraceTest` (3). Suite completa **46/46**.
 
 ### Compartición con WhatsApp y calidad de movimiento (2.55.0)
 
@@ -127,9 +137,9 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 
 ## 4. Módulos Java pendientes (orden propuesto)
 
-1. **Bajo riesgo, base**: `MediaItem`, `CropSettings`, `ThemeManager` (con
-   pruebas de paleta/presets). `FileNaming`, `PackTypeDetector` y
-   `PackValidator` ya están en Kotlin.
+1. **Bajo riesgo, base**: `ThemeManager` (con pruebas de paleta/presets).
+   `FileNaming`, `PackTypeDetector`, `PackValidator`, `MediaItem`,
+   `CropSettings` y `MediaTrace` ya están en Kotlin.
 2. **Archivos**: `TrashManager`, `UniversalZip`, `SharedFileProvider`.
 3. **Packs**: `StickerPackBuilder`, `PackSendController`, `PackUploader`,
    `StickerPackShare` (crítico para los 4 errores de compartición).
@@ -143,7 +153,7 @@ documentarse aquí antes de retirar el archivo Java.
 
 ## 5. Diferencias y limitaciones honestas
 
-- **No** se ha completado la migración total a Kotlin/Compose: quedan 46
+- **No** se ha completado la migración total a Kotlin/Compose: quedan 43
   archivos Java, incluida la pantalla principal.
 - **No** existe terminal integrada, runtime Node.js, FFmpeg/FFprobe ni Baileys.
 - **No** hay audio sticker nativo: la API pública de WhatsApp no lo permite;
@@ -159,8 +169,8 @@ documentarse aquí antes de retirar el archivo Java.
 
 ## 6. Próximos hitos medibles
 
-1. Migrar `ThemeManager` + `MediaItem` + `CropSettings` con pruebas, y
-   continuar con `UniversalZip`/`TrashManager`.
+1. Migrar `ThemeManager` con pruebas de paletas/presets y continuar con
+   `UniversalZip`/`TrashManager`.
 2. Extraer cadenas del panel principal a `strings.xml` (es) y añadir `values-en`.
 3. Verificar en un segundo dispositivo la recepción del `.wastickers` y del
    MP4 con audio.
