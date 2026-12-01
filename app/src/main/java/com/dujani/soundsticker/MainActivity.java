@@ -1894,6 +1894,20 @@ public class MainActivity extends Activity {
                         + "con un explorador externo. Se usan URI content:// de "
                         + "FileProvider con permiso temporal de lectura.", dp(8));
 
+        Button terminalButton = action("ABRIR TERMINAL INTEGRADA", false, 0, GREEN);
+        terminalButton.setOnClickListener(v -> startActivity(
+                new android.content.Intent(this, TerminalActivity.class)));
+        addHelpRow(card3, terminalButton, "ABRIR TERMINAL INTEGRADA",
+                "Consola local con PTY real basada en las bibliotecas de Termux "
+                        + "(terminal-emulator y terminal-view, Apache 2.0), adaptadas a "
+                        + "Compose mediante AndroidView. No requiere Termux instalado ni "
+                        + "root.\n\n"
+                        + "La CLI «sticker» funciona en español: ayuda, diagnostico, "
+                        + "audio estado, audio registros y audio cancelar son reales. "
+                        + "Node.js ARM64 se ejecuta desde lib/ del APK; las órdenes que "
+                        + "dependen de FFmpeg/FFprobe informan de su estado y no simulan "
+                        + "resultados.", dp(8));
+
         addHelpRow(card3, sendChatButton, "ENVIAR PACK A UN CHAT O GRUPO",
                 "Detecta automáticamente el último pack creado.\n\n"
                         + "Si es de imágenes: enviar un sticker individual o el pack completo "
@@ -8646,6 +8660,10 @@ public class MainActivity extends Activity {
                         break;
                     case "share_center":
                         showShareCenter();
+                        break;
+                    case "terminal":
+                        startActivity(new android.content.Intent(
+                                this, TerminalActivity.class));
                         break;
                     case "trash_test":
                         runTrashTest();

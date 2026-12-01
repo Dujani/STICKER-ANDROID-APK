@@ -14,3 +14,14 @@ debug.keystore
 # Archivos temporales
 *.log
 *.tmp
+
+# Runtime Node.js empaquetado: se regenera con tools/package-node-runtime.sh
+# (≈99 MB). libtermux.so sí se versiona porque lo compila este repositorio.
+app/src/main/jniLibs/arm64-v8a/libnode.so
+app/src/main/jniLibs/arm64-v8a/libicu*.so
+app/src/main/jniLibs/arm64-v8a/libcryptotermux.so
+app/src/main/jniLibs/arm64-v8a/libssltermux.so
+app/src/main/jniLibs/arm64-v8a/libztermux.so
+app/src/main/jniLibs/arm64-v8a/libcares.so
+app/src/main/jniLibs/arm64-v8a/libsqlite3.so
+app/src/main/jniLibs/arm64-v8a/libc++_shared.so

@@ -7,11 +7,11 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 
 | Métrica | Valor |
 |---|---|
-| Archivos Java | 42 (≈19 500 líneas) |
-| Archivos Kotlin | 22 (≈6 200 líneas) |
+| Archivos Java | 63 (42 propios + 21 vendorizados de Termux, Apache 2.0) |
+| Archivos Kotlin | 24 (≈7 000 líneas) |
 | Layouts XML | 0 (toda la UI es programática o Compose) |
-| Locales (`res/values-*`) | Solo `values` (textos en español dentro del código) |
-| Pruebas instrumentadas | 19 clases, 65 pruebas |
+| Locales (`res/values-*`) | 12 locales (buscador y temas); resto de pantallas en español |
+| Pruebas instrumentadas | 25 clases, 86 pruebas |
 | Launcher | `MainActivity` (Views) — referencia visual maestra |
 
 ### Arquitectura actual
@@ -184,8 +184,11 @@ documentarse aquí antes de retirar el archivo Java.
 ## 5. Diferencias y limitaciones honestas
 
 - **No** se ha completado la migración total a Kotlin/Compose: quedan 42
-  archivos Java, incluida la pantalla principal.
-- **No** existe terminal integrada, runtime Node.js, FFmpeg/FFprobe ni Baileys.
+  archivos Java propios, incluida la pantalla principal.
+- **Terminal integrada: sí existe desde 2.59.0** (PTY real con bibliotecas de
+  Termux, CLI en español y Node.js 24.22.3 ejecutándose). **FFmpeg/FFprobe y
+  Baileys siguen sin empaquetar**: la CLI lo informa con código 3 y no simula
+  resultados. Ver `docs/TERMINAL_PLAN.md`.
 - **No** hay audio sticker nativo: la API pública de WhatsApp no lo permite;
   `AudioStickerProviderAdapter` lo declara y no simula compatibilidad.
 - **Traducción parcial**: el buscador ZIP/.STK y Temas ya usan 12 locales con
@@ -204,5 +207,7 @@ documentarse aquí antes de retirar el archivo Java.
    `strings.xml`, ampliando los 12 locales ya creados.
 3. Verificar en un segundo dispositivo la recepción del `.wastickers` y del
    MP4 con audio.
-4. Evaluar runtime Node.js ARM64 y terminal (requiere binarios y decisión de
-   distribución; hoy no está instalado).
+4. Empaquetar FFprobe/FFmpeg (decisión LGPL vs GPLv3) y activar análisis,
+   conversión y tareas reales de la CLI.
+5. Integrar Baileys sobre `libnode.so` con QR y criterio estricto de audio
+   nativo (recepción y reproducción en otro dispositivo).

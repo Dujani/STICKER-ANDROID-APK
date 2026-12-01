@@ -2,7 +2,7 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.58.0** (versionCode 91)
+- Versión actual: **2.59.0** (versionCode 92)
 - APK: `apk/StickerWhatsappAndroid-2.50.0-debug.apk` (histórico) y `out/SoundStickerStudio-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
@@ -1267,7 +1267,32 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
 - **Archivos sueltos**: la app acepta WebP (crea pack de 3 copias), PNG/JPG (convierte a WebP 512×512) y MP4 (guardar, enviar o abrir el creador de WhatsApp).
 - **20/30 s**: las tarjetas muestran 2 y 1 stickers como las demás opciones; internamente se dividen en segmentos de 10 s porque WhatsApp rechaza stickers animados mayores.
 
-## App Links + envío completo (2.5.0)
+## Terminal integrada y CLI en español (2.59.0)
+
+- **Terminal real** con PTY dentro de la app: se reutilizan `terminal-emulator` y
+  `terminal-view` de Termux (v0.118.3, Apache 2.0) adaptados a Compose con
+  `AndroidView`. **No requiere Termux instalado**, ni root, ni Shizuku, ni ADB.
+- **Conserva la identidad visual del panel**: mismo fondo degradado, cabecera,
+  tarjeta numerada, botones con contorno y espaciados; solo el contenido de la
+  consola es monoespaciado.
+- **Android 16 / targetSdk 36**: el sistema bloquea `execve` en el directorio
+  privado (comprobado: `EACCES`). Por eso los binarios viven en `lib/` del APK
+  (ejecutable) y los guiones se interpretan con `/system/bin/sh`.
+- **Node.js 24.22.3 ARM64 real** empaquetado como `libnode.so` y ejecutado en
+  el dispositivo: `NODE_OK v24.22.3 arm64 android`, ICU completo
+  (`INTL_OK 1.234.567,89`) y OpenSSL (`CRYPTO_OK`), verificado por pruebas.
+- **CLI `sticker` en español**: `sticker ayuda`, `sticker diagnostico`
+  (ejecuta Node de verdad), `sticker audio estado`, `audio registros`,
+  `audio cancelar`. Los comandos que dependen de FFmpeg/FFprobe informan
+  `ERROR: FFmpeg no está disponible.` y devuelven código 3: no simulan
+  resultados.
+- **FFmpeg/FFprobe aún no empaquetados**: el binario de Termux es GPLv3
+  (`--enable-gpl --enable-version3` + `libx265`). Se propone compilar FFmpeg
+  propio LGPL; hasta decidirlo no se incluye.
+- Auditoría, licencias y plan por etapas: `docs/TERMINAL_PLAN.md` y
+  `docs/THIRD_PARTY.md`.
+
+
 
 - `https://dujani.github.io/sticker-pack/?url=<archivo.wastickers>` es un App Link verificado con `assetlinks.json` en `https://dujani.github.io/.well-known/assetlinks.json`.
 - El remitente crea el enlace desde «ENVIAR PACK COMPLETO»: el `.wastickers` se sube a un alojamiento público temporal y se comparte el enlace por WhatsApp.

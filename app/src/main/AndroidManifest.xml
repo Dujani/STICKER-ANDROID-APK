@@ -200,6 +200,16 @@
             android:label="Temas futuristas"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
+        <!-- Terminal integrada: emulación y PTY de Termux (Apache 2.0),
+             entorno propio y CLI en español. No requiere Termux instalado. -->
+        <activity
+            android:name=".TerminalActivity"
+            android:exported="false"
+            android:label="Terminal integrada"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
         <!-- Centro de Archivos migrado a Kotlin + Jetpack Compose. -->
         <activity
             android:name=".FileCenterActivity"
