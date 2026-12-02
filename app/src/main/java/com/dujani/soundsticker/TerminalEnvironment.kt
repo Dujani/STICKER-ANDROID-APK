@@ -4,6 +4,7 @@ import android.content.Context
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.util.zip.ZipInputStream
 
 /**
@@ -17,7 +18,7 @@ import java.util.zip.ZipInputStream
 object TerminalEnvironment {
 
     /** Versión del entorno; al cambiarla se reescriben guiones y motor Node. */
-    const val VERSION = "13"
+    const val VERSION = "19"
 
     class Spec(
         val shell: String,
@@ -27,6 +28,7 @@ object TerminalEnvironment {
         val nativeLib: String
     )
 
+    @Synchronized
     fun prepare(context: Context): Spec {
         val root = File(context.filesDir, "terminal")
         val bin = File(root, "bin")
@@ -88,28 +90,46 @@ object TerminalEnvironment {
         val marca = File(destino, ".version")
         if (marca.isFile && marca.readText().trim() == VERSION) return
 
-        destino.deleteRecursively()
-        destino.mkdirs()
-        val raizCanonica = destino.canonicalPath + File.separator
-        context.assets.open("terminal/node.zip").use { entrada ->
-            ZipInputStream(BufferedInputStream(entrada)).use { zip ->
-                while (true) {
-                    val item = zip.nextEntry ?: break
-                    val archivo = File(destino, item.name).canonicalFile
-                    if (!archivo.path.startsWith(raizCanonica)) {
-                        throw IOException("Entrada ZIP fuera del destino: ${item.name}")
+        // El servicio de fondo y una pantalla pueden coincidir al preparar el
+        // entorno. Se bloquea entre procesos y se extrae en un directorio
+        // temporal: nunca queda un node/ vacío a medio escribir.
+        val candado = File(root, ".node.lock")
+        RandomAccessFile(candado, "rw").use { archivo ->
+            archivo.channel.lock().use {
+                if (marca.isFile && marca.readText().trim() == VERSION) return
+                val temporal = File(root, "node.tmp-${android.os.Process.myPid()}")
+                temporal.deleteRecursively()
+                temporal.mkdirs()
+                try {
+                    val raizCanonica = temporal.canonicalPath + File.separator
+                    context.assets.open("terminal/node.zip").use { entrada ->
+                        ZipInputStream(BufferedInputStream(entrada)).use { zip ->
+                            while (true) {
+                                val item = zip.nextEntry ?: break
+                                val archivo = File(temporal, item.name).canonicalFile
+                                if (!archivo.path.startsWith(raizCanonica)) {
+                                    throw IOException("Entrada ZIP fuera del destino: ${item.name}")
+                                }
+                                if (item.isDirectory) {
+                                    archivo.mkdirs()
+                                } else {
+                                    archivo.parentFile?.mkdirs()
+                                    archivo.outputStream().use { salida -> zip.copyTo(salida) }
+                                }
+                                zip.closeEntry()
+                            }
+                        }
                     }
-                    if (item.isDirectory) {
-                        archivo.mkdirs()
-                    } else {
-                        archivo.parentFile?.mkdirs()
-                        archivo.outputStream().use { salida -> zip.copyTo(salida) }
+                    File(temporal, ".version").writeText(VERSION)
+                    destino.deleteRecursively()
+                    if (!temporal.renameTo(destino)) {
+                        throw IOException("No se pudo instalar el motor de WhatsApp")
                     }
-                    zip.closeEntry()
+                } finally {
+                    temporal.deleteRecursively()
                 }
             }
         }
-        marca.writeText(VERSION)
     }
 
     /**

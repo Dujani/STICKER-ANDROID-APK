@@ -25,39 +25,29 @@ class WhatsAppLinkTest {
 
     private lateinit var context: Context
     private lateinit var spec: TerminalEnvironment.Spec
+    private lateinit var home: java.io.File
 
     @Before
     fun preparar() {
         context = InstrumentationRegistry.getInstrumentation().targetContext
         spec = TerminalEnvironment.prepare(context)
+        // Vinculación de prueba en un almacén vacío: la sesión real del
+        // usuario no se borra ni se toca.
+        home = EntornoPrueba.crear(context, spec, "whatsapp-link")
         limpiar()
     }
 
     private fun limpiar() {
-        File(spec.home, "whatsapp/auth").deleteRecursively()
-        File(spec.home, "whatsapp/bloqueo").delete()
+        File(home, "whatsapp/auth").deleteRecursively()
+        File(home, "whatsapp/bloqueo").delete()
     }
 
     private class Resultado(val codigo: Int, val salida: String)
 
-    private fun archivoCodigo() = File(spec.home, "whatsapp/codigo.json")
+    private fun archivoCodigo() = File(home, "whatsapp/codigo.json")
 
-    private fun proceso(vararg args: String): ProcessBuilder {
-        val pb = ProcessBuilder(
-            "/system/bin/sh",
-            File(spec.home, "bin/sticker.sh").absolutePath,
-            *args
-        )
-        pb.redirectErrorStream(true)
-        pb.directory(File(spec.home))
-        val env = pb.environment()
-        env.clear()
-        for (entry in spec.env) {
-            val i = entry.indexOf('=')
-            if (i > 0) env[entry.substring(0, i)] = entry.substring(i + 1)
-        }
-        return pb
-    }
+    private fun proceso(vararg args: String): ProcessBuilder =
+        EntornoPrueba.proceso(spec, home, *args)
 
     private fun sticker(vararg args: String): Resultado {
         val process = proceso(*args).start()
@@ -102,15 +92,11 @@ class WhatsAppLinkTest {
         // Margen para que el QR o el código terminen de imprimirse.
         Thread.sleep(1200)
 
-        Runtime.getRuntime()
-            .exec(
-                arrayOf(
-                    "/system/bin/sh",
-                    "-c",
-                    "pkill -INT -f 'libnode.*whatsapp\\.mjs'"
-                )
-            )
-            .waitFor(5, TimeUnit.SECONDS)
+        // Se interrumpe únicamente el Node hijo de esta prueba. Un pkill
+        // global mataría también el servicio real de segundo plano.
+        for (pid in nodosDeEstaPrueba()) {
+            runCatching { android.os.Process.sendSignal(pid.toInt(), 2) }
+        }
 
         if (!process.waitFor(12, TimeUnit.SECONDS)) process.destroyForcibly()
         hilo.join(3000)
@@ -121,17 +107,79 @@ class WhatsAppLinkTest {
 
     @Test
     fun elNumeroSinPrefijoSeRechazaAntesDeConectar() {
-        val r = sticker("whatsapp", "iniciar", "--codigo", "123")
+        // 2821325108 es un número local mexicano: sin --pais no se adivina el
+        // país, así que la CLI debe detenerse antes de pedir un código.
+        val r = sticker("whatsapp", "iniciar", "--codigo", "2821325108")
         assertEquals(r.salida, 1, r.codigo)
-        assertTrue(r.salida, r.salida.contains("prefijo del país"))
+        assertTrue(r.salida, r.salida.contains("código de país"))
         assertFalse(r.salida, r.salida.contains("SESIÓN VINCULADA"))
+    }
+
+    @Test
+    fun elPaisAceptaIsloCodigoYNormalizaMexico() {
+        val porIso = sticker(
+            "whatsapp", "validar", "--codigo", "2821325108", "--pais", "MX"
+        )
+        assertEquals(porIso.salida, 0, porIso.codigo)
+        assertTrue(porIso.salida, porIso.salida.contains("+5212821325108"))
+        assertTrue(porIso.salida, porIso.salida.contains("México"))
+
+        val porCodigo = sticker(
+            "whatsapp", "validar", "--codigo", "2821325108", "--pais", "52"
+        )
+        assertEquals(porCodigo.salida, 0, porCodigo.codigo)
+        assertTrue(porCodigo.salida, porCodigo.salida.contains("+5212821325108"))
+    }
+
+    @Test
+    fun validaNumerosDeCualquierRegion() {
+        // Se recorren países de distintos continentes y longitudes de prefijo.
+        val casos = listOf(
+            Triple("GB", "07700900123", "+447700900123"),
+            Triple("DE", "15123456789", "+4915123456789"),
+            Triple("IN", "9912345678", "+919912345678"),
+            Triple("AR", "1123456789", "+5491123456789"),
+            Triple("BR", "11912345678", "+5511912345678"),
+            Triple("JP", "9012345678", "+819012345678"),
+            Triple("ZA", "0821234567", "+27821234567"),
+            Triple("AU", "0412345678", "+61412345678")
+        )
+        for ((pais, local, esperado) in casos) {
+            val r = sticker(
+                "whatsapp", "validar", "--codigo", local, "--pais", pais
+            )
+            assertEquals("$pais: ${r.salida}", 0, r.codigo)
+            assertTrue("$pais: ${r.salida}", r.salida.contains(esperado))
+        }
+    }
+
+    @Test
+    fun elCatalogoListaTodosLosPaisesYCodigos() {
+        val r = sticker("whatsapp", "paises")
+        assertEquals(r.salida, 0, r.codigo)
+        assertTrue(r.salida, r.salida.contains("PAÍSES Y CÓDIGOS"))
+        // La base ISO tiene 250 países y territorios.
+        assertTrue(r.salida, r.salida.contains("(250)"))
+        for (codigo in listOf("+52 (MX)", "+1 (US)", "+7 (RU)", "+44 (GB)", "+591 (BO)")) {
+            assertTrue("Falta $codigo", r.salida.contains(codigo))
+        }
+    }
+
+    @Test
+    fun unPaisInexistenteSeRechazaConAyuda() {
+        val r = sticker(
+            "whatsapp", "iniciar", "--codigo", "12345678", "--pais", "ZZ"
+        )
+        assertEquals(r.salida, 1, r.codigo)
+        assertTrue(r.salida, r.salida.contains("no existe"))
+        assertTrue(r.salida, r.salida.contains("whatsapp paises"))
     }
 
     @Test
     fun elNumeroQueEmpiezaPorCeroSeRechaza() {
         val r = sticker("whatsapp", "iniciar", "--codigo", "0521551234567")
         assertEquals(r.salida, 1, r.codigo)
-        assertTrue(r.salida, r.salida.contains("No empieces con 0"))
+        assertTrue(r.salida, r.salida.contains("no debe empezar por 0"))
         assertFalse(r.salida, r.salida.contains("SESIÓN VINCULADA"))
     }
 
@@ -185,7 +233,7 @@ class WhatsAppLinkTest {
         val r = iniciarYCancelar(
             "Solicitando el código",
             30000,
-            "whatsapp", "iniciar", "--codigo", "999999999999999"
+            "whatsapp", "iniciar", "--codigo", "5219999999999"
         )
         File(context.cacheDir, "codigo-salida.txt").writeText(r.salida)
         assertTrue(r.salida, r.salida.contains("VINCULACIÓN DE WHATSAPP"))
@@ -217,14 +265,14 @@ class WhatsAppLinkTest {
             assertTrue("No se guardó el código para la app", archivo.isFile)
             val json = org.json.JSONObject(archivo.readText())
             assertEquals(visible, json.getString("codigo"))
-            assertEquals("999999999999999", json.getString("numero"))
+            assertEquals("5219999999999", json.getString("numero"))
         }
         limpiar()
     }
 
     @Test
     fun unQrCanceladoNoCuentaComoSesionVinculada() {
-        val auth = File(spec.home, "whatsapp/auth")
+        val auth = File(home, "whatsapp/auth")
         auth.mkdirs()
         File(auth, "creds.json").writeText(
             """{"registered":false,"me":{"id":"5215500000000@s.whatsapp.net","name":"~"}}"""
@@ -242,7 +290,7 @@ class WhatsAppLinkTest {
 
     @Test
     fun cerrarEliminaLosRestosDeUnaVinculacionIncompleta() {
-        val auth = File(spec.home, "whatsapp/auth")
+        val auth = File(home, "whatsapp/auth")
         auth.mkdirs()
         File(auth, "creds.json").writeText(
             """{"registered":false,"me":{"id":"5215500000000@s.whatsapp.net"}}"""
@@ -255,5 +303,23 @@ class WhatsAppLinkTest {
         )
         assertFalse(File(auth, "creds.json").exists())
         limpiar()
+    }
+
+    /**
+     * PIDs Node de esta prueba, identificados por la ruta aislada en su
+     * cmdline. Así no se toca el demonio real de segundo plano, que usa la
+     * ruta del almacén privado de la app.
+     */
+    private fun nodosDeEstaPrueba(): List<Long> {
+        val marca = File(home, "node/whatsapp.mjs").absolutePath
+        val encontrados = mutableListOf<Long>()
+        for (dir in File("/proc").listFiles() ?: emptyArray()) {
+            val posible = dir.name.toLongOrNull() ?: continue
+            val cmdline = runCatching {
+                File(dir, "cmdline").readText().replace('\u0000', ' ')
+            }.getOrNull() ?: continue
+            if (cmdline.contains(marca)) encontrados += posible
+        }
+        return encontrados
     }
 }

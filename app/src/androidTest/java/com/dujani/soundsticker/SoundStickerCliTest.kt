@@ -25,30 +25,20 @@ class SoundStickerCliTest {
 
     private lateinit var context: Context
     private lateinit var spec: TerminalEnvironment.Spec
+    private lateinit var home: java.io.File
 
     @Before
     fun preparar() {
         context = InstrumentationRegistry.getInstrumentation().targetContext
         spec = TerminalEnvironment.prepare(context)
+        // Nunca se toca la sesión real vinculada del usuario.
+        home = EntornoPrueba.crear(context, spec, "sound-sticker")
     }
 
     private class Resultado(val codigo: Int, val salida: String)
 
     private fun sticker(vararg args: String): Resultado {
-        val pb = ProcessBuilder(
-            "/system/bin/sh",
-            File(spec.home, "bin/sticker.sh").absolutePath,
-            *args
-        )
-        pb.redirectErrorStream(true)
-        pb.directory(File(spec.home))
-        val env = pb.environment()
-        env.clear()
-        for (entry in spec.env) {
-            val i = entry.indexOf('=')
-            if (i > 0) env[entry.substring(0, i)] = entry.substring(i + 1)
-        }
-        val process = pb.start()
+        val process = EntornoPrueba.proceso(spec, home, *args).start()
         val salida = process.inputStream.bufferedReader().readText().trim()
         return Resultado(process.waitFor(), salida)
     }
@@ -62,7 +52,7 @@ class SoundStickerCliTest {
     }
 
     private fun parMasReciente(): Pair<File, File>? {
-        val salida = File(spec.home, "salida")
+        val salida = File(home, "salida")
         val dir = salida.listFiles()?.filter { it.isDirectory }
             ?.maxByOrNull { it.lastModified() } ?: return null
         val webp = dir.listFiles()?.firstOrNull { it.extension == "webp" } ?: return null

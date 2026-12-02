@@ -24,30 +24,20 @@ class WhatsAppCliTest {
 
     private lateinit var context: Context
     private lateinit var spec: TerminalEnvironment.Spec
+    private lateinit var home: java.io.File
 
     @Before
     fun preparar() {
         context = InstrumentationRegistry.getInstrumentation().targetContext
         spec = TerminalEnvironment.prepare(context)
+        // La sesión real del usuario no se lee ni se modifica aquí.
+        home = EntornoPrueba.crear(context, spec, "whatsapp-cli")
     }
 
     private class Resultado(val codigo: Int, val salida: String)
 
     private fun sticker(vararg args: String): Resultado {
-        val pb = ProcessBuilder(
-            "/system/bin/sh",
-            File(spec.home, "bin/sticker.sh").absolutePath,
-            *args
-        )
-        pb.redirectErrorStream(true)
-        pb.directory(File(spec.home))
-        val env = pb.environment()
-        env.clear()
-        for (entry in spec.env) {
-            val i = entry.indexOf('=')
-            if (i > 0) env[entry.substring(0, i)] = entry.substring(i + 1)
-        }
-        val process = pb.start()
+        val process = EntornoPrueba.proceso(spec, home, *args).start()
         val salida = process.inputStream.bufferedReader().readText().trim()
         return Resultado(process.waitFor(), salida)
     }
@@ -71,7 +61,7 @@ class WhatsAppCliTest {
     fun sinSesionElEstadoLoDeclaraSinInventarVinculacion() {
         assumeFalse(
             "Hay una sesión vinculada en este dispositivo",
-            File(spec.home, "whatsapp/auth/creds.json").exists()
+            File(home, "whatsapp/auth/creds.json").exists()
         )
         val r = sticker("whatsapp", "estado")
         assertEquals(r.salida, 0, r.codigo)
@@ -84,16 +74,16 @@ class WhatsAppCliTest {
     fun elNumeroParaCodigoSeValidaAntesDeConectar() {
         assumeFalse(
             "Hay una sesión vinculada en este dispositivo",
-            File(spec.home, "whatsapp/auth/creds.json").exists()
+            File(home, "whatsapp/auth/creds.json").exists()
         )
-        val r = sticker("whatsapp", "iniciar", "--codigo", "123")
+        val r = sticker("whatsapp", "iniciar", "--codigo", "2821325108")
         assertEquals(r.salida, 1, r.codigo)
-        assertTrue(r.salida, r.salida.contains("prefijo del país"))
+        assertTrue(r.salida, r.salida.contains("código de país"))
     }
 
     @Test
     fun enviarSinSesionFallaSinDecirQueEnvio() {
-        val archivo = File(context.filesDir, "terminal/media/whatsapp-test.webp")
+        val archivo = File(home, "whatsapp-test.webp")
         archivo.parentFile?.mkdirs()
         archivo.writeBytes(ByteArray(64))
         try {
@@ -114,11 +104,100 @@ class WhatsAppCliTest {
     fun cerrarSinSesionNoEsUnError() {
         assumeFalse(
             "Hay una sesión vinculada en este dispositivo",
-            File(spec.home, "whatsapp/auth/creds.json").exists()
+            File(home, "whatsapp/auth/creds.json").exists()
         )
         val r = sticker("whatsapp", "cerrar")
         assertEquals(r.salida, 0, r.codigo)
         assertTrue(r.salida, r.salida.contains("No hay ninguna sesión vinculada."))
+    }
+
+    @Test
+    fun elPerfilSeGuardaYSeLeeConLaCli() {
+        val guardado = sticker(
+            "whatsapp", "perfil", "--nombre", "Mi equipo", "--sistema", "Linux"
+        )
+        assertEquals(guardado.salida, 0, guardado.codigo)
+        assertTrue(guardado.salida, guardado.salida.contains("PERFIL GUARDADO"))
+        assertTrue(guardado.salida, guardado.salida.contains("Mi equipo"))
+        val archivo = File(home, "whatsapp/perfil.json")
+        assertTrue("No se escribió perfil.json", archivo.isFile)
+        val json = org.json.JSONObject(archivo.readText())
+        assertEquals("Mi equipo", json.getString("nombre"))
+        assertEquals("Linux", json.getString("sistema"))
+
+        val leido = sticker("whatsapp", "perfil")
+        assertEquals(leido.salida, 0, leido.codigo)
+        assertTrue(leido.salida, leido.salida.contains("Mi equipo"))
+        assertTrue(leido.salida, leido.salida.contains("Linux"))
+        assertTrue(leido.salida, leido.salida.contains("WhatsApp Web"))
+    }
+
+    @Test
+    fun limpiarBorraRestosDeVinculacionesFallidasYConservaDatos() {
+        val wa = File(home, "whatsapp")
+        wa.mkdirs()
+        File(wa, "codigo.json").writeText("{\"codigo\":\"ABCD-EFGH\"}")
+        File(wa, "bloqueo").writeText("999999999")
+        File(wa, "pausa.req").writeText("1")
+        File(wa, "daemon.pid").writeText("999999999")
+        File(wa, "conexion.json").writeText("{\"estado\":\"conectado\"}")
+        File(wa, "estado.txt").writeText("conectado")
+        val auth = File(wa, "auth")
+        auth.mkdirs()
+        File(auth, "creds.json").writeText(
+            "{\"registered\":false,\"me\":{\"id\":\"1@s.whatsapp.net\"}}"
+        )
+        File(auth, "pre-key-1.json").writeText("{}")
+        File(wa, "perfil.json").writeText("{\"nombre\":\"Linux\",\"sistema\":\"Linux\"}")
+        File(wa, "ritmo.json").writeText("{\"fecha\":\"2026-01-01\"}")
+        File(home, "registros").mkdirs()
+        File(home, "registros/actividad.log").writeText("historial")
+        File(home, "tareas").mkdirs()
+        File(home, "tareas/pendiente.txt").writeText("tarea")
+        File(home, "node.tmp-12345").mkdirs()
+
+        val r = sticker("whatsapp", "limpiar")
+        assertEquals(r.salida, 0, r.codigo)
+        assertTrue(r.salida, r.salida.contains("LIMPIEZA DE RESTOS"))
+        assertTrue(r.salida, r.salida.contains("Código de vinculación pendiente"))
+        assertTrue(r.salida, r.salida.contains("Credenciales incompletas"))
+        assertTrue(r.salida, r.salida.contains("Extracción temporal"))
+
+        assertFalse(File(wa, "codigo.json").exists())
+        assertFalse(File(wa, "bloqueo").exists())
+        assertFalse(File(wa, "pausa.req").exists())
+        assertFalse(File(wa, "daemon.pid").exists())
+        assertFalse(File(wa, "conexion.json").exists())
+        assertFalse(File(wa, "estado.txt").exists())
+        assertFalse(File(home, "node.tmp-12345").exists())
+        assertTrue("auth debe quedar vacío, no borrado", auth.isDirectory)
+        assertEquals(0, auth.listFiles()?.size ?: 0)
+
+        // Nada de esto es un resto: se conserva tal cual.
+        assertTrue(File(wa, "perfil.json").isFile)
+        assertTrue(File(wa, "ritmo.json").isFile)
+        assertTrue(File(home, "registros/actividad.log").isFile)
+        assertTrue(File(home, "tareas/pendiente.txt").isFile)
+    }
+
+    @Test
+    fun limpiarNuncaBorraUnaSesionConfirmada() {
+        val wa = File(home, "whatsapp")
+        val auth = File(wa, "auth")
+        auth.mkdirs()
+        val creds = File(auth, "creds.json")
+        creds.writeText(
+            "{\"registered\":true,\"me\":{\"id\":\"5212821325108:8@s.whatsapp.net\"}}"
+        )
+        File(wa, "codigo.json").writeText("{\"codigo\":\"ABCD-EFGH\"}")
+        File(wa, "perfil.json").writeText("{\"nombre\":\"Chrome\",\"sistema\":\"Ubuntu\"}")
+
+        val r = sticker("whatsapp", "limpiar")
+        assertEquals(r.salida, 0, r.codigo)
+        assertTrue("La sesión válida no se debe borrar", creds.isFile)
+        assertTrue(creds.readText().contains("registered\":true"))
+        assertFalse("El código pendiente sí es un resto", File(wa, "codigo.json").exists())
+        assertTrue(File(wa, "perfil.json").isFile)
     }
 
     @Test

@@ -87,6 +87,7 @@ public class MainActivity extends Activity {
 
     private static final int PICK_VIDEO = 1001;
     private static final int REQUEST_LEGACY_WRITE = 1002;
+    private static final int REQUEST_NOTIFICACIONES = 1003;
     private static final int REQUEST_ADD_PACK = 2001;
     private static final int REQUEST_THEME_PRESET = 2002;
     private static final int PICK_STICKER_FILE = 1003;
@@ -970,6 +971,21 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // La sesión de WhatsApp ya vinculada sigue activa en segundo plano.
+        WhatsAppFondo.autoIniciar(this);
+        // La notificación fija del servicio necesita permiso en Android 13+.
+        if (Build.VERSION.SDK_INT >= 33
+                && WhatsAppFondo.vinculado(this)
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+                && !prefs.getBoolean("notif_pedido", false)) {
+            // Se pregunta una sola vez; si se deniega, el panel PERMISOS
+            // permite volver a solicitarlo sin insistir en cada inicio.
+            prefs.edit().putBoolean("notif_pedido", true).apply();
+            requestPermissions(
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQUEST_NOTIFICACIONES);
+        }
     }
 
     @Override
@@ -8585,6 +8601,15 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions,
                                            int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_NOTIFICACIONES) {
+            if (grantResults.length == 0
+                    || grantResults[0] != PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this,
+                        "Sin notificaciones, Android puede cerrar la sesión en segundo plano",
+                        Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (requestCode != REQUEST_LEGACY_WRITE) return;
         if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             setStatus("PERMISO CONCEDIDO\nVuelve a elegir el vídeo con ELEGIR VÍDEO");

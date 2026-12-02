@@ -21,30 +21,19 @@ class StickerCliTest {
 
     private lateinit var context: Context
     private lateinit var spec: TerminalEnvironment.Spec
+    private lateinit var home: java.io.File
 
     @Before
     fun preparar() {
         context = InstrumentationRegistry.getInstrumentation().targetContext
         spec = TerminalEnvironment.prepare(context)
+        home = EntornoPrueba.crear(context, spec, "sticker")
     }
 
     private class Resultado(val codigo: Int, val salida: String)
 
     private fun sticker(vararg args: String): Resultado {
-        val pb = ProcessBuilder(
-            "/system/bin/sh",
-            File(spec.home, "bin/sticker.sh").absolutePath,
-            *args
-        )
-        pb.redirectErrorStream(true)
-        pb.directory(File(spec.home))
-        val env = pb.environment()
-        env.clear()
-        for (entry in spec.env) {
-            val i = entry.indexOf('=')
-            if (i > 0) env[entry.substring(0, i)] = entry.substring(i + 1)
-        }
-        val process = pb.start()
+        val process = EntornoPrueba.proceso(spec, home, *args).start()
         val salida = process.inputStream.bufferedReader().readText().trim()
         return Resultado(process.waitFor(), salida)
     }
@@ -135,10 +124,10 @@ class StickerCliTest {
 
     @Test
     fun enviarSinSesionDeWhatsAppNoSimulaExito() {
-        val archivo = File(context.filesDir, "terminal/ultimo-sticker.webp")
+        val archivo = File(home, "ultimo-sticker.webp")
         archivo.parentFile?.mkdirs()
         archivo.writeBytes(ByteArray(32))
-        File(context.filesDir, "terminal/ultimo").writeText(archivo.absolutePath)
+        File(home, "ultimo").writeText(archivo.absolutePath)
         try {
             val r = sticker("audio", "enviar", "--chat", "Contacto")
             assertEquals(r.salida, 3, r.codigo)
@@ -146,13 +135,13 @@ class StickerCliTest {
             assertFalse(r.salida, r.salida.contains("ENVIADO"))
         } finally {
             archivo.delete()
-            File(context.filesDir, "terminal/ultimo").delete()
+            File(home, "ultimo").delete()
         }
     }
 
     @Test
     fun enviarSinStickerGeneradoNoInventaUnArchivo() {
-        File(context.filesDir, "terminal/ultimo").delete()
+        File(home, "ultimo").delete()
         val r = sticker("audio", "enviar", "--chat", "Contacto")
         assertEquals(r.salida, 4, r.codigo)
         assertTrue(r.salida, r.salida.contains("No hay ningún sticker generado para enviar."))

@@ -1,6 +1,6 @@
 # Terminal integrada — auditoría, licencias y plan por etapas
 
-Documento de trabajo de las etapas 1, 2 y 4.1 (v2.61.6). Todo lo que aparece como
+Documento de trabajo de las etapas 1, 2, 4.1 y 4.2 (v2.61.8). Todo lo que aparece como
 «verificado» se ejecutó en el dispositivo `emulator-5554` (Android 16, API 36,
 arm64-v8a, modelo NX789J) con la app instalada.
 
@@ -11,10 +11,10 @@ arm64-v8a, modelo NX789J) con la app instalada.
 | Métrica | Valor |
 | --- | --- |
 | Java en `app/src/main/java` | 63 (42 propios + 21 vendorizados de Termux) |
-| Kotlin en `app/src/main/java` | 24 |
-| Clases de prueba instrumentadas | 26 (110 pruebas) |
+| Kotlin en `app/src/main/java` | 29 |
+| Clases de prueba instrumentadas | 33 (152 pruebas; 5 omitidas sin sesión vinculada) |
 | `compileSdk` / `targetSdk` / `minSdk` | 36 / 36 / 31 |
-| APK debug con Node.js | 70 MB |
+| APK debug con Node.js | 84 MB |
 | Motor ZIP/STK | `UniversalZip`, `PackImporter`, `PackValidator` |
 | Motores existentes | `StickerEngine`, `VideoStickerEngine`, `AudioStickerEngine`, `MediaEngine`, `PackManager`, `DiagnosticEngine` (Java) |
 | Termux instalado como dependencia | **No** |
@@ -353,6 +353,39 @@ muestra la ayuda en español y `sticker diagnostico` ejecuta Node de verdad.
   deja `registered: false` y `sin-sesion`. `TextosCliTest` extrae nombre,
   editor, emojis, texto accesible, dimensiones y `sound-sha256` de un ZIP y un
   WebP construidos en el dispositivo.
+
+### Etapa 4.2 — Sesiones, perfil, países y limpieza (v2.61.8)
+
+- **Números de cualquier país**: `tools/terminal/paises.json` contiene los
+  250 países y territorios ISO con nombre en español, ISO y prefijo. El mismo
+  archivo se empaqueta en `node.zip` y en `assets/terminal/`, así que la
+  interfaz y la CLI no pueden divergir. `normalizarTelefono()` acepta `+`,
+  `00`, espacios, guiones y paréntesis; con `--pais` interpreta el número como
+  local, quita el 0 de troncal y antepone el prefijo. Sin `--pais` exige un
+  prefijo reconocido o `+`/`00`: nunca adivina. Reglas móviles: México
+  `52 1…` y Argentina `54 9…`. `validar` muestra el E.164 sin red y `paises`
+  lista el catálogo; un prefijo inexistente o un número de 8–15 dígitos
+  inválido se rechazan antes de conectar.
+- **Perfil del dispositivo**: `whatsapp/perfil.json` compartido por el panel y
+  `sticker whatsapp perfil`. Presets WhatsApp Web, Android, Linux, Chrome y
+  Ubuntu, más nombre/sistema personalizado. Se aplica en la siguiente
+  vinculación; no se afirma renombrar uno ya vinculado.
+- **LIMPIAR**: la orden `sticker whatsapp limpiar` limpia pantalla y restos
+  (código pendiente, candado obsoleto, pausa sin dueño, credenciales
+  incompletas, PID huérfano, conexión/estado de intentos fallidos y
+  `node.tmp-*`), conserva una sesión `registered: true` y se niega si hay una
+  operación viva. Los PIDs se validan contra `/proc/<pid>/cmdline` para no
+  confundir un PID reciclado.
+- **Varias sesiones PTY**: lista de `TerminalSession`, chips `S1`/`S2`… para
+  alternar, `NUEVA SESIÓN` sin cerrar la anterior, `CERRAR` solo la actual y
+  `SALIR`/✕ para la actividad. Cuadrícula 3×4 de botones con separación
+  uniforme.
+- **Pruebas aisladas**: `EntornoPrueba` crea un `STICKER_HOME` temporal con
+  enlace al motor Node, y borra sin seguir enlaces simbólicos. Las pruebas de
+  CLI y vinculación ya no tocan `whatsapp/auth` real ni matan el demonio de
+  fondo. Resultado de la suite completa: 152 pruebas, 0 fallos y 5 omitidas
+  (`WhatsAppFondoTest`) porque el almacén de prueba no tiene una cuenta
+  vinculada; se ejecutan al vincular una.
 
 ### Etapa 5 — Endurecimiento
 

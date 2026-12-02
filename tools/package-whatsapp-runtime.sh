@@ -44,6 +44,11 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(os.path.join(fuente, nombre), nombre)
         total += 1
 
+    # La interfaz y la CLI comparten este catálogo (assets/terminal/paises.json).
+    paises = os.path.join("app", "src", "main", "assets", "terminal", "paises.json")
+    z.write(paises, "paises.json")
+    total += 1
+
     for root, dirs, files in os.walk(os.path.join(src, "node_modules")):
         dirs[:] = [d for d in dirs if d != ".bin"]
         for archivo in files:

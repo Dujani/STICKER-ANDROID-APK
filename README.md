@@ -2,8 +2,8 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.59.0** (versionCode 92)
-- APK: `apk/StickerWhatsappAndroid-2.50.0-debug.apk` (histórico) y `out/SoundStickerStudio-debug.apk` (build más reciente)
+- Versión actual: **2.61.8** (versionCode 112)
+- APK: `app/build/outputs/apk/debug/app-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
 
@@ -1276,7 +1276,7 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
   `AndroidView`. **No requiere Termux instalado**, ni root, ni Shizuku, ni ADB.
 - **Conserva la identidad visual del panel**: mismo fondo degradado, cabecera,
   tarjeta numerada, botones con contorno y espaciados; solo el contenido de la
-  consola es monoespaciado. La letra se ajusta entre 7 y 18 sp con `A−`/`A+`.
+  consola es monoespaciado. La letra se ajusta entre 7 y 18 sp con `−`/`+`.
 - **Android 16 / targetSdk 36**: el sistema bloquea `execve` en el directorio
   privado (comprobado: `EACCES`). Por eso los binarios viven en `lib/` del APK
   (ejecutable) y los guiones se interpretan con `/system/bin/sh`.
@@ -1293,19 +1293,22 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
 - **CLI `sticker` en español**: `sticker ayuda`, `sticker diagnostico`,
   `sticker audio ...`, `sticker video ...` y `sticker whatsapp ...`, con
   parámetros `--duracion`, `--video`, `--audio`, `--formato`, `--calidad`,
-  `--resolucion`, `--destino`, `--chat`, `--grupo`, `--sobrescribir`,
-  `--forzar`. Los errores son honestos y usan códigos documentados (0–5).
+  `--resolucion`, `--destino`, `--chat`, `--grupo`, `--pais`,
+  `--sobrescribir`, `--forzar`. Los errores son honestos y usan códigos
+  documentados (0–5).
 - **WhatsApp con Baileys 7.0.0**: `sticker whatsapp iniciar` vincula este
   dispositivo como **secundario** mostrando un QR real (o un código de 8
   dígitos con `--codigo <teléfono>`). La sesión principal del teléfono no se
-  cierra. También `estado`, `grupos`, `enviar` y `cerrar`.
+  cierra. También `estado`, `perfil`, `validar`, `paises`, `limpiar`, `grupos`,
+  `enviar` y `cerrar`.
 - **Sound sticker nativo, sin ZIP**: `sticker whatsapp enviar-audio` genera el
   WebP animado y el OGG/Opus con el FFmpeg interno y los envía como **un solo
   mensaje** `audioStickerMessage` (campo 134). No hay ZIP ni dos adjuntos
   sueltos. `--chat` es el número internacional con prefijo de país y solo
-  dígitos (ej. `5215512345678` = 52 México + 15512345678); se normalizan `+`,
-  espacios y guiones y se comprueba con WhatsApp que la cuenta exista.
-  `--chat yo` envía a tu propio chat, sin escribir el número.
+  dígitos (ej. `5215512345678` = 52 México + 15512345678) o local con
+  `--pais MX`; se normalizan `+`, espacios, guiones y paréntesis, y se
+  comprueba con WhatsApp que la cuenta exista. `--chat yo` envía a tu propio
+  chat, sin escribir el número.
 - **Asociación de audio por sticker del pack**: `sticker audio lote --video
   VIDEO.mp4 --audio-dir CARPETA --duracion 5` divide el vídeo en segmentos y
   asigna un audio distinto a cada sticker (`sticker_01.webp/.ogg`,
@@ -1344,6 +1347,40 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
 - **Control de la sesión**: botón `CTRL+C` (y «Cancelar vinculación» en el
   panel de WhatsApp) envía la interrupción real al PTY, de modo que cancela el
   QR o una tarea en curso sin cerrar la terminal.
+- **Cualquier país, sin adivinar**: la interfaz y la CLI comparten los 250
+  países y territorios de `assets/terminal/paises.json` con su prefijo. Se
+  acepta el número completo (`+5212821325108`, `0052…`, con espacios) o el
+  número local junto a `--pais MX` / `--pais 52` / `--pais México`. Se quita
+  el 0 de troncal y se aplican las reglas móviles de México (`52 1…`) y
+  Argentina (`54 9…`). Un número local sin país se rechaza con un mensaje
+  claro; no se inventa un prefijo. `sticker whatsapp validar` muestra el
+  E.164 exacto sin conectarse y `sticker whatsapp paises` lista todos.
+- **Perfil visible del dispositivo**: `sticker whatsapp perfil` y el panel
+  WHATSAPP → PERFIL permiten elegir WhatsApp Web, Android, Linux, Chrome,
+  Ubuntu o un nombre personalizado (1–40 caracteres) para Dispositivos
+  vinculados. Se guarda en `whatsapp/perfil.json` y se aplica en la próxima
+  vinculación; WhatsApp no permite renombrar un dispositivo ya vinculado y la
+  app no simula que lo haya hecho.
+- **LIMPIAR limpia de verdad**: además de la pantalla y el scrollback, borra
+  los restos de vinculaciones fallidas o canceladas: código pendiente,
+  candado de operación obsoleto, petición de pausa sin dueño, credenciales
+  incompletas o no confirmadas (nunca una sesión con `registered: true`), PID
+  huérfano del segundo plano, conexión/estado de intentos fallidos y
+  extracciones `node.tmp-*`. Conserva el perfil, el cupo diario, los
+  stickers, las tareas y los registros. Si hay una operación en curso se
+  niega y pide usar `CTRL+C`.
+- **Varias sesiones y botones uniformes**: `NUEVA SESIÓN` crea otro PTY sin
+  cerrar el anterior; los chips `S1`, `S2`… alternan entre sesiones y cada una
+  conserva su historial. `CERRAR` cierra solo la sesión actual y `SALIR` (o
+  ✕) cierra la actividad. Las opciones están en una cuadrícula 3×4 con
+  separación uniforme: AYUDA, DIAGNÓSTICO, ESTADO AUDIO, COMANDOS,
+  WHATSAPP, ESTADO, NUEVA SESIÓN, PERMISOS, LIMPIAR, CTRL+C, CERRAR, SALIR.
+- **Segundo plano persistente**: `whatsapp.mjs fondo` mantiene la sesión con
+  un proceso Node propio, latido cada 15 s, reconexión acotada y una
+  notificación fija (`whatsapp_fondo`, id 4201) del servicio en primer plano.
+  `stopWithTask=false`: cerrar la pantalla no lo detiene. La pausa
+  cooperativa (`whatsapp/pausa.req`) cede el socket a la CLI y lo recupera al
+  terminar; DETENER usa una acción segura que respeta el plazo de Android 16.
 - Las credenciales se guardan solo en el almacén privado de la app
   (`files/terminal/whatsapp/auth`); no se copian de Termux ni de otra app.
 - Auditoría, licencias y plan por etapas: `docs/TERMINAL_PLAN.md` y

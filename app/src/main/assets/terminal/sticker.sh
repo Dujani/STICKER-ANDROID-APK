@@ -259,8 +259,8 @@ PARÁMETROS
   --resolucion <WxH> Resolución de salida (por defecto 512x512).
   --destino <dir>    Directorio de salida.
   --chat <número>    Destinatario individual: número internacional con
-                     prefijo de país, solo dígitos (ej. 5215512345678).
-                     «--chat yo» envía a tu propio chat sin escribir el número.
+                     prefijo de país (ej. 5215512345678) o local con
+                     --pais <ISO>. «--chat yo» usa tu propio número.
   --grupo <nombre>   Grupo de WhatsApp.
   --sobrescribir     Autoriza sustituir un archivo existente.
   --forzar           Ejecuta una operación excepcional tras validar riesgos.
@@ -397,19 +397,51 @@ sticker whatsapp — sesión de WhatsApp (Baileys)
       Vincula ESTE dispositivo como secundario mostrando un código QR.
       La sesión principal del teléfono no se cierra.
 
-  sticker whatsapp iniciar --codigo <telefono>
+  sticker whatsapp iniciar --codigo <telefono> [--pais <ISO|código>]
       Vincula con un código de 8 caracteres (útil si no puedes escanear tu
       propia pantalla). El número debe ser el de la CUENTA PRINCIPAL de
-      WhatsApp, con el prefijo del país y solo dígitos. No empieces con 0.
-      Ejemplo: 5215512345678 (52 México + 15512345678).
+      WhatsApp. Acepta cualquier país:
+        · Número completo: --codigo +5212821325108 (o 0052…, con espacios).
+        · Número local + país: --codigo 2821325108 --pais MX.
+      --pais acepta el ISO (MX), el código (52) o el nombre (México). Se
+      quita el 0 de troncal y se aplican las reglas móviles de México
+      (52 1…) y Argentina (54 9…). Consulta todos con: whatsapp paises.
       En el teléfono: WhatsApp → Dispositivos vinculados → Vincular un
       dispositivo → «Vincular con número de teléfono».
       Si el código caduca, la CLI solicita otro automáticamente a los 90 s.
       No cierres la terminal mientras introducen el código: al cerrarla se
       cancela la vinculación y el código deja de ser válido.
 
+  sticker whatsapp validar --codigo <telefono> [--pais <ISO|código>]
+      Comprueba el número y muestra el E.164 exacto que se usará, sin
+      conectarse a WhatsApp.
+
+  sticker whatsapp paises [--buscar <texto>]
+      Lista los 250 países y territorios con su prefijo internacional.
+
+  sticker whatsapp perfil
+      Muestra el nombre que aparecerá en WhatsApp → Dispositivos vinculados.
+      Se aplica al vincular de nuevo; WhatsApp no permite renombrar un
+      dispositivo ya vinculado.
+
+  sticker whatsapp perfil --nombre <nombre> [--sistema <sistema>]
+      Guarda un perfil personalizado para la próxima vinculación.
+      Presets: WhatsApp Web, Android, Linux, Chrome, Ubuntu.
+      Ejemplo: sticker whatsapp perfil --nombre "Mi equipo"
+      El panel WHATSAPP → PERFIL ofrece los mismos presets.
+
+  sticker whatsapp limpiar
+      Limpia la pantalla y los restos de vinculaciones fallidas, canceladas o
+      interrumpidas: códigos pendientes, candados obsoletos, credenciales
+      incompletas, pausas sin dueño, PIDs huérfanos y extracciones temporales.
+      Nunca borra una sesión confirmada ni interrumpe una operación en curso.
+
   sticker whatsapp estado
-      Indica si hay sesión vinculada y qué dispositivo está conectado.
+      Indica si hay sesión vinculada, qué dispositivo está conectado y si el
+      segundo plano está ACTIVO o DETENIDO.
+      El segundo plano se activa en el panel WHATSAPP: mantiene una
+      notificación fija y la sesión conectada aunque cierres la app. Android
+      lo detiene si fuerzas la detención desde Ajustes.
 
   sticker whatsapp grupos
       Lista los grupos en los que participas (para --grupo).
@@ -438,10 +470,12 @@ sticker whatsapp — sesión de WhatsApp (Baileys)
       sound sticker independiente, en orden. WhatsApp no permite varios
       stickers con audio en un solo mensaje; se envían uno a uno.
 
-  --chat <número>  Número internacional con prefijo de país, solo dígitos.
+  --chat <número>  Número internacional con prefijo de país.
                    Ejemplo: 5215512345678 (52 = país, 155… = número).
-                   La CLI normaliza +, espacios y guiones, y comprueba con
-                   WhatsApp que la cuenta exista antes de enviar.
+                   También acepta +, espacios, guiones y paréntesis. Si usas
+                   un número local, añade --pais <ISO> (ej. --pais MX).
+                   La CLI lo normaliza, comprueba el país y pregunta a
+                   WhatsApp si la cuenta existe antes de enviar.
                    «--chat yo» envía a tu propio chat.
 
   sticker whatsapp cerrar
@@ -1577,14 +1611,18 @@ case "$COMANDO" in
         [ $# -gt 0 ] && shift
         case "$SUB" in            iniciar)
                 TELEFONO=""
+                PAIS=""
                 while [ $# -gt 0 ]; do
                     case "$1" in
                         --codigo) TELEFONO="$2"; shift 2 ;;
+                        --pais) PAIS="$2"; shift 2 ;;
                         --forzar) shift ;;
                         *) error "Parámetro no reconocido: $1"; exit $SALIDA_USO ;;
                     esac
                 done
-                if [ -n "$TELEFONO" ]; then
+                if [ -n "$PAIS" ]; then
+                    ejecutar_whatsapp iniciar --codigo "$TELEFONO" --pais "$PAIS"
+                elif [ -n "$TELEFONO" ]; then
                     ejecutar_whatsapp iniciar --codigo "$TELEFONO"
                 else
                     ejecutar_whatsapp iniciar
@@ -1593,9 +1631,29 @@ case "$COMANDO" in
                 [ $EST -eq 0 ] && registrar "whatsapp vinculado"
                 exit $EST
                 ;;
+            validar)
+                ejecutar_whatsapp validar "$@"
+                exit $?
+                ;;
+            paises)
+                ejecutar_whatsapp paises "$@"
+                exit $?
+                ;;
+            perfil)
+                ejecutar_whatsapp perfil "$@"
+                EST=$?
+                [ $EST -eq 0 ] && registrar "whatsapp perfil"
+                exit $EST
+                ;;
             estado)
                 ejecutar_whatsapp estado
                 exit $?
+                ;;
+            limpiar)
+                ejecutar_whatsapp limpiar
+                EST=$?
+                [ $EST -eq 0 ] && registrar "whatsapp limpiar"
+                exit $EST
                 ;;
             cerrar)
                 ejecutar_whatsapp cerrar

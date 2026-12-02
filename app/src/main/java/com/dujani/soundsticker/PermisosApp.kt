@@ -1,0 +1,105 @@
+package com.dujani.soundsticker
+
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.PowerManager
+import android.provider.Settings
+
+/**
+ * Permisos que necesita la app para funcionar sin recortes:
+ *
+ * · Notificaciones: la notificación fija del servicio en segundo plano.
+ * · Vídeos: leer los vídeos elegidos con el selector del sistema.
+ * · Todos los archivos: la terminal y el buscador trabajan con /sdcard.
+ * · Batería: evita que Android suspenda la sesión de WhatsApp.
+ *
+ * Ninguno se concede en silencio: se piden con los diálogos del sistema.
+ */
+object PermisosApp {
+
+    fun notificaciones(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+
+    fun medios(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            context.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    fun todosArchivos(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+
+    fun bateria(context: Context): Boolean {
+        val gestor = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            ?: return false
+        return gestor.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    /** Permisos que aún se pueden pedir con un diálogo del sistema. */
+    fun faltantesRuntime(context: Context): Array<String> {
+        val lista = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (!notificaciones(context)) lista += Manifest.permission.POST_NOTIFICATIONS
+            if (!medios(context)) lista += Manifest.permission.READ_MEDIA_VIDEO
+            if (Build.VERSION.SDK_INT >= 34 &&
+                context.checkSelfPermission(
+                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                lista += Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            }
+        }
+        return lista.toTypedArray()
+    }
+
+    /** Abre la pantalla del sistema para conceder acceso a todos los archivos. */
+    fun abrirTodosArchivos(context: Context) {
+        val paquete = Uri.parse("package:${context.packageName}")
+        val intento = Intent(
+            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            paquete
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intento)
+        } catch (_: ActivityNotFoundException) {
+            try {
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Throwable) {
+                /* el fabricante no expone esta pantalla */
+            }
+        } catch (_: Throwable) {
+            /* sin actividad de ajustes */
+        }
+    }
+
+    /** Pide excluir la app de la optimización de batería. */
+    fun pedirBateria(context: Context) {
+        val paquete = Uri.parse("package:${context.packageName}")
+        val directo = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            paquete
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(directo)
+        } catch (_: Throwable) {
+            try {
+                context.startActivity(
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Throwable) {
+                /* el fabricante no expone esta pantalla */
+            }
+        }
+    }
+}

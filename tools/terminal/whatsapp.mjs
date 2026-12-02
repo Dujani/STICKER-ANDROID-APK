@@ -15,7 +15,6 @@
 import makeWASocket, {
   useMultiFileAuthState,
   DisconnectReason,
-  Browsers,
   fetchLatestWaWebVersion,
   proto,
   generateWAMessage,
@@ -36,6 +35,10 @@ const BLOQUEO = path.join(WA, 'bloqueo')
 const VERSION_CACHE = path.join(WA, 'version.json')
 const RITMO = path.join(WA, 'ritmo.json')
 const CODIGO = path.join(WA, 'codigo.json')
+const DAEMON_PID = path.join(WA, 'daemon.pid')
+const CONEXION = path.join(WA, 'conexion.json')
+const PAUSA = path.join(WA, 'pausa.req')
+const PERFIL = path.join(WA, 'perfil.json')
 fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
 
 const SALIDA_OK = 0
@@ -96,15 +99,268 @@ function guardarEstado(texto) {
   }
 }
 
+function leerJson(ruta) {
+  try {
+    return JSON.parse(fs.readFileSync(ruta, 'utf8'))
+  } catch (_) {
+    return null
+  }
+}
+
+function pidVivo(pid) {
+  const numero = Number(pid)
+  if (!Number.isInteger(numero) || numero <= 0) return false
+  try {
+    process.kill(numero, 0)
+    return true
+  } catch (_) {
+    return false
+  }
+}
+
+/** Línea de comandos de un proceso, o '' si ya no existe. */
+function cmdlineDe(pid) {
+  try {
+    return fs
+      .readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+      .replace(/\u0000/g, ' ')
+      .trim()
+  } catch (_) {
+    return ''
+  }
+}
+
+/**
+ * Comprueba que el PID sea realmente un proceso de este motor y este almacén,
+ * no un PID reciclado por otro programa. Evita borrar el bloqueo equivocado.
+ */
+function esProcesoWhatsApp(pid) {
+  const linea = cmdlineDe(pid)
+  return linea.includes('whatsapp.mjs') && linea.includes(HOME)
+}
+
+function esDaemonFondo(pid) {
+  const linea = cmdlineDe(pid)
+  return esProcesoWhatsApp(pid) && /whatsapp\.mjs\s+fondo/.test(linea)
+}
+
+/** PID del servicio de fondo, solo si el proceso sigue vivo. */
+function pidFondo() {
+  try {
+    const texto = fs.readFileSync(DAEMON_PID, 'utf8').trim()
+    const pid = Number(texto)
+    return pidVivo(pid) && esDaemonFondo(pid) ? pid : null
+  } catch (_) {
+    return null
+  }
+}
+
+function estadoConexion() {
+  const datos = leerJson(CONEXION)
+  return datos && typeof datos === 'object' ? datos : null
+}
+
+/**
+ * Estado de la conexión en segundo plano. Se escribe de forma atómica para
+ * que la CLI y la notificación de Android nunca lean un JSON a medias.
+ */
+function escribirConexion(estado, extra = {}) {
+  const previo = estadoConexion() || {}
+  const datos = {
+    ...previo,
+    ...extra,
+    estado,
+    tiempo: Date.now(),
+    pid: process.pid
+  }
+  if (!('mensajes' in extra)) datos.mensajes = Number(previo.mensajes || 0)
+  try {
+    const temporal = CONEXION + '.tmp'
+    fs.writeFileSync(temporal, JSON.stringify(datos))
+    fs.renameSync(temporal, CONEXION)
+  } catch (_) {
+    /* el estado es informativo */
+  }
+}
+
+/** La CLI pide una pausa breve para usar una conexión propia. */
+function pausaSolicitada() {
+  const peticion = leerJson(PAUSA)
+  if (!peticion) return false
+  const edad = Date.now() - Number(peticion.tiempo || 0)
+  if (!Number.isFinite(edad) || edad > 120000) {
+    try {
+      fs.rmSync(PAUSA, { force: true })
+    } catch (_) {
+      /* petición caducada */
+    }
+    return false
+  }
+  return true
+}
+
+/** Espera a que el servicio suelte la conexión antes de operar la CLI. */
+async function pausarFondo() {
+  if (!pidFondo()) return false
+  try {
+    fs.writeFileSync(PAUSA, JSON.stringify({ pid: process.pid, tiempo: Date.now() }))
+  } catch (_) {
+    return false
+  }
+  const limite = Date.now() + 8000
+  while (Date.now() < limite) {
+    const datos = estadoConexion()
+    if (!pidFondo() || datos?.estado === 'pausado') return true
+    await dormir(150)
+  }
+  aviso('El servicio de fondo no confirmó la pausa; se usará una conexión propia.')
+  return true
+}
+
+/** Se ejecuta al salir del proceso: el fondo vuelve a conectar. */
+function reanudarFondo() {
+  try {
+    fs.rmSync(PAUSA, { force: true })
+  } catch (_) {
+    /* no había pausa */
+  }
+}
+
 /**
  * Número internacional: solo dígitos y sin el prefijo internacional «00».
  * No se inventa ningún dígito: si el usuario omite el país, WhatsApp
  * rechazará la vinculación y la CLI lo dirá.
  */
-function normalizarTelefono(valor) {
-  let numero = String(valor || '').replace(/[^0-9]/g, '')
-  if (numero.startsWith('00')) numero = numero.slice(2)
-  return numero
+// ---------------------------------------------------------------------------
+// Números internacionales
+// ---------------------------------------------------------------------------
+// La lista de países y códigos vive en node/paises.json (mismo archivo que usa
+// la interfaz). No se adivina el país de un número local: si falta el prefijo
+// se pide --pais, y así ningún país queda excluido por una tabla incompleta.
+
+const PAISES_JSON = path.join(HOME, 'node', 'paises.json')
+let paisesCache = null
+
+function paises() {
+  if (paisesCache) return paisesCache
+  try {
+    const lista = JSON.parse(fs.readFileSync(PAISES_JSON, 'utf8'))
+    paisesCache = Array.isArray(lista) ? lista : []
+  } catch (_) {
+    paisesCache = []
+  }
+  return paisesCache
+}
+
+/** Acepta ISO («MX»), código («52») o nombre en español («México»). */
+function buscarPais(referencia) {
+  const valor = String(referencia || '').trim()
+  if (!valor) return null
+  const iso = valor.toUpperCase()
+  const digitos = valor.replace(/\D/g, '')
+  const lista = paises()
+  return (
+    lista.find((p) => p.iso === iso) ||
+    (digitos ? lista.find((p) => p.codigo === digitos) : null) ||
+    lista.find((p) => p.nombre.toLowerCase() === valor.toLowerCase()) ||
+    null
+  )
+}
+
+function codigosDePais() {
+  return new Set(paises().map((p) => p.codigo))
+}
+
+/** Prefijo internacional más largo que coincide con el inicio del número. */
+function prefijoInternacional(digitos) {
+  const codigos = codigosDePais()
+  for (let n = 4; n >= 1; n -= 1) {
+    const parte = digitos.slice(0, n)
+    if (parte.length === n && codigos.has(parte)) return parte
+  }
+  return null
+}
+
+/**
+ * Convierte un número escrito por una persona al formato que espera WhatsApp.
+ *
+ * · Acepta +, 00, espacios, guiones, paréntesis y puntos.
+ * · Con --pais, el número se interpreta como nacional y se le quita el 0 de
+ *   troncal (el que usan Reino Unido, Alemania, Francia, etc.).
+ * · Sin --pais exige +, 00 o un prefijo de país reconocido: nunca inventa uno.
+ * · México se envía como 52 1 + 10 dígitos y Argentina como 54 9 + número,
+ *   que es la forma con la que WhatsApp identifica sus móviles.
+ *
+ * Devuelve null si no se puede reconocer el país; el llamador explica el error.
+ */
+function normalizarTelefono(valor, referenciaPais) {
+  const crudo = String(valor || '').trim()
+  if (!crudo) return ''
+  const explicito = /^\s*\+/.test(crudo)
+  let digitos = crudo.replace(/\D/g, '')
+  if (!digitos) return ''
+  if (digitos.startsWith('00')) digitos = digitos.slice(2)
+
+  const pais = buscarPais(referenciaPais)
+  if (pais) {
+    if (!digitos.startsWith(pais.codigo)) {
+      digitos = digitos.replace(/^0+/, '')
+      digitos = pais.codigo + digitos
+    }
+  } else if (!explicito && !prefijoInternacional(digitos)) {
+    // Se devuelve el número tal cual solo para que el error explique el 0
+    // inicial; cualquier otro caso sin país reconocible devuelve null.
+    if (digitos.startsWith('0')) return digitos
+    return null
+  }
+
+  // México: WhatsApp identifica los móviles como 52 1 + 10 dígitos.
+  if (digitos.startsWith('52') && digitos.length === 12) {
+    digitos = '521' + digitos.slice(2)
+  }
+  // Argentina: los móviles usan 54 9 + área + número.
+  if (
+    digitos.startsWith('54') &&
+    digitos.length === 12 &&
+    !digitos.startsWith('549')
+  ) {
+    digitos = '549' + digitos.slice(2)
+  }
+  return digitos
+}
+
+/** Devuelve el motivo por el que un número no sirve, o null si es válido. */
+function problemaTelefono(numero) {
+  if (!numero) {
+    return (
+      'Falta el código de país o no se reconoce. Escribe el número completo ' +
+      'con + (ej. +5212821325108) o indica el país con --pais MX.'
+    )
+  }
+  if (numero.startsWith('0')) {
+    return 'El número no debe empezar por 0: usa el prefijo del país (+52…).'
+  }
+  if (!prefijoInternacional(numero)) {
+    return (
+      'El código de país no existe en la lista. Revisa el prefijo o usa ' +
+      '«sticker whatsapp paises» para consultar todos los códigos.'
+    )
+  }
+  if (numero.length < 8 || numero.length > 15) {
+    return 'El número debe tener entre 8 y 15 dígitos en total (formato E.164).'
+  }
+  if (/^(\d)\1+$/.test(numero)) {
+    return 'El número no parece real: todos los dígitos son iguales.'
+  }
+  return null
+}
+
+/** Muestra el nombre y el prefijo que corresponde al número ya normalizado. */
+function paisDelNumero(numero) {
+  const prefijo = prefijoInternacional(numero)
+  if (!prefijo) return null
+  const candidatos = paises().filter((p) => p.codigo === prefijo)
+  return candidatos.length === 1 ? candidatos[0] : { nombre: 'Varios países', codigo: prefijo, emoji: '' }
 }
 
 /** Código de 8 caracteres en el formato que muestra WhatsApp: ABCD-EFGH. */
@@ -164,14 +420,7 @@ function codigoPendiente() {
 function bloquear() {
   try {
     const pid = Number(fs.readFileSync(BLOQUEO, 'utf8').trim())
-    if (pid > 0) {
-      try {
-        process.kill(pid, 0)
-        return pid
-      } catch (_) {
-        /* proceso anterior terminado */
-      }
-    }
+    if (pid > 0 && pidVivo(pid) && esProcesoWhatsApp(pid)) return pid
   } catch (_) {
     /* sin bloqueo */
   }
@@ -269,7 +518,10 @@ async function enviarSoundStickerSeguro(sock, jid, opciones) {
   return resultado
 }
 
-process.on('exit', desbloquear)
+process.on('exit', () => {
+  desbloquear()
+  reanudarFondo()
+})
 process.on('SIGINT', () => {
   marcarCodigoCancelado()
   process.stdout.write('\nOperación cancelada.\n')
@@ -360,10 +612,84 @@ async function versionCliente() {
 }
 
 /**
- * Crea el socket con el mismo perfil que WhatsApp Web.
+ * Perfil visible en WhatsApp → Dispositivos vinculados.
  *
- * · Navegador «Chrome (Ubuntu)»: el teléfono lo muestra como un dispositivo
- *   secundario normal, igual que WhatsApp Web.
+ * `sistema` y `nombre` se envían en el payload de registro; WhatsApp decide
+ * cómo combinarlos. El valor por defecto es el mismo de siempre
+ * («Chrome (Ubuntu)») para no alterar sesiones existentes.
+ */
+const PERFIL_POR_DEFECTO = { sistema: 'Ubuntu', nombre: 'Chrome', version: '22.04.4' }
+const PERFILES = {
+  'whatsapp web': { sistema: 'WhatsApp Web', nombre: 'WhatsApp Web' },
+  android: { sistema: 'Android', nombre: 'Android' },
+  linux: { sistema: 'Linux', nombre: 'Linux' },
+  chrome: { sistema: 'Chrome', nombre: 'Chrome' },
+  ubuntu: { sistema: 'Ubuntu', nombre: 'Ubuntu' }
+}
+
+function perfilActual() {
+  const datos = leerJson(PERFIL)
+  if (!datos) return { ...PERFIL_POR_DEFECTO }
+  const sistema = String(datos.sistema || '').trim()
+  const nombre = String(datos.nombre || '').trim()
+  return {
+    sistema: sistema || PERFIL_POR_DEFECTO.sistema,
+    nombre: nombre || PERFIL_POR_DEFECTO.nombre,
+    version: String(datos.version || PERFIL_POR_DEFECTO.version)
+  }
+}
+
+function guardarPerfil(perfil) {
+  fs.mkdirSync(WA, { recursive: true })
+  fs.writeFileSync(PERFIL, JSON.stringify(perfil, null, 2) + '\n')
+}
+
+function navegadorPerfil() {
+  const p = perfilActual()
+  return [p.sistema, p.nombre, p.version]
+}
+
+async function perfil() {
+  const nombre = parametro('--nombre')
+  const sistema = parametro('--sistema')
+  const version = parametro('--version')
+  if (!nombre && !sistema && !version) {
+    const p = perfilActual()
+    process.stdout.write('PERFIL DE DISPOSITIVO\n')
+    process.stdout.write('─────────────────────\n')
+    process.stdout.write(`Nombre:       ${p.nombre}\n`)
+    process.stdout.write(`Sistema:      ${p.sistema}\n`)
+    process.stdout.write(`Versión:      ${p.version}\n`)
+    process.stdout.write('Aviso:       se aplica al vincular de nuevo. WhatsApp no\n')
+    process.stdout.write('             permite renombrar un dispositivo ya vinculado.\n')
+    process.stdout.write('Presets:      WhatsApp Web, Android, Linux, Chrome, Ubuntu\n')
+    process.stdout.write('Cambiar:      sticker whatsapp perfil --nombre «Mi equipo»\n')
+    return SALIDA_OK
+  }
+  const limpio = (valor) => String(valor || '').replace(/[\r\n\t]/g, ' ').trim()
+  const nuevoNombre = limpio(nombre) || perfilActual().nombre
+  const nuevoSistema = limpio(sistema) || nuevoNombre
+  const nuevaVersion = limpio(version) || perfilActual().version
+  if (!nuevoNombre || nuevoNombre.length > 40) {
+    error('El nombre debe tener entre 1 y 40 caracteres.')
+    return SALIDA_USO
+  }
+  if (!nuevoSistema || nuevoSistema.length > 40) {
+    error('El sistema debe tener entre 1 y 40 caracteres.')
+    return SALIDA_USO
+  }
+  guardarPerfil({ sistema: nuevoSistema, nombre: nuevoNombre, version: nuevaVersion })
+  process.stdout.write('PERFIL GUARDADO\n')
+  process.stdout.write(`Nombre:       ${nuevoNombre}\n`)
+  process.stdout.write(`Sistema:      ${nuevoSistema}\n`)
+  process.stdout.write('Se usará en la próxima vinculación.\n')
+  return SALIDA_OK
+}
+
+/**
+ * Crea el socket con el perfil elegido (por defecto «Chrome (Ubuntu)»).
+ *
+ * · Dispositivo secundario normal, igual que WhatsApp Web.
  * · Sin historial completo y sin marcar «en línea»: menos tráfico y menos
  *   señales anómalas.
  * · Tiempos y reintentos acotados: nunca se reconecta en bucle cerrado.
@@ -372,7 +698,7 @@ function crearSocket(state, version) {
   const opciones = {
     auth: state,
     logger: pino({ level: 'silent' }),
-    browser: Browsers.ubuntu('Chrome'),
+    browser: navegadorPerfil(),
     syncFullHistory: false,
     markOnlineOnConnect: false,
     generateHighQualityLinkPreview: false,
@@ -460,6 +786,34 @@ async function conectarConSesion(limiteMs = 60000) {
   throw ultimo || new Error('no se pudo conectar')
 }
 
+/** Texto legible del estado que escribe el servicio de fondo. */
+function describirConexion(datos) {
+  if (!datos) return 'sin datos del servicio'
+  switch (datos.estado) {
+    case 'conectado': {
+      const mensajes = Number(datos.mensajes || 0)
+      const total = mensajes === 1 ? '1 mensaje recibido' : `${mensajes} mensajes recibidos`
+      return `CONECTADO · ${total}`
+    }
+    case 'iniciando':
+      return 'INICIANDO'
+    case 'reconectando': {
+      const espera = datos.esperaS ? ` en ${datos.esperaS} s` : ''
+      return `RECONECTANDO${espera}`
+    }
+    case 'pausado':
+      return 'EN PAUSA (una operación de la CLI está usando la sesión)'
+    case 'sesion-cerrada':
+      return 'SESIÓN CERRADA DESDE EL TELÉFONO'
+    case 'sin-sesion':
+      return 'SIN SESIÓN VINCULADA'
+    case 'detenido':
+      return 'DETENIDO'
+    default:
+      return String(datos.estado).toUpperCase()
+  }
+}
+
 async function estado() {
   const c = credenciales()
   process.stdout.write('ESTADO DE WHATSAPP\n')
@@ -477,6 +831,36 @@ async function estado() {
     process.stdout.write('Con código:    sticker whatsapp iniciar --codigo <telefono>\n')
   }
   process.stdout.write('Almacén:      privado de la app (whatsapp/auth)\n')
+  const p = perfilActual()
+  process.stdout.write(`Perfil:       ${p.nombre} (${p.sistema})\n`)
+
+  const pid = pidFondo()
+  const conexion = estadoConexion()
+  if (pid) {
+    process.stdout.write(`Fondo:        ACTIVO (pid ${pid})\n`)
+    process.stdout.write(`Conexión:     ${describirConexion(conexion)}\n`)
+    const latido = Number(conexion?.latido || conexion?.tiempo || 0)
+    if (latido > 0) {
+      const segundos = Math.max(0, Math.round((Date.now() - latido) / 1000))
+      process.stdout.write(`Latido:       hace ${segundos} s\n`)
+    }
+  } else if (conexion && conexion.estado && conexion.estado !== 'detenido') {
+    const hace = Math.max(0, Math.round((Date.now() - Number(conexion.tiempo || 0)) / 1000))
+    process.stdout.write('Fondo:        DETENIDO\n')
+    process.stdout.write(
+      `Conexión:     ${describirConexion(conexion)} (hace ${hace} s)\n`
+    )
+    process.stdout.write(
+      'Para mantenerlo activo: panel WHATSAPP → ACTIVAR SEGUNDO PLANO.\n'
+    )
+  } else {
+    process.stdout.write('Fondo:        DETENIDO\n')
+    process.stdout.write('Conexión:     sin servicio de fondo\n')
+    process.stdout.write(
+      'Para mantenerlo activo: panel WHATSAPP → ACTIVAR SEGUNDO PLANO.\n'
+    )
+  }
+
   const pendiente = codigoPendiente()
   if (pendiente) {
     const segundos = Math.max(0, Math.round(pendiente.edad / 1000))
@@ -485,10 +869,60 @@ async function estado() {
   } else {
     process.stdout.write('Código:       ninguno pendiente\n')
   }
-  process.stdout.write('Perfil:       Chrome (Ubuntu), el mismo que WhatsApp Web\n')
+  process.stdout.write(`Perfil:       ${perfilActual().nombre} (${perfilActual().sistema})\n`)
   process.stdout.write('Ritmo:        intervalo mínimo entre envíos y cupo diario activos\n')
   process.stdout.write('\nEsto usa un dispositivo secundario: tu sesión principal sigue activa.\n')
   process.stdout.write('WhatsApp no autoriza clientes no oficiales; usa un número secundario.\n')
+  return SALIDA_OK
+}
+
+function validarNumero() {
+  const telefono = parametro('--codigo')
+  const paisRef = parametro('--pais')
+  if (!telefono) {
+    error('Falta el número después de --codigo.')
+    process.stdout.write('       Ejemplo: sticker whatsapp validar --codigo 2821325108 --pais MX\n')
+    return SALIDA_USO
+  }
+  if (paisRef && !buscarPais(paisRef)) {
+    error(`El país «${paisRef}» no existe en la lista.`)
+    return SALIDA_USO
+  }
+  const numero = normalizarTelefono(telefono, paisRef)
+  const problema = problemaTelefono(numero)
+  if (problema) {
+    error(problema)
+    return SALIDA_USO
+  }
+  const pais = paisDelNumero(numero)
+  process.stdout.write('NÚMERO VÁLIDO\n')
+  process.stdout.write('─────────────\n')
+  process.stdout.write(`E.164:        +${numero}\n`)
+  process.stdout.write(`País:         ${pais ? `${pais.emoji} ${pais.nombre} (+${pais.codigo})` : 'desconocido'}\n`)
+  process.stdout.write('Se usará tal cual al generar el código de vinculación.\n')
+  return SALIDA_OK
+}
+
+function listarPaises() {
+  const filtro = String(parametro('--buscar') || '').trim().toLowerCase()
+  const lista = paises().filter((p) => {
+    if (!filtro) return true
+    return (
+      p.nombre.toLowerCase().includes(filtro) ||
+      p.iso.toLowerCase().includes(filtro) ||
+      p.codigo.includes(filtro)
+    )
+  })
+  if (lista.length === 0) {
+    error(`No hay países que coincidan con «${filtro}».`)
+    return SALIDA_USO
+  }
+  process.stdout.write(`PAÍSES Y CÓDIGOS (${lista.length})\n`)
+  process.stdout.write('─────────────────────\n')
+  for (const p of lista) {
+    process.stdout.write(`${p.emoji} ${p.nombre} — +${p.codigo} (${p.iso})\n`)
+  }
+  process.stdout.write('\nUso: sticker whatsapp iniciar --codigo <número local> --pais <ISO>\n')
   return SALIDA_OK
 }
 
@@ -507,15 +941,22 @@ async function iniciar() {
     return SALIDA_OK
   }
 
-  const numero = telefono ? normalizarTelefono(telefono) : null
-  if (
-    numero &&
-    (numero.length < 8 || numero.length > 15 || numero.startsWith('0'))
-  ) {
-    error('El número debe ser internacional: prefijo del país y solo dígitos.')
-    process.stdout.write('       No empieces con 0 ni con 00. Ejemplo: 5215512345678\n')
-    process.stdout.write('       Debe ser el número de la cuenta principal de WhatsApp.\n')
+  const paisRef = parametro('--pais')
+  if (paisRef && !buscarPais(paisRef)) {
+    error(`El país «${paisRef}» no existe en la lista.`)
+    process.stdout.write('       Consulta todos los códigos con: sticker whatsapp paises\n')
     return SALIDA_USO
+  }
+  const numero = telefono ? normalizarTelefono(telefono, paisRef) : null
+  if (telefono) {
+    const problema = problemaTelefono(numero)
+    if (problema) {
+      error(problema)
+      process.stdout.write('       Ejemplo: sticker whatsapp iniciar --codigo 2821325108 --pais MX\n')
+      process.stdout.write('       También puedes escribir el número completo: --codigo +5212821325108\n')
+      process.stdout.write('       Debe ser el número de la cuenta principal de WhatsApp.\n')
+      return SALIDA_USO
+    }
   }
 
   const otro = bloquear()
@@ -536,7 +977,14 @@ async function iniciar() {
   process.stdout.write('VINCULACIÓN DE WHATSAPP\n')
   process.stdout.write('───────────────────────\n')
   process.stdout.write('Se vinculará este dispositivo como secundario.\n')
-  process.stdout.write('Tu sesión principal de WhatsApp NO se cierra.\n\n')
+  process.stdout.write('Tu sesión principal de WhatsApp NO se cierra.\n')
+  if (numero) {
+    const p = paisDelNumero(numero)
+    process.stdout.write(`Número: +${numero}`)
+    if (p) process.stdout.write(` — ${p.emoji} ${p.nombre} (+${p.codigo})`)
+    process.stdout.write('\n')
+  }
+  process.stdout.write('\n')
   process.stdout.write('AVISO: WhatsApp no autoriza clientes no oficiales.\n')
   process.stdout.write('       Usa un número secundario y evita mensajes masivos.\n')
   process.stdout.write('       La vinculación imita a WhatsApp Web; ningún método\n')
@@ -736,6 +1184,106 @@ async function iniciar() {
   return SALIDA_OPERACION
 }
 
+/**
+ * Limpia los restos de vinculaciones fallidas, canceladas o interrumpidas.
+ *
+ * Nunca borra una sesión confirmada: si `creds.json` tiene registered=true,
+ * las credenciales se conservan. Tampoco interrumpe una operación en curso.
+ */
+function limpiar() {
+  // Limpia también la pantalla y el scrollback de la consola.
+  process.stdout.write('\u001b[2J\u001b[H')
+  process.stdout.write('LIMPIEZA DE RESTOS\n')
+  process.stdout.write('──────────────────\n')
+
+  const pidBloqueo = (() => {
+    try {
+      return Number(fs.readFileSync(BLOQUEO, 'utf8').trim())
+    } catch (_) {
+      return 0
+    }
+  })()
+  if (pidBloqueo > 0 && pidVivo(pidBloqueo) && esProcesoWhatsApp(pidBloqueo)) {
+    error(`Hay una operación de WhatsApp en curso (pid ${pidBloqueo}).`)
+    process.stdout.write('       Cancélala con Ctrl+C y vuelve a limpiar.\n')
+    return SALIDA_OPERACION
+  }
+
+  const acciones = []
+  const borrar = (ruta, etiqueta) => {
+    try {
+      if (!fs.existsSync(ruta)) return
+      fs.rmSync(ruta, { recursive: true, force: true })
+      acciones.push(etiqueta)
+    } catch (e) {
+      acciones.push(`${etiqueta} (no se pudo borrar: ${e.message})`)
+    }
+  }
+
+  // 1. Candado de una operación que ya murió.
+  borrar(BLOQUEO, 'Candado de operación obsoleto')
+
+  // 2. Código de vinculación pendiente o caducado.
+  borrar(CODIGO, 'Código de vinculación pendiente')
+
+  // 3. Petición de pausa que quedó sin dueño.
+  borrar(PAUSA, 'Petición de pausa sin dueño')
+
+  // 4. Credenciales a medio escribir, canceladas o no confirmadas.
+  const c = credenciales()
+  if (!c.vinculado) {
+    const restos = fs.existsSync(AUTH) ? fs.readdirSync(AUTH) : []
+    if (restos.length > 0) {
+      borrar(AUTH, `Credenciales incompletas (${restos.length} ${restos.length === 1 ? 'archivo' : 'archivos'})`)
+      fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
+    }
+  }
+
+  // 5. Estado del segundo plano cuando ya no hay proceso que lo mantenga.
+  const pidDaemon = (() => {
+    try {
+      return Number(fs.readFileSync(DAEMON_PID, 'utf8').trim())
+    } catch (_) {
+      return 0
+    }
+  })()
+  if (pidDaemon > 0 && pidVivo(pidDaemon) && esDaemonFondo(pidDaemon)) {
+    process.stdout.write('Segundo plano: ACTIVO, se conserva su estado.\n')
+  } else {
+    borrar(DAEMON_PID, 'PID huérfano del segundo plano')
+    if (!c.vinculado) {
+      borrar(CONEXION, 'Último estado de conexión de un intento fallido')
+      borrar(ESTADO, 'Estado de sesión de un intento fallido')
+    }
+  }
+
+  // 6. Extracciones temporales de una instalación interrumpida.
+  try {
+    for (const nombre of fs.readdirSync(HOME)) {
+      if (/^node\.tmp-/.test(nombre)) {
+        borrar(path.join(HOME, nombre), `Extracción temporal ${nombre}`)
+      }
+    }
+  } catch (_) {
+    /* HOME ilegible: el resto de la limpieza ya se hizo */
+  }
+
+  if (acciones.length === 0) {
+    process.stdout.write('No había restos que borrar.\n')
+  } else {
+    for (const accion of acciones) process.stdout.write(`  · ${accion}\n`)
+  }
+
+  process.stdout.write('\nSe conservan:\n')
+  process.stdout.write('  · La sesión vinculada y sus credenciales (si existe).\n')
+  process.stdout.write('  · El perfil del dispositivo y el cupo diario.\n')
+  process.stdout.write('  · Stickers, audios, tareas y registros.\n')
+  if (!c.vinculado) {
+    process.stdout.write('\nAhora puedes vincular de nuevo con QR o código.\n')
+  }
+  return SALIDA_OK
+}
+
 async function cerrar() {
   const c = credenciales()
   if (!c.vinculado) {
@@ -749,6 +1297,7 @@ async function cerrar() {
     process.stdout.write('No hay ninguna sesión vinculada.\n')
     return SALIDA_OK
   }
+  await pausarFondo()
   if (!tomarBloqueo()) return SALIDA_OPERACION
   process.stdout.write('Cerrando la sesión de este dispositivo…\n')
   try {
@@ -773,6 +1322,7 @@ async function grupos() {
     process.stdout.write('       Ejecuta «sticker whatsapp iniciar».\n')
     return SALIDA_DEPENDENCIA
   }
+  await pausarFondo()
   if (!tomarBloqueo()) return SALIDA_OPERACION
   let sock
   try {
@@ -829,15 +1379,31 @@ async function resolverJid(sock, chat, grupo) {
       process.stdout.write(`Destino: tu propio chat (${propio})\n`)
       return { jid: propio, codigo: SALIDA_OK }
     }
-    const jid = jidDeChat(chat)
+    if (chat.includes('@')) {
+      const jidDirecto = jidDeChat(chat)
+      if (!jidDirecto) {
+        error('El identificador de chat no es válido.')
+        return { jid: null, codigo: SALIDA_USO }
+      }
+      return { jid: jidDirecto, codigo: SALIDA_OK }
+    }
+    // Mismo normalizador que la vinculación: cualquier país, con --pais si el
+    // número viene en formato local.
+    const numero = normalizarTelefono(chat, parametro('--pais'))
+    const problema = problemaTelefono(numero)
+    if (problema) {
+      error(problema)
+      process.stdout.write('       Ejemplo: --chat 5215512345678 o --chat 2821325108 --pais MX\n')
+      return { jid: null, codigo: SALIDA_USO }
+    }
+    const jid = jidDeChat(numero)
     if (!jid) {
       error('El contacto debe ser un número con prefijo de país (8–15 dígitos).')
       process.stdout.write('       Ejemplo: --chat 5215512345678 (52 país, 155… número).\n')
       return { jid: null, codigo: SALIDA_USO }
     }
-    if (!chat.includes('@') && typeof sock.onWhatsApp === 'function') {
+    if (typeof sock.onWhatsApp === 'function') {
       try {
-        const numero = chat.replace(/[^0-9]/g, '')
         const [info] = (await sock.onWhatsApp(numero)) || []
         if (info?.exists === false) {
           error(`El número ${numero} no está registrado en WhatsApp.`)
@@ -902,6 +1468,7 @@ async function enviar() {
     process.stdout.write('       Ejecuta «sticker whatsapp iniciar».\n')
     return SALIDA_DEPENDENCIA
   }
+  await pausarFondo()
   if (!tomarBloqueo()) return SALIDA_OPERACION
 
   let sock
@@ -1000,6 +1567,7 @@ async function enviarAudio() {
     process.stdout.write('       Ejecuta «sticker whatsapp iniciar».\n')
     return SALIDA_DEPENDENCIA
   }
+  await pausarFondo()
   if (!tomarBloqueo()) return SALIDA_OPERACION
 
   let sock
@@ -1078,6 +1646,7 @@ async function enviarLote() {
     process.stdout.write('       Ejecuta «sticker whatsapp iniciar».\n')
     return SALIDA_DEPENDENCIA
   }
+  await pausarFondo()
   if (!tomarBloqueo()) return SALIDA_OPERACION
 
   let sock
@@ -1123,8 +1692,220 @@ async function enviarLote() {
   return SALIDA_OK
 }
 
+/**
+ * Servicio de fondo: mantiene UNA conexión abierta con la sesión vinculada.
+ *
+ * Lo arranca el servicio en primer plano de Android. Reconecta con espera
+ * creciente, guarda el estado en whatsapp/conexion.json y se detiene si el
+ * teléfono cierra la sesión. La CLI puede pedir una pausa breve mediante
+ * whatsapp/pausa.req para operar con su propia conexión.
+ */
+async function fondo() {
+  const c = credenciales()
+  if (!c.vinculado) {
+    error('No hay una sesión de WhatsApp vinculada.')
+    escribirConexion('sin-sesion')
+    guardarEstado('sin-sesion')
+    return SALIDA_DEPENDENCIA
+  }
+  const existente = pidFondo()
+  if (existente && existente !== process.pid) {
+    process.stdout.write(`El servicio de WhatsApp ya está activo (pid ${existente}).\n`)
+    return SALIDA_OK
+  }
+
+  try {
+    fs.writeFileSync(DAEMON_PID, String(process.pid))
+  } catch (_) {
+    error('No se pudo registrar el servicio de fondo.')
+    return SALIDA_ARCHIVO
+  }
+
+  let detenido = false
+  let sock = null
+  let resolver = null
+  let intento = 0
+  escribirConexion('iniciando', { usuario: c.id, mensajes: 0 })
+
+  const cerrarSocket = () => {
+    const actual = sock
+    sock = null
+    try {
+      actual?.end(undefined)
+    } catch (_) {
+      /* ya estaba cerrado */
+    }
+    const espera = resolver
+    resolver = null
+    try {
+      espera?.({ motivo: 'pausa' })
+    } catch (_) {
+      /* la espera ya había terminado */
+    }
+  }
+
+  const limpiarCredenciales = () => {
+    try {
+      fs.rmSync(AUTH, { recursive: true, force: true })
+      fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
+    } catch (_) {
+      /* el almacén se recreará al volver a vincular */
+    }
+    borrarCodigo()
+    guardarEstado('sin-sesion')
+  }
+
+  const terminar = () => {
+    if (detenido) return
+    detenido = true
+    cerrarSocket()
+    try {
+      fs.rmSync(DAEMON_PID, { force: true })
+    } catch (_) {
+      /* el PID es informativo */
+    }
+    escribirConexion('detenido')
+    process.exit(SALIDA_OK)
+  }
+  process.on('SIGTERM', terminar)
+  process.on('SIGINT', terminar)
+
+  // Vigila la petición de pausa de la CLI cada 400 ms.
+  const reloj = setInterval(() => {
+    if (detenido) return
+    if (pausaSolicitada() && sock) {
+      escribirConexion('pausado')
+      cerrarSocket()
+    }
+  }, 400)
+
+  // Latido real del proceso: permite a «estado» distinguir una conexión
+  // viva de un archivo viejo sin inventar un estado.
+  const latido = setInterval(() => {
+    if (detenido) return
+    escribirConexion(estadoConexion()?.estado || 'iniciando', { latido: Date.now() })
+  }, 15000)
+
+  while (!detenido) {
+    if (!credenciales().vinculado) {
+      // La CLI pudo cerrar la sesión mientras el servicio estaba en pausa.
+      limpiarCredenciales()
+      escribirConexion('sin-sesion')
+      clearInterval(reloj)
+      clearInterval(latido)
+      try {
+        fs.rmSync(DAEMON_PID, { force: true })
+      } catch (_) {
+        /* el PID es informativo */
+      }
+      return SALIDA_SIN_SESION
+    }
+    if (pausaSolicitada()) {
+      escribirConexion('pausado')
+      await dormir(500)
+      continue
+    }
+
+    try {
+      const version = await versionCliente()
+      const { state, saveCreds } = await useMultiFileAuthState(AUTH)
+      const actual = crearSocket(state, version)
+      sock = actual
+      actual.ev.on('creds.update', saveCreds)
+      actual.ev.on('messages.upsert', (evento) => {
+        if (evento?.type !== 'notify' || !Array.isArray(evento.messages)) return
+        const previo = estadoConexion() || {}
+        escribirConexion('conectado', {
+          usuario: actual.user?.id || previo.usuario || c.id,
+          mensajes: Number(previo.mensajes || 0) + evento.messages.length,
+          ultimoMensaje: Date.now()
+        })
+      })
+
+      const motivo = await new Promise((resolve) => {
+        let resuelto = false
+        let limite = null
+        const terminarEspera = (valor) => {
+          if (resuelto) return
+          resuelto = true
+          if (limite) clearTimeout(limite)
+          if (resolver === terminarEspera) resolver = null
+          resolve(valor)
+        }
+        resolver = terminarEspera
+        limite = setTimeout(() => {
+          terminarEspera({ motivo: 'tiempo-agotado' })
+        }, 90000)
+        actual.ev.on('connection.update', (u) => {
+          if (u.connection === 'open') {
+            intento = 0
+            // La conexión ya está abierta: el límite solo cubría el saludo.
+            if (limite) clearTimeout(limite)
+            limite = null
+            const previo = estadoConexion() || {}
+            escribirConexion('conectado', {
+              usuario: actual.user?.id || c.id,
+              mensajes: Number(previo.mensajes || 0)
+            })
+          } else if (u.connection === 'close') {
+            terminarEspera({
+              motivo: 'cierre',
+              codigo: u.lastDisconnect?.error?.output?.statusCode
+            })
+          }
+        })
+      })
+
+      cerrarSocket()
+
+      if (motivo.motivo === 'pausa') {
+        escribirConexion('pausado')
+        continue
+      }
+
+      if (motivo.codigo === DisconnectReason.loggedOut) {
+        limpiarCredenciales()
+        escribirConexion('sesion-cerrada')
+        return SALIDA_OPERACION
+      }
+
+      if (motivo.codigo === DisconnectReason.restartRequired) {
+        await dormir(500)
+        continue
+      }
+
+      intento += 1
+      const espera = Math.min(60000, 1000 * 2 ** Math.min(intento, 6))
+      escribirConexion('reconectando', {
+        reintento: intento,
+        esperaS: Math.round(espera / 1000)
+      })
+      await dormir(espera)
+    } catch (e) {
+      cerrarSocket()
+      intento += 1
+      const espera = Math.min(60000, 1000 * 2 ** Math.min(intento, 6))
+      escribirConexion('reconectando', {
+        error: e.message,
+        reintento: intento,
+        esperaS: Math.round(espera / 1000)
+      })
+      await dormir(espera)
+    }
+  }
+
+  clearInterval(reloj)
+  clearInterval(latido)
+  return SALIDA_OK
+}
+
 const comandos = {
   estado,
+  perfil,
+  validar: validarNumero,
+  paises: listarPaises,
+  limpiar,
+  fondo,
   iniciar,
   cerrar,
   grupos,
@@ -1136,7 +1917,7 @@ const comandos = {
 const ejecutar = comandos[comando]
 if (!ejecutar) {
   error(`El comando de WhatsApp no existe: ${comando || '(vacío)'}`)
-  process.stdout.write('       Comandos: estado, iniciar, cerrar, grupos, enviar, enviar-audio, enviar-lote.\n')
+  process.stdout.write('       Comandos: estado, perfil, validar, paises, limpiar, iniciar, cerrar, grupos, enviar, enviar-audio, enviar-lote.\n')
   process.exit(SALIDA_USO)
 }
 

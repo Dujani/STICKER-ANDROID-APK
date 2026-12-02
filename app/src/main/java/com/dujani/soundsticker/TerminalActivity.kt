@@ -10,6 +10,7 @@ import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -29,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,6 +64,12 @@ import kotlinx.coroutines.withContext
  */
 class TerminalActivity : ComponentActivity() {
 
+    companion object {
+        /** Última sesión PTY, expuesta solo para las pruebas instrumentadas. */
+        @Volatile
+        var sesionPrueba: TerminalSession? = null
+    }
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleManager.wrap(newBase))
     }
@@ -79,13 +88,19 @@ class TerminalActivity : ComponentActivity() {
 private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
     val context = LocalContext.current
     var spec by remember { mutableStateOf<TerminalEnvironment.Spec?>(null) }
-    var session by remember { mutableStateOf<TerminalSession?>(null) }
     var terminalView by remember { mutableStateOf<TerminalView?>(null) }
     var estado by remember { mutableStateOf("Preparando entorno…") }
     var problema by remember { mutableStateOf<String?>(null) }
-    var reinicios by remember { mutableIntStateOf(0) }
+    // Varias sesiones PTY conviven: NUEVA SESIÓN no cierra la anterior y los
+    // botones S1, S2… permiten alternar entre ellas sin perder su historial.
+    val sesiones = remember { mutableStateListOf<SesionAbierta>() }
+    var activaId by remember { mutableIntStateOf(0) }
+    var siguienteId by remember { mutableIntStateOf(1) }
+    val activa = sesiones.firstOrNull { it.id == activaId }
+    val session = activa?.session
     var panelComandos by remember { mutableStateOf(false) }
     var panelWhatsApp by remember { mutableStateOf(false) }
+    var panelPermisos by remember { mutableStateOf(false) }
 
     // La extracción del motor de WhatsApp (≈32 MB) se hace fuera del hilo
     // principal para no bloquear la interfaz. Si falla, se informa sin cerrar
@@ -93,6 +108,9 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         try {
             spec = withContext(Dispatchers.IO) { TerminalEnvironment.prepare(context) }
+            // Si ya hay una sesión vinculada, se mantiene conectada al cerrar
+            // la pantalla (servicio en primer plano, con notificación).
+            WhatsAppFondo.autoIniciar(context)
         } catch (t: Throwable) {
             estado = "Entorno no disponible"
             problema = "No se pudo preparar el entorno: ${t.message}"
@@ -121,7 +139,10 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
     }
 
     DisposableEffect(Unit) {
-        onDispose { session?.finishIfRunning() }
+        onDispose {
+            // Al salir de la terminal se cierran todas las sesiones locales.
+            for (item in sesiones.toList()) item.session.finishIfRunning()
+        }
     }
 
     fun mostrarTeclado() {
@@ -170,6 +191,126 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
         }
     }
 
+    fun crearCliente(view: TerminalView): TerminalSessionClient = object : TerminalSessionClient {
+        override fun onTextChanged(changedSession: TerminalSession) {
+            view.onScreenUpdated()
+        }
+
+        override fun onTitleChanged(changedSession: TerminalSession) = Unit
+
+        override fun onSessionFinished(finishedSession: TerminalSession) {
+            val indice = sesiones.indexOfFirst { it.session === finishedSession }
+            if (indice < 0) return
+            val item = sesiones[indice]
+            sesiones.removeAt(indice)
+            if (activaId != item.id) return
+            val siguiente = sesiones.getOrNull(indice) ?: sesiones.lastOrNull()
+            if (siguiente == null) {
+                activaId = 0
+                TerminalActivity.sesionPrueba = null
+                terminalView?.attachSession(null)
+                estado = "Sin sesión abierta"
+            } else {
+                activaId = siguiente.id
+                terminalView?.attachSession(siguiente.session)
+                TerminalActivity.sesionPrueba = siguiente.session
+                estado = "Sesión ${siguiente.id} · sh"
+            }
+        }
+
+        override fun onCopyTextToClipboard(
+            session: TerminalSession,
+            text: String
+        ) {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                as? ClipboardManager ?: return
+            cm.setPrimaryClip(ClipData.newPlainText("terminal", text))
+        }
+
+        override fun onPasteTextFromClipboard(
+            session: TerminalSession
+        ) = Unit
+
+        override fun onBell(session: TerminalSession) = Unit
+        override fun onColorsChanged(session: TerminalSession) = Unit
+        override fun onTerminalCursorStateChange(visible: Boolean) = Unit
+        override fun getTerminalCursorStyle(): Int =
+            com.termux.terminal.TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK
+        override fun logError(tag: String, message: String) = Unit
+        override fun logWarn(tag: String, message: String) = Unit
+        override fun logInfo(tag: String, message: String) = Unit
+        override fun logDebug(tag: String, message: String) = Unit
+        override fun logVerbose(tag: String, message: String) = Unit
+        override fun logStackTraceWithMessage(
+            tag: String,
+            message: String,
+            e: Exception
+        ) = Unit
+
+        override fun logStackTrace(tag: String, e: Exception) = Unit
+}
+
+    fun crearSesion() {
+        val entorno = spec ?: return
+        val view = terminalView ?: return
+        try {
+            val id = siguienteId
+            val nueva = TerminalSession(
+                entorno.shell,
+                entorno.cwd,
+                arrayOf("-i"),
+                entorno.env,
+                4000,
+                crearCliente(view)
+            )
+            siguienteId = id + 1
+            sesiones.add(SesionAbierta(id, nueva))
+            activaId = id
+            view.attachSession(nueva)
+            TerminalActivity.sesionPrueba = nueva
+            estado = "Sesión $id · sh"
+            problema = null
+        } catch (t: Throwable) {
+            problema = "No se pudo iniciar la terminal: ${t.message}"
+        }
+    }
+
+    fun activarSesion(id: Int) {
+        val item = sesiones.firstOrNull { it.id == id } ?: return
+        activaId = id
+        terminalView?.attachSession(item.session)
+        TerminalActivity.sesionPrueba = item.session
+        estado = "Sesión $id · sh"
+        terminalView?.requestFocus()
+    }
+
+    fun cerrarSesionActual() {
+        val item = activa ?: return
+        val indice = sesiones.indexOf(item)
+        if (indice < 0) return
+        sesiones.removeAt(indice)
+        item.session.finishIfRunning()
+        val siguiente = sesiones.getOrNull(indice) ?: sesiones.lastOrNull()
+        if (siguiente == null) {
+            activaId = 0
+            TerminalActivity.sesionPrueba = null
+            terminalView?.attachSession(null)
+            estado = "Sin sesión abierta"
+            ocultarTeclado()
+        } else {
+            activaId = siguiente.id
+            terminalView?.attachSession(siguiente.session)
+            TerminalActivity.sesionPrueba = siguiente.session
+            estado = "Sesión ${siguiente.id} · sh"
+        }
+    }
+
+    LaunchedEffect(spec, terminalView) {
+        if (sesiones.isEmpty() && spec != null && terminalView != null) {
+            crearSesion()
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         LabLegacyBackground(palette)
         Column(
@@ -200,7 +341,7 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                     LabSectionLabel(estado, palette)
                     Spacer(Modifier.weight(1f))
                     LabAction(
-                        label = "A−",
+                        label = "−",
                         style = LabActionStyle.OUTLINE_MUTED,
                         palette = palette,
                         onClick = { cambiarLetras(-1) },
@@ -208,7 +349,7 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                     )
                     Spacer(Modifier.width(6.dp))
                     LabAction(
-                        label = "A+",
+                        label = "+",
                         style = LabActionStyle.OUTLINE_MUTED,
                         palette = palette,
                         onClick = { cambiarLetras(1) },
@@ -222,6 +363,29 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                         onClick = { mostrarTeclado() },
                         compact = true
                     )
+                }
+                if (sesiones.size > 1) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        for (item in sesiones) {
+                            LabAction(
+                                label = "S${item.id}",
+                                style = if (item.id == activaId) {
+                                    LabActionStyle.OUTLINE_ACCENT
+                                } else {
+                                    LabActionStyle.OUTLINE_MUTED
+                                },
+                                palette = palette,
+                                onClick = { activarSesion(item.id) },
+                                compact = true
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 Box(
@@ -239,7 +403,6 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                             modifier = Modifier.padding(8.dp)
                         )
                     } else {
-                    key(reinicios) {
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
                             factory = { ctx ->
@@ -278,7 +441,7 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                                     ) = false
 
                                     override fun onEmulatorSet() {
-                                        estado = "Sesión activa · sh"
+                                        if (activaId > 0) estado = "Sesión $activaId · sh"
                                     }
 
                                     override fun logError(tag: String, message: String) = Unit
@@ -295,73 +458,18 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                                     override fun logStackTrace(tag: String, e: Exception) = Unit
                                 })
 
-                                val client = object : TerminalSessionClient {
-                                    override fun onTextChanged(changedSession: TerminalSession) {
-                                        view.onScreenUpdated()
-                                    }
-
-                                    override fun onTitleChanged(changedSession: TerminalSession) = Unit
-
-                                    override fun onSessionFinished(
-                                        finishedSession: TerminalSession
-                                    ) {
-                                        if (session === finishedSession) {
-                                            estado = "La sesión ha terminado"
-                                        }
-                                    }
-
-                                    override fun onCopyTextToClipboard(
-                                        session: TerminalSession,
-                                        text: String
-                                    ) {
-                                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE)
-                                            as? ClipboardManager ?: return
-                                        cm.setPrimaryClip(ClipData.newPlainText("terminal", text))
-                                    }
-
-                                    override fun onPasteTextFromClipboard(
-                                        session: TerminalSession
-                                    ) = Unit
-
-                                    override fun onBell(session: TerminalSession) = Unit
-                                    override fun onColorsChanged(session: TerminalSession) = Unit
-                                    override fun onTerminalCursorStateChange(visible: Boolean) = Unit
-                                    override fun getTerminalCursorStyle(): Int =
-                                        com.termux.terminal.TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK
-                                    override fun logError(tag: String, message: String) = Unit
-                                    override fun logWarn(tag: String, message: String) = Unit
-                                    override fun logInfo(tag: String, message: String) = Unit
-                                    override fun logDebug(tag: String, message: String) = Unit
-                                    override fun logVerbose(tag: String, message: String) = Unit
-                                    override fun logStackTraceWithMessage(
-                                        tag: String,
-                                        message: String,
-                                        e: Exception
-                                    ) = Unit
-
-                                    override fun logStackTrace(tag: String, e: Exception) = Unit
-                                }
-
-                                try {
-                                    val nueva = TerminalSession(
-                                        entorno.shell,
-                                        entorno.cwd,
-                                        arrayOf("-i"),
-                                        entorno.env,
-                                        4000,
-                                        client
-                                    )
-                                    view.attachSession(nueva)
-                                    session = nueva
-                                    estado = "Sesión activa · sh"
-                                    problema = null
-                                } catch (t: Throwable) {
-                                    problema = "No se pudo iniciar la terminal: ${t.message}"
-                                }
                                 view
                             }
                         )
-                    }
+                        if (spec != null && sesiones.isEmpty()) {
+                            Text(
+                                "No hay ninguna sesión abierta.\n" +
+                                    "Pulsa NUEVA SESIÓN para crear una.",
+                                color = Color(palette.muted),
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -376,7 +484,6 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                 )
             }
 
-            Spacer(Modifier.height(12.dp))
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -405,12 +512,6 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                     compact = true,
                     modifier = Modifier.weight(1f)
                 )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
                 LabAction(
                     label = "COMANDOS",
                     style = LabActionStyle.OUTLINE_ACCENT,
@@ -419,6 +520,12 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                     compact = true,
                     modifier = Modifier.weight(1f)
                 )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 LabAction(
                     label = "WHATSAPP",
                     style = LabActionStyle.OUTLINE_GREEN,
@@ -428,13 +535,26 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                     modifier = Modifier.weight(1f)
                 )
                 LabAction(
+                    label = "ESTADO",
+                    style = LabActionStyle.OUTLINE_AMBER,
+                    palette = palette,
+                    onClick = { enviar("sticker whatsapp estado") },
+                    compact = true,
+                    modifier = Modifier.weight(1f)
+                )
+                LabAction(
                     label = "NUEVA SESIÓN",
                     style = LabActionStyle.OUTLINE_WHITE,
                     palette = palette,
-                    onClick = {
-                        session?.finishIfRunning()
-                        reinicios += 1
-                    },
+                    onClick = { crearSesion() },
+                    compact = true,
+                    modifier = Modifier.weight(1f)
+                )
+                LabAction(
+                    label = "PERMISOS",
+                    style = LabActionStyle.OUTLINE_ACCENT,
+                    palette = palette,
+                    onClick = { panelPermisos = true },
                     compact = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -448,9 +568,7 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                     label = "LIMPIAR",
                     style = LabActionStyle.OUTLINE_MUTED,
                     palette = palette,
-                    onClick = {
-                        session?.write("\u001b[2J\u001b[H")
-                    },
+                    onClick = { enviar("sticker whatsapp limpiar") },
                     compact = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -458,21 +576,23 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                     label = "CTRL+C",
                     style = LabActionStyle.OUTLINE_AMBER,
                     palette = palette,
-                    onClick = {
-                        // Envía la interrupción real al PTY: cancela la
-                        // vinculación por QR o una tarea en curso sin cerrar
-                        // la sesión ni la aplicación.
-                        session?.write("\u0003")
-                        terminalView?.requestFocus()
-                    },
+                    onClick = { session?.write("\u0003"); terminalView?.requestFocus() },
                     compact = true,
                     modifier = Modifier.weight(1f)
                 )
                 LabAction(
                     label = "CERRAR",
+                    style = LabActionStyle.OUTLINE_AMBER,
+                    palette = palette,
+                    onClick = { cerrarSesionActual() },
+                    compact = true,
+                    modifier = Modifier.weight(1f)
+                )
+                LabAction(
+                    label = "SALIR",
                     style = LabActionStyle.OUTLINE_RED,
                     palette = palette,
-                    onClick = onBack,
+                    onClick = { onBack() },
                     compact = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -491,6 +611,12 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                 palette = palette,
                 onCerrar = { panelComandos = false },
                 onAccion = { comando, ejecutar -> ejecutarOInsertar(comando, ejecutar) }
+            )
+        }
+        if (panelPermisos) {
+            PanelPermisos(
+                palette = palette,
+                onCerrar = { panelPermisos = false }
             )
         }
         if (panelWhatsApp) {
@@ -529,3 +655,6 @@ private fun aplicarColores(palette: ThemeManager.Palette) {
     // El negro ANSI puro desaparece sobre fondos oscuros: se deriva del tema.
     colors[0] = labBlend(palette.bg, palette.text, 0.28f).toArgb()
 }
+
+/** Una sesión PTY abierta, independiente de las demás. */
+private data class SesionAbierta(val id: Int, val session: TerminalSession)
