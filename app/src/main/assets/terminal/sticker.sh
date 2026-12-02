@@ -6,8 +6,9 @@
 #     /system/bin/sh "$STICKER_HOME/bin/sticker.sh" <comando> [parámetros]
 #
 # Motivo: Android 16 no permite ejecutar (execve) archivos ubicados en el
-# directorio privado de la app. Los binarios nativos (Node.js, FFmpeg) viven
-# en lib/ del APK, que sí es ejecutable; los scripts se interpretan.
+# directorio privado de la app. Los binarios nativos (Node.js, FFmpeg,
+# FFprobe) viven en lib/ del APK, que sí es ejecutable; los guiones se
+# interpretan.
 #
 # Esta CLI traduce los comandos en español a las herramientas técnicas
 # (FFprobe, FFmpeg, Node.js) sin renombrar sus opciones internas.
@@ -19,12 +20,15 @@ TAREAS="$STICKER_HOME/tareas"
 REGISTROS="$STICKER_HOME/registros"
 mkdir -p "$TAREAS" "$REGISTROS" 2>/dev/null
 LOG="$REGISTROS/actividad.log"
+ERRLOG="$REGISTROS/ffmpeg.err"
+ULTIMO="$STICKER_HOME/ultimo"
 
 SALIDA_OK=0
 SALIDA_USO=1
 SALIDA_ARCHIVO=2
 SALIDA_DEPENDENCIA=3
 SALIDA_OPERACION=4
+SALIDA_CANCELADA=5
 
 registrar() {
     printf '%s  %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG" 2>/dev/null
@@ -52,6 +56,29 @@ ruta_nodo() {
     return 1
 }
 
+# Ejecuta el motor de WhatsApp (Baileys) con el Node.js empaquetado.
+ejecutar_whatsapp() {
+    NODO="$(ruta_nodo)" || {
+        error "Node.js no está disponible."
+        return $SALIDA_DEPENDENCIA
+    }
+    if [ ! -f "$STICKER_HOME/node/whatsapp.mjs" ]; then
+        error "El motor de WhatsApp no está instalado."
+        printf '       Reinstala la aplicación para restaurar sus archivos.\n' >&2
+        return $SALIDA_DEPENDENCIA
+    fi
+    if [ -f "$STICKER_HOME/tls/openssl.cnf" ]; then
+        OPENSSL_CONF="${OPENSSL_CONF:-$STICKER_HOME/tls/openssl.cnf}"
+        export OPENSSL_CONF
+    fi
+    if [ -f "$STICKER_HOME/tls/ca.pem" ]; then
+        SSL_CERT_FILE="${SSL_CERT_FILE:-$STICKER_HOME/tls/ca.pem}"
+        NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-$STICKER_HOME/tls/ca.pem}"
+        export SSL_CERT_FILE NODE_EXTRA_CA_CERTS
+    fi
+    "$NODO" "$STICKER_HOME/node/whatsapp.mjs" "$@"
+}
+
 ruta_ffprobe() {
     if [ -n "$NATIVELIB" ] && [ -x "$NATIVELIB/libffprobe.so" ]; then
         printf '%s\n' "$NATIVELIB/libffprobe.so"
@@ -76,21 +103,17 @@ ruta_ffmpeg() {
     return 1
 }
 
-exigir_ffmpeg() {
-    FFM="$(ruta_ffmpeg)" || {
+cargar_ffmpeg() {    FFM="$(ruta_ffmpeg)" || {
         error "FFmpeg no está disponible."
-        printf '       El motor multimedia todavía no está empaquetado en esta etapa.\n' >&2
-        printf '       Ejecuta «sticker diagnostico» para ver el estado real del entorno.\n' >&2
+        printf '       Ejecuta «sticker diagnostico» para ver el estado real.\n' >&2
         return $SALIDA_DEPENDENCIA
     }
-}
-
-exigir_ffprobe() {
     FFP="$(ruta_ffprobe)" || {
         error "FFmpeg no está disponible."
         printf '       FFprobe, el analizador multimedia, no está empaquetado.\n' >&2
         return $SALIDA_DEPENDENCIA
     }
+    return 0
 }
 
 exigir_archivo() {
@@ -113,6 +136,11 @@ exigir_archivo() {
     }
 }
 
+nombre_base() {
+    B="${1##*/}"
+    printf '%s\n' "${B%.*}"
+}
+
 # ---------------------------------------------------------------------------
 # Ayuda
 # ---------------------------------------------------------------------------
@@ -132,18 +160,19 @@ ANÁLISIS
 
 CONVERSIÓN
   sticker audio extraer <archivo> [--destino <directorio>]
-                                            Extrae la pista de audio original.
-  sticker audio convertir <archivo> --formato opus
-                                            Convierte audio a Opus (48 kHz).
+                                            Extrae la pista de audio sin recodificar.
+  sticker audio convertir <archivo> --formato opus [--calidad alta|media|baja]
+                                            Convierte audio a Opus 48 kHz mono.
   sticker video convertir <archivo> --formato webp [--duracion <segundos>]
                                             Genera WebP animado 512×512 a 15 fps.
 
 CREACIÓN
   sticker audio crear <archivo> --duracion <segundos>
   sticker audio crear --video <archivo> --audio <archivo> --duracion <segundos>
-  sticker audio previsualizar               Reproduce el último resultado.
-  sticker audio validar                     Valida el sticker generado.
-  sticker audio informe-calidad             Informe técnico de calidad.
+                                            Crea el par sound sticker: WebP + OGG/Opus.
+  sticker audio previsualizar               Resume el último resultado generado.
+  sticker audio validar                     Valida el último sticker (límites reales).
+  sticker audio informe-calidad             Informe técnico del último sticker.
 
 ENVÍO
   sticker audio enviar --chat <contacto>
@@ -153,21 +182,30 @@ ENVÍO
                                             se envía nada.
 
 CONTROL
-  sticker audio estado                      Tareas activas del motor de audio.
+  sticker audio estado                      Tareas del motor de audio.
   sticker audio registros [--lineas <n>]    Historial de actividad.
   sticker audio cancelar <id>               Cancela una tarea en ejecución.
 
+WHATSAPP
+  sticker whatsapp iniciar                  Vincula este dispositivo con QR.
+  sticker whatsapp iniciar --codigo <tel>   Vincula con código de 8 dígitos.
+  sticker whatsapp estado                   Estado de la sesión vinculada.
+  sticker whatsapp grupos                   Grupos disponibles.
+  sticker whatsapp enviar --chat <número> --archivo <ruta>
+  sticker whatsapp enviar --grupo <nombre> --archivo <ruta>
+  sticker whatsapp cerrar                   Cierra solo esta sesión.
+
 ENTORNO
   sticker diagnostico                       Estado real de dependencias y rutas.
-  sticker ayuda [audio|video|enviar|diagnostico]
+  sticker ayuda [audio|video|enviar|whatsapp|diagnostico]
 
 PARÁMETROS
-  --duracion <s>     Duración objetivo en segundos.
+  --duracion <s>     Duración objetivo en segundos (máximo 10).
   --video <archivo>  Vídeo de origen.
   --audio <archivo>  Audio de origen.
-  --formato <f>      Formato de salida (opus, webp, mp4).
+  --formato <f>      Formato de salida (opus, webp).
   --calidad <perfil> Perfil de calidad (alta, media, baja).
-  --resolucion <WxH> Resolución de salida.
+  --resolucion <WxH> Resolución de salida (por defecto 512x512).
   --destino <dir>    Directorio de salida.
   --chat <nombre>    Destinatario individual de WhatsApp.
   --grupo <nombre>   Grupo de WhatsApp.
@@ -184,6 +222,11 @@ COMPATIBILIDAD
   traduce la interfaz de usuario. Los formatos admitidos por WhatsApp son
   WebP (estático o animado) y el protocolo de sound stickers no está
   documentado públicamente; esta CLI no lo simula.
+
+EJEMPLOS
+  sticker audio analizar /sdcard/Download/video.mp4
+  sticker video convertir /sdcard/Download/video.mp4 --formato webp --duracion 5
+  sticker audio crear --video /sdcard/Download/video.mp4 --duracion 8
 FIN
 }
 
@@ -195,18 +238,23 @@ sticker audio — operaciones de audio
       Motor: FFprobe. Informa duración, códec, frecuencia, canales y pistas.
 
   sticker audio extraer <archivo> [--destino <dir>]
-      Motor: FFmpeg (-vn -c:a copy). Conserva la pista original sin recodificar.
+      Motor: FFmpeg (-vn -c:a copy). Conserva la pista original sin recodificar
+      y elige el contenedor según el códec (m4a, mp3, opus, ogg, flac, wav).
 
   sticker audio convertir <archivo> --formato opus [--calidad alta|media|baja]
-      Motor: FFmpeg (libopus, 48 kHz). Perfil alta = 128 kbps, media = 96,
-      baja = 64.
+      Motor: FFmpeg (libopus, 48 kHz mono). Perfil alta = 128 kbps,
+      media = 96 kbps, baja = 64 kbps.
 
   sticker audio crear <archivo> --duracion <s>
   sticker audio crear --video <v> --audio <a> --duracion <s>
-      Motor: FFmpeg + motor de stickers. Recorta y normaliza al máximo de
-      WhatsApp. Nunca declara éxito si el resultado no se ha verificado.
+      Genera el par sound sticker:
+        · <nombre>.webp  animación 512×512 a 15 fps (≤500 KB, ≤10 s)
+        · <nombre>.ogg   Opus 48 kHz mono
+      La duración máxima admitida por WhatsApp es 10 s.
 
   sticker audio previsualizar | validar | informe-calidad
+      Trabajan sobre el último resultado generado.
+
   sticker audio estado | registros [--lineas <n>] | cancelar <id>
   sticker audio enviar --chat <contacto> | --grupo <grupo>
       Requiere sesión de WhatsApp vinculada. Sin sesión: no se envía nada.
@@ -226,7 +274,7 @@ sticker video — operaciones de vídeo
   sticker video convertir <archivo> --formato webp [--duracion <s>]
                            [--resolucion 512x512] [--calidad alta|media|baja]
       Motor: FFmpeg. Genera WebP animado para WhatsApp (512×512, 15 fps,
-      bitrate adaptativo) respetando el límite de tamaño de sticker.
+      calidad adaptativa) respetando el límite de 500 KB y 10 s.
 
   --sobrescribir  Sustituye el destino si ya existe.
   --forzar        Permite continuar tras una advertencia de compatibilidad.
@@ -263,9 +311,52 @@ Muestra, sin valores simulados:
   · dispositivo, Android, API y arquitectura;
   · rutas privadas de la aplicación;
   · versión real de Node.js (ejecutándolo);
-  · disponibilidad de FFmpeg y FFprobe;
+  · versión y licencia de FFmpeg/FFprobe (ejecutándolos);
   · estado de la sesión de WhatsApp;
   · tareas registradas en el motor de audio.
+FIN
+}
+
+ayuda_whatsapp() {
+    cat <<'FIN'
+sticker whatsapp — sesión de WhatsApp (Baileys)
+
+  sticker whatsapp iniciar
+      Vincula ESTE dispositivo como secundario mostrando un código QR.
+      La sesión principal del teléfono no se cierra.
+
+  sticker whatsapp iniciar --codigo <telefono>
+      Vincula con un código de 8 dígitos (útil si no puedes escanear tu
+      propia pantalla). El número debe llevar el prefijo del país.
+      En el teléfono: WhatsApp → Dispositivos vinculados → Vincular un
+      dispositivo → «Vincular con número de teléfono».
+
+  sticker whatsapp estado
+      Indica si hay sesión vinculada y qué dispositivo está conectado.
+
+  sticker whatsapp grupos
+      Lista los grupos en los que participas (para --grupo).
+
+  sticker whatsapp enviar --chat <número|JID> --archivo <ruta> [--texto <t>]
+  sticker whatsapp enviar --grupo <nombre> --archivo <ruta> [--texto <t>]
+      Envía UN archivo por operación, como exige WhatsApp:
+        · .webp  → sticker
+        · .ogg/.opus → nota de voz (no es un sound sticker nativo)
+        · .png/.jpg/.jpeg → imagen
+        · .mp4 → vídeo
+        · otro → documento
+
+  sticker whatsapp cerrar
+      Cierra y elimina SOLO la sesión de este dispositivo.
+
+SEGURIDAD
+  Las credenciales se guardan en el almacén privado de la app. No se copian
+  credenciales de otra aplicación ni de Termux. La vinculación es la misma
+  que la de WhatsApp Web: un dispositivo secundario revocable.
+
+SOUND STICKERS
+  El audio dentro del sticker no tiene API pública de WhatsApp. Esta CLI no
+  simula esa función: envía el WebP como sticker y el OGG como nota de voz.
 FIN
 }
 
@@ -282,31 +373,35 @@ diagnostico() {
         "$(getprop ro.build.version.release 2>/dev/null)" \
         "$(getprop ro.build.version.sdk 2>/dev/null)"
     printf 'Arquitectura:     %s\n' "$(uname -m 2>/dev/null)"
-    printf 'Shell:            %s\n' "$0"
     printf 'Directorio:       %s\n' "$STICKER_HOME"
     printf 'Espacio privado:  %s\n' "$(df -h "$STICKER_HOME" 2>/dev/null | tail -n 1 | awk '{print $4" libres"}')"
 
     printf '\nMOTORES\n'
     NODO="$(ruta_nodo)"
     if [ -n "$NODO" ]; then
-        VERSION="$("$NODO" -v 2>&1)"
-        printf 'Node.js:          %s (%s)\n' "$VERSION" "$NODO"
+        printf 'Node.js:          %s (%s)\n' "$("$NODO" -v 2>&1)" "$NODO"
     else
         printf 'Node.js:          NO DISPONIBLE\n'
     fi
-    FFMPEG="$(ruta_ffmpeg)"
-    if [ -n "$FFMPEG" ]; then
-        printf 'FFmpeg:           %s\n' "$FFMPEG"
+    if cargar_ffmpeg >/dev/null 2>&1; then
+        printf 'FFmpeg:           %s\n' "$("$FFM" -version 2>/dev/null | head -n 1)"
+        LICENCIA="$("$FFM" -L 2>/dev/null | tr '\n' ' ' | grep -oE 'GNU (Lesser )?General Public License' | head -n 1)"
+        case "$LICENCIA" in
+            *Lesser*) LICENCIA="LGPL" ;;
+            *General*) LICENCIA="GPL" ;;
+            '') LICENCIA="no declarada" ;;
+        esac
+        printf 'Licencia FFmpeg:  %s\n' "$LICENCIA"
+        printf 'FFprobe:          %s\n' "$FFP"
     else
         printf 'FFmpeg:           NO DISPONIBLE\n'
-    fi
-    FFPROBE="$(ruta_ffprobe)"
-    if [ -n "$FFPROBE" ]; then
-        printf 'FFprobe:          %s\n' "$FFPROBE"
-    else
         printf 'FFprobe:          NO DISPONIBLE\n'
     fi
-    printf 'Baileys:          SIN SESIÓN VINCULADA\n'
+    if [ -f "$STICKER_HOME/whatsapp/auth/creds.json" ]; then
+        printf 'Baileys:          SESIÓN VINCULADA\n'
+    else
+        printf 'Baileys:          SIN VINCULAR\n'
+    fi
 
     printf '\nTAREAS\n'
     ACTIVAS=0
@@ -328,6 +423,60 @@ diagnostico() {
 }
 
 # ---------------------------------------------------------------------------
+# Sondeo con FFprobe
+# ---------------------------------------------------------------------------
+
+sondeo() {
+    "$FFP" -v error "$@" 2>/dev/null | head -n 1
+}
+
+dato_formato() {
+    sondeo -show_entries "format=$1" -of default=nw=1:nk=1 "$2"
+}
+
+dato_stream() {
+    sondeo -select_streams "$1" -show_entries "stream=$2" -of default=nw=1:nk=1 "$3"
+}
+
+tiene_audio() {
+    V="$(sondeo -select_streams a:0 -show_entries stream=codec_type -of default=nw=1:nk=1 "$1")"
+    [ "$V" = "audio" ]
+}
+
+tiene_video() {
+    V="$(sondeo -select_streams v:0 -show_entries stream=codec_type -of default=nw=1:nk=1 "$1")"
+    [ "$V" = "video" ]
+}
+
+duracion_seg() {
+    sondeo -show_entries format=duration -of default=nw=1:nk=1 "$1"
+}
+
+# El contenedor WebP animado no declara duración: se calcula contando
+# fotogramas reales con el decodificador, nunca se inventa el valor.
+duracion_mostrar() {
+    F="$1"
+    D="$(duracion_seg "$F")"
+    case "$D" in
+        ''|N/A) ;;
+        *) printf '%s s' "$D"; return ;;
+    esac
+    FPS="$(dato_stream v:0 avg_frame_rate "$F")"
+    N="$(sondeo -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of default=nw=1:nk=1 "$F")"
+    case "$N" in
+        ''|N/A) printf 'no informada'; return ;;
+    esac
+    case "$FPS" in
+        ''|N/A) printf '%s fotogramas' "$N"; return ;;
+    esac
+    awk -v n="$N" -v f="$FPS" 'BEGIN {
+        split(f, a, "/")
+        if (a[2] + 0 > 0) printf "%.2f s (%d fotogramas a %s fps)", n * a[2] / a[1], n, f
+        else printf "%d fotogramas", n
+    }'
+}
+
+# ---------------------------------------------------------------------------
 # Análisis multimedia real (FFprobe)
 # ---------------------------------------------------------------------------
 
@@ -336,42 +485,520 @@ analizar() {
     ARCHIVO="$2"
     FORMATO="$3"
     exigir_archivo "$ARCHIVO" || return $?
-    exigir_ffprobe || return $?
+    cargar_ffmpeg || return $?
 
     printf 'Analizando archivo multimedia...\n'
-    DATOS="$("$FFP" -v error -show_entries \
-        format=duration,format_name:stream=codec_type,codec_name,width,height,sample_rate,channels \
-        -of default=noprint_wrappers=1 "$ARCHIVO" 2>&1)"
-    ESTADO=$?
-    if [ $ESTADO -ne 0 ]; then
-        error "El archivo no se pudo analizar."
-        printf '       Detalle técnico: %s\n' "$DATOS" >&2
-        registrar "analizar fallo $ARCHIVO"
-        return $SALIDA_OPERACION
-    fi
-
     if [ "$FORMATO" = "json" ]; then
-        printf '%s\n' "$DATOS"
+        "$FFP" -v error -show_format -show_streams -of json "$ARCHIVO"
+        EST=$?
+        [ $EST -ne 0 ] && { error "El archivo no se pudo analizar."; return $SALIDA_OPERACION; }
         registrar "analizar json $ARCHIVO"
         return $SALIDA_OK
     fi
 
+    CONTENEDOR="$(dato_formato format_name "$ARCHIVO")"
+    DURACION="$(duracion_seg "$ARCHIVO")"
+    if [ -z "$CONTENEDOR" ] && [ -z "$DURACION" ]; then
+        error "El archivo no se pudo analizar."
+        printf '       Detalle: %s\n' "$("$FFP" -v error -show_format "$ARCHIVO" 2>&1 | tail -n 2)" >&2
+        return $SALIDA_OPERACION
+    fi
+
     printf 'Análisis multimedia completado.\n'
-    printf '%s\n' "$DATOS" | awk -F= '
-        /^duration=/      { d = $2; if (d != "N/A") printf "Duración: %.0f s\n", d }
-        /^format_name=/   { printf "Contenedor: %s\n", $2 }
-        /^codec_type=video/ { printf "Pista de vídeo: sí\n" }
-        /^codec_type=audio/ { printf "Pista de audio: sí\n" }
-        /^codec_name=/    { printf "Códec: %s\n", $2 }
-        /^width=/         { printf "Ancho: %s px\n", $2 }
-        /^height=/        { printf "Alto: %s px\n", $2 }
-        /^sample_rate=/   { printf "Frecuencia de muestreo: %s Hz\n", $2 }
-        /^channels=/      { n = $2 + 0; if (n == 1) printf "Canales: 1 (mono)\n"; else if (n == 2) printf "Canales: 2 (estéreo)\n"; else printf "Canales: %s\n", $2 }
-    '
+    printf 'Contenedor: %s\n' "$CONTENEDOR"
+    if [ -n "$DURACION" ] && [ "$DURACION" != "N/A" ]; then
+        printf 'Duración: %.2f s (%s)\n' "$DURACION" "$(printf '%02d:%02d' "$((${DURACION%.*}/60))" "$((${DURACION%.*}%60))")"
+    fi
+
+    if tiene_video "$ARCHIVO"; then
+        printf '\nPISTA DE VÍDEO\n'
+        printf 'Códec: %s\n' "$(dato_stream v:0 codec_name "$ARCHIVO")"
+        printf 'Resolución: %s × %s px\n' \
+            "$(dato_stream v:0 width "$ARCHIVO")" "$(dato_stream v:0 height "$ARCHIVO")"
+        printf 'Fotogramas por segundo: %s\n' "$(dato_stream v:0 r_frame_rate "$ARCHIVO")"
+        printf 'Píxeles: %s (%s)\n' \
+            "$(dato_stream v:0 pix_fmt "$ARCHIVO")" "$(dato_stream v:0 bit_rate "$ARCHIVO") bps"
+    fi
+
+    if tiene_audio "$ARCHIVO"; then
+        printf '\nPISTA DE AUDIO\n'
+        printf 'Códec: %s\n' "$(dato_stream a:0 codec_name "$ARCHIVO")"
+        printf 'Frecuencia de muestreo: %s Hz\n' "$(dato_stream a:0 sample_rate "$ARCHIVO")"
+        CANALES="$(dato_stream a:0 channels "$ARCHIVO")"
+        case "$CANALES" in
+            1) DESCRIPCION="1 (mono)" ;;
+            2) DESCRIPCION="2 (estéreo)" ;;
+            *) DESCRIPCION="$CANALES" ;;
+        esac
+        printf 'Canales: %s\n' "$DESCRIPCION"
+        printf 'Bitrate: %s bps\n' "$(dato_stream a:0 bit_rate "$ARCHIVO")"
+    else
+        printf '\nSin pista de audio.\n'
+    fi
+
     if [ "$TIPO" = "video" ]; then
-        printf 'Compatibilidad: se validará al convertir a WebP animado.\n'
+        printf '\nCompatibilidad WhatsApp: se valida al convertir a WebP animado.\n'
     fi
     registrar "analizar $TIPO $ARCHIVO"
+    return $SALIDA_OK
+}
+
+# ---------------------------------------------------------------------------
+# Ejecución de FFmpeg como tarea cancelable
+# ---------------------------------------------------------------------------
+
+nueva_tarea() {
+    DESCRIPCION="$1"
+    ID="t$(date +%s)$$"
+    DIR="$TAREAS/$ID"
+    mkdir -p "$DIR"
+    printf '%s\n' "$DESCRIPCION" > "$DIR/comando"
+    printf '%s\n' "en curso" > "$DIR/estado"
+    printf '%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" > "$DIR/inicio"
+    printf '%s\n' "$ID"
+}
+
+ejecutar_tarea() {
+    DIR="$TAREAS/$1"
+    shift
+    "$FFM" -hide_banner -nostdin -y "$@" 2>"$ERRLOG" &
+    PID=$!
+    printf '%s\n' "$PID" > "$DIR/pid"
+    wait "$PID"
+    EST=$?
+    ESTADO="$(cat "$DIR/estado" 2>/dev/null)"
+    if [ "$ESTADO" = "cancelada" ]; then
+        printf 'cancelada\n' > "$DIR/estado"
+        printf 'Operación cancelada.\n'
+        registrar "tarea cancelada $(basename "$DIR")"
+        return $SALIDA_CANCELADA
+    fi
+    if [ $EST -ne 0 ]; then
+        printf 'terminada\n' > "$DIR/estado"
+        error "FFmpeg no pudo completar la operación (código $EST)."
+        printf '       Últimas líneas técnicas:\n' >&2
+        tail -n 4 "$ERRLOG" 2>/dev/null | sed 's/^/       /' >&2
+        registrar "ffmpeg fallo $EST en $(basename "$DIR")"
+        return $SALIDA_OPERACION
+    fi
+    printf 'completada\n' > "$DIR/estado"
+    return $SALIDA_OK
+}
+
+comprobar_destino() {
+    DESTINO="$1"
+    SOBRESCRIBIR="$2"
+    if [ -e "$DESTINO" ] && [ "$SOBRESCRIBIR" != "1" ]; then
+        error "El archivo de destino ya existe."
+        printf '       %s\n' "$DESTINO" >&2
+        printf '       Usa --sobrescribir para sustituirlo.\n' >&2
+        return $SALIDA_OPERACION
+    fi
+    return 0
+}
+
+recordar_ultimo() {
+    printf '%s\n' "$1" > "$ULTIMO" 2>/dev/null
+}
+
+# ---------------------------------------------------------------------------
+# Extracción de audio (sin recodificar)
+# ---------------------------------------------------------------------------
+
+audio_extraer() {
+    ARCHIVO="$1"
+    DESTINO_DIR="$2"
+    SOBRESCRIBIR="$3"
+    cargar_ffmpeg || return $?
+    exigir_archivo "$ARCHIVO" || return $?
+    if ! tiene_audio "$ARCHIVO"; then
+        error "El archivo no contiene pista de audio."
+        return $SALIDA_OPERACION
+    fi
+
+    CODEC="$(dato_stream a:0 codec_name "$ARCHIVO")"
+    case "$CODEC" in
+        aac) EXT="m4a" ;;
+        mp3) EXT="mp3" ;;
+        opus) EXT="opus" ;;
+        vorbis) EXT="ogg" ;;
+        flac) EXT="flac" ;;
+        pcm_*) EXT="wav" ;;
+        *) EXT="mka" ;;
+    esac
+
+    [ -n "$DESTINO_DIR" ] || DESTINO_DIR="$(dirname "$ARCHIVO")"
+    mkdir -p "$DESTINO_DIR" 2>/dev/null
+    SALIDA="$DESTINO_DIR/$(nombre_base "$ARCHIVO").audio.$EXT"
+    comprobar_destino "$SALIDA" "$SOBRESCRIBIR" || return $?
+
+    printf 'Extrayendo pista de audio...\n'
+    DIR="$(nueva_tarea "extraer audio de $ARCHIVO")"
+    ejecutar_tarea "$DIR" -i "$ARCHIVO" -vn -c:a copy "$SALIDA" || return $?
+
+    if [ ! -s "$SALIDA" ]; then
+        error "La extracción no generó un archivo válido."
+        return $SALIDA_OPERACION
+    fi
+    printf 'Audio extraído: %s\n' "$SALIDA"
+    printf 'Códec conservado: %s · %.1f KB\n' "$CODEC" "$(awk "BEGIN{printf \"%.1f\", $(stat -c %s "$SALIDA")/1024}")"
+    recordar_ultimo "$SALIDA"
+    registrar "extraer audio $ARCHIVO -> $SALIDA"
+    return $SALIDA_OK
+}
+
+# ---------------------------------------------------------------------------
+# Conversión de audio a Opus
+# ---------------------------------------------------------------------------
+
+audio_convertir() {
+    ARCHIVO="$1"
+    FORMATO="$2"
+    CALIDAD="$3"
+    DESTINO_DIR="$4"
+    SOBRESCRIBIR="$5"
+    cargar_ffmpeg || return $?
+    exigir_archivo "$ARCHIVO" || return $?
+
+    [ "$FORMATO" = "opus" ] || {
+        error "El formato de audio no es compatible: $FORMATO"
+        return $SALIDA_USO
+    }
+    case "$CALIDAD" in
+        alta) BITRATE="128k" ;;
+        ''|media) BITRATE="96k" ;;
+        baja) BITRATE="64k" ;;
+        *) error "Perfil de calidad no válido: $CALIDAD"; return $SALIDA_USO ;;
+    esac
+
+    [ -n "$DESTINO_DIR" ] || DESTINO_DIR="$(dirname "$ARCHIVO")"
+    mkdir -p "$DESTINO_DIR" 2>/dev/null
+    SALIDA="$DESTINO_DIR/$(nombre_base "$ARCHIVO").opus"
+    comprobar_destino "$SALIDA" "$SOBRESCRIBIR" || return $?
+
+    printf 'Convirtiendo audio a Opus (%s, 48 kHz mono)...\n' "$BITRATE"
+    DIR="$(nueva_tarea "convertir a opus $ARCHIVO")"
+    ejecutar_tarea "$DIR" -i "$ARCHIVO" -vn -c:a libopus -b:a "$BITRATE" -ar 48000 -ac 1 -f opus "$SALIDA" || return $?
+
+    if [ ! -s "$SALIDA" ]; then
+        error "La conversión no generó un archivo válido."
+        return $SALIDA_OPERACION
+    fi
+    printf 'Audio convertido: %s\n' "$SALIDA"
+    printf 'Formato: Opus · %s Hz · 1 canal · %.1f KB\n' \
+        "$(dato_stream a:0 sample_rate "$SALIDA")" \
+        "$(awk "BEGIN{printf \"%.1f\", $(stat -c %s "$SALIDA")/1024}")"
+    recordar_ultimo "$SALIDA"
+    registrar "convertir opus $ARCHIVO -> $SALIDA"
+    return $SALIDA_OK
+}
+
+# ---------------------------------------------------------------------------
+# WebP animado (512×512, 15 fps, límite real de WhatsApp)
+# ---------------------------------------------------------------------------
+
+MAX_WEBP_BYTES=512000
+
+generar_webp() {
+    ENTRADA="$1"
+    SALIDA="$2"
+    DURACION="$3"
+    TAMANO="$4"
+    CALIDAD="$5"
+    SOBRESCRIBIR="$6"
+
+    comprobar_destino "$SALIDA" "$SOBRESCRIBIR" || return $?
+
+    case "$CALIDAD" in
+        alta) CALIDADES="82 70 58" ;;
+        baja) CALIDADES="60 48 38" ;;
+        ''|media) CALIDADES="75 62 50" ;;
+    esac
+    case "$TAMANO" in
+        ''|*[!0-9]*) TAMANO=512 ;;
+    esac
+    FILTRO="fps=15,scale=${TAMANO}:${TAMANO}:force_original_aspect_ratio=increase,crop=${TAMANO}:${TAMANO}"
+
+    printf 'Generando animación WebP %s×%s a 15 fps...\n' "$TAMANO" "$TAMANO"
+    DIR="$(nueva_tarea "webp $ENTRADA")"
+    for Q in $CALIDADES; do
+        ejecutar_tarea "$DIR" -t "$DURACION" -i "$ENTRADA" -an -vf "$FILTRO" \
+            -c:v libwebp_anim -quality "$Q" -loop 0 -f webp "$SALIDA" || return $?
+        BYTES="$(stat -c %s "$SALIDA" 2>/dev/null || echo 0)"
+        printf '  calidad %s → %s KB\n' "$Q" "$(awk "BEGIN{printf \"%.1f\", $BYTES/1024}")"
+        if [ "$BYTES" -le "$MAX_WEBP_BYTES" ]; then
+            recordar_ultimo "$SALIDA"
+            return $SALIDA_OK
+        fi
+        aviso "El WebP supera 500 KB con calidad $Q; se reintenta con menos calidad."
+    done
+
+    rm -f "$SALIDA"
+    error "No se pudo generar un WebP dentro del límite de 500 KB."
+    printf '       Prueba con menos --duracion o una --resolucion menor.\n' >&2
+    return $SALIDA_OPERACION
+}
+
+video_convertir() {
+    ARCHIVO="$1"
+    DURACION="$2"
+    TAMANO="$3"
+    CALIDAD="$4"
+    DESTINO_DIR="$5"
+    SOBRESCRIBIR="$6"
+    cargar_ffmpeg || return $?
+    exigir_archivo "$ARCHIVO" || return $?
+    if ! tiene_video "$ARCHIVO"; then
+        error "El archivo no contiene pista de vídeo."
+        return $SALIDA_OPERACION
+    fi
+    [ -n "$DURACION" ] || DURACION=5
+    validar_duracion "$DURACION" || return $?
+
+    [ -n "$DESTINO_DIR" ] || DESTINO_DIR="$(dirname "$ARCHIVO")"
+    mkdir -p "$DESTINO_DIR" 2>/dev/null
+    SALIDA="$DESTINO_DIR/$(nombre_base "$ARCHIVO").webp"
+    generar_webp "$ARCHIVO" "$SALIDA" "$DURACION" "$TAMANO" "$CALIDAD" "$SOBRESCRIBIR" || return $?
+    printf 'WebP generado: %s\n' "$SALIDA"
+    imprimir_resumen_webp "$SALIDA"
+    registrar "video webp $ARCHIVO -> $SALIDA"
+    return $SALIDA_OK
+}
+
+validar_duracion() {
+    case "$1" in
+        ''|*[!0-9]*) error "La duración debe ser un número entero de segundos."; return $SALIDA_USO ;;
+    esac
+    if [ "$1" -gt 10 ]; then
+        error "La duración máxima admitida por WhatsApp es 10 segundos."
+        return $SALIDA_USO
+    fi
+    if [ "$1" -lt 1 ]; then
+        error "La duración debe ser al menos 1 segundo."
+        return $SALIDA_USO
+    fi
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+# Creación del par sound sticker (WebP + OGG/Opus)
+# ---------------------------------------------------------------------------
+
+audio_crear() {
+    VIDEO="$1"
+    AUDIO="$2"
+    DURACION="$3"
+    DESTINO_DIR="$4"
+    SOBRESCRIBIR="$5"
+    cargar_ffmpeg || return $?
+    exigir_archivo "$VIDEO" || return $?
+    [ -n "$AUDIO" ] && { exigir_archivo "$AUDIO" || return $?; }
+    validar_duracion "$DURACION" || return $?
+
+    FUENTE_AUDIO="$VIDEO"
+    [ -n "$AUDIO" ] && FUENTE_AUDIO="$AUDIO"
+    if ! tiene_audio "$FUENTE_AUDIO"; then
+        error "El archivo no contiene pista de audio."
+        printf '       Indica otra fuente con --audio.\n' >&2
+        return $SALIDA_OPERACION
+    fi
+
+    [ -n "$DESTINO_DIR" ] || DESTINO_DIR="$(dirname "$VIDEO")"
+    mkdir -p "$DESTINO_DIR" 2>/dev/null
+    BASE="$(nombre_base "$VIDEO")"
+    WEBP="$DESTINO_DIR/$BASE.webp"
+    OGG="$DESTINO_DIR/$BASE.ogg"
+
+    WEBP_OK=0
+    if tiene_video "$VIDEO"; then
+        generar_webp "$VIDEO" "$WEBP" "$DURACION" 512 "" "$SOBRESCRIBIR" || return $?
+        WEBP_OK=1
+    else
+        aviso "La entrada no tiene vídeo: se creará solo el audio Opus."
+    fi
+
+    comprobar_destino "$OGG" "$SOBRESCRIBIR" || return $?
+    printf 'Extrayendo audio y convirtiendo a Opus 48 kHz mono...\n'
+    DIR="$(nueva_tarea "crear audio $VIDEO")"
+    ejecutar_tarea "$DIR" -t "$DURACION" -i "$FUENTE_AUDIO" -vn -c:a libopus \
+        -b:a 96k -ar 48000 -ac 1 -f ogg "$OGG" || return $?
+
+    printf '\nSOUND STICKER GENERADO\n'
+    printf '──────────────────────\n'
+    if [ "$WEBP_OK" = "1" ]; then
+        printf 'WebP: %s\n' "$WEBP"
+        imprimir_resumen_webp "$WEBP"
+    fi
+    printf 'Audio: %s\n' "$OGG"
+    printf '  Códec: %s · %s Hz · %s canal(es) · %.1f KB\n' \
+        "$(dato_stream a:0 codec_name "$OGG")" \
+        "$(dato_stream a:0 sample_rate "$OGG")" \
+        "$(dato_stream a:0 channels "$OGG")" \
+        "$(awk "BEGIN{printf \"%.1f\", $(stat -c %s "$OGG")/1024}")"
+    printf '\nComprobación: el par se ha generado, pero la publicación como\n'
+    printf 'sound sticker nativo depende de WhatsApp y no se simula aquí.\n'
+    if [ "$WEBP_OK" = "1" ]; then
+        recordar_ultimo "$WEBP"
+    else
+        recordar_ultimo "$OGG"
+    fi
+    registrar "crear sound sticker $VIDEO -> $WEBP $OGG"
+    return $SALIDA_OK
+}
+
+imprimir_resumen_webp() {
+    F="$1"
+    printf '  Tamaño: %.1f KB (límite 500 KB)\n' \
+        "$(awk "BEGIN{printf \"%.1f\", $(stat -c %s "$F")/1024}")"
+    printf '  Resolución: %s × %s px\n' "$(dato_stream v:0 width "$F")" "$(dato_stream v:0 height "$F")"
+    printf '  Duración: %s\n' "$(duracion_mostrar "$F")"
+}
+
+# ---------------------------------------------------------------------------
+# Validación e informe de calidad
+# ---------------------------------------------------------------------------
+
+resultado_actual() {
+    [ -f "$ULTIMO" ] || return 1
+    RUTA="$(cat "$ULTIMO" 2>/dev/null)"
+    [ -n "$RUTA" ] && [ -f "$RUTA" ] || return 1
+    printf '%s\n' "$RUTA"
+}
+
+audio_validar() {
+    cargar_ffmpeg || return $?
+    RUTA="$(resultado_actual)" || {
+        error "No hay ningún sticker generado que validar."
+        printf '       Genera uno con «sticker audio crear».\n' >&2
+        return $SALIDA_OPERACION
+    }
+    printf 'Validando: %s\n\n' "$RUTA"
+    FALLOS=0
+
+    case "$RUTA" in
+        *.webp)
+            BYTES="$(stat -c %s "$RUTA")"
+            W="$(dato_stream v:0 width "$RUTA")"
+            H="$(dato_stream v:0 height "$RUTA")"
+            if [ "$BYTES" -le "$MAX_WEBP_BYTES" ]; then
+                printf 'OK   Tamaño %s KB ≤ 500 KB\n' "$(awk "BEGIN{printf \"%.1f\", $BYTES/1024}")"
+            else
+                printf 'FALLO Tamaño %s KB > 500 KB\n' "$(awk "BEGIN{printf \"%.1f\", $BYTES/1024}")"
+                FALLOS=$((FALLOS + 1))
+            fi
+            if [ "$W" = "512" ] && [ "$H" = "512" ]; then
+                printf 'OK   Resolución 512×512\n'
+            else
+                printf 'FALLO Resolución %s×%s (debe ser 512×512)\n' "$W" "$H"
+                FALLOS=$((FALLOS + 1))
+            fi
+            if [ "$(dato_stream v:0 r_frame_rate "$RUTA")" = "15/1" ]; then
+                printf 'OK   15 fps\n'
+            else
+                printf 'FALLO %s fps (debe ser 15)\n' "$(dato_stream v:0 r_frame_rate "$RUTA")"
+                FALLOS=$((FALLOS + 1))
+            fi
+            # El par sound sticker incluye el OGG junto al WebP.
+            HERMANO="${RUTA%.webp}.ogg"
+            if [ -f "$HERMANO" ]; then
+                printf '\nPISTA DE AUDIO DEL PAR\n'
+                validar_opus "$HERMANO"
+            fi
+            ;;
+        *.ogg|*.opus)
+            validar_opus "$RUTA"
+            ;;
+        *)
+            error "El último resultado no es un WebP ni un OGG."
+            return $SALIDA_OPERACION
+            ;;
+    esac
+
+    if [ "$FALLOS" -eq 0 ]; then
+        printf '\nResultado: válido según los límites conocidos de WhatsApp.\n'
+        registrar "validar ok $RUTA"
+        return $SALIDA_OK
+    fi
+    printf '\nResultado: %s comprobación(es) fallida(s).\n' "$FALLOS"
+    registrar "validar fallo $RUTA ($FALLOS)"
+    return $SALIDA_OPERACION
+}
+
+validar_opus() {
+    C="$(dato_stream a:0 codec_name "$1")"
+    R="$(dato_stream a:0 sample_rate "$1")"
+    N="$(dato_stream a:0 channels "$1")"
+    [ "$C" = "opus" ] && printf 'OK   Códec Opus\n' || { printf 'FALLO Códec %s (debe ser Opus)\n' "$C"; FALLOS=$((FALLOS + 1)); }
+    [ "$R" = "48000" ] && printf 'OK   Frecuencia 48000 Hz\n' || { printf 'FALLO Frecuencia %s Hz\n' "$R"; FALLOS=$((FALLOS + 1)); }
+    [ "$N" = "1" ] && printf 'OK   Mono\n' || { printf 'FALLO %s canales (debe ser mono)\n' "$N"; FALLOS=$((FALLOS + 1)); }
+}
+
+audio_informe_calidad() {
+    cargar_ffmpeg || return $?
+    RUTA="$(resultado_actual)" || {
+        error "No hay ningún resultado para el informe de calidad."
+        return $SALIDA_OPERACION
+    }
+    printf 'INFORME DE CALIDAD\n'
+    printf '──────────────────\n'
+    printf 'Archivo: %s\n' "$RUTA"
+    printf 'Tamaño: %.1f KB\n' "$(awk "BEGIN{printf \"%.1f\", $(stat -c %s "$RUTA")/1024}")"
+    printf 'Contenedor: %s\n' "$(dato_formato format_name "$RUTA")"
+    printf 'Duración: %s\n' "$(duracion_mostrar "$RUTA")"
+    if tiene_video "$RUTA"; then
+        printf 'Vídeo: %s · %s×%s · %s fps\n' \
+            "$(dato_stream v:0 codec_name "$RUTA")" \
+            "$(dato_stream v:0 width "$RUTA")" "$(dato_stream v:0 height "$RUTA")" \
+            "$(dato_stream v:0 r_frame_rate "$RUTA")"
+    fi
+    if tiene_audio "$RUTA"; then
+        printf 'Audio: %s · %s Hz · %s canal(es) · %s bps\n' \
+            "$(dato_stream a:0 codec_name "$RUTA")" \
+            "$(dato_stream a:0 sample_rate "$RUTA")" \
+            "$(dato_stream a:0 channels "$RUTA")" \
+            "$(dato_stream a:0 bit_rate "$RUTA")"
+    fi
+    case "$RUTA" in
+        *.webp)
+            HERMANO="${RUTA%.webp}.ogg"
+            if [ -f "$HERMANO" ]; then
+                printf 'Audio del par: %s · %s Hz · %s canal(es) · %.1f KB\n' \
+                    "$(dato_stream a:0 codec_name "$HERMANO")" \
+                    "$(dato_stream a:0 sample_rate "$HERMANO")" \
+                    "$(dato_stream a:0 channels "$HERMANO")" \
+                    "$(awk "BEGIN{printf \"%.1f\", $(stat -c %s "$HERMANO")/1024}")"
+            fi
+            ;;
+    esac
+    registrar "informe calidad $RUTA"
+    return $SALIDA_OK
+}
+
+audio_previsualizar() {
+    cargar_ffmpeg || return $?
+    RUTA="$(resultado_actual)" || {
+        error "No hay ningún resultado que previsualizar."
+        printf '       Genera primero un sticker con «sticker audio crear».\n' >&2
+        return $SALIDA_OPERACION
+    }
+    printf 'ÚLTIMO RESULTADO\n'
+    printf '────────────────\n'
+    printf 'Archivo: %s\n' "$RUTA"
+    printf 'Duración: %s\n' "$(duracion_mostrar "$RUTA")"
+    if tiene_video "$RUTA"; then
+        printf 'Resolución: %s × %s, %s fps\n' \
+            "$(dato_stream v:0 width "$RUTA")" "$(dato_stream v:0 height "$RUTA")" \
+            "$(dato_stream v:0 r_frame_rate "$RUTA")"
+    fi
+    if tiene_audio "$RUTA"; then
+        printf 'Audio: %s · %s Hz · %s canal(es)\n' \
+            "$(dato_stream a:0 codec_name "$RUTA")" \
+            "$(dato_stream a:0 sample_rate "$RUTA")" \
+            "$(dato_stream a:0 channels "$RUTA")"
+    fi
+    printf '\nLa reproducción visual se realiza en la app (Centro de Archivos).\n'
+    printf 'La terminal no abre ventanas de vídeo.\n'
+    registrar "previsualizar $RUTA"
     return $SALIDA_OK
 }
 
@@ -392,6 +1019,10 @@ audio_estado() {
             printf '  %-18s activa   pid=%s  %s\n' "$ID" "$PID" "$ESTADO"
             ACTIVAS=$((ACTIVAS + 1))
         else
+            case "$ESTADO" in
+                'en curso') ESTADO="interrumpida" ;;
+                '') ESTADO="sin estado" ;;
+            esac
             printf '  %-18s inactiva %s\n' "$ID" "$ESTADO"
         fi
     done
@@ -406,14 +1037,8 @@ audio_registros() {
     LINEAS=40
     while [ $# -gt 0 ]; do
         case "$1" in
-            --lineas)
-                LINEAS="$2"
-                shift 2
-                ;;
-            *)
-                error "Parámetro no reconocido: $1"
-                return $SALIDA_USO
-                ;;
+            --lineas) LINEAS="$2"; shift 2 ;;
+            *) error "Parámetro no reconocido: $1"; return $SALIDA_USO ;;
         esac
     done
     case "$LINEAS" in
@@ -453,35 +1078,18 @@ audio_cancelar() {
         return $SALIDA_OK
     fi
     printf 'Cancelando tarea %s (pid %s)...\n' "$ID" "$PID"
+    printf 'cancelada\n' > "$DIR/estado"
     kill -TERM "$PID" 2>/dev/null
     sleep 1
     if kill -0 "$PID" 2>/dev/null; then
         kill -KILL "$PID" 2>/dev/null
-        printf 'La tarea no respondió a la señal de terminación; se forzó el cierre.\n'
+        printf 'La tarea no respondió a la terminación; se forzó el cierre.\n'
         registrar "audio cancelar $ID (KILL)"
     else
         printf 'Tarea cancelada.\n'
         registrar "audio cancelar $ID (TERM)"
     fi
-    printf 'cancelada\n' > "$DIR/estado"
     return $SALIDA_OK
-}
-
-# ---------------------------------------------------------------------------
-# Operaciones que dependen de FFmpeg
-# ---------------------------------------------------------------------------
-
-operacion_con_ffmpeg() {
-    NOMBRE="$1"
-    shift
-    exigir_ffmpeg || return $?
-    printf 'Ejecutando: %s\n' "$NOMBRE"
-    printf 'Herramienta: %s\n' "$FFM"
-    # La ejecución real se habilitará cuando el binario esté empaquetado.
-    # Se mantiene el contrato y se informa el estado exacto.
-    error "El motor FFmpeg está empaquetado pero la operación aún no está conectada."
-    registrar "operacion pendiente $NOMBRE"
-    return $SALIDA_DEPENDENCIA
 }
 
 enviar_audio() {
@@ -491,11 +1099,25 @@ enviar_audio() {
         error "Indica el destinatario: --chat <contacto> o --grupo <grupo>."
         return $SALIDA_USO
     fi
-    error "No se pudo establecer la sesión de WhatsApp."
-    printf '       No hay una sesión vinculada (Baileys).\n' >&2
-    printf '       Abre «Vinculación mediante QR» en la app para iniciar sesión.\n' >&2
-    registrar "enviar $MODALIDAD $DESTINO (sin sesión)"
-    return $SALIDA_DEPENDENCIA
+    ARCHIVO="$(resultado_actual 2>/dev/null)"
+    if [ -z "$ARCHIVO" ]; then
+        error "No hay ningún sticker generado para enviar."
+        printf '       Genera uno con «sticker audio crear».\n' >&2
+        return $SALIDA_OPERACION
+    fi
+    printf 'Enviando %s…\n' "$(basename "$ARCHIVO")"
+    if [ "$MODALIDAD" = "grupo" ]; then
+        ejecutar_whatsapp enviar --grupo "$DESTINO" --archivo "$ARCHIVO"
+    else
+        ejecutar_whatsapp enviar --chat "$DESTINO" --archivo "$ARCHIVO"
+    fi
+    EST=$?
+    if [ $EST -eq 0 ]; then
+        registrar "enviar $MODALIDAD $DESTINO $ARCHIVO"
+    else
+        registrar "envío fallido $MODALIDAD $DESTINO (código $EST)"
+    fi
+    return $EST
 }
 
 # ---------------------------------------------------------------------------
@@ -516,10 +1138,11 @@ case "$COMANDO" in
             audio) ayuda_audio ;;
             video) ayuda_video ;;
             enviar) ayuda_enviar ;;
+            whatsapp) ayuda_whatsapp ;;
             diagnostico) ayuda_diagnostico ;;
             *)
                 error "No hay ayuda para «$1»."
-                printf '       Temas: audio, video, enviar, diagnostico.\n' >&2
+                printf '       Temas: audio, video, enviar, whatsapp, diagnostico.\n' >&2
                 exit $SALIDA_USO
                 ;;
         esac
@@ -529,6 +1152,60 @@ case "$COMANDO" in
     diagnostico)
         diagnostico
         exit $?
+        ;;
+    whatsapp)
+        SUB="$1"
+        [ $# -gt 0 ] && shift
+        case "$SUB" in
+            iniciar)
+                TELEFONO=""
+                while [ $# -gt 0 ]; do
+                    case "$1" in
+                        --codigo) TELEFONO="$2"; shift 2 ;;
+                        --forzar) shift ;;
+                        *) error "Parámetro no reconocido: $1"; exit $SALIDA_USO ;;
+                    esac
+                done
+                if [ -n "$TELEFONO" ]; then
+                    ejecutar_whatsapp iniciar --codigo "$TELEFONO"
+                else
+                    ejecutar_whatsapp iniciar
+                fi
+                EST=$?
+                [ $EST -eq 0 ] && registrar "whatsapp vinculado"
+                exit $EST
+                ;;
+            estado)
+                ejecutar_whatsapp estado
+                exit $?
+                ;;
+            cerrar)
+                ejecutar_whatsapp cerrar
+                EST=$?
+                [ $EST -eq 0 ] && registrar "whatsapp cerrado"
+                exit $EST
+                ;;
+            grupos)
+                ejecutar_whatsapp grupos
+                exit $?
+                ;;
+            enviar)
+                ejecutar_whatsapp enviar "$@"
+                EST=$?
+                [ $EST -eq 0 ] && registrar "whatsapp enviar"
+                exit $EST
+                ;;
+            '' )
+                error "Falta un subcomando para «whatsapp»."
+                printf '       Ejecuta «sticker ayuda whatsapp».\n' >&2
+                exit $SALIDA_USO
+                ;;
+            *)
+                error "El subcomando no existe: whatsapp $SUB"
+                printf '       Ejecuta «sticker ayuda whatsapp».\n' >&2
+                exit $SALIDA_USO
+                ;;
+        esac
         ;;
 esac
 
@@ -552,42 +1229,63 @@ case "$COMANDO" in
                 exit $?
                 ;;
             extraer)
+                if [ "$COMANDO" = "video" ]; then
+                    error "«sticker video extraer» no existe. Usa «sticker audio extraer»."
+                    exit $SALIDA_USO
+                fi
                 ARCHIVO="$1"
-                DESTINO="."
+                DESTINO=""
+                SOBRESCRIBIR=0
                 shift 2>/dev/null
                 while [ $# -gt 0 ]; do
                     case "$1" in
                         --destino) DESTINO="$2"; shift 2 ;;
+                        --sobrescribir) SOBRESCRIBIR=1; shift ;;
+                        --forzar) shift ;;
                         *) error "Parámetro no reconocido: $1"; exit $SALIDA_USO ;;
                     esac
                 done
-                exigir_archivo "$ARCHIVO" || exit $?
-                operacion_con_ffmpeg "extraer pista de audio" "$ARCHIVO"
+                audio_extraer "$ARCHIVO" "$DESTINO" "$SOBRESCRIBIR"
                 exit $?
                 ;;
             convertir)
                 ARCHIVO="$1"
                 shift 2>/dev/null
                 FORMATO=""
+                CALIDAD=""
+                DURACION=""
+                TAMANO=""
+                DESTINO=""
+                SOBRESCRIBIR=0
                 while [ $# -gt 0 ]; do
                     case "$1" in
                         --formato) FORMATO="$2"; shift 2 ;;
-                        --calidad|--resolucion|--duracion|--destino) shift 2 ;;
-                        --sobrescribir|--forzar) shift ;;
+                        --calidad) CALIDAD="$2"; shift 2 ;;
+                        --duracion) DURACION="$2"; shift 2 ;;
+                        --resolucion) TAMANO="${2%%x*}"; shift 2 ;;
+                        --destino) DESTINO="$2"; shift 2 ;;
+                        --sobrescribir) SOBRESCRIBIR=1; shift ;;
+                        --forzar) shift ;;
                         *) error "Parámetro no reconocido: $1"; exit $SALIDA_USO ;;
                     esac
                 done
                 if [ -z "$FORMATO" ]; then
-                    error "Falta --formato (opus para audio, webp para vídeo)."
+                    if [ "$COMANDO" = "audio" ]; then
+                        error "Falta --formato (opus)."
+                    else
+                        error "Falta --formato (webp)."
+                    fi
                     exit $SALIDA_USO
                 fi
-                case "$COMANDO:$FORMATO" in
-                    audio:opus|video:webp) ;;
-                    audio:*) error "El formato de audio no es compatible: $FORMATO"; exit $SALIDA_USO ;;
-                    video:*) error "El formato de vídeo no es compatible: $FORMATO"; exit $SALIDA_USO ;;
-                esac
-                exigir_archivo "$ARCHIVO" || exit $?
-                operacion_con_ffmpeg "convertir a $FORMATO" "$ARCHIVO"
+                if [ "$COMANDO" = "audio" ]; then
+                    audio_convertir "$ARCHIVO" "$FORMATO" "$CALIDAD" "$DESTINO" "$SOBRESCRIBIR"
+                else
+                    [ "$FORMATO" = "webp" ] || {
+                        error "El formato de vídeo no es compatible: $FORMATO"
+                        exit $SALIDA_USO
+                    }
+                    video_convertir "$ARCHIVO" "$DURACION" "$TAMANO" "$CALIDAD" "$DESTINO" "$SOBRESCRIBIR"
+                fi
                 exit $?
                 ;;
             crear)
@@ -598,47 +1296,40 @@ case "$COMANDO" in
                 VIDEO=""
                 AUDIO=""
                 DURACION=""
-                ARCHIVO=""
+                DESTINO=""
+                SOBRESCRIBIR=0
                 case "$1" in
                     --*) ;;
                     '') ;;
-                    *) ARCHIVO="$1"; shift ;;
+                    *) VIDEO="$1"; shift ;;
                 esac
                 while [ $# -gt 0 ]; do
                     case "$1" in
                         --video) VIDEO="$2"; shift 2 ;;
                         --audio) AUDIO="$2"; shift 2 ;;
                         --duracion) DURACION="$2"; shift 2 ;;
-                        --calidad|--destino|--resolucion) shift 2 ;;
-                        --sobrescribir|--forzar) shift ;;
+                        --calidad|--resolucion) shift 2 ;;
+                        --destino) DESTINO="$2"; shift 2 ;;
+                        --sobrescribir) SOBRESCRIBIR=1; shift ;;
+                        --forzar) shift ;;
                         *) error "Parámetro no reconocido: $1"; exit $SALIDA_USO ;;
                     esac
                 done
-                [ -n "$VIDEO" ] || VIDEO="$ARCHIVO"
-                exigir_archivo "$VIDEO" || exit $?
-                if [ -n "$AUDIO" ]; then
-                    exigir_archivo "$AUDIO" || exit $?
+                if [ -z "$VIDEO" ]; then
+                    error "Indica el archivo de origen."
+                    printf '       Ejemplo: sticker audio crear --video <archivo> --duracion 8\n' >&2
+                    exit $SALIDA_USO
                 fi
-                case "$DURACION" in
-                    '') error "Falta --duracion <segundos>."; exit $SALIDA_USO ;;
-                    *[!0-9]*) error "La duración debe ser un número entero de segundos."; exit $SALIDA_USO ;;
-                esac
-                operacion_con_ffmpeg "crear sticker de audio" "$VIDEO"
+                if [ -z "$DURACION" ]; then
+                    error "Falta --duracion <segundos>."
+                    exit $SALIDA_USO
+                fi
+                audio_crear "$VIDEO" "$AUDIO" "$DURACION" "$DESTINO" "$SOBRESCRIBIR"
                 exit $?
                 ;;
-            previsualizar)
-                error "No hay ningún resultado que previsualizar."
-                printf '       Genera primero un sticker con «sticker audio crear».\n' >&2
-                exit $SALIDA_OPERACION
-                ;;
-            validar)
-                error "No hay ningún sticker generado que validar."
-                exit $SALIDA_OPERACION
-                ;;
-            informe-calidad)
-                error "No hay ningún resultado para el informe de calidad."
-                exit $SALIDA_OPERACION
-                ;;
+            previsualizar) audio_previsualizar; exit $? ;;
+            validar) audio_validar; exit $? ;;
+            informe-calidad) audio_informe_calidad; exit $? ;;
             enviar)
                 MODALIDAD=""
                 DESTINO=""
@@ -653,18 +1344,9 @@ case "$COMANDO" in
                 enviar_audio "$MODALIDAD" "$DESTINO"
                 exit $?
                 ;;
-            estado)
-                audio_estado
-                exit $?
-                ;;
-            registros)
-                audio_registros "$@"
-                exit $?
-                ;;
-            cancelar)
-                audio_cancelar "$1"
-                exit $?
-                ;;
+            estado) audio_estado; exit $? ;;
+            registros) audio_registros "$@"; exit $? ;;
+            cancelar) audio_cancelar "$1"; exit $? ;;
             '')
                 error "Falta un subcomando para «$COMANDO»."
                 printf '       Ejecuta «sticker ayuda %s».\n' "$COMANDO" >&2

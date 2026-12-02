@@ -135,10 +135,27 @@ class StickerCliTest {
 
     @Test
     fun enviarSinSesionDeWhatsAppNoSimulaExito() {
+        val archivo = File(context.filesDir, "terminal/ultimo-sticker.webp")
+        archivo.parentFile?.mkdirs()
+        archivo.writeBytes(ByteArray(32))
+        File(context.filesDir, "terminal/ultimo").writeText(archivo.absolutePath)
+        try {
+            val r = sticker("audio", "enviar", "--chat", "Contacto")
+            assertEquals(r.salida, 3, r.codigo)
+            assertTrue(r.salida, r.salida.contains("No hay una sesión de WhatsApp vinculada."))
+            assertFalse(r.salida, r.salida.contains("ENVIADO"))
+        } finally {
+            archivo.delete()
+            File(context.filesDir, "terminal/ultimo").delete()
+        }
+    }
+
+    @Test
+    fun enviarSinStickerGeneradoNoInventaUnArchivo() {
+        File(context.filesDir, "terminal/ultimo").delete()
         val r = sticker("audio", "enviar", "--chat", "Contacto")
-        assertEquals(3, r.codigo)
-        assertTrue(r.salida, r.salida.contains("No se pudo establecer la sesión de WhatsApp."))
-        assertFalse(r.salida, r.salida.contains("Enviado"))
+        assertEquals(r.salida, 4, r.codigo)
+        assertTrue(r.salida, r.salida.contains("No hay ningún sticker generado para enviar."))
     }
 
     @Test

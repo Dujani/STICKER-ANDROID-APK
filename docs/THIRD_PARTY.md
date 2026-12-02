@@ -1,6 +1,6 @@
 # Componentes de terceros y atribuciones
 
-Versión del producto: 2.59.0 (`versionCode` 92).
+Versión del producto: 2.60.0 (`versionCode` 93).
 
 ## 1. Bibliotecas de terminal (Termux)
 
@@ -54,14 +54,39 @@ No se ha modificado la lógica de emulación, sesiones, PTY ni selección.
 
 ## 3. FFmpeg y FFprobe
 
-**No empaquetados en esta versión.** El binario disponible en Termux
-(`ffmpeg 9.1`) está compilado con `--enable-gpl --enable-version3`, por lo
-que es **GPLv3** y arrastraría `libx265` (GPLv3). Empaquetarlo obligaría a
-licenciar toda la aplicación como GPLv3.
+Se compiló **FFmpeg 9.1** propio para `arm64-v8a` con:
 
-Decisión pendiente (ver `docs/TERMINAL_PLAN.md` §6). La opción recomendada es
-compilar FFmpeg propio con `--disable-gpl` (LGPL-2.1+) y enlazarlo
-dinámicamente, conservando solo los códecs necesarios.
+```
+--disable-gpl --disable-nonfree --disable-version3
+--enable-shared --disable-static --disable-programs
+```
+
+Es **LGPL-2.1+** y no arrastra `libx265` ni ningún componente GPL. Se
+empaqueta como `libffmpeg.so` y `libffprobe.so` junto a `libavcodec`,
+`libavformat`, `libavutil`, `libavfilter`, `libavdevice`, `libswresample`,
+`libswscale`, `libopus`, `libwebp`, `libwebpmux` y `libsharpyuv`
+(8,7 MB, alineación de 16 KB). El empaquetado es reproducible con
+`tools/package-ffmpeg-runtime.sh`.
+
+Códecs y formatos incluidos: H.264, AAC, MP3, Opus, Vorbis, WebP animado,
+PCM, MP4/MOV, MP3, OGG/Opus, WebP y WAV. Las pruebas de etapa 2 verificaron
+con archivos reales que el WebP sale `webp_anim` 512×512 a 15 fps y el OGG
+sale `opus` 48 kHz mono.
+
+## 3.1 Baileys (WhatsApp)
+
+- Versión: **7.0.0** (`@whiskeysockets/baileys`), licencia **MIT**.
+- Dependencias principales: `qrcode-terminal` (Apache 2.0), `pino` (MIT),
+  `whatsapp-rust-bridge` y `libsignal` (WASM, sin binarios nativos).
+- Se eligió la 7.0.0 porque la 6.7.18 dependía de un paquete Git y compilación
+  nativa incompatible con bionic.
+- Se empaqueta comprimido en `assets/terminal/node.zip` (5,9 MB, 1 935
+  archivos) y se extrae al almacén privado en el primer arranque.
+- La vinculación crea un **dispositivo secundario** revocable, como WhatsApp
+  Web. Las credenciales se guardan en `files/terminal/whatsapp/auth` y no se
+  copian de Termux ni de otra aplicación.
+- El audio dentro del sticker no tiene API pública: la app envía el WebP como
+  sticker y el OGG como nota de voz, sin simular un sound sticker nativo.
 
 ## 4. Herramientas usadas solo en tiempo de compilación
 

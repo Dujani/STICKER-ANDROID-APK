@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
@@ -20,9 +21,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,6 +48,8 @@ import com.termux.terminal.TerminalSessionClient
 import com.termux.terminal.TextStyle
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Terminal integrada. Conserva la identidad visual del panel principal
@@ -73,12 +78,41 @@ class TerminalActivity : ComponentActivity() {
 @Composable
 private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
     val context = LocalContext.current
-    val spec = remember { TerminalEnvironment.prepare(context) }
+    var spec by remember { mutableStateOf<TerminalEnvironment.Spec?>(null) }
     var session by remember { mutableStateOf<TerminalSession?>(null) }
     var terminalView by remember { mutableStateOf<TerminalView?>(null) }
-    var estado by remember { mutableStateOf("Iniciando entorno…") }
+    var estado by remember { mutableStateOf("Preparando entorno…") }
     var problema by remember { mutableStateOf<String?>(null) }
     var reinicios by remember { mutableIntStateOf(0) }
+    var panelComandos by remember { mutableStateOf(false) }
+    var panelWhatsApp by remember { mutableStateOf(false) }
+
+    // La extracción del motor de WhatsApp (≈32 MB) se hace fuera del hilo
+    // principal para no bloquear la interfaz.
+    LaunchedEffect(Unit) {
+        spec = withContext(Dispatchers.IO) { TerminalEnvironment.prepare(context) }
+    }
+
+    // Tamaño de letra de la consola: en sp, persistido y ajustable en pantalla.
+    // Antes eran 10 px reales (≈3,8 sp), ilegibles en pantallas de alta densidad.
+    val prefs = remember { context.getSharedPreferences("terminal", Context.MODE_PRIVATE) }
+    var letrasSp by remember {
+        mutableIntStateOf(prefs.getInt("font_sp", 9).coerceIn(MIN_LETRAS_SP, MAX_LETRAS_SP))
+    }
+    fun letrasPx(valorSp: Int): Int =
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            valorSp.toFloat(),
+            context.resources.displayMetrics
+        ).toInt()
+    fun cambiarLetras(delta: Int) {
+        letrasSp = (letrasSp + delta).coerceIn(MIN_LETRAS_SP, MAX_LETRAS_SP)
+        prefs.edit().putInt("font_sp", letrasSp).apply()
+    }
+
+    LaunchedEffect(letrasSp) {
+        terminalView?.setTextSize(letrasPx(letrasSp))
+    }
 
     DisposableEffect(Unit) {
         onDispose { session?.finishIfRunning() }
@@ -100,6 +134,34 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
         }
         actual.write(comando + "\r")
         terminalView?.requestFocus()
+    }
+
+    fun escribir(comando: String) {
+        val actual = session
+        if (actual == null) {
+            problema = "La sesión no está iniciada."
+            return
+        }
+        actual.write(comando)
+        terminalView?.requestFocus()
+        mostrarTeclado()
+    }
+
+    fun ocultarTeclado() {
+        val view = terminalView ?: return
+        val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE)
+            as? InputMethodManager ?: return
+        imm.hideSoftInputFromWindow(view.windowToken, 0)
+    }
+
+    fun ejecutarOInsertar(comando: String, ejecutar: Boolean) {
+        panelComandos = false
+        if (ejecutar) {
+            ocultarTeclado()
+            enviar(comando)
+        } else {
+            escribir(comando)
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -132,6 +194,22 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                     LabSectionLabel(estado, palette)
                     Spacer(Modifier.weight(1f))
                     LabAction(
+                        label = "A−",
+                        style = LabActionStyle.OUTLINE_MUTED,
+                        palette = palette,
+                        onClick = { cambiarLetras(-1) },
+                        compact = true
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    LabAction(
+                        label = "A+",
+                        style = LabActionStyle.OUTLINE_MUTED,
+                        palette = palette,
+                        onClick = { cambiarLetras(1) },
+                        compact = true
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    LabAction(
                         label = "TECLADO",
                         style = LabActionStyle.OUTLINE_ACCENT,
                         palette = palette,
@@ -146,6 +224,15 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                         .weight(1f)
                         .testTag("terminal_host")
                 ) {
+                    val entorno = spec
+                    if (entorno == null) {
+                        Text(
+                            "Preparando el entorno de la terminal…",
+                            color = Color(palette.muted),
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    } else {
                     key(reinicios) {
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
@@ -153,7 +240,7 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                                 aplicarColores(palette)
                                 val view = TerminalView(ctx, null)
                                 view.setBackgroundColor(palette.bg)
-                                view.setTextSize(10)
+                                view.setTextSize(letrasPx(letrasSp))
                                 view.isFocusable = true
                                 view.isFocusableInTouchMode = true
                                 terminalView = view
@@ -251,10 +338,10 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
 
                                 try {
                                     val nueva = TerminalSession(
-                                        spec.shell,
-                                        spec.cwd,
+                                        entorno.shell,
+                                        entorno.cwd,
                                         arrayOf("-i"),
-                                        spec.env,
+                                        entorno.env,
                                         4000,
                                         client
                                     )
@@ -268,6 +355,7 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                                 view
                             }
                         )
+                    }
                     }
                 }
             }
@@ -318,12 +406,18 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 LabAction(
-                    label = "LIMPIAR",
-                    style = LabActionStyle.OUTLINE_MUTED,
+                    label = "COMANDOS",
+                    style = LabActionStyle.OUTLINE_ACCENT,
                     palette = palette,
-                    onClick = {
-                        session?.write("\u001b[2J\u001b[H")
-                    },
+                    onClick = { panelComandos = true },
+                    compact = true,
+                    modifier = Modifier.weight(1f)
+                )
+                LabAction(
+                    label = "WHATSAPP",
+                    style = LabActionStyle.OUTLINE_GREEN,
+                    palette = palette,
+                    onClick = { panelWhatsApp = true },
                     compact = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -334,6 +428,22 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                     onClick = {
                         session?.finishIfRunning()
                         reinicios += 1
+                    },
+                    compact = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LabAction(
+                    label = "LIMPIAR",
+                    style = LabActionStyle.OUTLINE_MUTED,
+                    palette = palette,
+                    onClick = {
+                        session?.write("\u001b[2J\u001b[H")
                     },
                     compact = true,
                     modifier = Modifier.weight(1f)
@@ -355,8 +465,34 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                 fontFamily = FontFamily.Monospace
             )
         }
+
+        if (panelComandos) {
+            PanelComandos(
+                palette = palette,
+                onCerrar = { panelComandos = false },
+                onAccion = { comando, ejecutar -> ejecutarOInsertar(comando, ejecutar) }
+            )
+        }
+        if (panelWhatsApp) {
+            PanelWhatsApp(
+                palette = palette,
+                onCerrar = { panelWhatsApp = false },
+                onComando = { comando ->
+                    panelWhatsApp = false
+                    ocultarTeclado()
+                    enviar(comando)
+                }
+            )
+        }
     }
 }
+
+/**
+ * Límites del tamaño de letra de la consola, en sp. El máximo permite usar la
+ * terminal con poca vista; el mínimo mantiene al menos ~90 columnas.
+ */
+private const val MIN_LETRAS_SP = 7
+private const val MAX_LETRAS_SP = 18
 
 /** Aplica la paleta del tema al esquema del emulador antes de crearlo. */
 private fun aplicarColores(palette: ThemeManager.Palette) {

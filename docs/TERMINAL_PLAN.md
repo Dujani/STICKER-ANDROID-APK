@@ -1,6 +1,6 @@
 # Terminal integrada — auditoría, licencias y plan por etapas
 
-Documento de trabajo de la etapa 1 (v2.59.0). Todo lo que aparece como
+Documento de trabajo de las etapas 1 y 2 (v2.60.0). Todo lo que aparece como
 «verificado» se ejecutó en el dispositivo `emulator-5554` (Android 16, API 36,
 arm64-v8a, modelo NX789J) con la app instalada.
 
@@ -182,15 +182,18 @@ tradujeron al español en `res/values/strings_terminal.xml`.
 | `sticker audio estado` | **Funcional** | Registro de tareas |
 | `sticker audio registros [--lineas N]` | **Funcional** | `registros/actividad.log` |
 | `sticker audio cancelar <id>` | **Funcional** (TERM → KILL) | `kill(2)` |
-| `sticker audio analizar` | Implementado, **bloqueado** por FFprobe | FFprobe |
-| `sticker video analizar` | Implementado, **bloqueado** por FFprobe | FFprobe |
-| `sticker audio extraer/convertir/crear` | Implementado, **bloqueado** por FFmpeg | FFmpeg |
-| `sticker video convertir` | Implementado, **bloqueado** por FFmpeg | FFmpeg |
-| `sticker audio previsualizar/validar/informe-calidad` | Error honesto: no hay resultado | — |
-| `sticker audio enviar` | Error honesto: sin sesión Baileys | Baileys |
+| `sticker audio analizar` | **Funcional** (FFprobe real) | `libffprobe.so` |
+| `sticker video analizar` | **Funcional** (FFprobe real) | `libffprobe.so` |
+| `sticker audio extraer/convertir/crear` | **Funcional** (FFmpeg real) | `libffmpeg.so` |
+| `sticker video convertir` | **Funcional** (FFmpeg real) | `libffmpeg.so` |
+| `sticker audio previsualizar/validar/informe-calidad` | **Funcional** con el último resultado | FFmpeg |
+| `sticker whatsapp iniciar\|estado\|grupos\|cerrar` | **Funcional** (Baileys 7.0.0) | `node/whatsapp.mjs` |
+| `sticker whatsapp enviar` / `sticker audio enviar` | **Funcional** con sesión vinculada | Baileys |
+| `sticker ayuda whatsapp` | **Funcional** | Guion |
 
 Ningún comando imprime resultados inventados: cuando falta una dependencia
-devuelve código 3 y el mensaje `ERROR: FFmpeg no está disponible.`
+devuelve código 3 y el mensaje correspondiente. El envío sin sesión de
+WhatsApp también devuelve 3 y nunca imprime `ENVIADO`.
 
 Códigos de salida: `0` correcto, `1` uso, `2` archivo, `3` dependencia,
 `4` operación, `5` cancelada.
@@ -211,23 +214,32 @@ Códigos de salida: `0` correcto, `1` uso, `2` archivo, `3` dependencia,
 | SQLite | 3.x | Dominio público | `libsqlite3.so` |
 | zlib | 1.3 | zlib | `libztermux.so` |
 | libc++ | NDK r30 | Apache 2.0 con excepción LLVM | `libc++_shared.so` |
+| FFmpeg / FFprobe | 9.1 | **LGPL-2.1+** (`--disable-gpl --disable-nonfree --disable-version3`) | `libffmpeg.so`, `libffprobe.so` |
+| libwebp / libwebpmux | 1.6 | BSD-3-Clause | `libwebp*.so` |
+| libopus | 1.5 | BSD-3-Clause | `libopus.so` |
+| sharpyuv | 1.6 | BSD-3-Clause | `libsharpyuv.so` |
+| Baileys | 7.0.0 | MIT | `node/node_modules/@whiskeysockets/baileys` |
+| qrcode-terminal | 0.12 | Apache 2.0 | Dependencia de Baileys |
+| pino | 9.x | MIT | Dependencia de Baileys |
 
-### FFmpeg: decisión pendiente (bloquea la etapa 2)
+### FFmpeg: LGPL propio (decisión ejecutada)
 
-El binario de Termux está compilado con `--enable-gpl --enable-version3`:
-es **GPLv3** y arrastra `libx265` (GPLv3). Empaquetarlo obligaría a licenciar
-toda la aplicación como GPLv3.
+El binario de Termux es GPLv3 (`--enable-gpl --enable-version3`, con
+`libx265`). Para no licenciar toda la aplicación como GPLv3 se compiló un
+FFmpeg 9.1 propio con `--disable-gpl --disable-nonfree --disable-version3`,
+compartido, sin red y con demuxers/muxers/códecs mínimos (H.264, AAC, MP3,
+Opus, Vorbis, WebP animado, PCM). El paquete resultante ocupa 8,7 MB y se
+genera de forma reproducible con `tools/package-ffmpeg-runtime.sh`.
 
-Opciones:
+### Baileys 7.0.0
 
-1. **Compilar FFmpeg propio en modo LGPL** (`--disable-gpl`, sin x265) con
-   solo `libwebp`, `libopus`, `libmp3lame` y los demuxers necesarios
-   (~8–12 MB). Mantiene la app fuera de GPL. **Recomendada.**
-2. Aceptar GPLv3 para toda la app y reutilizar el binario de Termux
-   (98,7 MB, sin trabajo de compilación).
-
-Hasta que se decida, `libffmpeg.so`/`libffprobe.so` no se empaquetan y la CLI
-lo informa.
+Se eligió la versión **7.0.0** porque usa `whatsapp-rust-bridge` y `libsignal`
+como WASM, sin binarios nativos incompatibles con bionic. La 6.7.18 dependía
+de un paquete Git y compilación nativa. `npm install` deja 69 paquetes
+(≈32 MB) que se empaquetan comprimidos en `assets/terminal/node.zip` y se
+extraen al almacén privado en el primer arranque. Las credenciales de sesión
+viven en `files/terminal/whatsapp/auth` y nunca se copian de Termux ni de
+otra app.
 
 ---
 
@@ -243,34 +255,37 @@ lo informa.
 Criterio de aceptación cumplido: escribir `sticker ayuda` en la terminal
 muestra la ayuda en español y `sticker diagnostico` ejecuta Node de verdad.
 
-### Etapa 2 — FFprobe y FFmpeg (siguiente)
+### Etapa 2 — FFprobe y FFmpeg (completada en v2.60.0)
 
-1. Decidir licencia (§6).
-2. Compilar FFmpeg LGPL mínimo para `arm64-v8a` con `clang 21` y
-   `ndk-sysroot 30`; empaquetar como `libffprobe.so` / `libffmpeg.so` con
-   `$ORIGIN`.
-3. Activar `analizar`, `extraer`, `convertir`, `crear` y las tareas con PID
-   real; registrar cada tarea en `tareas/<id>/`.
-4. Pruebas con archivos reales (MP4 H.264/AAC, MP3, OGG) y comparación de
-   duración/resolución con `ffprobe`.
+1. Licencia decidida: FFmpeg 9.1 **LGPL-2.1+** compilado sin GPL ni nonfree.
+2. Compilado para `arm64-v8a` con `clang 21` y `ndk-sysroot 30`; empaquetado
+   como `libffprobe.so` / `libffmpeg.so` con `$ORIGIN` y alineación de 16 KB.
+3. `analizar`, `extraer`, `convertir`, `crear` y las tareas con PID real
+   activados; cada tarea se registra en `tareas/<id>/`.
+4. Verificado con MP4 H.264/AAC y MP3 reales. El WebP resultante se comprobó
+   con un FFmpeg independiente: `webp_anim`, 512×512, 15/1 fps; el OGG:
+   `opus`, 48000 Hz, mono.
 
-### Etapa 3 — Integración tipada con motores
+### Etapa 3 — Integración tipada con motores (pendiente)
 
 - `TerminalBridge`: comandos de la CLI → interfaces Kotlin
   (`StickerEngine`, `VideoStickerEngine`, `AudioStickerEngine`,
   `MediaEngine`, `PackManager`, `DiagnosticEngine`).
 - Sin dependencias circulares: la terminal depende de interfaces, no al revés.
-- `sticker audio validar | informe-calidad | previsualizar` con resultados
-  reales del motor.
 
-### Etapa 4 — Baileys y WhatsApp
+### Etapa 4 — Baileys y WhatsApp (integrada en v2.60.0)
 
-- `NodeRuntime` + `BaileysManager` sobre `libnode.so`.
-- QR en Compose con el mismo lenguaje visual.
-- `sticker audio enviar` real, con confirmación y registro.
+- Motor `node/whatsapp.mjs` sobre el Node.js empaquetado.
+- `sticker whatsapp iniciar|estado|grupos|cerrar|enviar` en español.
+- Vinculación como **dispositivo secundario** (QR o código de 8 dígitos):
+  la sesión principal del teléfono no se cierra.
+- Paneles visuales «COMANDOS» y «WHATSAPP» en la terminal, con el mismo
+  lenguaje visual del panel. Los comandos sin parámetros se ejecutan; los que
+  necesitan ruta o destino se escriben en la consola para completarlos.
 - Criterio estricto de audio nativo: solo se declarará compatible si se
   verifica recepción y reproducción como un único sticker con audio en otro
-  dispositivo. Si el protocolo no lo admite, se informará la incompatibilidad.
+  dispositivo. Si el protocolo no lo admite, se informa la incompatibilidad;
+  hoy se envía el WebP como sticker y el OGG como nota de voz.
 
 ### Etapa 5 — Endurecimiento
 
@@ -295,19 +310,25 @@ muestra la ayuda en español y `sticker diagnostico` ejecuta Node de verdad.
 
 ---
 
-## 9. Pruebas ejecutadas (etapa 1)
+## 9. Pruebas ejecutadas (etapas 1 y 2)
 
 ```
 NativeLibExecTest ............... 1/1   exec desde nativeLibraryDir
 NativeLibOriginTest ............. 1/1   $ORIGIN resuelve dependencias
 NodeRuntimeExecTest ............. 3/3   versión, ICU, crypto
 CliExecutionModelTest ........... 2/2   script + función ENV
-StickerCliTest .................. 13/13 ayuda, diagnóstico, errores, códigos
+StickerCliTest .................. 14/14 ayuda, diagnóstico, errores, códigos
 TerminalSessionPtyTest .......... 1/1   JNI + PTY + CLI completa
+FfmpegStage2Test ................ 6/6   FFmpeg/FFprobe reales, WebP/OGG, tareas
+WhatsAppCliTest ................. 6/6   motor Baileys, estado, validación, envío
 ```
 
+Suite completa: **99/99** en `emulator-5554` (0 omitidas, 0 fallidas).
+
 Capturas: `terminal-01.png` (sesión), `terminal-02.png` (`sticker ayuda`),
-`terminal-03.png` (reinicio de sesión).
+`terminal-03.png` (reinicio de sesión), `terminal-font.png` (letra mayor),
+paneles «COMANDOS» y «WHATSAPP» verificados en el dispositivo, y QR real
+generado dentro de la app.
 
 ---
 
@@ -315,8 +336,10 @@ Capturas: `terminal-01.png` (sesión), `terminal-02.png` (`sticker ayuda`),
 
 | Riesgo | Mitigación |
 | --- | --- |
-| Licencia GPLv3 de FFmpeg de Termux | Compilar FFmpeg propio LGPL |
-| APK de 70 MB por ICU completo | Node con `small-icu` en etapa 5 |
+| Licencia GPLv3 de FFmpeg de Termux | Resuelto: FFmpeg propio LGPL-2.1+ |
+| APK de 78 MB por ICU completo | Node con `small-icu` en etapa 5 |
+| TLS del Node de Termux busca rutas de Termux | Almacén `tls/ca.pem` propio + `SSL_CERT_FILE` |
+| Sesión de WhatsApp de un solo uso | Se guarda en el almacén privado; `cerrar` solo afecta a este dispositivo |
 | `$ORIGIN` depende del enlace del lanzador | Verificado en dispositivo; se prueba en cada build |
 | Renombrado de `.so` altera `DT_NEEDED` | Script de empaquetado con `patchelf` y verificación `readelf` |
 | Páginas de 16 KB en Android 15+ | Recompilar libs con alineación de 16 KB antes de publicar |

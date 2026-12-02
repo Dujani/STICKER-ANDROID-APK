@@ -8,6 +8,7 @@ import com.termux.terminal.TerminalSessionClient
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -55,6 +56,9 @@ class TerminalSessionPtyTest {
     fun elPtyEjecutaLaCliEnEspanolDentroDeLaApp() {
         val context: Context =
             InstrumentationRegistry.getInstrumentation().targetContext
+        // Las pruebas anteriores dejan tareas completadas: se limpian para que
+        // la salida de «estado» sea determinista.
+        File(context.filesDir, "terminal/tareas").listFiles()?.forEach { it.deleteRecursively() }
         val spec = TerminalEnvironment.prepare(context)
         val sesion = AtomicReference<TerminalSession?>()
 
@@ -86,7 +90,7 @@ class TerminalSessionPtyTest {
             assertTrue("Falta la ayuda en español:\n$ayuda", ayuda.contains("PARÁMETROS"))
 
             session.write("sticker audio estado\r")
-            val estado = esperar(session, "TAREAS DEL MOTOR DE AUDIO")
+            val estado = esperar(session, "No hay tareas en ejecución.")
             assertTrue("Estado de audio ausente:\n$estado", estado.contains("No hay tareas en ejecución."))
 
             session.write("echo PTY_REAL_OK\r")
