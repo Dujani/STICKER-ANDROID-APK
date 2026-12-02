@@ -254,10 +254,14 @@ sticker audio — operaciones de audio
       más corto y se recorta si es más largo. La duración máxima admitida por
       WhatsApp es 10 s.
 
-  sticker audio previsualizar | validar | informe-calidad
+  sticker audio previsualizar
+  sticker audio validar
+  sticker audio informe-calidad
       Trabajan sobre el último resultado generado.
 
-  sticker audio estado | registros [--lineas <n>] | cancelar <id>
+  sticker audio estado
+  sticker audio registros [--lineas <n>]
+  sticker audio cancelar <id>
   sticker audio enviar --chat <contacto> | --grupo <grupo>
       Requiere sesión de WhatsApp vinculada. Sin sesión: no se envía nada.
 

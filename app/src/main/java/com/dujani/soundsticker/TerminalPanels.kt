@@ -95,6 +95,13 @@ private val GRUPOS_DE_COMANDOS: List<Pair<String, List<Accion>>> = listOf(
     )
 )
 
+/**
+ * Comandos que ofrece el panel, en orden. Se expone para la prueba de
+ * consistencia que verifica que todos existen en la ayuda real de la CLI.
+ */
+fun comandosDelPanel(): List<String> =
+    GRUPOS_DE_COMANDOS.flatMap { (_, acciones) -> acciones.map { it.comando } }
+
 @Composable
 internal fun PanelComandos(
     palette: ThemeManager.Palette,

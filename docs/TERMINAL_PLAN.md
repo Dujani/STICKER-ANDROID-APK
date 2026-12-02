@@ -1,6 +1,6 @@
 # Terminal integrada — auditoría, licencias y plan por etapas
 
-Documento de trabajo de las etapas 1 y 2 (v2.60.3). Todo lo que aparece como
+Documento de trabajo de las etapas 1 y 2 (v2.60.4). Todo lo que aparece como
 «verificado» se ejecutó en el dispositivo `emulator-5554` (Android 16, API 36,
 arm64-v8a, modelo NX789J) con la app instalada.
 
@@ -323,9 +323,10 @@ StickerCliTest .................. 14/14 ayuda, diagnóstico, errores, códigos
 TerminalSessionPtyTest .......... 1/1   JNI + PTY + CLI completa
 FfmpegStage2Test ................ 7/7   FFmpeg/FFprobe reales, WebP/OGG, tareas
 WhatsAppCliTest ................. 6/6   motor Baileys, estado, validación, envío
+TerminalPanelsTest .............. 1/1   comandos del panel documentados en la ayuda
 ```
 
-Suite completa: **100/100** en `emulator-5554` (0 omitidas, 0 fallidas).
+Suite completa: **101/101** en `emulator-5554` (0 omitidas, 0 fallidas).
 
 Capturas: `terminal-01.png` (sesión), `terminal-02.png` (`sticker ayuda`),
 `terminal-03.png` (reinicio de sesión), `terminal-font.png` (letra mayor),
