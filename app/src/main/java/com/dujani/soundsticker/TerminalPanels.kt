@@ -67,7 +67,10 @@ private val GRUPOS_DE_COMANDOS: List<Pair<String, List<Accion>>> = listOf(
     ),
     "CREACIÓN" to listOf(
         Accion("CREAR DESDE VÍDEO", "sticker audio crear --duracion 10 --video "),
-        Accion("CREAR CON AUDIO PROPIO", "sticker audio crear --duracion 10 --video "),
+        Accion(
+            "CREAR CON AUDIO PROPIO",
+            "sticker audio crear --video VIDEO.mp4 --audio AUDIO.mp3 --duracion 10"
+        ),
         Accion("PREVISUALIZAR", "sticker audio previsualizar", true),
         Accion("VALIDAR", "sticker audio validar", true),
         Accion("INFORME DE CALIDAD", "sticker audio informe-calidad", true)
@@ -84,7 +87,10 @@ private val GRUPOS_DE_COMANDOS: List<Pair<String, List<Accion>>> = listOf(
     "WHATSAPP" to listOf(
         Accion("ESTADO DE WHATSAPP", "sticker whatsapp estado", true),
         Accion("GRUPOS DISPONIBLES", "sticker whatsapp grupos", true),
-        Accion("ENVIAR ARCHIVO", "sticker whatsapp enviar --archivo "),
+        Accion(
+            "ENVIAR ARCHIVO",
+            "sticker whatsapp enviar --chat NUMERO --archivo ARCHIVO.webp"
+        ),
         Accion("CERRAR SESIÓN", "sticker whatsapp cerrar")
     )
 )
@@ -103,9 +109,9 @@ internal fun PanelComandos(
                 .verticalScroll(rememberScrollState())
         ) {
             Text(
-                "Los comandos sin parámetros se ejecutan al tocarlos. Los que " +
-                    "necesitan una ruta o un destino se escriben en la consola " +
-                    "para que la completes antes de pulsar Enter.",
+                "Cian: se ejecuta al tocar. Blanco: se escribe en la consola " +
+                    "para que completes la ruta o el destino antes de pulsar " +
+                    "Enter.",
                 color = Color(palette.muted),
                 fontSize = 10.sp
             )
@@ -119,7 +125,7 @@ internal fun PanelComandos(
                         style = if (accion.ejecutar) {
                             LabActionStyle.OUTLINE_ACCENT
                         } else {
-                            LabActionStyle.OUTLINE_MUTED
+                            LabActionStyle.OUTLINE_WHITE
                         },
                         palette = palette,
                         onClick = { onAccion(accion.comando, accion.ejecutar) },
@@ -136,7 +142,8 @@ internal fun PanelComandos(
 internal fun PanelWhatsApp(
     palette: ThemeManager.Palette,
     onCerrar: () -> Unit,
-    onComando: (String) -> Unit
+    onComando: (String) -> Unit,
+    onCancelar: () -> Unit
 ) {
     var telefono by remember { mutableStateOf("") }
     var destino by remember { mutableStateOf("") }
@@ -164,6 +171,13 @@ internal fun PanelWhatsApp(
                 palette = palette,
                 onClick = { onComando("sticker whatsapp iniciar") },
                 modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "El QR se dibuja en la consola. Si se corta, reduce la letra " +
+                    "con A− antes de vincular: necesita unas 65 columnas.",
+                color = Color(palette.muted),
+                fontSize = 10.sp
             )
             Spacer(Modifier.height(10.dp))
             Text(
@@ -214,6 +228,14 @@ internal fun PanelWhatsApp(
                     modifier = Modifier.weight(1f)
                 )
             }
+            Spacer(Modifier.height(6.dp))
+            LabAction(
+                label = "CANCELAR VINCULACIÓN (CTRL+C)",
+                style = LabActionStyle.OUTLINE_AMBER,
+                palette = palette,
+                onClick = onCancelar,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Spacer(Modifier.height(12.dp))
             LabSectionLabel("ENVIAR EL ÚLTIMO STICKER", palette)

@@ -1,6 +1,6 @@
 # Componentes de terceros y atribuciones
 
-Versión del producto: 2.60.1 (`versionCode` 94).
+Versión del producto: 2.60.2 (`versionCode` 95).
 
 ## 1. Bibliotecas de terminal (Termux)
 

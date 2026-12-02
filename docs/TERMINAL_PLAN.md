@@ -1,6 +1,6 @@
 # Terminal integrada — auditoría, licencias y plan por etapas
 
-Documento de trabajo de las etapas 1 y 2 (v2.60.1). Todo lo que aparece como
+Documento de trabajo de las etapas 1 y 2 (v2.60.2). Todo lo que aparece como
 «verificado» se ejecutó en el dispositivo `emulator-5554` (Android 16, API 36,
 arm64-v8a, modelo NX789J) con la app instalada.
 
@@ -280,8 +280,10 @@ muestra la ayuda en español y `sticker diagnostico` ejecuta Node de verdad.
 - Vinculación como **dispositivo secundario** (QR o código de 8 dígitos):
   la sesión principal del teléfono no se cierra.
 - Paneles visuales «COMANDOS» y «WHATSAPP» en la terminal, con el mismo
-  lenguaje visual del panel. Los comandos sin parámetros se ejecutan; los que
-  necesitan ruta o destino se escriben en la consola para completarlos.
+  lenguaje visual del panel. Los comandos sin parámetros se ejecutan (cian);
+  los que necesitan ruta o destino se escriben en la consola (blanco).
+- Botón `CTRL+C` y «Cancelar vinculación»: envían la interrupción real al PTY
+  para detener el QR o una tarea sin cerrar la sesión.
 - Criterio estricto de audio nativo: solo se declarará compatible si se
   verifica recepción y reproducción como un único sticker con audio en otro
   dispositivo. Si el protocolo no lo admite, se informa la incompatibilidad;

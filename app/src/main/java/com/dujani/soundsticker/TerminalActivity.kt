@@ -449,6 +449,20 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                     modifier = Modifier.weight(1f)
                 )
                 LabAction(
+                    label = "CTRL+C",
+                    style = LabActionStyle.OUTLINE_AMBER,
+                    palette = palette,
+                    onClick = {
+                        // Envía la interrupción real al PTY: cancela la
+                        // vinculación por QR o una tarea en curso sin cerrar
+                        // la sesión ni la aplicación.
+                        session?.write("\u0003")
+                        terminalView?.requestFocus()
+                    },
+                    compact = true,
+                    modifier = Modifier.weight(1f)
+                )
+                LabAction(
                     label = "CERRAR",
                     style = LabActionStyle.OUTLINE_RED,
                     palette = palette,
@@ -481,6 +495,12 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                     panelWhatsApp = false
                     ocultarTeclado()
                     enviar(comando)
+                },
+                onCancelar = {
+                    panelWhatsApp = false
+                    ocultarTeclado()
+                    session?.write("\u0003")
+                    terminalView?.requestFocus()
                 }
             )
         }

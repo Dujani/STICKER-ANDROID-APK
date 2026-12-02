@@ -1269,7 +1269,7 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
 - **Archivos sueltos**: la app acepta WebP (crea pack de 3 copias), PNG/JPG (convierte a WebP 512×512) y MP4 (guardar, enviar o abrir el creador de WhatsApp).
 - **20/30 s**: las tarjetas muestran 2 y 1 stickers como las demás opciones; internamente se dividen en segmentos de 10 s porque WhatsApp rechaza stickers animados mayores.
 
-## Terminal integrada y CLI en español (2.59.0 – 2.60.1)
+## Terminal integrada y CLI en español (2.59.0 – 2.60.2)
 
 - **Terminal real** con PTY dentro de la app: se reutilizan `terminal-emulator` y
   `terminal-view` de Termux (v0.118.3, Apache 2.0) adaptados a Compose con
@@ -1300,8 +1300,11 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
   dígitos con `--codigo <teléfono>`). La sesión principal del teléfono no se
   cierra. También `estado`, `grupos`, `enviar` y `cerrar`.
 - **Paneles visuales «COMANDOS» y «WHATSAPP»** en la terminal: reutilizan los
-  botones y secciones del panel. Los comandos sin parámetros se ejecutan; los
-  que necesitan ruta o destino se escriben en la consola para completarlos.
+  botones y secciones del panel. Cian = se ejecuta al tocar; blanco = se
+  escribe en la consola para completar la ruta o el destino.
+- **Control de la sesión**: botón `CTRL+C` (y «Cancelar vinculación» en el
+  panel de WhatsApp) envía la interrupción real al PTY, de modo que cancela el
+  QR o una tarea en curso sin cerrar la terminal.
 - Las credenciales se guardan solo en el almacén privado de la app
   (`files/terminal/whatsapp/auth`); no se copian de Termux ni de otra app.
 - Auditoría, licencias y plan por etapas: `docs/TERMINAL_PLAN.md` y
