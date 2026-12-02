@@ -16,6 +16,7 @@ import makeWASocket, {
   useMultiFileAuthState,
   DisconnectReason,
   Browsers,
+  fetchLatestWaWebVersion,
   proto,
   generateWAMessage,
   prepareWAMessageMedia
@@ -32,6 +33,9 @@ const WA = path.join(HOME, 'whatsapp')
 const AUTH = path.join(WA, 'auth')
 const ESTADO = path.join(WA, 'estado.txt')
 const BLOQUEO = path.join(WA, 'bloqueo')
+const VERSION_CACHE = path.join(WA, 'version.json')
+const RITMO = path.join(WA, 'ritmo.json')
+const CODIGO = path.join(WA, 'codigo.json')
 fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
 
 const SALIDA_OK = 0
@@ -46,6 +50,11 @@ function error(texto) {
 }
 function aviso(texto) {
   process.stdout.write(`AVISO: ${texto}\n`)
+}
+function depurar(...partes) {
+  if (process.env.STICKER_WA_DEBUG) {
+    process.stderr.write(`[debug] ${partes.map((p) => (p instanceof Error ? p.stack : String(p))).join(' ')}\n`)
+  }
 }
 
 const args = process.argv.slice(2)
@@ -87,6 +96,71 @@ function guardarEstado(texto) {
   }
 }
 
+/**
+ * Número internacional: solo dígitos y sin el prefijo internacional «00».
+ * No se inventa ningún dígito: si el usuario omite el país, WhatsApp
+ * rechazará la vinculación y la CLI lo dirá.
+ */
+function normalizarTelefono(valor) {
+  let numero = String(valor || '').replace(/[^0-9]/g, '')
+  if (numero.startsWith('00')) numero = numero.slice(2)
+  return numero
+}
+
+/** Código de 8 caracteres en el formato que muestra WhatsApp: ABCD-EFGH. */
+function formatearCodigo(codigo) {
+  const limpio = String(codigo || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  return limpio.length === 8 ? `${limpio.slice(0, 4)}-${limpio.slice(4)}` : limpio
+}
+
+function guardarCodigo(codigo, numero, estado = 'pendiente') {
+  try {
+    fs.writeFileSync(
+      CODIGO,
+      JSON.stringify({
+        codigo,
+        numero,
+        estado,
+        tiempo: Date.now()
+      })
+    )
+  } catch (_) {
+    /* el archivo es informativo: el código ya se imprimió */
+  }
+}
+
+function borrarCodigo() {
+  try {
+    fs.rmSync(CODIGO, { force: true })
+  } catch (_) {
+    /* nada que borrar */
+  }
+}
+
+function marcarCodigoCancelado() {
+  try {
+    const actual = JSON.parse(fs.readFileSync(CODIGO, 'utf8'))
+    actual.estado = 'cancelado'
+    actual.cancelado = Date.now()
+    fs.writeFileSync(CODIGO, JSON.stringify(actual))
+  } catch (_) {
+    /* no había código pendiente */
+  }
+}
+
+function codigoPendiente() {
+  try {
+    const actual = JSON.parse(fs.readFileSync(CODIGO, 'utf8'))
+    if (actual && actual.codigo && actual.estado === 'pendiente') {
+      const edad = Date.now() - Number(actual.tiempo || 0)
+      return { ...actual, edad }
+    }
+  } catch (_) {
+    /* sin código */
+  }
+  return null
+}
+
 function bloquear() {
   try {
     const pid = Number(fs.readFileSync(BLOQUEO, 'utf8').trim())
@@ -115,21 +189,211 @@ function desbloquear() {
   }
 }
 
+/** Evita dos sockets simultáneos con las mismas credenciales. */
+function tomarBloqueo() {
+  const otro = bloquear()
+  if (otro) {
+    error(`Ya hay una operación de WhatsApp en curso (pid ${otro}).`)
+    return false
+  }
+  return true
+}
+
+function leerRitmo() {
+  try {
+    return JSON.parse(fs.readFileSync(RITMO, 'utf8'))
+  } catch (_) {
+    return {}
+  }
+}
+
+function fechaHoy() {
+  return new Date().toISOString().slice(0, 10)
+}
+
+/**
+ * Cupo diario conservador. No es una regla de WhatsApp: es un límite propio
+ * para no convertir una cuenta nueva en una fuente de mensajes masivos.
+ * Se puede ajustar con STICKER_WA_MAX_DIARIO (0 desactiva el límite).
+ */
+function comprobarCupo() {
+  const maximo = Number(process.env.STICKER_WA_MAX_DIARIO || 200)
+  const ritmo = leerRitmo()
+  const cuenta = ritmo.fecha === fechaHoy() ? Number(ritmo.cuenta || 0) : 0
+  if (Number.isFinite(maximo) && maximo > 0 && cuenta >= maximo) {
+    throw new Error(`límite diario de ${maximo} envíos alcanzado; inténtalo mañana`)
+  }
+  return cuenta
+}
+
+/**
+ * Intervalo mínimo entre envíos con variación aleatoria. WhatsApp puede
+ * limitar cuentas que envían en ráfaga; el valor por defecto es 3 s y se
+ * puede ajustar con STICKER_WA_ESPERA_MS (nunca por debajo de 1 s).
+ */
+async function esperarTurno() {
+  const minimo = Math.max(1000, Number(process.env.STICKER_WA_ESPERA_MS || 3000))
+  const ritmo = leerRitmo()
+  const ultimo = Number(ritmo.ultimo || 0)
+  const espera = Math.max(0, ultimo + minimo - Date.now())
+  if (espera > 0) await dormir(espera + Math.floor(Math.random() * 800))
+}
+
+function registrarEnvio() {
+  const ritmo = leerRitmo()
+  const hoy = fechaHoy()
+  const cuenta = ritmo.fecha === hoy ? Number(ritmo.cuenta || 0) : 0
+  try {
+    fs.writeFileSync(
+      RITMO,
+      JSON.stringify({ fecha: hoy, cuenta: cuenta + 1, ultimo: Date.now() })
+    )
+  } catch (_) {
+    /* el ritmo es informativo: no bloquea el envío */
+  }
+}
+
+async function enviarConRitmo(sock, jid, contenido, opciones) {
+  comprobarCupo()
+  await esperarTurno()
+  const resultado = await sock.sendMessage(jid, contenido, opciones)
+  registrarEnvio()
+  return resultado
+}
+
+async function enviarSoundStickerSeguro(sock, jid, opciones) {
+  comprobarCupo()
+  await esperarTurno()
+  const resultado = await sendSoundSticker(sock, jid, opciones)
+  registrarEnvio()
+  return resultado
+}
+
 process.on('exit', desbloquear)
 process.on('SIGINT', () => {
+  marcarCodigoCancelado()
   process.stdout.write('\nOperación cancelada.\n')
   process.exit(SALIDA_CANCELADA)
 })
 
-function crearSocket(state) {
-  return makeWASocket({
+function dormir(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** Espera con límite sin dejar un temporizador vivo cuando la promesa gana. */
+function conLimite(promesa, ms) {
+  return new Promise((resolve, reject) => {
+    let hecho = false
+    const temporizador = setTimeout(() => {
+      if (hecho) return
+      hecho = true
+      resolve(null)
+    }, ms)
+    promesa.then(
+      (valor) => {
+        if (hecho) return
+        hecho = true
+        clearTimeout(temporizador)
+        resolve(valor)
+      },
+      (fallo) => {
+        if (hecho) return
+        hecho = true
+        clearTimeout(temporizador)
+        reject(fallo)
+      }
+    )
+  })
+}
+
+/**
+ * Versión del cliente web que usa WhatsApp Web.
+ *
+ * Se consulta la misma fuente que el navegador (`web.whatsapp.com/sw.js`) y
+ * se guarda 24 h. Así la primera conexión del día usa la revisión real y las
+ * siguientes arrancan sin esperas. Si la consulta falla se usa la última
+ * conocida o la que trae Baileys, nunca una versión inventada.
+ */
+async function versionCliente() {
+  try {
+    const cache = JSON.parse(fs.readFileSync(VERSION_CACHE, 'utf8'))
+    if (
+      Array.isArray(cache.version) &&
+      Date.now() - Number(cache.tiempo || 0) < 24 * 60 * 60 * 1000
+    ) {
+      return cache.version
+    }
+  } catch (_) {
+    /* sin caché */
+  }
+
+  let version = null
+  try {
+    const resultado = await conLimite(fetchLatestWaWebVersion(), 4000)
+    if (resultado && resultado.isLatest && Array.isArray(resultado.version)) {
+      version = resultado.version
+    }
+  } catch (_) {
+    /* sin red o respuesta inesperada */
+  }
+
+  if (!version) {
+    try {
+      const cache = JSON.parse(fs.readFileSync(VERSION_CACHE, 'utf8'))
+      if (Array.isArray(cache.version)) version = cache.version
+    } catch (_) {
+      /* sin caché anterior */
+    }
+  }
+
+  if (version) {
+    try {
+      fs.writeFileSync(
+        VERSION_CACHE,
+        JSON.stringify({ version, tiempo: Date.now() })
+      )
+    } catch (_) {
+      /* la caché es opcional */
+    }
+  }
+  return version || undefined
+}
+
+/**
+ * Crea el socket con el mismo perfil que WhatsApp Web.
+ *
+ * · Navegador «Chrome (Ubuntu)»: el teléfono lo muestra como un dispositivo
+ *   secundario normal, igual que WhatsApp Web.
+ * · Sin historial completo y sin marcar «en línea»: menos tráfico y menos
+ *   señales anómalas.
+ * · Tiempos y reintentos acotados: nunca se reconecta en bucle cerrado.
+ */
+function crearSocket(state, version) {
+  const opciones = {
     auth: state,
     logger: pino({ level: 'silent' }),
     browser: Browsers.ubuntu('Chrome'),
     syncFullHistory: false,
     markOnlineOnConnect: false,
-    generateHighQualityLinkPreview: false
-  })
+    generateHighQualityLinkPreview: false,
+    connectTimeoutMs: 30000,
+    keepAliveIntervalMs: 25000,
+    defaultQueryTimeoutMs: 30000,
+    retryRequestDelayMs: 2000,
+    maxMsgRetryCount: 3,
+    emitOwnEvents: false,
+    getMessage: async () => undefined
+  }
+  if (version) opciones.version = version
+  return makeWASocket(opciones)
+}
+
+class ErrorConexion extends Error {
+  constructor(mensaje, tipo, codigo) {
+    super(mensaje)
+    this.tipo = tipo
+    this.codigo = codigo
+  }
 }
 
 /** Espera a que la conexión quede abierta; devuelve el socket listo. */
@@ -139,7 +403,7 @@ function esperarConexion(sock, limiteMs) {
     const limite = setTimeout(() => {
       if (terminado) return
       terminado = true
-      reject(new Error('tiempo de espera agotado'))
+      reject(new ErrorConexion('tiempo de espera agotado', 'timeout'))
     }, limiteMs)
 
     sock.ev.on('connection.update', (u) => {
@@ -150,14 +414,50 @@ function esperarConexion(sock, limiteMs) {
         resolve(sock)
       } else if (u.connection === 'close') {
         const codigo = u.lastDisconnect?.error?.output?.statusCode
+        depurar('conexión cerrada', codigo, u.lastDisconnect?.error)
+        terminado = true
+        clearTimeout(limite)
         if (codigo === DisconnectReason.loggedOut) {
-          terminado = true
-          clearTimeout(limite)
-          reject(new Error('la sesión fue cerrada desde el teléfono'))
+          reject(new ErrorConexion('la sesión fue cerrada desde el teléfono', 'sesion-cerrada', codigo))
+        } else if (codigo === DisconnectReason.restartRequired) {
+          reject(new ErrorConexion('el servidor pidió reiniciar la conexión', 'reiniciar', codigo))
+        } else {
+          reject(
+            new ErrorConexion(
+              u.lastDisconnect?.error?.message || 'la conexión se cerró',
+              'transitoria',
+              codigo
+            )
+          )
         }
       }
     })
   })
+}
+
+/** Conecta con la sesión guardada, con reintentos acotados (nunca en bucle). */
+async function conectarConSesion(limiteMs = 60000) {
+  const version = await versionCliente()
+  let ultimo = null
+  for (let intento = 1; intento <= 3; intento += 1) {
+    const { state, saveCreds } = await useMultiFileAuthState(AUTH)
+    const sock = crearSocket(state, version)
+    sock.ev.on('creds.update', saveCreds)
+    try {
+      return await esperarConexion(sock, limiteMs)
+    } catch (e) {
+      ultimo = e
+      try {
+        sock.end(undefined)
+      } catch (_) {
+        /* ya estaba cerrado */
+      }
+      const recuperable = e.tipo === 'reiniciar' || e.tipo === 'transitoria'
+      if (!recuperable || intento === 3) break
+      await dormir(1500 * intento)
+    }
+  }
+  throw ultimo || new Error('no se pudo conectar')
 }
 
 async function estado() {
@@ -177,12 +477,28 @@ async function estado() {
     process.stdout.write('Con código:    sticker whatsapp iniciar --codigo <telefono>\n')
   }
   process.stdout.write('Almacén:      privado de la app (whatsapp/auth)\n')
+  const pendiente = codigoPendiente()
+  if (pendiente) {
+    const segundos = Math.max(0, Math.round(pendiente.edad / 1000))
+    process.stdout.write(`Código:       ${pendiente.codigo} (hace ${segundos} s)\n`)
+    process.stdout.write('              Si caducó, cancela y vuelve a ejecutar iniciar.\n')
+  } else {
+    process.stdout.write('Código:       ninguno pendiente\n')
+  }
+  process.stdout.write('Perfil:       Chrome (Ubuntu), el mismo que WhatsApp Web\n')
+  process.stdout.write('Ritmo:        intervalo mínimo entre envíos y cupo diario activos\n')
   process.stdout.write('\nEsto usa un dispositivo secundario: tu sesión principal sigue activa.\n')
+  process.stdout.write('WhatsApp no autoriza clientes no oficiales; usa un número secundario.\n')
   return SALIDA_OK
 }
 
 async function iniciar() {
   const telefono = parametro('--codigo')
+  if (bandera('--codigo') && !telefono) {
+    error('Falta el número después de --codigo.')
+    process.stdout.write('       Ejemplo: sticker whatsapp iniciar --codigo 5215512345678\n')
+    return SALIDA_USO
+  }
   const c = credenciales()
   if (c.vinculado) {
     process.stdout.write('La sesión ya está vinculada.\n')
@@ -190,12 +506,25 @@ async function iniciar() {
     process.stdout.write('Usa «sticker whatsapp cerrar» para desvincularla.\n')
     return SALIDA_OK
   }
+
+  const numero = telefono ? normalizarTelefono(telefono) : null
+  if (
+    numero &&
+    (numero.length < 8 || numero.length > 15 || numero.startsWith('0'))
+  ) {
+    error('El número debe ser internacional: prefijo del país y solo dígitos.')
+    process.stdout.write('       No empieces con 0 ni con 00. Ejemplo: 5215512345678\n')
+    process.stdout.write('       Debe ser el número de la cuenta principal de WhatsApp.\n')
+    return SALIDA_USO
+  }
+
   const otro = bloquear()
   if (otro) {
-    error(`Ya hay un proceso de vinculación en curso (pid ${otro}).`)
+    error(`Ya hay una operación de WhatsApp en curso (pid ${otro}).`)
     return SALIDA_OPERACION
   }
 
+  borrarCodigo()
   if (c.incompleta) {
     // Restos de un QR cancelado: se empieza de cero para no reutilizar
     // claves de una vinculación que WhatsApp nunca confirmó.
@@ -204,101 +533,223 @@ async function iniciar() {
     process.stdout.write('Se descartó una vinculación incompleta anterior.\n\n')
   }
 
-  if (telefono && !/^[0-9]{8,15}$/.test(telefono.replace(/[^0-9]/g, ''))) {
-    error('El número de teléfono debe incluir el prefijo del país y solo dígitos.')
-    process.stdout.write('       Ejemplo: sticker whatsapp iniciar --codigo 5215512345678\n')
-    return SALIDA_USO
-  }
-
   process.stdout.write('VINCULACIÓN DE WHATSAPP\n')
   process.stdout.write('───────────────────────\n')
   process.stdout.write('Se vinculará este dispositivo como secundario.\n')
   process.stdout.write('Tu sesión principal de WhatsApp NO se cierra.\n\n')
+  process.stdout.write('AVISO: WhatsApp no autoriza clientes no oficiales.\n')
+  process.stdout.write('       Usa un número secundario y evita mensajes masivos.\n')
+  process.stdout.write('       La vinculación imita a WhatsApp Web; ningún método\n')
+  process.stdout.write('       elimina por completo el riesgo de limitación.\n\n')
 
-  const { state, saveCreds } = await useMultiFileAuthState(AUTH)
-  const sock = crearSocket(state)
-  sock.ev.on('creds.update', saveCreds)
-
-  let codigoPedido = false
+  const version = await versionCliente()
+  depurar('versión WhatsApp', version ? version.join('.') : '(la de Baileys)')
   let qrImpreso = false
-  let resuelto = false
+  let codigoMostrado = false
+  const MAX_INTENTOS = 4
 
-  const pedirCodigo = async () => {
-    if (codigoPedido || !telefono) return
-    codigoPedido = true
+  for (let intento = 1; intento <= MAX_INTENTOS; intento += 1) {
+    if (intento > 1) {
+      const espera = Math.min(8000, 1000 * 2 ** (intento - 2))
+      process.stdout.write(
+        `\nReconectando (intento ${intento}/${MAX_INTENTOS}) en ${Math.round(espera / 1000)} s…\n`
+      )
+      await dormir(espera)
+    }
+
+    const { state, saveCreds } = await useMultiFileAuthState(AUTH)
+    const sock = crearSocket(state, version)
+    sock.ev.on('creds.update', saveCreds)
+
+    const resultado = await new Promise((resolve) => {
+      let resuelto = false
+      let pidiendoCodigo = false
+      let codigoActivo = false
+      let intentosCodigo = 0
+      let temporizadorCodigo = null
+
+      const terminar = (valor) => {
+        if (resuelto) return
+        resuelto = true
+        if (temporizadorCodigo) clearTimeout(temporizadorCodigo)
+        resolve({ ...valor, sock })
+      }
+
+      const pedirCodigo = async () => {
+        if (!numero || pidiendoCodigo || codigoActivo || resuelto) return
+        pidiendoCodigo = true
+        process.stdout.write('\nSolicitando el código de vinculación a WhatsApp…\n')
+        try {
+          const codigo = await sock.requestPairingCode(numero)
+          const visible = formatearCodigo(codigo)
+          guardarCodigo(visible, numero, 'pendiente')
+          process.stdout.write('\nCÓDIGO DE VINCULACIÓN\n')
+          process.stdout.write('─────────────────────\n')
+          process.stdout.write(`  ${visible}\n\n`)
+          // Línea estable para pruebas y para que la app pueda mostrarla.
+          process.stdout.write(`CODIGO=${visible}\n\n`)
+          process.stdout.write('En el teléfono: WhatsApp → Dispositivos vinculados →\n')
+          process.stdout.write('Vincular un dispositivo → «Vincular con número de teléfono».\n')
+          process.stdout.write('Introduce el código. Si caduca, aquí aparecerá otro.\n')
+          process.stdout.write('Esperando confirmación… (Ctrl+C para cancelar)\n')
+          codigoMostrado = true
+          pidiendoCodigo = false
+          codigoActivo = true
+          if (temporizadorCodigo) clearTimeout(temporizadorCodigo)
+          temporizadorCodigo = setTimeout(() => {
+            if (resuelto) return
+            process.stdout.write(
+              '\nEl código anterior pudo caducar; se solicita uno nuevo…\n'
+            )
+            pidiendoCodigo = false
+            codigoActivo = false
+            pedirCodigo()
+          }, 90000)
+          if (temporizadorCodigo.unref) temporizadorCodigo.unref()
+        } catch (e) {
+          pidiendoCodigo = false
+          codigoActivo = false
+          intentosCodigo += 1
+          error(
+            `No se pudo generar el código (intento ${intentosCodigo}/3): ${e.message}`
+          )
+          if (/invalid|bad-request|not-authorized|forbidden/i.test(String(e.message))) {
+            terminar({ tipo: 'error-codigo' })
+          } else if (intentosCodigo >= 3) {
+            terminar({ tipo: 'error-codigo' })
+          } else {
+            process.stdout.write(
+              '       Se reintentará en unos segundos sin cerrar la sesión.\n'
+            )
+            if (temporizadorCodigo) clearTimeout(temporizadorCodigo)
+            temporizadorCodigo = setTimeout(() => {
+              if (resuelto) return
+              pidiendoCodigo = false
+              codigoActivo = false
+              pedirCodigo()
+            }, 3000 * intentosCodigo)
+            if (temporizadorCodigo.unref) temporizadorCodigo.unref()
+          }
+        }
+      }
+
+      sock.ev.on('connection.update', async (u) => {
+        if (resuelto) return
+        if (u.connection === 'connecting' && !qrImpreso && !codigoMostrado) {
+          process.stdout.write('Conectando con WhatsApp…\n')
+        }
+        if (u.qr) {
+          if (numero) {
+            // No se pide un código nuevo en cada QR: eso invalidaría el que
+            // el usuario está escribiendo. El refresco lo hace el temporizador.
+            if (!codigoActivo) await pedirCodigo()
+          } else {
+            if (!qrImpreso) {
+              process.stdout.write('Escanea este código desde WhatsApp →\n')
+              process.stdout.write('Dispositivos vinculados → Vincular un dispositivo.\n\n')
+              qrImpreso = true
+            } else {
+              process.stdout.write('\nEl código anterior caducó; aquí tienes uno nuevo:\n\n')
+            }
+            qrcode.generate(u.qr, { small: true })
+            process.stdout.write('\nEsperando confirmación… (Ctrl+C para cancelar)\n')
+          }
+        }
+        if (u.connection === 'open') {
+          terminar({ tipo: 'abierta' })
+        }
+        if (u.connection === 'close') {
+          const codigo = u.lastDisconnect?.error?.output?.statusCode
+          depurar('vinculación cerrada', codigo, u.lastDisconnect?.error)
+          if (codigo === DisconnectReason.loggedOut) {
+            terminar({ tipo: 'sesion-cerrada' })
+          } else if (codigo === DisconnectReason.restartRequired) {
+            terminar({ tipo: 'reiniciar' })
+          } else {
+            terminar({ tipo: 'transitoria', codigo })
+          }
+        }
+      })
+    })
+
+    if (resultado.tipo === 'abierta') {
+      try {
+        await saveCreds()
+      } catch (_) {
+        /* se comprueba el estado igualmente */
+      }
+      const me = resultado.sock.authState?.creds?.me
+      const registrado = Boolean(resultado.sock.authState?.creds?.registered)
+      try {
+        resultado.sock.end(undefined)
+      } catch (_) {
+        /* ya estaba cerrado */
+      }
+
+      if (registrado && me?.id) {
+        process.stdout.write('\nSESIÓN VINCULADA CORRECTAMENTE\n')
+        process.stdout.write('─────────────────────────────\n')
+        process.stdout.write(`Dispositivo: ${me.name || 'sin nombre'} (${me.id})\n`)
+        process.stdout.write('La sesión principal del teléfono sigue activa.\n')
+        process.stdout.write('Las credenciales ya están guardadas en el almacén privado.\n')
+        guardarEstado('vinculado')
+        borrarCodigo()
+        return SALIDA_OK
+      }
+
+      // Conexión abierta pero aún sin confirmación: se reintenta.
+      process.stdout.write('\nWhatsApp abrió la conexión pero no confirmó el dispositivo.\n')
+      continue
+    }
+
+    if (resultado.tipo === 'sesion-cerrada') {
+      error('WhatsApp rechazó la vinculación (sesión cerrada desde el teléfono).')
+      fs.rmSync(AUTH, { recursive: true, force: true })
+      fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
+      guardarEstado('sin-sesion')
+      borrarCodigo()
+      return SALIDA_OPERACION
+    }
+
+    if (resultado.tipo === 'error' || resultado.tipo === 'error-codigo') {
+      fs.rmSync(AUTH, { recursive: true, force: true })
+      fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
+      borrarCodigo()
+      return SALIDA_OPERACION
+    }
+
     try {
-      const numero = telefono.replace(/[^0-9]/g, '')
-      const codigo = await sock.requestPairingCode(numero)
-      process.stdout.write('\nCÓDIGO DE VINCULACIÓN\n')
-      process.stdout.write(`  ${codigo}\n\n`)
-      process.stdout.write('En el teléfono: WhatsApp → Dispositivos vinculados →\n')
-      process.stdout.write('Vincular un dispositivo → «Vincular con número de teléfono».\n')
-      process.stdout.write(`Introduce el código. Esperando confirmación…\n`)
-    } catch (e) {
-      error(`No se pudo generar el código: ${e.message}`)
-      resuelto = true
-      process.exit(SALIDA_OPERACION)
+      resultado.sock.end(undefined)
+    } catch (_) {
+      /* ya estaba cerrado */
+    }
+    if (resultado.tipo === 'transitoria') {
+      process.stdout.write(
+        `\nLa conexión se cerró (código ${resultado.codigo ?? 'desconocido'}).\n`
+      )
     }
   }
 
-  sock.ev.on('connection.update', async (u) => {
-    if (u.qr && !telefono) {
-      if (!qrImpreso) {
-        process.stdout.write('Escanea este código desde WhatsApp →\n')
-        process.stdout.write('Dispositivos vinculados → Vincular un dispositivo.\n\n')
-        qrImpreso = true
-      } else {
-        process.stdout.write('\nEl código anterior caducó; aquí tienes uno nuevo:\n\n')
-      }
-      qrcode.generate(u.qr, { small: true })
-      process.stdout.write('\nEsperando confirmación… (Ctrl+C para cancelar)\n')
-    }
-    if (u.qr && telefono) await pedirCodigo()
-    if (u.connection === 'open') {
-      const c2 = credenciales()
-      process.stdout.write('\nSESIÓN VINCULADA CORRECTAMENTE\n')
-      process.stdout.write(`Dispositivo: ${c2.nombre || 'sin nombre'} (${c2.id})\n`)
-      process.stdout.write('La sesión principal del teléfono sigue activa.\n')
-      guardarEstado('vinculado')
-      resuelto = true
-      setTimeout(() => process.exit(SALIDA_OK), 300)
-    }
-    if (u.connection === 'close') {
-      const codigo = u.lastDisconnect?.error?.output?.statusCode
-      if (codigo === DisconnectReason.loggedOut) {
-        error('WhatsApp rechazó la vinculación (sesión cerrada desde el teléfono).')
-        resuelto = true
-        process.exit(SALIDA_OPERACION)
-      }
-    }
-  })
-
-  if (telefono) setTimeout(pedirCodigo, 2500)
-
-  setTimeout(() => {
-    if (resuelto) return
-    error('No se completó la vinculación en el tiempo previsto.')
-    process.stdout.write('       Vuelve a intentarlo con «sticker whatsapp iniciar».\n')
-    process.exit(SALIDA_OPERACION)
-  }, 180000)
-
-  await new Promise(() => {})
-}
-
-async function conectarConSesion(limiteMs = 60000) {
-  const { state, saveCreds } = await useMultiFileAuthState(AUTH)
-  const sock = crearSocket(state)
-  sock.ev.on('creds.update', saveCreds)
-  await esperarConexion(sock, limiteMs)
-  return sock
+  error('No se completó la vinculación tras varios intentos.')
+  process.stdout.write('       Comprueba tu conexión y vuelve a intentarlo.\n')
+  borrarCodigo()
+  return SALIDA_OPERACION
 }
 
 async function cerrar() {
   const c = credenciales()
   if (!c.vinculado) {
+    if (c.incompleta) {
+      fs.rmSync(AUTH, { recursive: true, force: true })
+      fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
+      guardarEstado('sin-sesion')
+      process.stdout.write('Se eliminaron los restos de una vinculación incompleta.\n')
+      return SALIDA_OK
+    }
     process.stdout.write('No hay ninguna sesión vinculada.\n')
     return SALIDA_OK
   }
+  if (!tomarBloqueo()) return SALIDA_OPERACION
   process.stdout.write('Cerrando la sesión de este dispositivo…\n')
   try {
     const sock = await conectarConSesion(45000)
@@ -311,6 +762,7 @@ async function cerrar() {
   fs.rmSync(AUTH, { recursive: true, force: true })
   fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
   guardarEstado('sin-sesion')
+  borrarCodigo()
   process.stdout.write('Sesión local eliminada. La sesión principal no se ha tocado.\n')
   return SALIDA_OK
 }
@@ -321,6 +773,7 @@ async function grupos() {
     process.stdout.write('       Ejecuta «sticker whatsapp iniciar».\n')
     return SALIDA_DEPENDENCIA
   }
+  if (!tomarBloqueo()) return SALIDA_OPERACION
   let sock
   try {
     sock = await conectarConSesion()
@@ -449,6 +902,7 @@ async function enviar() {
     process.stdout.write('       Ejecuta «sticker whatsapp iniciar».\n')
     return SALIDA_DEPENDENCIA
   }
+  if (!tomarBloqueo()) return SALIDA_OPERACION
 
   let sock
   try {
@@ -486,7 +940,7 @@ async function enviar() {
   try {
     if (audio && extension === '.webp') {
       // Un solo mensaje nativo: WebP animado + Ogg/Opus (campo 134).
-      const resultado = await sendSoundSticker(sock, jid, {
+      const resultado = await enviarSoundStickerSeguro(sock, jid, {
         webpBuffer: contenido,
         audioBuffer: fs.readFileSync(audio),
         isAnimated: true,
@@ -501,9 +955,9 @@ async function enviar() {
       return SALIDA_OK
     }
 
-    await sock.sendMessage(jid, mensaje)
+    await enviarConRitmo(sock, jid, mensaje)
     if (texto && extension === '.webp') {
-      await sock.sendMessage(jid, { text: texto })
+      await enviarConRitmo(sock, jid, { text: texto })
     }
     process.stdout.write('ENVIADO\n')
     process.stdout.write(`Archivo: ${archivo}\n`)
@@ -546,6 +1000,7 @@ async function enviarAudio() {
     process.stdout.write('       Ejecuta «sticker whatsapp iniciar».\n')
     return SALIDA_DEPENDENCIA
   }
+  if (!tomarBloqueo()) return SALIDA_OPERACION
 
   let sock
   try {
@@ -559,7 +1014,7 @@ async function enviarAudio() {
   if (!destino.jid) return destino.codigo
 
   try {
-    const resultado = await sendSoundSticker(sock, destino.jid, {
+    const resultado = await enviarSoundStickerSeguro(sock, destino.jid, {
       webpBuffer: fs.readFileSync(webp),
       audioBuffer: fs.readFileSync(ogg),
       isAnimated: true,
@@ -623,6 +1078,7 @@ async function enviarLote() {
     process.stdout.write('       Ejecuta «sticker whatsapp iniciar».\n')
     return SALIDA_DEPENDENCIA
   }
+  if (!tomarBloqueo()) return SALIDA_OPERACION
 
   let sock
   try {
@@ -643,7 +1099,7 @@ async function enviarLote() {
     const par = pares[i]
     const etiqueta = `[${i + 1}/${pares.length}] ${path.basename(par.webp)}`
     try {
-      const resultado = await sendSoundSticker(sock, destino.jid, {
+      const resultado = await enviarSoundStickerSeguro(sock, destino.jid, {
         webpBuffer: fs.readFileSync(par.webp),
         audioBuffer: fs.readFileSync(par.ogg),
         isAnimated: true,
@@ -656,7 +1112,6 @@ async function enviarLote() {
       fallidos += 1
       process.stdout.write(`${etiqueta} → ERROR: ${e.message}\n`)
     }
-    await new Promise((r) => setTimeout(r, 1200))
   }
 
   process.stdout.write('──────────────────────────────\n')

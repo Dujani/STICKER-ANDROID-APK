@@ -60,6 +60,7 @@ class TerminalPanelsTest {
                 "audio" -> "audio"
                 "video" -> "video"
                 "whatsapp" -> "whatsapp"
+                "texto" -> "texto"
                 else -> null
             }
             val ayuda = if (tema == null) sticker("ayuda") else sticker("ayuda", tema)

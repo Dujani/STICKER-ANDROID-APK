@@ -1,6 +1,6 @@
 # Auditoría y plan de migración — Laboratorio de Stickers
 
-Fecha: 2026-12-01 · Versión auditada: 2.52.1 → 2.58.0
+Fecha: 2026-12-01 · Versión auditada: 2.52.1 → 2.58.0 · Actualizado: 2026-12-02 (2.61.6)
 Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 
 ## 1. Estado real del proyecto
@@ -11,7 +11,7 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 | Archivos Kotlin | 24 (≈7 000 líneas) |
 | Layouts XML | 0 (toda la UI es programática o Compose) |
 | Locales (`res/values-*`) | 12 locales (buscador y temas); resto de pantallas en español |
-| Pruebas instrumentadas | 26 clases, 111 pruebas |
+| Pruebas instrumentadas | 31 clases, 125 pruebas |
 | Launcher | `MainActivity` (Views) — referencia visual maestra |
 
 ### Arquitectura actual
@@ -47,7 +47,7 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 | Resultado MP4 | Compose | Funcional |
 | Información / Diagnóstico | Compose + Java | Funcional |
 | Diálogos de main (tema, opciones, envío, packs) | Views | Funcionales, con contornos adaptativos |
-| Terminal / Node.js / Baileys | — | **No implementado** |
+| Terminal / Node.js / Baileys | Kotlin + Compose + Node.js | **Implementado** (2.59.0–2.61.6); vinculación real pendiente de confirmar con una cuenta |
 | Idiomas adicionales | Compose (Buscador y Temas) | 12 locales, RTL y detección del sistema; resto de pantallas pendiente |
 
 ## 2. Fase A — Línea base verificada

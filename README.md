@@ -1269,7 +1269,7 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
 - **Archivos sueltos**: la app acepta WebP (crea pack de 3 copias), PNG/JPG (convierte a WebP 512×512) y MP4 (guardar, enviar o abrir el creador de WhatsApp).
 - **20/30 s**: las tarjetas muestran 2 y 1 stickers como las demás opciones; internamente se dividen en segmentos de 10 s porque WhatsApp rechaza stickers animados mayores.
 
-## Terminal integrada y CLI en español (2.59.0 – 2.61.5)
+## Terminal integrada y CLI en español (2.59.0 – 2.61.6)
 
 - **Terminal real** con PTY dentro de la app: se reutilizan `terminal-emulator` y
   `terminal-view` de Termux (v0.118.3, Apache 2.0) adaptados a Compose con
@@ -1318,9 +1318,29 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
   512×512 y el `audioMessage` con su URL. La recepción/reproducción real en
   otro dispositivo sigue pendiente de verificación y no se declara compatible
   por adelantado.
+- **Extracción de textos real**: `sticker texto extraer <archivo>` y
+  `sticker texto lote <carpeta>` leen el ZIP (`contents.json`), el WebP
+  (JSON del chunk EXIF) y el `.stk` (protobuf genérico) sin modificar el
+  original. Devuelven nombre, editor, identificador, enlaces, emojis, texto
+  accesible, tipo, dimensiones, fotogramas, duración y `sound-sha256` cuando
+  existe. Salida legible o JSON con `--formato json` y `--destino`.
+- **Vinculación robusta**: la versión del cliente se toma de la misma fuente
+  que WhatsApp Web (`sw.js`) y se cachea 24 h; se usa el perfil
+  `Chrome (Ubuntu)`, se reconecta de forma acotada ante `restartRequired`
+  (515) y se guardan las credenciales antes de cerrar. El código de 8
+  caracteres se solicita al recibir el primer QR, se guarda en
+  `whatsapp/codigo.json`, se muestra como `ABCD-EFGH` y se refresca a los
+  90 s. Un QR cancelado nunca cuenta como sesión: solo `registered: true`
+  con `creds.me.id` se considera vinculado.
+- **Buenas prácticas, sin promesas falsas**: la app evita operaciones
+  concurrentes, aplica un intervalo mínimo entre envíos y un cupo diario
+  configurable. WhatsApp no autoriza clientes no oficiales: ningún método
+  garantiza inmunidad frente a limitaciones. Usa un número secundario y no
+  envíes mensajes masivos ni a desconocidos.
 - **Paneles visuales «COMANDOS» y «WHATSAPP»** en la terminal: reutilizan los
   botones y secciones del panel. Cian = se ejecuta al tocar; blanco = se
-  escribe en la consola para completar la ruta o el destino.
+  escribe en la consola para completar la ruta o el destino. El panel de
+  WhatsApp incluye vincular con QR, generar código, estado, grupos y cancelar.
 - **Control de la sesión**: botón `CTRL+C` (y «Cancelar vinculación» en el
   panel de WhatsApp) envía la interrupción real al PTY, de modo que cancela el
   QR o una tarea en curso sin cerrar la terminal.

@@ -1,6 +1,6 @@
 # Terminal integrada — auditoría, licencias y plan por etapas
 
-Documento de trabajo de las etapas 1 y 2 (v2.61.5). Todo lo que aparece como
+Documento de trabajo de las etapas 1, 2 y 4.1 (v2.61.6). Todo lo que aparece como
 «verificado» se ejecutó en el dispositivo `emulator-5554` (Android 16, API 36,
 arm64-v8a, modelo NX789J) con la app instalada.
 
@@ -192,7 +192,9 @@ tradujeron al español en `res/values/strings_terminal.xml`.
 | `sticker whatsapp enviar-audio` | **Funcional**: WebP + OGG en un solo campo 134 | `sound-sticker.mjs` |
 | `sticker audio lote` | **Funcional**: un audio por sticker | FFmpeg + guion |
 | `sticker whatsapp enviar-lote` | **Funcional**: envía cada par del lote | `sound-sticker.mjs` |
-| `sticker ayuda whatsapp` | **Funcional** | Guion |
+| `sticker texto extraer` | **Funcional**: ZIP, WebP y `.stk` reales | `textos.mjs` |
+| `sticker texto lote` | **Funcional**: recorre una carpeta | `textos.mjs` |
+| `sticker ayuda whatsapp\|texto` | **Funcional** | Guion |
 
 Ningún comando imprime resultados inventados: cuando falta una dependencia
 devuelve código 3 y el mensaje correspondiente. El envío sin sesión de
@@ -306,7 +308,7 @@ muestra la ayuda en español y `sticker diagnostico` ejecuta Node de verdad.
   `tools/terminal/whatsapp.mjs` y el ZIP se regenera con
   `tools/package-whatsapp-runtime.sh`.
 - `sticker whatsapp iniciar|estado|grupos|cerrar|enviar` en español.
-- Vinculación como **dispositivo secundario** (QR o código de 8 dígitos):
+- Vinculación como **dispositivo secundario** (QR o código de 8 caracteres):
   la sesión principal del teléfono no se cierra.
 - Paneles visuales «COMANDOS» y «WHATSAPP» en la terminal, con el mismo
   lenguaje visual del panel. Los comandos sin parámetros se ejecutan (cian);
@@ -321,6 +323,36 @@ muestra la ayuda en español y `sticker diagnostico` ejecuta Node de verdad.
   reproducción como un único sticker con audio en **otro dispositivo** sigue
   pendiente. Hasta verificarla no se declara compatible; el envío real
   requiere vincular una cuenta y se informa de cualquier rechazo de WhatsApp.
+
+### Etapa 4.1 — Textos y vinculación robusta (v2.61.6)
+
+- **Extracción de textos**: `sticker texto extraer <archivo>` y
+  `sticker texto lote <carpeta>` leen el ZIP por su directorio central y
+  descomprimen con `zlib`, recorren los chunks RIFF/VP8X/ANMF/EXIF del WebP
+  y extraen cadenas legibles del protobuf `.stk`. No modifican el original.
+  Los packs reales de WhatsApp/Sticker.ly no traen `contents.json`: el nombre,
+  el editor y los enlaces están en el JSON del chunk EXIF. La salida puede ser
+  texto o JSON y guardarse con `--destino`.
+- **Vinculación**: se consulta la versión real de WhatsApp Web con caché de
+  24 h, se usa el perfil `Chrome (Ubuntu)`, se reconecta de forma acotada ante
+  `restartRequired` (515), se guardan las credenciales antes de cerrar y se
+  rechazan operaciones concurrentes con un archivo de bloqueo.
+- **Código de 8 caracteres**: se solicita al recibir el primer QR, se guarda en
+  `whatsapp/codigo.json`, se muestra como `ABCD-EFGH` y se refresca a los
+  90 s. `sticker whatsapp estado` muestra el código pendiente y su edad. Un
+  SIGINT lo marca como `cancelado`; nunca se declara una sesión vinculada sin
+  `registered: true` y `creds.me.id`.
+- **Ritmo y límites propios**: intervalo mínimo entre envíos (3 s por defecto,
+  ajustable con `STICKER_WA_ESPERA_MS`) y cupo diario (200 por defecto,
+  ajustable con `STICKER_WA_MAX_DIARIO`). No son reglas de WhatsApp: son una
+  salvaguarda para no convertir una cuenta nueva en una fuente de mensajes
+  masivos. Ningún método garantiza inmunidad frente a limitaciones.
+- **Evidencia real**: `WhatsAppLinkTest` genera un QR real de 50 líneas con
+  bloques (392 `▀`, 643 `▄`, 531 `█`), solicita códigos reales
+  (`RCKC-JB2D`, `8ACD-4KSX` en dos ejecuciones) y comprueba que la cancelación
+  deja `registered: false` y `sin-sesion`. `TextosCliTest` extrae nombre,
+  editor, emojis, texto accesible, dimensiones y `sound-sha256` de un ZIP y un
+  WebP construidos en el dispositivo.
 
 ### Etapa 5 — Endurecimiento
 
@@ -358,9 +390,11 @@ FfmpegStage2Test ................ 7/7   FFmpeg/FFprobe reales, WebP/OGG, tareas
 WhatsAppCliTest ................. 6/6   motor Baileys, estado, validación, envío
 TerminalPanelsTest .............. 1/1   comandos del panel documentados en la ayuda
 SoundStickerCliTest ............. 10/10   campo 134, generación, lote, errores
+TextosCliTest .................... 7/7    ZIP, WebP, EXIF, STK, lote, ayuda
+WhatsAppLinkTest ................. 7/7    QR real, código, cancelación, estado
 ```
 
-Suite completa: **111/111** en `emulator-5554` (0 omitidas, 0 fallidas).
+Suite completa: **125/125** en `emulator-5554` (0 omitidas, 0 fallidas).
 
 Capturas: `terminal-01.png` (sesión), `terminal-02.png` (`sticker ayuda`),
 `terminal-03.png` (reinicio de sesión), `terminal-font.png` (letra mayor),

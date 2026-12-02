@@ -107,8 +107,15 @@ class FileCenterUiTest {
         rule.onNodeWithText("CANCELAR").performClick()
         rule.waitForIdle()
 
+        rule.onNodeWithTag("fileCenterList")
+            .performScrollToNode(
+                hasText("PAPELERA DE RECICLAJE", substring = true)
+            )
         rule.onNodeWithText("PAPELERA DE RECICLAJE", substring = true)
             .performClick()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText("CERRAR").fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithText("CERRAR").performClick()
         rule.waitForIdle()
     }

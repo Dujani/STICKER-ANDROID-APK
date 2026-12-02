@@ -51,6 +51,7 @@ private val GRUPOS_DE_COMANDOS: List<Pair<String, List<Accion>>> = listOf(
         Accion("AYUDA DE VÍDEO", "sticker ayuda video", true),
         Accion("AYUDA DE ENVÍO", "sticker ayuda enviar", true),
         Accion("AYUDA DE WHATSAPP", "sticker ayuda whatsapp", true),
+        Accion("AYUDA DE TEXTOS", "sticker ayuda texto", true),
         Accion("DIAGNÓSTICO", "sticker diagnostico", true)
     ),
     "ANÁLISIS" to listOf(
@@ -89,6 +90,8 @@ private val GRUPOS_DE_COMANDOS: List<Pair<String, List<Accion>>> = listOf(
         Accion("CANCELAR TAREA", "sticker audio cancelar ")
     ),
     "WHATSAPP" to listOf(
+        Accion("VINCULAR CON QR", "sticker whatsapp iniciar", true),
+        Accion("VINCULAR CON CÓDIGO", "sticker whatsapp iniciar --codigo "),
         Accion("ESTADO DE WHATSAPP", "sticker whatsapp estado", true),
         Accion("GRUPOS DISPONIBLES", "sticker whatsapp grupos", true),
         Accion(
@@ -104,6 +107,11 @@ private val GRUPOS_DE_COMANDOS: List<Pair<String, List<Accion>>> = listOf(
             "sticker whatsapp enviar-lote --destino CARPETA --chat NUMERO"
         ),
         Accion("CERRAR SESIÓN", "sticker whatsapp cerrar")
+    ),
+    "TEXTOS" to listOf(
+        Accion("EXTRAER TEXTOS DEL PACK", "sticker texto extraer "),
+        Accion("TEXTOS DE UNA CARPETA", "sticker texto lote "),
+        Accion("AYUDA DE TEXTOS", "sticker ayuda texto", true)
     )
 )
 
@@ -201,8 +209,10 @@ internal fun PanelWhatsApp(
             Spacer(Modifier.height(10.dp))
             Text(
                 "Si no puedes escanear tu propia pantalla, genera un código de " +
-                    "8 dígitos e introdúcelo en WhatsApp → Dispositivos " +
-                    "vinculados → Vincular con número de teléfono.",
+                    "8 caracteres e introdúcelo en WhatsApp → Dispositivos " +
+                    "vinculados → Vincular con número de teléfono. Usa el " +
+                    "número de la cuenta principal (prefijo del país, sin 0). " +
+                    "No cierres esta pantalla mientras introduces el código.",
                 color = Color(palette.muted),
                 fontSize = 10.sp
             )

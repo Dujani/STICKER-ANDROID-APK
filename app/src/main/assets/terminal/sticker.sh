@@ -56,6 +56,20 @@ ruta_nodo() {
     return 1
 }
 
+# Configura OpenSSL para el Node empaquetado (procede de Termux y su ruta
+# compilada de openssl.cnf no existe en esta app).
+preparar_tls() {
+    if [ -f "$STICKER_HOME/tls/openssl.cnf" ]; then
+        OPENSSL_CONF="${OPENSSL_CONF:-$STICKER_HOME/tls/openssl.cnf}"
+        export OPENSSL_CONF
+    fi
+    if [ -f "$STICKER_HOME/tls/ca.pem" ]; then
+        SSL_CERT_FILE="${SSL_CERT_FILE:-$STICKER_HOME/tls/ca.pem}"
+        NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-$STICKER_HOME/tls/ca.pem}"
+        export SSL_CERT_FILE NODE_EXTRA_CA_CERTS
+    fi
+}
+
 # Ejecuta el motor de WhatsApp (Baileys) con el Node.js empaquetado.
 ejecutar_whatsapp() {
     NODO="$(ruta_nodo)" || {
@@ -67,16 +81,23 @@ ejecutar_whatsapp() {
         printf '       Reinstala la aplicación para restaurar sus archivos.\n' >&2
         return $SALIDA_DEPENDENCIA
     fi
-    if [ -f "$STICKER_HOME/tls/openssl.cnf" ]; then
-        OPENSSL_CONF="${OPENSSL_CONF:-$STICKER_HOME/tls/openssl.cnf}"
-        export OPENSSL_CONF
-    fi
-    if [ -f "$STICKER_HOME/tls/ca.pem" ]; then
-        SSL_CERT_FILE="${SSL_CERT_FILE:-$STICKER_HOME/tls/ca.pem}"
-        NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-$STICKER_HOME/tls/ca.pem}"
-        export SSL_CERT_FILE NODE_EXTRA_CA_CERTS
-    fi
+    preparar_tls
     "$NODO" "$STICKER_HOME/node/whatsapp.mjs" "$@"
+}
+
+# Ejecuta el extractor de textos de packs y stickers.
+ejecutar_textos() {
+    NODO="$(ruta_nodo)" || {
+        error "Node.js no está disponible."
+        return $SALIDA_DEPENDENCIA
+    }
+    if [ ! -f "$STICKER_HOME/node/textos.mjs" ]; then
+        error "El extractor de textos no está instalado."
+        printf '       Reinstala la aplicación para restaurar sus archivos.\n' >&2
+        return $SALIDA_DEPENDENCIA
+    fi
+    preparar_tls
+    "$NODO" "$STICKER_HOME/node/textos.mjs" "$@"
 }
 
 ruta_ffprobe() {
@@ -194,7 +215,7 @@ CONTROL
 
 WHATSAPP
   sticker whatsapp iniciar                  Vincula este dispositivo con QR.
-  sticker whatsapp iniciar --codigo <tel>   Vincula con código de 8 dígitos.
+  sticker whatsapp iniciar --codigo <tel>   Vincula con un código de 8 caracteres.
   sticker whatsapp estado                   Estado de la sesión vinculada.
   sticker whatsapp grupos                   Grupos disponibles.
   sticker whatsapp enviar --chat <número> --archivo <ruta> [--audio <ogg>]
@@ -214,9 +235,17 @@ WHATSAPP
                                             directorio como un sound sticker.
   sticker whatsapp cerrar                   Cierra solo esta sesión.
 
+TEXTOS
+  sticker texto extraer <archivo> [--formato texto|json] [--destino <archivo>]
+                                            Extrae nombre, editor, emojis y
+                                            textos accesibles del pack.
+  sticker texto lote <carpeta> [--destino <archivo>]
+                                            Extrae los textos de todos los
+                                            packs y stickers de una carpeta.
+
 ENTORNO
   sticker diagnostico                       Estado real de dependencias y rutas.
-  sticker ayuda [audio|video|enviar|whatsapp|diagnostico]
+  sticker ayuda [audio|video|enviar|whatsapp|texto|diagnostico]
 
 PARÁMETROS
   --duracion <s>     Duración objetivo en segundos (máximo 10).
@@ -369,10 +398,15 @@ sticker whatsapp — sesión de WhatsApp (Baileys)
       La sesión principal del teléfono no se cierra.
 
   sticker whatsapp iniciar --codigo <telefono>
-      Vincula con un código de 8 dígitos (útil si no puedes escanear tu
-      propia pantalla). El número debe llevar el prefijo del país.
+      Vincula con un código de 8 caracteres (útil si no puedes escanear tu
+      propia pantalla). El número debe ser el de la CUENTA PRINCIPAL de
+      WhatsApp, con el prefijo del país y solo dígitos. No empieces con 0.
+      Ejemplo: 5215512345678 (52 México + 15512345678).
       En el teléfono: WhatsApp → Dispositivos vinculados → Vincular un
       dispositivo → «Vincular con número de teléfono».
+      Si el código caduca, la CLI solicita otro automáticamente a los 90 s.
+      No cierres la terminal mientras introducen el código: al cerrarla se
+      cancela la vinculación y el código deja de ser válido.
 
   sticker whatsapp estado
       Indica si hay sesión vinculada y qué dispositivo está conectado.
@@ -417,6 +451,10 @@ SEGURIDAD
   Las credenciales se guardan en el almacén privado de la app. No se copian
   credenciales de otra aplicación ni de Termux. La vinculación es la misma
   que la de WhatsApp Web: un dispositivo secundario revocable.
+  WhatsApp no autoriza clientes no oficiales. Este proyecto no puede
+  garantizar que una cuenta no sea limitada: usa un número secundario, no
+  envíes mensajes masivos ni a desconocidos y respeta el ritmo de envío.
+  La app aplica un intervalo mínimo entre envíos y un límite diario.
 
 SOUND STICKERS
   El campo 134 (audioStickerMessage) no está en Baileys 7.0.0; la app lo
@@ -424,6 +462,30 @@ SOUND STICKERS
   el WebP animado y el OGG/Opus dentro del mismo mensaje. La recepción y
   reproducción en otro dispositivo debe verificarse aparte: esta CLI no
   declara compatible lo que no ha comprobado.
+FIN
+}
+
+ayuda_texto() {
+    cat <<'FIN'
+sticker texto — extracción de textos de packs y stickers
+
+  sticker texto extraer <archivo> [--formato texto|json] [--destino <archivo>]
+      Lee el pack .zip, el sticker .webp o el pack .stk y muestra los textos
+      que contiene de verdad:
+        · nombre del pack, editor, identificador y enlaces de tienda;
+        · emojis y texto accesible de cada sticker (contents.json);
+        · tipo, dimensiones, fotogramas y duración del WebP;
+        · sha256 del audio si el sticker lo declara en su EXIF.
+      Con --destino guarda el informe en un archivo. No modifica el original.
+
+  sticker texto lote <carpeta> [--formato texto|json] [--destino <archivo>]
+      Extrae los textos de todos los .zip, .stk y .webp de una carpeta.
+
+  Formatos:
+    .zip  Pack de WhatsApp (contents.json + WebP).
+    .webp Sticker suelto (EXIF del pack y del audio).
+    .stk  Protobuf sin esquema público: se muestran solo las cadenas
+          legibles, sin asignarlas a campos inventados.
 FIN
 }
 
@@ -1495,10 +1557,11 @@ case "$COMANDO" in
             video) ayuda_video ;;
             enviar) ayuda_enviar ;;
             whatsapp) ayuda_whatsapp ;;
+            texto) ayuda_texto ;;
             diagnostico) ayuda_diagnostico ;;
             *)
                 error "No hay ayuda para «$1»."
-                printf '       Temas: audio, video, enviar, whatsapp, diagnostico.\n' >&2
+                printf '       Temas: audio, video, enviar, whatsapp, texto, diagnostico.\n' >&2
                 exit $SALIDA_USO
                 ;;
         esac
@@ -1512,8 +1575,7 @@ case "$COMANDO" in
     whatsapp)
         SUB="$1"
         [ $# -gt 0 ] && shift
-        case "$SUB" in
-            iniciar)
+        case "$SUB" in            iniciar)
                 TELEFONO=""
                 while [ $# -gt 0 ]; do
                     case "$1" in
@@ -1569,6 +1631,75 @@ case "$COMANDO" in
             *)
                 error "El subcomando no existe: whatsapp $SUB"
                 printf '       Ejecuta «sticker ayuda whatsapp».\n' >&2
+                exit $SALIDA_USO
+                ;;
+        esac
+        ;;
+    texto)
+        SUB="$1"
+        [ $# -gt 0 ] && shift
+        ARCHIVO=""
+        FORMATO="texto"
+        DESTINO=""
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --formato) FORMATO="$2"; shift 2 ;;
+                --destino) DESTINO="$2"; shift 2 ;;
+                --sobrescribir|--forzar) shift ;;
+                --*)
+                    error "Parámetro no reconocido: $1"
+                    exit $SALIDA_USO
+                    ;;
+                *)
+                    if [ -z "$ARCHIVO" ]; then
+                        ARCHIVO="$1"
+                    else
+                        error "Sobra el argumento: $1"
+                        exit $SALIDA_USO
+                    fi
+                    shift
+                    ;;
+            esac
+        done
+        case "$SUB" in
+            extraer|analizar)
+                [ -n "$ARCHIVO" ] || {
+                    error "Falta el archivo: sticker texto extraer <archivo>"
+                    exit $SALIDA_USO
+                }
+                if [ -n "$DESTINO" ]; then
+                    ejecutar_textos extraer "$ARCHIVO" --formato "$FORMATO" \
+                        --destino "$DESTINO"
+                else
+                    ejecutar_textos extraer "$ARCHIVO" --formato "$FORMATO"
+                fi
+                EST=$?
+                [ $EST -eq 0 ] && registrar "texto extraer $ARCHIVO"
+                exit $EST
+                ;;
+            lote)
+                [ -n "$ARCHIVO" ] || {
+                    error "Falta la carpeta: sticker texto lote <carpeta>"
+                    exit $SALIDA_USO
+                }
+                if [ -n "$DESTINO" ]; then
+                    ejecutar_textos lote "$ARCHIVO" --formato "$FORMATO" \
+                        --destino "$DESTINO"
+                else
+                    ejecutar_textos lote "$ARCHIVO" --formato "$FORMATO"
+                fi
+                EST=$?
+                [ $EST -eq 0 ] && registrar "texto lote $ARCHIVO"
+                exit $EST
+                ;;
+            '' )
+                error "Falta un subcomando para «texto»."
+                printf '       Ejecuta «sticker ayuda texto».\n' >&2
+                exit $SALIDA_USO
+                ;;
+            *)
+                error "El subcomando no existe: texto $SUB"
+                printf '       Ejecuta «sticker ayuda texto».\n' >&2
                 exit $SALIDA_USO
                 ;;
         esac
