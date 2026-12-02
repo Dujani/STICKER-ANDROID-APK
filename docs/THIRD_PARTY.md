@@ -1,6 +1,6 @@
 # Componentes de terceros y atribuciones
 
-Versión del producto: 2.60.4 (`versionCode` 97).
+Versión del producto: 2.60.5 (`versionCode` 98).
 
 ## 1. Bibliotecas de terminal (Termux)
 
@@ -83,7 +83,9 @@ reales que el WebP sale `webp_anim` 512×512 a 15 fps y el OGG sale `opus`
 - Se eligió la 7.0.0 porque la 6.7.18 dependía de un paquete Git y compilación
   nativa incompatible con bionic.
 - Se empaqueta comprimido en `assets/terminal/node.zip` (5,9 MB, 1 935
-  archivos) y se extrae al almacén privado en el primer arranque.
+  archivos) y se extrae al almacén privado en el primer arranque. El código
+  fuente del motor está en `tools/terminal/whatsapp.mjs` y se regenera con
+  `tools/package-whatsapp-runtime.sh`.
 - La vinculación crea un **dispositivo secundario** revocable, como WhatsApp
   Web. Las credenciales se guardan en `files/terminal/whatsapp/auth` y no se
   copian de Termux ni de otra aplicación.

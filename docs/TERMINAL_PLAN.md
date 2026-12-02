@@ -1,6 +1,6 @@
 # Terminal integrada — auditoría, licencias y plan por etapas
 
-Documento de trabajo de las etapas 1 y 2 (v2.60.4). Todo lo que aparece como
+Documento de trabajo de las etapas 1 y 2 (v2.60.5). Todo lo que aparece como
 «verificado» se ejecutó en el dispositivo `emulator-5554` (Android 16, API 36,
 arm64-v8a, modelo NX789J) con la app instalada.
 
@@ -275,7 +275,9 @@ muestra la ayuda en español y `sticker diagnostico` ejecuta Node de verdad.
 
 ### Etapa 4 — Baileys y WhatsApp (integrada en v2.60.0)
 
-- Motor `node/whatsapp.mjs` sobre el Node.js empaquetado.
+- Motor `node/whatsapp.mjs` sobre el Node.js empaquetado. El fuente vive en
+  `tools/terminal/whatsapp.mjs` y el ZIP se regenera con
+  `tools/package-whatsapp-runtime.sh`.
 - `sticker whatsapp iniciar|estado|grupos|cerrar|enviar` en español.
 - Vinculación como **dispositivo secundario** (QR o código de 8 dígitos):
   la sesión principal del teléfono no se cierra.
