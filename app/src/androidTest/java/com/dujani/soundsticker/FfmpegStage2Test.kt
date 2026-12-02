@@ -138,6 +138,33 @@ class FfmpegStage2Test {
     }
 
     @Test
+    fun crearAlineaLaDuracionDelAudioConLaAnimacion() {
+        val webp = File(media, "prueba.webp")
+        val ogg = File(media, "prueba.ogg")
+        webp.delete()
+        ogg.delete()
+        val r = sticker(
+            "audio", "crear",
+            "--video", File(media, "prueba.mp4").absolutePath,
+            "--audio", File(media, "prueba.mp3").absolutePath,
+            "--duracion", "10"
+        )
+        assertEquals(r.salida, 0, r.codigo)
+        assertTrue(r.salida, r.salida.contains("Alineando el audio a la animación"))
+
+        val analisis = sticker("audio", "analizar", ogg.absolutePath)
+        assertEquals(analisis.salida, 0, analisis.codigo)
+        val duracion = Regex("Duración: ([0-9.]+) s")
+            .find(analisis.salida)?.groupValues?.get(1)?.toDouble()
+        assertTrue("No se pudo leer la duración del OGG:\n${analisis.salida}", duracion != null)
+        // El vídeo dura 4 s y el MP3 3 s: el audio debe rellenarse hasta 4 s.
+        assertTrue(
+            "El audio dura $duracion s; debería alinearse con los 4 s del vídeo",
+            duracion!! in 3.8..4.2
+        )
+    }
+
+    @Test
     fun sinSobrescribirNoSeDestruyeUnResultadoExistente() {
         val webp = File(media, "prueba.webp")
         webp.delete()

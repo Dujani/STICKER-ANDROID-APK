@@ -1,6 +1,6 @@
 # Terminal integrada — auditoría, licencias y plan por etapas
 
-Documento de trabajo de las etapas 1 y 2 (v2.60.0). Todo lo que aparece como
+Documento de trabajo de las etapas 1 y 2 (v2.60.1). Todo lo que aparece como
 «verificado» se ejecutó en el dispositivo `emulator-5554` (Android 16, API 36,
 arm64-v8a, modelo NX789J) con la app instalada.
 
@@ -319,11 +319,11 @@ NodeRuntimeExecTest ............. 3/3   versión, ICU, crypto
 CliExecutionModelTest ........... 2/2   script + función ENV
 StickerCliTest .................. 14/14 ayuda, diagnóstico, errores, códigos
 TerminalSessionPtyTest .......... 1/1   JNI + PTY + CLI completa
-FfmpegStage2Test ................ 6/6   FFmpeg/FFprobe reales, WebP/OGG, tareas
+FfmpegStage2Test ................ 7/7   FFmpeg/FFprobe reales, WebP/OGG, tareas
 WhatsAppCliTest ................. 6/6   motor Baileys, estado, validación, envío
 ```
 
-Suite completa: **99/99** en `emulator-5554` (0 omitidas, 0 fallidas).
+Suite completa: **100/100** en `emulator-5554` (0 omitidas, 0 fallidas).
 
 Capturas: `terminal-01.png` (sesión), `terminal-02.png` (`sticker ayuda`),
 `terminal-03.png` (reinicio de sesión), `terminal-font.png` (letra mayor),
@@ -340,6 +340,7 @@ generado dentro de la app.
 | APK de 78 MB por ICU completo | Node con `small-icu` en etapa 5 |
 | TLS del Node de Termux busca rutas de Termux | Almacén `tls/ca.pem` propio + `SSL_CERT_FILE` |
 | Sesión de WhatsApp de un solo uso | Se guarda en el almacén privado; `cerrar` solo afecta a este dispositivo |
+| Audio más corto que el vídeo (final mudo) | Resuelto: `apad` rellena con silencio hasta la duración real del WebP |
 | `$ORIGIN` depende del enlace del lanzador | Verificado en dispositivo; se prueba en cada build |
 | Renombrado de `.so` altera `DT_NEEDED` | Script de empaquetado con `patchelf` y verificación `readelf` |
 | Páginas de 16 KB en Android 15+ | Recompilar libs con alineación de 16 KB antes de publicar |

@@ -1,6 +1,6 @@
 # Componentes de terceros y atribuciones
 
-Versión del producto: 2.60.0 (`versionCode` 93).
+Versión del producto: 2.60.1 (`versionCode` 94).
 
 ## 1. Bibliotecas de terminal (Termux)
 
@@ -69,9 +69,11 @@ empaqueta como `libffmpeg.so` y `libffprobe.so` junto a `libavcodec`,
 `tools/package-ffmpeg-runtime.sh`.
 
 Códecs y formatos incluidos: H.264, AAC, MP3, Opus, Vorbis, WebP animado,
-PCM, MP4/MOV, MP3, OGG/Opus, WebP y WAV. Las pruebas de etapa 2 verificaron
-con archivos reales que el WebP sale `webp_anim` 512×512 a 15 fps y el OGG
-sale `opus` 48 kHz mono.
+PCM, MP4/MOV, MP3, OGG/Opus, WebP y WAV. El filtro `apad` rellena con
+silencio el audio más corto que la animación, de modo que el par WebP+OGG
+tiene la misma duración. Las pruebas de etapa 2 verificaron con archivos
+reales que el WebP sale `webp_anim` 512×512 a 15 fps y el OGG sale `opus`
+48 kHz mono.
 
 ## 3.1 Baileys (WhatsApp)
 

@@ -250,7 +250,9 @@ sticker audio — operaciones de audio
       Genera el par sound sticker:
         · <nombre>.webp  animación 512×512 a 15 fps (≤500 KB, ≤10 s)
         · <nombre>.ogg   Opus 48 kHz mono
-      La duración máxima admitida por WhatsApp es 10 s.
+      El audio se alinea con la animación real: se rellena con silencio si es
+      más corto y se recorta si es más largo. La duración máxima admitida por
+      WhatsApp es 10 s.
 
   sticker audio previsualizar | validar | informe-calidad
       Trabajan sobre el último resultado generado.
@@ -450,6 +452,25 @@ tiene_video() {
 
 duracion_seg() {
     sondeo -show_entries format=duration -of default=nw=1:nk=1 "$1"
+}
+
+# Duración exacta de un WebP animado a partir de sus fotogramas reales.
+# Devuelve segundos con tres decimales; falla si no puede contarlos.
+duracion_webp_seg() {
+    FPS="$(dato_stream v:0 avg_frame_rate "$1")"
+    N="$(sondeo -count_frames -select_streams v:0 \
+        -show_entries stream=nb_read_frames -of default=nw=1:nk=1 "$1")"
+    case "$N" in
+        ''|N/A|*[!0-9]*) return 1 ;;
+    esac
+    case "$FPS" in
+        ''|N/A) return 1 ;;
+    esac
+    awk -v n="$N" -v f="$FPS" 'BEGIN {
+        split(f, a, "/")
+        if (a[1] + 0 <= 0) exit 1
+        printf "%.3f", n * a[2] / a[1]
+    }'
 }
 
 # El contenedor WebP animado no declara duración: se calcula contando
@@ -818,10 +839,27 @@ audio_crear() {
     fi
 
     comprobar_destino "$OGG" "$SOBRESCRIBIR" || return $?
+    # Política de duración: el audio se ajusta a la animación real. Si el
+    # audio es más corto, se rellena con silencio; si es más largo, se recorta.
+    # Así el par WebP+OGG dura lo mismo y no queda un final mudo o cortado.
+    if [ "$WEBP_OK" = "1" ]; then
+        DURACION_AUDIO="$(duracion_webp_seg "$WEBP" 2>/dev/null)"
+        case "$DURACION_AUDIO" in
+            ''|*[!0-9.]*) DURACION_AUDIO="$DURACION" ;;
+        esac
+        printf 'Alineando el audio a la animación (%s s)...\n' "$DURACION_AUDIO"
+    else
+        DURACION_AUDIO="$DURACION"
+    fi
     printf 'Extrayendo audio y convirtiendo a Opus 48 kHz mono...\n'
     DIR="$(nueva_tarea "crear audio $VIDEO")"
-    ejecutar_tarea "$DIR" -t "$DURACION" -i "$FUENTE_AUDIO" -vn -c:a libopus \
-        -b:a 96k -ar 48000 -ac 1 -f ogg "$OGG" || return $?
+    if [ "$WEBP_OK" = "1" ]; then
+        ejecutar_tarea "$DIR" -i "$FUENTE_AUDIO" -vn -af apad -t "$DURACION_AUDIO" \
+            -c:a libopus -b:a 96k -ar 48000 -ac 1 -f ogg "$OGG" || return $?
+    else
+        ejecutar_tarea "$DIR" -t "$DURACION" -i "$FUENTE_AUDIO" -vn -c:a libopus \
+            -b:a 96k -ar 48000 -ac 1 -f ogg "$OGG" || return $?
+    fi
 
     printf '\nSOUND STICKER GENERADO\n'
     printf '──────────────────────\n'
