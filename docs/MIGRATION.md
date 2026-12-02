@@ -186,9 +186,10 @@ documentarse aquí antes de retirar el archivo Java.
 - **No** se ha completado la migración total a Kotlin/Compose: quedan 42
   archivos Java propios, incluida la pantalla principal.
 - **Terminal integrada: sí existe desde 2.59.0** (PTY real con bibliotecas de
-  Termux, CLI en español y Node.js 24.22.3 ejecutándose). **FFmpeg/FFprobe y
-  Baileys siguen sin empaquetar**: la CLI lo informa con código 3 y no simula
-  resultados. Ver `docs/TERMINAL_PLAN.md`.
+  Termux, CLI en español y Node.js 24.22.3 ejecutándose). **Desde 2.60.0**
+  también se empaquetan FFmpeg/FFprobe 9.1 LGPL y Baileys 7.0.0, de modo que
+  `analizar`, `convertir`, `crear`, `validar` y `whatsapp` funcionan con
+  dependencias reales. Ver `docs/TERMINAL_PLAN.md`.
 - **No** hay audio sticker nativo: la API pública de WhatsApp no lo permite;
   `AudioStickerProviderAdapter` lo declara y no simula compatibilidad.
 - **Traducción parcial**: el buscador ZIP/.STK y Temas ya usan 12 locales con
@@ -207,7 +208,10 @@ documentarse aquí antes de retirar el archivo Java.
    `strings.xml`, ampliando los 12 locales ya creados.
 3. Verificar en un segundo dispositivo la recepción del `.wastickers` y del
    MP4 con audio.
-4. Empaquetar FFprobe/FFmpeg (decisión LGPL vs GPLv3) y activar análisis,
-   conversión y tareas reales de la CLI.
-5. Integrar Baileys sobre `libnode.so` con QR y criterio estricto de audio
-   nativo (recepción y reproducción en otro dispositivo).
+4. ~~Empaquetar FFprobe/FFmpeg (decisión LGPL vs GPLv3) y activar análisis,
+   conversión y tareas reales de la CLI.~~ Hecho en 2.60.0 con FFmpeg 9.1
+   LGPL-2.1+.
+5. ~~Integrar Baileys sobre `libnode.so` con QR.~~ Hecho en 2.60.0 con
+   Baileys 7.0.0. Queda el criterio estricto de audio nativo (recepción y
+   reproducción en otro dispositivo), que no se puede verificar con una sola
+   cuenta.

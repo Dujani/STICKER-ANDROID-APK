@@ -624,7 +624,9 @@ Se añadió `WhatsAppCapabilities`:
 
 ### Pendientes
 - Envío/recepción de `audioStickerMessage` nativo: requiere WhatsApp Web interno
-  o una API oficial; no se implementa con APIs privadas.
+  o una API oficial; no se implementa con APIs privadas. La terminal envía el
+  WebP como sticker y el OGG como nota de voz mediante Baileys, sin simular el
+  mensaje nativo de sound sticker.
 - Asociación de audio **por cada sticker** de un pack: el motor actual conserva
   un par de audio por pack y el MP4; no se declara completada la asociación
   individual de 20 audios distintos.
@@ -1267,28 +1269,41 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
 - **Archivos sueltos**: la app acepta WebP (crea pack de 3 copias), PNG/JPG (convierte a WebP 512×512) y MP4 (guardar, enviar o abrir el creador de WhatsApp).
 - **20/30 s**: las tarjetas muestran 2 y 1 stickers como las demás opciones; internamente se dividen en segmentos de 10 s porque WhatsApp rechaza stickers animados mayores.
 
-## Terminal integrada y CLI en español (2.59.0)
+## Terminal integrada y CLI en español (2.59.0 – 2.60.1)
 
 - **Terminal real** con PTY dentro de la app: se reutilizan `terminal-emulator` y
   `terminal-view` de Termux (v0.118.3, Apache 2.0) adaptados a Compose con
   `AndroidView`. **No requiere Termux instalado**, ni root, ni Shizuku, ni ADB.
 - **Conserva la identidad visual del panel**: mismo fondo degradado, cabecera,
   tarjeta numerada, botones con contorno y espaciados; solo el contenido de la
-  consola es monoespaciado.
+  consola es monoespaciado. La letra se ajusta entre 7 y 18 sp con `A−`/`A+`.
 - **Android 16 / targetSdk 36**: el sistema bloquea `execve` en el directorio
   privado (comprobado: `EACCES`). Por eso los binarios viven en `lib/` del APK
   (ejecutable) y los guiones se interpretan con `/system/bin/sh`.
 - **Node.js 24.22.3 ARM64 real** empaquetado como `libnode.so` y ejecutado en
   el dispositivo: `NODE_OK v24.22.3 arm64 android`, ICU completo
   (`INTL_OK 1.234.567,89`) y OpenSSL (`CRYPTO_OK`), verificado por pruebas.
-- **CLI `sticker` en español**: `sticker ayuda`, `sticker diagnostico`
-  (ejecuta Node de verdad), `sticker audio estado`, `audio registros`,
-  `audio cancelar`. Los comandos que dependen de FFmpeg/FFprobe informan
-  `ERROR: FFmpeg no está disponible.` y devuelven código 3: no simulan
-  resultados.
-- **FFmpeg/FFprobe aún no empaquetados**: el binario de Termux es GPLv3
-  (`--enable-gpl --enable-version3` + `libx265`). Se propone compilar FFmpeg
-  propio LGPL; hasta decidirlo no se incluye.
+- **FFmpeg/FFprobe 9.1 LGPL-2.1+** compilados para arm64 y empaquetados
+  (`libffmpeg.so`, `libffprobe.so` + `libav*`/`libsw*`, 8,8 MB). Sin GPL, sin
+  `libx265` y sin red. `analizar`, `extraer`, `convertir`, `crear`,
+  `previsualizar`, `validar` e `informe-calidad` funcionan con medios reales.
+- **Par sound sticker**: WebP animado 512×512 a 15 fps (≤500 KB, ≤10 s) + OGG
+  Opus 48 kHz mono. El audio se alinea con la animación real: se rellena con
+  silencio si es más corto y se recorta si es más largo.
+- **CLI `sticker` en español**: `sticker ayuda`, `sticker diagnostico`,
+  `sticker audio ...`, `sticker video ...` y `sticker whatsapp ...`, con
+  parámetros `--duracion`, `--video`, `--audio`, `--formato`, `--calidad`,
+  `--resolucion`, `--destino`, `--chat`, `--grupo`, `--sobrescribir`,
+  `--forzar`. Los errores son honestos y usan códigos documentados (0–5).
+- **WhatsApp con Baileys 7.0.0**: `sticker whatsapp iniciar` vincula este
+  dispositivo como **secundario** mostrando un QR real (o un código de 8
+  dígitos con `--codigo <teléfono>`). La sesión principal del teléfono no se
+  cierra. También `estado`, `grupos`, `enviar` y `cerrar`.
+- **Paneles visuales «COMANDOS» y «WHATSAPP»** en la terminal: reutilizan los
+  botones y secciones del panel. Los comandos sin parámetros se ejecutan; los
+  que necesitan ruta o destino se escriben en la consola para completarlos.
+- Las credenciales se guardan solo en el almacén privado de la app
+  (`files/terminal/whatsapp/auth`); no se copian de Termux ni de otra app.
 - Auditoría, licencias y plan por etapas: `docs/TERMINAL_PLAN.md` y
   `docs/THIRD_PARTY.md`.
 
