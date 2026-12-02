@@ -2,9 +2,9 @@
   "name": "wa-sound-bridge",
   "private": true,
   "type": "module",
+  "description": "Puente de prueba para enviar sound stickers nativos (campo 134) con Baileys 7.x",
   "dependencies": {
-    "@whiskeysockets/baileys": "^7.0.0-rc.9",
-    "qrcode-terminal": "^0.12.0",
-    "wa-sound-sticker": "^1.0.0"
+    "@whiskeysockets/baileys": "7.0.0",
+    "qrcode-terminal": "0.12.0"
   }
 }

@@ -1,6 +1,6 @@
 # Componentes de terceros y atribuciones
 
-Versión del producto: 2.60.5 (`versionCode` 98).
+Versión del producto: 2.61.5 (`versionCode` 104).
 
 ## 1. Bibliotecas de terminal (Termux)
 
@@ -82,15 +82,29 @@ reales que el WebP sale `webp_anim` 512×512 a 15 fps y el OGG sale `opus`
   `whatsapp-rust-bridge` y `libsignal` (WASM, sin binarios nativos).
 - Se eligió la 7.0.0 porque la 6.7.18 dependía de un paquete Git y compilación
   nativa incompatible con bionic.
-- Se empaqueta comprimido en `assets/terminal/node.zip` (5,9 MB, 1 935
+- Se empaqueta comprimido en `assets/terminal/node.zip` (5,9 MB, 1 936
   archivos) y se extrae al almacén privado en el primer arranque. El código
   fuente del motor está en `tools/terminal/whatsapp.mjs` y se regenera con
   `tools/package-whatsapp-runtime.sh`.
 - La vinculación crea un **dispositivo secundario** revocable, como WhatsApp
   Web. Las credenciales se guardan en `files/terminal/whatsapp/auth` y no se
   copian de Termux ni de otra aplicación.
-- El audio dentro del sticker no tiene API pública: la app envía el WebP como
-  sticker y el OGG como nota de voz, sin simular un sound sticker nativo.
+- **Sound sticker nativo**: `node/sound-sticker.mjs` añade en tiempo de
+  ejecución el campo 134 (`audioStickerMessage`) y
+  `StickerMessage.audioMessage`, que Baileys 7.0.0 no incluye. El WebP
+  animado y el OGG/Opus viajan dentro del mismo mensaje; no se usa ZIP. La
+  recepción en otro dispositivo debe verificarse aparte.
+
+### 3.2 wa-sound-sticker (códec del campo 134)
+
+- Origen: `https://github.com/alkhrzmy/wa-sound-sticker`, versión 1.0.0.
+- Autor: Gymnastiar Al K (@alkhrzmy).
+- Licencia: **MIT**.
+- Uso: base del códec `tools/terminal/sound-sticker.mjs`, adaptado para
+  aceptar el paquete Baileys ya importado por la app y para validar que el
+  WebP y el OGG son reales antes de enviar. No se usa `sharp` ni ninguna
+  dependencia nativa: la generación la hace el FFmpeg interno.
+- Texto de la licencia: `https://opensource.org/license/mit`.
 
 ## 4. Herramientas usadas solo en tiempo de compilación
 

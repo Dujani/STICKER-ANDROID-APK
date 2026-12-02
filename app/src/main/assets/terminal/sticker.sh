@@ -170,6 +170,12 @@ CREACIÓN
   sticker audio crear <archivo> --duracion <segundos>
   sticker audio crear --video <archivo> --audio <archivo> --duracion <segundos>
                                             Crea el par sound sticker: WebP + OGG/Opus.
+  sticker audio lote --video <archivo> --audio-dir <carpeta> \
+      --duracion <segundos> [--destino <dir>]
+                                            Un audio distinto por sticker del
+                                            pack. Genera sticker_01.webp/.ogg,
+                                            sticker_02… y los deja listos para
+                                            enviar-lote.
   sticker audio previsualizar               Resume el último resultado generado.
   sticker audio validar                     Valida el último sticker (límites reales).
   sticker audio informe-calidad             Informe técnico del último sticker.
@@ -191,8 +197,21 @@ WHATSAPP
   sticker whatsapp iniciar --codigo <tel>   Vincula con código de 8 dígitos.
   sticker whatsapp estado                   Estado de la sesión vinculada.
   sticker whatsapp grupos                   Grupos disponibles.
-  sticker whatsapp enviar --chat <número> --archivo <ruta>
-  sticker whatsapp enviar --grupo <nombre> --archivo <ruta>
+  sticker whatsapp enviar --chat <número> --archivo <ruta> [--audio <ogg>]
+  sticker whatsapp enviar --grupo <nombre> --archivo <ruta> [--audio <ogg>]
+                                            Con --audio y un .webp envía un
+                                            sound sticker nativo (campo 134).
+  sticker whatsapp enviar-audio --video <archivo> [--audio <archivo>] \
+      --chat <número> [--duracion <s>]
+  sticker whatsapp enviar-audio --webp <archivo> --ogg <archivo> \
+      --chat <número>
+                                            Genera con FFmpeg el WebP animado
+                                            y el OGG/Opus, y los envía como UN
+                                            solo sound sticker. No usa ZIP.
+  sticker whatsapp enviar-lote --destino <dir> --chat <número>
+  sticker whatsapp enviar-lote --destino <dir> --grupo <nombre>
+                                            Envía cada par WebP + OGG del
+                                            directorio como un sound sticker.
   sticker whatsapp cerrar                   Cierra solo esta sesión.
 
 ENTORNO
@@ -202,12 +221,17 @@ ENTORNO
 PARÁMETROS
   --duracion <s>     Duración objetivo en segundos (máximo 10).
   --video <archivo>  Vídeo de origen.
-  --audio <archivo>  Audio de origen.
+  --audio <archivo>  Audio de origen; al enviar, OGG/Opus del sound sticker.
+  --audio-dir <dir>  Carpeta con un audio por sticker para «audio lote».
+  --webp <archivo>   WebP animado ya generado.
+  --ogg <archivo>    Audio Ogg/Opus ya generado.
   --formato <f>      Formato de salida (opus, webp).
   --calidad <perfil> Perfil de calidad (alta, media, baja).
   --resolucion <WxH> Resolución de salida (por defecto 512x512).
   --destino <dir>    Directorio de salida.
-  --chat <nombre>    Destinatario individual de WhatsApp.
+  --chat <número>    Destinatario individual: número internacional con
+                     prefijo de país, solo dígitos (ej. 5215512345678).
+                     «--chat yo» envía a tu propio chat sin escribir el número.
   --grupo <nombre>   Grupo de WhatsApp.
   --sobrescribir     Autoriza sustituir un archivo existente.
   --forzar           Ejecuta una operación excepcional tras validar riesgos.
@@ -219,14 +243,18 @@ CÓDIGOS DE SALIDA
 
 COMPATIBILIDAD
   Los nombres y opciones de FFmpeg, FFprobe y Node.js no se traducen: solo se
-  traduce la interfaz de usuario. Los formatos admitidos por WhatsApp son
-  WebP (estático o animado) y el protocolo de sound stickers no está
-  documentado públicamente; esta CLI no lo simula.
+  traduce la interfaz de usuario. El sound sticker se envía con el campo 134
+  de WhatsApp (audioStickerMessage) mediante Baileys. La app genera el WebP
+  animado y el OGG/Opus con su FFmpeg interno; no se usa ningún ZIP.
+  La recepción/reproducción en otro dispositivo debe comprobarse aparte: la
+  CLI no declara compatible lo que no ha verificado.
 
 EJEMPLOS
   sticker audio analizar /sdcard/Download/video.mp4
   sticker video convertir /sdcard/Download/video.mp4 --formato webp --duracion 5
   sticker audio crear --video /sdcard/Download/video.mp4 --duracion 8
+  sticker whatsapp enviar-audio --video /sdcard/Download/video.mp4 \
+      --chat 5215512345678 --duracion 8
 FIN
 }
 
@@ -253,6 +281,16 @@ sticker audio — operaciones de audio
       El audio se alinea con la animación real: se rellena con silencio si es
       más corto y se recorta si es más largo. La duración máxima admitida por
       WhatsApp es 10 s.
+
+  sticker audio lote --video <v> --audio-dir <carpeta> --duracion <s>
+      Asocia un audio distinto a cada sticker del pack. Divide el vídeo en
+      segmentos de <s> segundos y usa, por orden alfabético, los audios de la
+      carpeta (mp3, m4a, aac, wav, flac, ogg, opus). Genera:
+        sticker_01.webp + sticker_01.ogg
+        sticker_02.webp + sticker_02.ogg …
+      Si hay menos audios que segmentos, los restantes usan el audio del vídeo.
+      Después se envían todos con:
+        sticker whatsapp enviar-lote --destino <carpeta> --chat <número>
 
   sticker audio previsualizar
   sticker audio validar
@@ -291,21 +329,20 @@ ayuda_enviar() {
     cat <<'FIN'
 sticker audio enviar — envío a WhatsApp
 
-  sticker audio enviar --chat <contacto>
+  sticker audio enviar --chat <número>
   sticker audio enviar --grupo <grupo>
 
 REQUISITOS
   Una sesión de WhatsApp vinculada mediante el motor Baileys (QR).
   Sin sesión activa la CLI devuelve un error y no envía nada.
 
-ADVERTENCIAS
-  WhatsApp solo admite un archivo por operación externa.
-  El sound sticker nativo (audio dentro del sticker) no dispone de API
-  pública: si el protocolo no lo permite, la CLI informa la incompatibilidad
-  en lugar de simular el resultado.
+  Si el último resultado es un WebP con su OGG/Opus al lado, se envía como
+  sound sticker nativo (campo 134): un solo mensaje con movimiento y audio.
+  Si solo hay WebP, se envía como sticker normal.
 
-  --forzar  Permite reintentar una operación marcada como no admitida, tras
-            mostrar el motivo exacto del rechazo.
+  --chat <número>  Número internacional con prefijo de país, solo dígitos.
+                   Ejemplo: 5215512345678 (52 = país, 155… = número).
+                   «--chat yo» usa tu propio número vinculado.
 FIN
 }
 
@@ -343,14 +380,35 @@ sticker whatsapp — sesión de WhatsApp (Baileys)
   sticker whatsapp grupos
       Lista los grupos en los que participas (para --grupo).
 
-  sticker whatsapp enviar --chat <número|JID> --archivo <ruta> [--texto <t>]
-  sticker whatsapp enviar --grupo <nombre> --archivo <ruta> [--texto <t>]
+  sticker whatsapp enviar --chat <número|JID> --archivo <ruta> [--audio <ogg>]
+  sticker whatsapp enviar --grupo <nombre> --archivo <ruta> [--audio <ogg>]
       Envía UN archivo por operación, como exige WhatsApp:
         · .webp  → sticker
+        · .webp + --audio .ogg → sound sticker nativo (campo 134)
         · .ogg/.opus → nota de voz (no es un sound sticker nativo)
         · .png/.jpg/.jpeg → imagen
         · .mp4 → vídeo
         · otro → documento
+
+  sticker whatsapp enviar-audio --video <archivo> [--audio <audio>] \
+      --chat <número> [--duracion <s>] [--calidad alta|media|baja]
+  sticker whatsapp enviar-audio --webp <archivo> --ogg <archivo> \
+      --chat <número> | --grupo <nombre>
+      Genera el WebP animado 512×512 y el OGG/Opus con el FFmpeg interno y
+      los envía como UN solo sound sticker (movimiento + audio integrado).
+      No crea ni envía ningún ZIP. El audio se alinea a la animación.
+
+  sticker whatsapp enviar-lote --destino <dir> --chat <número>
+  sticker whatsapp enviar-lote --destino <dir> --grupo <nombre>
+      Envía cada par sticker_NN.webp + sticker_NN.ogg del directorio como un
+      sound sticker independiente, en orden. WhatsApp no permite varios
+      stickers con audio en un solo mensaje; se envían uno a uno.
+
+  --chat <número>  Número internacional con prefijo de país, solo dígitos.
+                   Ejemplo: 5215512345678 (52 = país, 155… = número).
+                   La CLI normaliza +, espacios y guiones, y comprueba con
+                   WhatsApp que la cuenta exista antes de enviar.
+                   «--chat yo» envía a tu propio chat.
 
   sticker whatsapp cerrar
       Cierra y elimina SOLO la sesión de este dispositivo.
@@ -361,8 +419,11 @@ SEGURIDAD
   que la de WhatsApp Web: un dispositivo secundario revocable.
 
 SOUND STICKERS
-  El audio dentro del sticker no tiene API pública de WhatsApp. Esta CLI no
-  simula esa función: envía el WebP como sticker y el OGG como nota de voz.
+  El campo 134 (audioStickerMessage) no está en Baileys 7.0.0; la app lo
+  añade en tiempo de ejecución sin modificar node_modules. El mensaje lleva
+  el WebP animado y el OGG/Opus dentro del mismo mensaje. La recepción y
+  reproducción en otro dispositivo debe verificarse aparte: esta CLI no
+  declara compatible lo que no ha comprobado.
 FIN
 }
 
@@ -731,6 +792,7 @@ generar_webp() {
     TAMANO="$4"
     CALIDAD="$5"
     SOBRESCRIBIR="$6"
+    INICIO="$7"
 
     comprobar_destino "$SALIDA" "$SOBRESCRIBIR" || return $?
 
@@ -747,8 +809,14 @@ generar_webp() {
     printf 'Generando animación WebP %s×%s a 15 fps...\n' "$TAMANO" "$TAMANO"
     DIR="$(nueva_tarea "webp $ENTRADA")"
     for Q in $CALIDADES; do
-        ejecutar_tarea "$DIR" -t "$DURACION" -i "$ENTRADA" -an -vf "$FILTRO" \
-            -c:v libwebp_anim -quality "$Q" -loop 0 -f webp "$SALIDA" || return $?
+        if [ -n "$INICIO" ]; then
+            ejecutar_tarea "$DIR" -ss "$INICIO" -t "$DURACION" -i "$ENTRADA" \
+                -an -vf "$FILTRO" -c:v libwebp_anim -quality "$Q" -loop 0 \
+                -f webp "$SALIDA" || return $?
+        else
+            ejecutar_tarea "$DIR" -t "$DURACION" -i "$ENTRADA" -an -vf "$FILTRO" \
+                -c:v libwebp_anim -quality "$Q" -loop 0 -f webp "$SALIDA" || return $?
+        fi
         BYTES="$(stat -c %s "$SALIDA" 2>/dev/null || echo 0)"
         printf '  calidad %s → %s KB\n' "$Q" "$(awk "BEGIN{printf \"%.1f\", $BYTES/1024}")"
         if [ "$BYTES" -le "$MAX_WEBP_BYTES" ]; then
@@ -815,6 +883,10 @@ audio_crear() {
     DURACION="$3"
     DESTINO_DIR="$4"
     SOBRESCRIBIR="$5"
+    CALIDAD="$6"
+    TAMANO="$7"
+    INICIO="$8"
+    BASE_SALIDA="$9"
     cargar_ffmpeg || return $?
     exigir_archivo "$VIDEO" || return $?
     [ -n "$AUDIO" ] && { exigir_archivo "$AUDIO" || return $?; }
@@ -830,13 +902,14 @@ audio_crear() {
 
     [ -n "$DESTINO_DIR" ] || DESTINO_DIR="$(dirname "$VIDEO")"
     mkdir -p "$DESTINO_DIR" 2>/dev/null
-    BASE="$(nombre_base "$VIDEO")"
+    BASE="${BASE_SALIDA:-$(nombre_base "$VIDEO")}"
     WEBP="$DESTINO_DIR/$BASE.webp"
     OGG="$DESTINO_DIR/$BASE.ogg"
 
     WEBP_OK=0
     if tiene_video "$VIDEO"; then
-        generar_webp "$VIDEO" "$WEBP" "$DURACION" 512 "" "$SOBRESCRIBIR" || return $?
+        generar_webp "$VIDEO" "$WEBP" "$DURACION" "${TAMANO:-512}" "$CALIDAD" \
+            "$SOBRESCRIBIR" "$INICIO" || return $?
         WEBP_OK=1
     else
         aviso "La entrada no tiene vídeo: se creará solo el audio Opus."
@@ -857,7 +930,16 @@ audio_crear() {
     fi
     printf 'Extrayendo audio y convirtiendo a Opus 48 kHz mono...\n'
     DIR="$(nueva_tarea "crear audio $VIDEO")"
-    if [ "$WEBP_OK" = "1" ]; then
+    if [ -n "$INICIO" ] && [ "$FUENTE_AUDIO" = "$VIDEO" ]; then
+        if [ "$WEBP_OK" = "1" ]; then
+            ejecutar_tarea "$DIR" -ss "$INICIO" -i "$FUENTE_AUDIO" -vn -af apad \
+                -t "$DURACION_AUDIO" -c:a libopus -b:a 96k -ar 48000 -ac 1 \
+                -f ogg "$OGG" || return $?
+        else
+            ejecutar_tarea "$DIR" -ss "$INICIO" -t "$DURACION" -i "$FUENTE_AUDIO" \
+                -vn -c:a libopus -b:a 96k -ar 48000 -ac 1 -f ogg "$OGG" || return $?
+        fi
+    elif [ "$WEBP_OK" = "1" ]; then
         ejecutar_tarea "$DIR" -i "$FUENTE_AUDIO" -vn -af apad -t "$DURACION_AUDIO" \
             -c:a libopus -b:a 96k -ar 48000 -ac 1 -f ogg "$OGG" || return $?
     else
@@ -877,8 +959,10 @@ audio_crear() {
         "$(dato_stream a:0 sample_rate "$OGG")" \
         "$(dato_stream a:0 channels "$OGG")" \
         "$(awk "BEGIN{printf \"%.1f\", $(stat -c %s "$OGG")/1024}")"
-    printf '\nComprobación: el par se ha generado, pero la publicación como\n'
-    printf 'sound sticker nativo depende de WhatsApp y no se simula aquí.\n'
+    printf '\nComprobación: el par WebP + OGG está listo. Para publicarlo como\n'
+    printf 'sound sticker nativo (campo 134) usa:\n'
+    printf '  sticker whatsapp enviar-audio --webp %s --ogg %s --chat <número>\n' "$WEBP" "$OGG"
+    printf 'La recepción y reproducción en otro dispositivo debe verificarse aparte.\n'
     if [ "$WEBP_OK" = "1" ]; then
         recordar_ultimo "$WEBP"
     else
@@ -1147,11 +1231,31 @@ enviar_audio() {
         printf '       Genera uno con «sticker audio crear».\n' >&2
         return $SALIDA_OPERACION
     fi
-    printf 'Enviando %s…\n' "$(basename "$ARCHIVO")"
-    if [ "$MODALIDAD" = "grupo" ]; then
-        ejecutar_whatsapp enviar --grupo "$DESTINO" --archivo "$ARCHIVO"
+    # Si el WebP tiene su OGG/Opus al lado, se envía como sound sticker nativo.
+    OGG=""
+    case "$ARCHIVO" in
+        *.webp)
+            CANDIDATO="${ARCHIVO%.webp}.ogg"
+            [ -f "$CANDIDATO" ] && OGG="$CANDIDATO"
+            ;;
+    esac
+    if [ -n "$OGG" ]; then
+        printf 'Enviando sound sticker (WebP + audio)…\n'
     else
-        ejecutar_whatsapp enviar --chat "$DESTINO" --archivo "$ARCHIVO"
+        printf 'Enviando %s…\n' "$(basename "$ARCHIVO")"
+    fi
+    if [ "$MODALIDAD" = "grupo" ]; then
+        if [ -n "$OGG" ]; then
+            ejecutar_whatsapp enviar --grupo "$DESTINO" --archivo "$ARCHIVO" --audio "$OGG"
+        else
+            ejecutar_whatsapp enviar --grupo "$DESTINO" --archivo "$ARCHIVO"
+        fi
+    else
+        if [ -n "$OGG" ]; then
+            ejecutar_whatsapp enviar --chat "$DESTINO" --archivo "$ARCHIVO" --audio "$OGG"
+        else
+            ejecutar_whatsapp enviar --chat "$DESTINO" --archivo "$ARCHIVO"
+        fi
     fi
     EST=$?
     if [ $EST -eq 0 ]; then
@@ -1160,6 +1264,216 @@ enviar_audio() {
         registrar "envío fallido $MODALIDAD $DESTINO (código $EST)"
     fi
     return $EST
+}
+
+# ---------------------------------------------------------------------------
+# Generación + envío de un sound sticker en una sola operación
+# ---------------------------------------------------------------------------
+
+whatsapp_enviar_audio() {
+    VIDEO=""
+    AUDIO=""
+    WEBP=""
+    OGG=""
+    DURACION="5"
+    CALIDAD="alta"
+    TAMANO="512"
+    DESTINO_DIR=""
+    SOBRESCRIBIR=0
+    MODALIDAD=""
+    DESTINO=""
+
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --video) VIDEO="$2"; shift 2 ;;
+            --audio) AUDIO="$2"; shift 2 ;;
+            --webp) WEBP="$2"; shift 2 ;;
+            --ogg) OGG="$2"; shift 2 ;;
+            --duracion) DURACION="$2"; shift 2 ;;
+            --calidad) CALIDAD="$2"; shift 2 ;;
+            --resolucion) TAMANO="${2%%x*}"; shift 2 ;;
+            --destino) DESTINO_DIR="$2"; shift 2 ;;
+            --chat) MODALIDAD="chat"; DESTINO="$2"; shift 2 ;;
+            --grupo) MODALIDAD="grupo"; DESTINO="$2"; shift 2 ;;
+            --sobrescribir) SOBRESCRIBIR=1; shift ;;
+            --forzar) shift ;;
+            *) error "Parámetro no reconocido: $1"; return $SALIDA_USO ;;
+        esac
+    done
+
+    if [ -z "$MODALIDAD" ] || [ -z "$DESTINO" ]; then
+        error "Indica un destinatario: --chat <número> o --grupo <nombre>."
+        return $SALIDA_USO
+    fi
+
+    if [ -n "$WEBP" ] || [ -n "$OGG" ]; then
+        [ -n "$WEBP" ] && [ -n "$OGG" ] || {
+            error "Indica los dos archivos: --webp <ruta> y --ogg <ruta>."
+            return $SALIDA_USO
+        }
+        exigir_archivo "$WEBP" || return $?
+        exigir_archivo "$OGG" || return $?
+    else
+        [ -n "$VIDEO" ] || {
+            error "Falta --video <archivo> o el par --webp/--ogg."
+            printf '       Ejemplo: sticker whatsapp enviar-audio --video VIDEO.mp4 --chat 5215512345678\n' >&2
+            return $SALIDA_USO
+        }
+        cargar_ffmpeg || return $?
+        exigir_archivo "$VIDEO" || return $?
+        validar_duracion "$DURACION" || return $?
+
+        if [ -z "$DESTINO_DIR" ]; then
+            DESTINO_DIR="$STICKER_HOME/salida/$(date '+%Y%m%d-%H%M%S')"
+        fi
+        mkdir -p "$DESTINO_DIR" 2>/dev/null || {
+            error "No se pudo crear el directorio de salida: $DESTINO_DIR"
+            return $SALIDA_ARCHIVO
+        }
+
+        printf 'GENERANDO SOUND STICKER CON FFMPEG INTERNO\n'
+        printf '──────────────────────────────────────────\n'
+        audio_crear "$VIDEO" "$AUDIO" "$DURACION" "$DESTINO_DIR" "$SOBRESCRIBIR" \
+            "$CALIDAD" "$TAMANO" || return $?
+        BASE="$(nombre_base "$VIDEO")"
+        WEBP="$DESTINO_DIR/$BASE.webp"
+        OGG="$DESTINO_DIR/$BASE.ogg"
+        [ -f "$WEBP" ] && [ -f "$OGG" ] || {
+            error "FFmpeg no generó el par WebP + OGG esperado."
+            return $SALIDA_OPERACION
+        }
+        printf '\n'
+    fi
+
+    if [ "$MODALIDAD" = "grupo" ]; then
+        ejecutar_whatsapp enviar-audio --webp "$WEBP" --ogg "$OGG" --grupo "$DESTINO"
+    else
+        ejecutar_whatsapp enviar-audio --webp "$WEBP" --ogg "$OGG" --chat "$DESTINO"
+    fi
+    EST=$?
+    if [ $EST -eq 0 ]; then
+        recordar_ultimo "$WEBP"
+        registrar "whatsapp enviar-audio $MODALIDAD $DESTINO -> $WEBP + $OGG"
+    else
+        registrar "whatsapp enviar-audio fallido $MODALIDAD $DESTINO (código $EST)"
+    fi
+    return $EST
+}
+
+# ---------------------------------------------------------------------------
+# Lote: un audio distinto por cada sticker del pack
+# ---------------------------------------------------------------------------
+
+audio_lote() {
+    VIDEO=""
+    AUDIO_DIR=""
+    DURACION="5"
+    DESTINO_DIR=""
+    CALIDAD="alta"
+    TAMANO="512"
+    SOBRESCRIBIR=0
+
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --video) VIDEO="$2"; shift 2 ;;
+            --audio-dir) AUDIO_DIR="$2"; shift 2 ;;
+            --duracion) DURACION="$2"; shift 2 ;;
+            --calidad) CALIDAD="$2"; shift 2 ;;
+            --resolucion) TAMANO="${2%%x*}"; shift 2 ;;
+            --destino) DESTINO_DIR="$2"; shift 2 ;;
+            --sobrescribir) SOBRESCRIBIR=1; shift ;;
+            --forzar) shift ;;
+            *) error "Parámetro no reconocido: $1"; return $SALIDA_USO ;;
+        esac
+    done
+
+    cargar_ffmpeg || return $?
+    [ -n "$VIDEO" ] || {
+        error "Falta --video <archivo>."
+        return $SALIDA_USO
+    }
+    exigir_archivo "$VIDEO" || return $?
+    validar_duracion "$DURACION" || return $?
+    if [ -n "$AUDIO_DIR" ]; then
+        [ -d "$AUDIO_DIR" ] || {
+            error "No existe la carpeta de audios: $AUDIO_DIR"
+            return $SALIDA_ARCHIVO
+        }
+    fi
+
+    TOTAL="$(duracion_seg "$VIDEO")"
+    case "$TOTAL" in
+        ''|N/A|*[!0-9.]*) error "No se pudo leer la duración del vídeo."; return $SALIDA_OPERACION ;;
+    esac
+    N="$(awk -v t="$TOTAL" -v d="$DURACION" 'BEGIN { n = int((t + d - 0.001) / d); if (n < 1) n = 1; print n }')"
+    if [ "$N" -gt 30 ]; then
+        aviso "El vídeo produce $N stickers; WhatsApp admite 30 por pack. Se generan 30."
+        N=30
+    fi
+
+    [ -n "$DESTINO_DIR" ] || DESTINO_DIR="$(dirname "$VIDEO")/lote-$(date '+%Y%m%d-%H%M%S')"
+    mkdir -p "$DESTINO_DIR" 2>/dev/null || {
+        error "No se pudo crear el directorio de salida: $DESTINO_DIR"
+        return $SALIDA_ARCHIVO
+    }
+
+    LISTA="$DESTINO_DIR/.audios.txt"
+    : > "$LISTA"
+    if [ -n "$AUDIO_DIR" ]; then
+        find "$AUDIO_DIR" -maxdepth 1 -type f \
+            \( -iname '*.mp3' -o -iname '*.m4a' -o -iname '*.aac' \
+               -o -iname '*.wav' -o -iname '*.flac' -o -iname '*.ogg' \
+               -o -iname '*.opus' \) 2>/dev/null | sort > "$LISTA"
+    fi
+    N_AUDIOS="$(grep -c . "$LISTA" 2>/dev/null || echo 0)"
+    case "$N_AUDIOS" in ''|*[!0-9]*) N_AUDIOS=0 ;; esac
+
+    if [ "$N_AUDIOS" -eq 0 ] && ! tiene_audio "$VIDEO"; then
+        error "El vídeo no tiene audio y no indicaste --audio-dir."
+        return $SALIDA_OPERACION
+    fi
+    if [ "$N_AUDIOS" -gt 0 ] && [ "$N_AUDIOS" -lt "$N" ]; then
+        aviso "Hay $N_AUDIOS audios para $N stickers: los restantes usan el audio del vídeo."
+    fi
+    if [ "$N_AUDIOS" -gt "$N" ]; then
+        aviso "Hay $N_AUDIOS audios; se usan los primeros $N para $N stickers."
+    fi
+
+    printf 'LOTE DE SOUND STICKERS\n'
+    printf '──────────────────────\n'
+    printf 'Vídeo: %s (%s s)\n' "$VIDEO" "$TOTAL"
+    printf 'Stickers: %s · duración: %s s · audios: %s\n\n' "$N" "$DURACION" "$N_AUDIOS"
+
+    I=1
+    while [ "$I" -le "$N" ]; do
+        INICIO="$(awk -v i="$I" -v d="$DURACION" 'BEGIN { printf "%.3f", (i - 1) * d }')"
+        AUDIO_I="$(sed -n "${I}p" "$LISTA" 2>/dev/null)"
+        NUM="$(printf '%02d' "$I")"
+        printf '[%s/%s] segmento desde %s s' "$I" "$N" "$INICIO"
+        if [ -n "$AUDIO_I" ]; then
+            printf ' · audio: %s\n' "$(basename "$AUDIO_I")"
+        else
+            printf ' · audio del vídeo\n'
+        fi
+
+        audio_crear "$VIDEO" "$AUDIO_I" "$DURACION" "$DESTINO_DIR" 1 \
+            "$CALIDAD" "$TAMANO" "$INICIO" "sticker_$NUM"
+        EST=$?
+        if [ $EST -ne 0 ]; then
+            rm -f "$LISTA"
+            return $EST
+        fi
+        I=$((I + 1))
+    done
+    rm -f "$LISTA"
+
+    printf '\nLOTE GENERADO\n'
+    printf 'Directorio: %s\n' "$DESTINO_DIR"
+    printf 'Pares: %s WebP + %s OGG/Opus\n' "$N" "$N"
+    printf 'Para enviarlos a un chat:\n'
+    printf '  sticker whatsapp enviar-lote --destino %s --chat <número>\n' "$DESTINO_DIR"
+    registrar "audio lote $VIDEO -> $DESTINO_DIR ($N pares)"
+    return $SALIDA_OK
 }
 
 # ---------------------------------------------------------------------------
@@ -1235,6 +1549,16 @@ case "$COMANDO" in
                 ejecutar_whatsapp enviar "$@"
                 EST=$?
                 [ $EST -eq 0 ] && registrar "whatsapp enviar"
+                exit $EST
+                ;;
+            enviar-audio)
+                whatsapp_enviar_audio "$@"
+                exit $?
+                ;;
+            enviar-lote)
+                ejecutar_whatsapp enviar-lote "$@"
+                EST=$?
+                [ $EST -eq 0 ] && registrar "whatsapp enviar-lote"
                 exit $EST
                 ;;
             '' )
@@ -1339,6 +1663,8 @@ case "$COMANDO" in
                 AUDIO=""
                 DURACION=""
                 DESTINO=""
+                CALIDAD=""
+                TAMANO=""
                 SOBRESCRIBIR=0
                 case "$1" in
                     --*) ;;
@@ -1350,7 +1676,8 @@ case "$COMANDO" in
                         --video) VIDEO="$2"; shift 2 ;;
                         --audio) AUDIO="$2"; shift 2 ;;
                         --duracion) DURACION="$2"; shift 2 ;;
-                        --calidad|--resolucion) shift 2 ;;
+                        --calidad) CALIDAD="$2"; shift 2 ;;
+                        --resolucion) TAMANO="${2%%x*}"; shift 2 ;;
                         --destino) DESTINO="$2"; shift 2 ;;
                         --sobrescribir) SOBRESCRIBIR=1; shift ;;
                         --forzar) shift ;;
@@ -1366,12 +1693,21 @@ case "$COMANDO" in
                     error "Falta --duracion <segundos>."
                     exit $SALIDA_USO
                 fi
-                audio_crear "$VIDEO" "$AUDIO" "$DURACION" "$DESTINO" "$SOBRESCRIBIR"
+                audio_crear "$VIDEO" "$AUDIO" "$DURACION" "$DESTINO" "$SOBRESCRIBIR" \
+                    "$CALIDAD" "$TAMANO"
                 exit $?
                 ;;
             previsualizar) audio_previsualizar; exit $? ;;
             validar) audio_validar; exit $? ;;
             informe-calidad) audio_informe_calidad; exit $? ;;
+            lote)
+                if [ "$COMANDO" = "video" ]; then
+                    error "«sticker video lote» no existe. Usa «sticker audio lote»."
+                    exit $SALIDA_USO
+                fi
+                audio_lote "$@"
+                exit $?
+                ;;
             enviar)
                 MODALIDAD=""
                 DESTINO=""

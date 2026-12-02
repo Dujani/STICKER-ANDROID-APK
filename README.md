@@ -1269,7 +1269,7 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
 - **Archivos sueltos**: la app acepta WebP (crea pack de 3 copias), PNG/JPG (convierte a WebP 512×512) y MP4 (guardar, enviar o abrir el creador de WhatsApp).
 - **20/30 s**: las tarjetas muestran 2 y 1 stickers como las demás opciones; internamente se dividen en segmentos de 10 s porque WhatsApp rechaza stickers animados mayores.
 
-## Terminal integrada y CLI en español (2.59.0 – 2.60.5)
+## Terminal integrada y CLI en español (2.59.0 – 2.61.5)
 
 - **Terminal real** con PTY dentro de la app: se reutilizan `terminal-emulator` y
   `terminal-view` de Termux (v0.118.3, Apache 2.0) adaptados a Compose con
@@ -1299,6 +1299,25 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
   dispositivo como **secundario** mostrando un QR real (o un código de 8
   dígitos con `--codigo <teléfono>`). La sesión principal del teléfono no se
   cierra. También `estado`, `grupos`, `enviar` y `cerrar`.
+- **Sound sticker nativo, sin ZIP**: `sticker whatsapp enviar-audio` genera el
+  WebP animado y el OGG/Opus con el FFmpeg interno y los envía como **un solo
+  mensaje** `audioStickerMessage` (campo 134). No hay ZIP ni dos adjuntos
+  sueltos. `--chat` es el número internacional con prefijo de país y solo
+  dígitos (ej. `5215512345678` = 52 México + 15512345678); se normalizan `+`,
+  espacios y guiones y se comprueba con WhatsApp que la cuenta exista.
+  `--chat yo` envía a tu propio chat, sin escribir el número.
+- **Asociación de audio por sticker del pack**: `sticker audio lote --video
+  VIDEO.mp4 --audio-dir CARPETA --duracion 5` divide el vídeo en segmentos y
+  asigna un audio distinto a cada sticker (`sticker_01.webp/.ogg`,
+  `sticker_02…`). `sticker whatsapp enviar-lote --destino CARPETA --chat
+  NUMERO` los envía uno a uno, cada uno como sound sticker nativo.
+- **Protocolo verificado sin red**: Baileys 7.0.0 no conoce el campo 134 ni
+  `StickerMessage.audioMessage`; la app parchea `proto.Message.encode/decode`
+  en tiempo de ejecución sin modificar `node_modules`. Una prueba con socket
+  simulado comprueba que el mensaje contiene el campo 134, el WebP animado
+  512×512 y el `audioMessage` con su URL. La recepción/reproducción real en
+  otro dispositivo sigue pendiente de verificación y no se declara compatible
+  por adelantado.
 - **Paneles visuales «COMANDOS» y «WHATSAPP»** en la terminal: reutilizan los
   botones y secciones del panel. Cian = se ejecuta al tocar; blanco = se
   escribe en la consola para completar la ruta o el destino.
@@ -1318,7 +1337,7 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
 - También se acepta el esquema de respaldo `stickerapp://pack?url=...` y archivos `.wastickers` abiertos desde WhatsApp.
 - El sticker individual se envía con `ACTION_SEND` (`image/webp` + URI con permiso temporal). WhatsApp decide si lo muestra como imagen o sticker; no existe un intent público para forzar un mensaje de sticker individual. Por eso se ofrece también el pack de 1 sticker (3 copias) con App Link + `ENABLE_STICKER_PACK`.
 - Formatos: WebP 512×512; estático ≤100 KB; animado ≤500 KB y ≤10 s; 3–30 stickers por pack; portada PNG 96×96 ≤50 KB; sin mezclar estáticos y animados.
-- **Sound stickers**: el par WebP (EXIF 0x5741 con `sound-sha256`) + Ogg/Opus 48 kHz mono es el formato correcto. WhatsApp los envía como dos adjuntos enlazados por un protobuf privado (`audioStickerMessage`, campo 134); ninguna app externa puede enviar ese mensaje nativo sin la sesión de WhatsApp. La app genera el par, lo reproduce, lo guarda y lo comparte; para publicarlo como sound sticker nativo hay que usar WhatsApp o una librería de sesión (Baileys).
+- **Sound stickers**: el par WebP (EXIF 0x5741 con `sound-sha256`) + Ogg/Opus 48 kHz mono es el formato correcto. WhatsApp los envía con el protobuf privado `audioStickerMessage` (campo 134). Una app sin sesión de WhatsApp no puede publicarlo; con una sesión secundaria vinculada por Baileys, la terminal interna sí lo envía como un solo mensaje (`sticker whatsapp enviar-audio`). El ZIP y los dos adjuntos sueltos quedan como compatibilidad, no como flujo principal.
 - Alternativas reales: Sticker Maker y Sticker.ly usan `.wastickers` + `ENABLE_STICKER_PACK`; ninguna app externa puede enviar el mensaje nativo de pack ni `SEND_STICKER` sin firma autorizada.
 
 ## Controlador de envío (2.1.0)

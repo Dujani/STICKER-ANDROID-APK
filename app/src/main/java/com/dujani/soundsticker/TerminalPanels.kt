@@ -71,6 +71,10 @@ private val GRUPOS_DE_COMANDOS: List<Pair<String, List<Accion>>> = listOf(
             "CREAR CON AUDIO PROPIO",
             "sticker audio crear --video VIDEO.mp4 --audio AUDIO.mp3 --duracion 10"
         ),
+        Accion(
+            "LOTE: AUDIO POR STICKER",
+            "sticker audio lote --video VIDEO.mp4 --audio-dir CARPETA --duracion 5"
+        ),
         Accion("PREVISUALIZAR", "sticker audio previsualizar", true),
         Accion("VALIDAR", "sticker audio validar", true),
         Accion("INFORME DE CALIDAD", "sticker audio informe-calidad", true)
@@ -90,6 +94,14 @@ private val GRUPOS_DE_COMANDOS: List<Pair<String, List<Accion>>> = listOf(
         Accion(
             "ENVIAR ARCHIVO",
             "sticker whatsapp enviar --chat NUMERO --archivo ARCHIVO.webp"
+        ),
+        Accion(
+            "ENVIAR SOUND STICKER",
+            "sticker whatsapp enviar-audio --video VIDEO.mp4 --chat NUMERO --duracion 5"
+        ),
+        Accion(
+            "ENVIAR LOTE DE SOUND STICKERS",
+            "sticker whatsapp enviar-lote --destino CARPETA --chat NUMERO"
         ),
         Accion("CERRAR SESIÓN", "sticker whatsapp cerrar")
     )

@@ -1,6 +1,6 @@
 # Terminal integrada — auditoría, licencias y plan por etapas
 
-Documento de trabajo de las etapas 1 y 2 (v2.60.5). Todo lo que aparece como
+Documento de trabajo de las etapas 1 y 2 (v2.61.5). Todo lo que aparece como
 «verificado» se ejecutó en el dispositivo `emulator-5554` (Android 16, API 36,
 arm64-v8a, modelo NX789J) con la app instalada.
 
@@ -12,7 +12,7 @@ arm64-v8a, modelo NX789J) con la app instalada.
 | --- | --- |
 | Java en `app/src/main/java` | 63 (42 propios + 21 vendorizados de Termux) |
 | Kotlin en `app/src/main/java` | 24 |
-| Clases de prueba instrumentadas | 25 (86 pruebas) |
+| Clases de prueba instrumentadas | 26 (110 pruebas) |
 | `compileSdk` / `targetSdk` / `minSdk` | 36 / 36 / 31 |
 | APK debug con Node.js | 70 MB |
 | Motor ZIP/STK | `UniversalZip`, `PackImporter`, `PackValidator` |
@@ -189,6 +189,9 @@ tradujeron al español en `res/values/strings_terminal.xml`.
 | `sticker audio previsualizar/validar/informe-calidad` | **Funcional** con el último resultado | FFmpeg |
 | `sticker whatsapp iniciar\|estado\|grupos\|cerrar` | **Funcional** (Baileys 7.0.0) | `node/whatsapp.mjs` |
 | `sticker whatsapp enviar` / `sticker audio enviar` | **Funcional** con sesión vinculada | Baileys |
+| `sticker whatsapp enviar-audio` | **Funcional**: WebP + OGG en un solo campo 134 | `sound-sticker.mjs` |
+| `sticker audio lote` | **Funcional**: un audio por sticker | FFmpeg + guion |
+| `sticker whatsapp enviar-lote` | **Funcional**: envía cada par del lote | `sound-sticker.mjs` |
 | `sticker ayuda whatsapp` | **Funcional** | Guion |
 
 Ningún comando imprime resultados inventados: cuando falta una dependencia
@@ -219,6 +222,7 @@ Códigos de salida: `0` correcto, `1` uso, `2` archivo, `3` dependencia,
 | libopus | 1.5 | BSD-3-Clause | `libopus.so` |
 | sharpyuv | 1.6 | BSD-3-Clause | `libsharpyuv.so` |
 | Baileys | 7.0.0 | MIT | `node/node_modules/@whiskeysockets/baileys` |
+| wa-sound-sticker (códec campo 134) | 1.0.0 (adaptado) | MIT | `node/sound-sticker.mjs` |
 | qrcode-terminal | 0.12 | Apache 2.0 | Dependencia de Baileys |
 | pino | 9.x | MIT | Dependencia de Baileys |
 
@@ -240,6 +244,29 @@ de un paquete Git y compilación nativa. `npm install` deja 69 paquetes
 extraen al almacén privado en el primer arranque. Las credenciales de sesión
 viven en `files/terminal/whatsapp/auth` y nunca se copian de Termux ni de
 otra app.
+
+Baileys 7.0.0 no conoce `Message.audioStickerMessage` (campo 134) ni
+`StickerMessage.audioMessage`. `node/sound-sticker.mjs` envuelve
+`proto.Message.encode/decode` en tiempo de ejecución —sin tocar
+`node_modules`— para escribir y leer ese campo. El mensaje resultante lleva el
+WebP animado y el `AudioMessage` con su URL dentro del mismo mensaje. El
+código se adaptó de `wa-sound-sticker` (MIT, @alkhrzmy) y se probó con un
+socket simulado que intercepta `relayMessage`.
+
+### Sound sticker y lote
+
+- `sticker whatsapp enviar-audio` genera con el FFmpeg interno el WebP
+  512×512 a 15 fps y el OGG/Opus 48 kHz mono, y los envía como **un solo**
+  mensaje nativo. No crea ni envía ZIP.
+- `--chat` exige el número internacional con prefijo de país (solo dígitos);
+  se normalizan `+`, espacios y guiones y se comprueba con `onWhatsApp` que la
+  cuenta exista antes de enviar. `--grupo` resuelve por nombre.
+- `sticker audio lote --video V --audio-dir C --duracion S` divide el vídeo en
+  segmentos y asigna un audio distinto a cada sticker. Genera
+  `sticker_01.webp/.ogg`, `sticker_02…` y los deja listos para
+  `sticker whatsapp enviar-lote`.
+- La recepción/reproducción en otro dispositivo sigue siendo el criterio
+  estricto pendiente: no se declara compatible hasta verificarla.
 
 ---
 
@@ -286,10 +313,14 @@ muestra la ayuda en español y `sticker diagnostico` ejecuta Node de verdad.
   los que necesitan ruta o destino se escriben en la consola (blanco).
 - Botón `CTRL+C` y «Cancelar vinculación»: envían la interrupción real al PTY
   para detener el QR o una tarea sin cerrar la sesión.
-- Criterio estricto de audio nativo: solo se declarará compatible si se
-  verifica recepción y reproducción como un único sticker con audio en otro
-  dispositivo. Si el protocolo no lo admite, se informa la incompatibilidad;
-  hoy se envía el WebP como sticker y el OGG como nota de voz.
+- **Sound sticker nativo (v2.61.0)**: `sticker whatsapp enviar-audio` y
+  `sticker whatsapp enviar-lote` publican el par WebP + OGG con el campo 134,
+  sin ZIP. `sticker audio lote` asocia un audio distinto a cada sticker.
+- Criterio estricto de audio nativo: el protocolo y el mensaje se verifican
+  sin red (campo 134, WebP animado y `AudioMessage`), pero la recepción y
+  reproducción como un único sticker con audio en **otro dispositivo** sigue
+  pendiente. Hasta verificarla no se declara compatible; el envío real
+  requiere vincular una cuenta y se informa de cualquier rechazo de WhatsApp.
 
 ### Etapa 5 — Endurecimiento
 
@@ -326,9 +357,10 @@ TerminalSessionPtyTest .......... 1/1   JNI + PTY + CLI completa
 FfmpegStage2Test ................ 7/7   FFmpeg/FFprobe reales, WebP/OGG, tareas
 WhatsAppCliTest ................. 6/6   motor Baileys, estado, validación, envío
 TerminalPanelsTest .............. 1/1   comandos del panel documentados en la ayuda
+SoundStickerCliTest ............. 10/10   campo 134, generación, lote, errores
 ```
 
-Suite completa: **101/101** en `emulator-5554` (0 omitidas, 0 fallidas).
+Suite completa: **111/111** en `emulator-5554` (0 omitidas, 0 fallidas).
 
 Capturas: `terminal-01.png` (sesión), `terminal-02.png` (`sticker ayuda`),
 `terminal-03.png` (reinicio de sesión), `terminal-font.png` (letra mayor),

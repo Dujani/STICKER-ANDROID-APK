@@ -11,7 +11,7 @@ Dispositivo de pruebas: nubia NX789J, Android 16 (API 36), ARM64.
 | Archivos Kotlin | 24 (≈7 000 líneas) |
 | Layouts XML | 0 (toda la UI es programática o Compose) |
 | Locales (`res/values-*`) | 12 locales (buscador y temas); resto de pantallas en español |
-| Pruebas instrumentadas | 25 clases, 86 pruebas |
+| Pruebas instrumentadas | 26 clases, 111 pruebas |
 | Launcher | `MainActivity` (Views) — referencia visual maestra |
 
 ### Arquitectura actual
@@ -190,8 +190,14 @@ documentarse aquí antes de retirar el archivo Java.
   también se empaquetan FFmpeg/FFprobe 9.1 LGPL y Baileys 7.0.0, de modo que
   `analizar`, `convertir`, `crear`, `validar` y `whatsapp` funcionan con
   dependencias reales. Ver `docs/TERMINAL_PLAN.md`.
-- **No** hay audio sticker nativo: la API pública de WhatsApp no lo permite;
-  `AudioStickerProviderAdapter` lo declara y no simula compatibilidad.
+- **Audio sticker nativo desde 2.61.0**: la API pública de WhatsApp no lo
+  permite, pero con una sesión secundaria vinculada por Baileys la terminal
+  interna envía el par WebP + OGG dentro del campo 134
+  (`sticker whatsapp enviar-audio`, `sticker whatsapp enviar-lote`). Sin sesión
+  vinculada se informa el código 3 y no se simula el envío. La recepción y
+  reproducción en otro dispositivo sigue pendiente de verificación real; no se
+  declara compatible por adelantado. `AudioStickerProviderAdapter` sigue sin
+  simular nada.
 - **Traducción parcial**: el buscador ZIP/.STK y Temas ya usan 12 locales con
   RTL y detección del sistema. `MainActivity`, Centro de Archivos, Duración y
   Resultado MP4 todavía tienen textos en español; se extraerán por módulos.
