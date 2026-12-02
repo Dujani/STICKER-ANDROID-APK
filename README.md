@@ -1269,7 +1269,7 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
 - **Archivos sueltos**: la app acepta WebP (crea pack de 3 copias), PNG/JPG (convierte a WebP 512×512) y MP4 (guardar, enviar o abrir el creador de WhatsApp).
 - **20/30 s**: las tarjetas muestran 2 y 1 stickers como las demás opciones; internamente se dividen en segmentos de 10 s porque WhatsApp rechaza stickers animados mayores.
 
-## Terminal integrada y CLI en español (2.59.0 – 2.60.2)
+## Terminal integrada y CLI en español (2.59.0 – 2.60.3)
 
 - **Terminal real** con PTY dentro de la app: se reutilizan `terminal-emulator` y
   `terminal-view` de Termux (v0.118.3, Apache 2.0) adaptados a Compose con

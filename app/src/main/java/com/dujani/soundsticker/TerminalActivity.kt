@@ -88,9 +88,15 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
     var panelWhatsApp by remember { mutableStateOf(false) }
 
     // La extracción del motor de WhatsApp (≈32 MB) se hace fuera del hilo
-    // principal para no bloquear la interfaz.
+    // principal para no bloquear la interfaz. Si falla, se informa sin cerrar
+    // la pantalla: la terminal no debe tumbar la app.
     LaunchedEffect(Unit) {
-        spec = withContext(Dispatchers.IO) { TerminalEnvironment.prepare(context) }
+        try {
+            spec = withContext(Dispatchers.IO) { TerminalEnvironment.prepare(context) }
+        } catch (t: Throwable) {
+            estado = "Entorno no disponible"
+            problema = "No se pudo preparar el entorno: ${t.message}"
+        }
     }
 
     // Tamaño de letra de la consola: en sp, persistido y ajustable en pantalla.
@@ -227,8 +233,8 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                     val entorno = spec
                     if (entorno == null) {
                         Text(
-                            "Preparando el entorno de la terminal…",
-                            color = Color(palette.muted),
+                            problema ?: "Preparando el entorno de la terminal…",
+                            color = Color(if (problema == null) palette.muted else palette.red),
                             fontSize = 11.sp,
                             modifier = Modifier.padding(8.dp)
                         )
