@@ -269,6 +269,14 @@ internal fun PanelWhatsApp(
                 color = Color(palette.muted),
                 fontSize = 10.sp
             )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Con código, el dispositivo se identifica como Chrome (Ubuntu): " +
+                    "WhatsApp rechaza los códigos de perfiles no estándar. El " +
+                    "perfil elegido se usa al vincular con QR.",
+                color = Color(palette.muted),
+                fontSize = 10.sp
+            )
             Spacer(Modifier.height(6.dp))
             LabAction(
                 label = "PAÍS: ${pais.etiqueta}",

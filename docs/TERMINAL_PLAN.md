@@ -12,7 +12,7 @@ arm64-v8a, modelo NX789J) con la app instalada.
 | --- | --- |
 | Java en `app/src/main/java` | 63 (42 propios + 21 vendorizados de Termux) |
 | Kotlin en `app/src/main/java` | 29 |
-| Clases de prueba instrumentadas | 33 (152 pruebas; 5 omitidas sin sesión vinculada) |
+| Clases de prueba instrumentadas | 33 (153 pruebas; 5 omitidas sin sesión vinculada) |
 | `compileSdk` / `targetSdk` / `minSdk` | 36 / 36 / 31 |
 | APK debug con Node.js | 84 MB |
 | Motor ZIP/STK | `UniversalZip`, `PackImporter`, `PackValidator` |
@@ -383,9 +383,37 @@ muestra la ayuda en español y `sticker diagnostico` ejecuta Node de verdad.
 - **Pruebas aisladas**: `EntornoPrueba` crea un `STICKER_HOME` temporal con
   enlace al motor Node, y borra sin seguir enlaces simbólicos. Las pruebas de
   CLI y vinculación ya no tocan `whatsapp/auth` real ni matan el demonio de
-  fondo. Resultado de la suite completa: 152 pruebas, 0 fallos y 5 omitidas
-  (`WhatsAppFondoTest`) porque el almacén de prueba no tiene una cuenta
-  vinculada; se ejecutan al vincular una.
+  fondo. La suite tiene 153 pruebas y 5 omitidas (`WhatsAppFondoTest`)
+  porque el almacén de prueba no tiene una cuenta vinculada; se ejecutan al
+  vincular una. `WhatsAppLinkTest` pasa 12/12 y genera un código real sin
+  `400`. En la última pasada completa, el juego
+  `com.activision.callofduty.shooter` arrebató el primer plano y mató el
+  proceso de la app durante algunas pruebas de UI; el fallo es del entorno,
+  no del código.
+
+### Etapa 4.3 — Reparación de la vinculación por código (v2.61.10)
+
+- **Síntoma**: `sticker whatsapp iniciar --codigo …` imprimía un código de 8
+  caracteres, pero WhatsApp mostraba «no se pudo vincular el dispositivo;
+  comprueba que el número es correcto».
+- **Auditoría comparativa**: en `f53e943` el socket usaba siempre
+  `Browsers.ubuntu('Chrome')`; al añadir PERFIL (v2.61.8) pasó a usar
+  `navegadorPerfil()`. El dispositivo tenía `perfil.json` con
+  `Android (Android)`. Baileys envía ese valor como
+  `companion_platform_display`; WhatsApp rechaza los identificadores no
+  canónicos con `400 bad-request` y, aun así, `requestPairingCode()` devuelve
+  un código (issue #2560 de Baileys). El código nace muerto.
+- **Corrección**: `crearSocket(..., canonico)` usa `Chrome (Ubuntu)` solo para
+  el flujo `--codigo`; el perfil sigue aplicándose al QR. El panel explica la
+  diferencia. Si la conexión cierra con `400`, el código no se imprime ni se
+  guarda, y no se reintenta con códigos inválidos. El margen de 1,5 s evita
+  mostrar un código si el servidor ya rechazó el dispositivo.
+- **Evidencia**: la prueba de regresión escribe un perfil `Android (Android)`,
+  ejecuta una solicitud real y comprueba que el encabezado anuncia
+  `Código: Chrome (Ubuntu)`; la prueba de código espera `CODIGO=`, verifica el
+  formato `ABCD-EFGH`, que `codigo.json` coincide y que no hay `400`. La
+  aceptación en el teléfono y la persistencia posterior siguen pendientes de
+  una cuenta real; no se declaran resueltas sin esa prueba.
 
 ### Etapa 5 — Endurecimiento
 

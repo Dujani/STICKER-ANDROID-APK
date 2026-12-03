@@ -2,7 +2,7 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.61.9** (versionCode 113)
+- Versión actual: **2.61.10** (versionCode 114)
 - APK: `app/build/outputs/apk/debug/app-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
@@ -1415,6 +1415,28 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
 - `ThemeManager.randomize()` se conserva como alias compatible.
 - El diálogo de temas ofrece **ALEATORIO · COMBINACIÓN INFINITA** y
   **TEMAS Y FONDOS**; el tema se aplica en vivo sin reiniciar la app.
+
+## Vinculación por código (2.61.10)
+
+- **Causa raíz**: al añadir PERFIL, el socket de vinculación usaba el perfil
+  elegido (`Android (Android)`) también para el código. WhatsApp valida
+  `companion_platform_display` y rechaza esos identificadores no canónicos con
+  `400 bad-request`; Baileys devolvía un código de 8 caracteres igualmente, pero
+  el teléfono mostraba «no se pudo vincular el dispositivo». Antes de PERFIL el
+  flujo usaba siempre `Browsers.ubuntu('Chrome')`.
+- **Corrección**: el flujo `--codigo` usa siempre el navegador canónico
+  `Chrome (Ubuntu)`; el perfil elegido se conserva para la vinculación con QR.
+  El panel muestra el navegador real y advierte que el perfil no se aplica al
+  código.
+- **Códigos muertos**: si el servidor cierra con `400`, la CLI ya no imprime ni
+  guarda el código; explica el rechazo y no reintenta con códigos inválidos.
+  Tampoco muestra el código si la conexión se cerró en el margen de
+  confirmación.
+- **Evidencia**: `WhatsAppLinkTest` (12 pruebas) ejecuta una solicitud real:
+  con perfil `Android (Android)` el encabezado anuncia
+  `Código: Chrome (Ubuntu)` y el servidor devuelve un código (`CODIGO=YYYY-…`)
+  sin `400`, quedando a la espera de la confirmación del teléfono. La aceptación
+  final en WhatsApp requiere el teléfono del usuario.
 
 ## Controlador de envío (2.1.0)
 

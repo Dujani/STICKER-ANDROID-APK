@@ -231,11 +231,17 @@ class WhatsAppLinkTest {
     @Test
     fun elCodigoDeVinculacionSeSolicitaAlServidor() {
         val r = iniciarYCancelar(
-            "Solicitando el código",
-            30000,
+            "CODIGO=",
+            45000,
             "whatsapp", "iniciar", "--codigo", "5219999999999"
         )
         File(context.cacheDir, "codigo-salida.txt").writeText(r.salida)
+        // Con el navegador canónico WhatsApp no debe rechazar el dispositivo
+        // con 400; si lo hace, el código impreso nacería muerto.
+        assertFalse(
+            "WhatsApp rechazó el dispositivo (400):\n${r.salida}",
+            r.salida.contains("400 bad-request")
+        )
         assertTrue(r.salida, r.salida.contains("VINCULACIÓN DE WHATSAPP"))
         assertTrue(
             r.salida,
@@ -267,6 +273,36 @@ class WhatsAppLinkTest {
             assertEquals(visible, json.getString("codigo"))
             assertEquals("5219999999999", json.getString("numero"))
         }
+        limpiar()
+    }
+
+    @Test
+    fun elCodigoUsaElNavegadorCanonicoAunqueElPerfilSeaAndroid() {
+        // Regresión: con el perfil «Android» el código se generaba, pero el
+        // teléfono mostraba «no se pudo vincular» porque WhatsApp rechazaba
+        // el identificador no canónico «Android (Android)». El flujo de
+        // código debe anunciar siempre Chrome (Ubuntu), como antes de PERFIL.
+        val wa = File(home, "whatsapp")
+        wa.mkdirs()
+        File(wa, "perfil.json").writeText(
+            "{\"nombre\":\"Android\",\"sistema\":\"Android\"," +
+                "\"version\":\"22.04.4\"}"
+        )
+        val r = iniciarYCancelar(
+            "Código:",
+            20000,
+            "whatsapp", "iniciar", "--codigo", "5219999999999"
+        )
+        File(context.cacheDir, "codigo-perfil-salida.txt").writeText(r.salida)
+        assertTrue(r.salida, r.salida.contains("Perfil QR:    Android (Android)"))
+        assertTrue(
+            "El código debe usar el navegador canónico:\n${r.salida}",
+            r.salida.contains("Código:       Chrome (Ubuntu)")
+        )
+        assertFalse(
+            "El código no debe anunciar el perfil no canónico:\n${r.salida}",
+            r.salida.contains("Código:       Android (Android)")
+        )
         limpiar()
     }
 

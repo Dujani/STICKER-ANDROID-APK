@@ -13,6 +13,7 @@
 // ============================================================================
 
 import makeWASocket, {
+  Browsers,
   useMultiFileAuthState,
   DisconnectReason,
   fetchLatestWaWebVersion,
@@ -649,6 +650,27 @@ function navegadorPerfil() {
   return [p.sistema, p.nombre, p.version]
 }
 
+/**
+ * Navegador canónico para el flujo de código de vinculación.
+ *
+ * WhatsApp valida `companion_platform_display` con más rigor cuando se vincula
+ * con número: un perfil como «Android (Android)» o «Mi equipo (Linux)» hace
+ * que el servidor rechace el `companion_hello` con 400 bad-request, aunque
+ * Baileys ya haya impreso un código. Ese código nace muerto y el teléfono
+ * muestra «no se pudo vincular el dispositivo».
+ *
+ * El perfil elegido se sigue usando al vincular con QR. Para el código se usa
+ * siempre el mismo navegador que funcionaba antes de añadir PERFIL:
+ * «Chrome (Ubuntu)».
+ */
+function navegadorCanonico() {
+  return Browsers.ubuntu('Chrome')
+}
+
+function describirNavegador(navegador) {
+  return `${navegador[1]} (${navegador[0]})`
+}
+
 async function perfil() {
   const nombre = parametro('--nombre')
   const sistema = parametro('--sistema')
@@ -694,11 +716,12 @@ async function perfil() {
  *   señales anómalas.
  * · Tiempos y reintentos acotados: nunca se reconecta en bucle cerrado.
  */
-function crearSocket(state, version) {
+function crearSocket(state, version, canonico = false) {
+  const navegador = canonico ? navegadorCanonico() : navegadorPerfil()
   const opciones = {
     auth: state,
     logger: pino({ level: 'silent' }),
-    browser: navegadorPerfil(),
+    browser: navegador,
     syncFullHistory: false,
     markOnlineOnConnect: false,
     generateHighQualityLinkPreview: false,
@@ -983,6 +1006,12 @@ async function iniciar() {
     process.stdout.write(`Número: +${numero}`)
     if (p) process.stdout.write(` — ${p.emoji} ${p.nombre} (+${p.codigo})`)
     process.stdout.write('\n')
+    const perfil = perfilActual()
+    process.stdout.write(`Perfil QR:    ${perfil.nombre} (${perfil.sistema})\n`)
+    process.stdout.write(
+      `Código:       ${describirNavegador(navegadorCanonico())} ` +
+      '(obligatorio para que WhatsApp acepte el código)\n'
+    )
   }
   process.stdout.write('\n')
   process.stdout.write('AVISO: WhatsApp no autoriza clientes no oficiales.\n')
@@ -1006,8 +1035,12 @@ async function iniciar() {
     }
 
     const { state, saveCreds } = await useMultiFileAuthState(AUTH)
-    const sock = crearSocket(state, version)
+    const sock = crearSocket(state, version, Boolean(numero))
     sock.ev.on('creds.update', saveCreds)
+    depurar(
+      'navegador de vinculación',
+      describirNavegador(numero ? navegadorCanonico() : navegadorPerfil())
+    )
 
     const resultado = await new Promise((resolve) => {
       let resuelto = false
@@ -1029,6 +1062,12 @@ async function iniciar() {
         process.stdout.write('\nSolicitando el código de vinculación a WhatsApp…\n')
         try {
           const codigo = await sock.requestPairingCode(numero)
+          // WhatsApp puede devolver un código aunque el servidor ya haya
+          // rechazado el dispositivo (400 bad-request); ese código nace
+          // muerto y el teléfono muestra «no se pudo vincular». Se da un
+          // margen mínimo para no mostrarlo si la conexión se cerró.
+          await dormir(1500)
+          if (resuelto) return
           const visible = formatearCodigo(codigo)
           guardarCodigo(visible, numero, 'pendiente')
           process.stdout.write('\nCÓDIGO DE VINCULACIÓN\n')
@@ -1170,6 +1209,18 @@ async function iniciar() {
       resultado.sock.end(undefined)
     } catch (_) {
       /* ya estaba cerrado */
+    }
+    if (resultado.tipo === 'transitoria' && resultado.codigo === 400) {
+      // 400 bad-request no se arregla reintentando: el servidor rechazó el
+      // identificador del dispositivo. No se muestra ni se reutiliza un
+      // código muerto.
+      error('WhatsApp rechazó el dispositivo (400 bad-request).')
+      process.stdout.write('       Ningún código de este intento es válido: no lo introduzcas.\n')
+      process.stdout.write('       Vuelve a intentarlo; si persiste, usa el QR.\n')
+      fs.rmSync(AUTH, { recursive: true, force: true })
+      fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
+      borrarCodigo()
+      return SALIDA_OPERACION
     }
     if (resultado.tipo === 'transitoria') {
       process.stdout.write(

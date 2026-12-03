@@ -10,6 +10,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import org.junit.rules.TestRule
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -24,24 +27,46 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StickerFinderUiTest {
 
-    @get:Rule
+    // El permiso se concede antes de lanzar la actividad: cambiarlo con la
+    // pantalla ya abierta provoca una recreación por el cambio de almacenamiento
+    // y la jerarquía Compose desaparece a mitad de la prueba.
+    @get:Rule(order = 0)
+    val permisoAlmacenamiento = object : TestRule {
+        override fun apply(base: Statement, description: Description): Statement =
+            object : Statement() {
+                override fun evaluate() {
+                    grantAllFilesAccess()
+                    base.evaluate()
+                }
+            }
+    }
+
+    @get:Rule(order = 1)
     val rule = createAndroidComposeRule<StickerFinderActivity>()
 
     @Test
     fun buscarRecorreElAlmacenamientoYListaPaquetes() {
-        grantAllFilesAccess()
+        // Se usan los textos traducidos de la app: otra prueba pudo dejar el
+        // idioma en inglés, y esta prueba comprueba la búsqueda, no el idioma.
+        val titulo = rule.activity.getString(R.string.finder_title)
+        val elegir = rule.activity.getString(R.string.finder_choose_folder)
+        val buscar = rule.activity.getString(R.string.finder_search)
+        val filtros = rule.activity.getString(R.string.finder_filters)
+        val resultados = rule.activity.getString(R.string.finder_results)
+        val cero = rule.activity.getString(R.string.finder_results_count, 0, 0)
+        val importarCero = rule.activity.getString(R.string.finder_import_count, 0)
 
-        rule.onNodeWithText("BUSCADOR .ZIP / .STK").assertIsDisplayed()
-        rule.onNodeWithText("ELEGIR CARPETA").assertIsDisplayed()
-        rule.onNodeWithText("BUSCAR").assertIsDisplayed()
+        rule.onNodeWithText(titulo).assertIsDisplayed()
+        rule.onNodeWithText(elegir).assertIsDisplayed()
+        rule.onNodeWithText(buscar).assertIsDisplayed()
         rule.onNodeWithText("DESCARGAS").assertDoesNotExist()
-        rule.onNodeWithText("FILTROS Y ORDEN").assertIsDisplayed()
-        rule.onNodeWithText("RESULTADOS").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(filtros).assertIsDisplayed()
+        rule.onNodeWithText(resultados).performScrollTo().assertIsDisplayed()
 
-        rule.onNodeWithText("BUSCAR").performClick()
+        rule.onNodeWithText(buscar).performClick()
 
         rule.waitUntil(timeoutMillis = 120_000) {
-            rule.onAllNodesWithText("0 resultado(s)", substring = true)
+            rule.onAllNodesWithText(cero, substring = true)
                 .fetchSemanticsNodes().isEmpty()
         }
 
@@ -51,7 +76,7 @@ class StickerFinderUiTest {
             "BUSCAR no encontró ningún .zip/.stk en el almacenamiento",
             zipRows.isNotEmpty() || stkRows.isNotEmpty()
         )
-        rule.onNodeWithText("IMPORTAR (0)").assertIsDisplayed()
+        rule.onNodeWithText(importarCero).assertIsDisplayed()
     }
 
     private fun grantAllFilesAccess() {
