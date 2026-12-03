@@ -2,6 +2,7 @@
 build/
 out/
 .gradle/
+.kotlin/
 .idea/
 *.iml
 local.properties

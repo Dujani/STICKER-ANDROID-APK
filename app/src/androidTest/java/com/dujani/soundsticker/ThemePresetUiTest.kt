@@ -1,11 +1,14 @@
 package com.dujani.soundsticker
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -79,6 +82,38 @@ class ThemePresetUiTest {
             rule.onAllNodesWithText("PRESETS", substring = true)
                 .fetchSemanticsNodes().size
         )
+    }
+
+    @Test
+    fun archivoDelTemaOfreceGuardarRestaurarYResetear() {
+        val activity = rule.activity
+        val lista = rule.onNodeWithTag("theme_list")
+        for (texto in listOf(
+            R.string.theme_card_archive,
+            R.string.theme_save,
+            R.string.theme_restore,
+            R.string.theme_reset
+        )) {
+            val etiqueta = activity.getString(texto)
+            lista.performScrollToNode(hasText(etiqueta))
+            rule.onNodeWithText(etiqueta).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun resetearPideConfirmacionAntesDeBorrarElTema() {
+        val activity = rule.activity
+        val lista = rule.onNodeWithTag("theme_list")
+        val resetear = activity.getString(R.string.theme_reset)
+        lista.performScrollToNode(hasText(resetear))
+        rule.onNodeWithText(resetear).performClick()
+
+        rule.onNodeWithText(activity.getString(R.string.theme_reset_confirm))
+            .assertIsDisplayed()
+        rule.onNodeWithText(activity.getString(R.string.theme_cancel))
+            .performClick()
+        rule.onNodeWithText(activity.getString(R.string.theme_reset_confirm))
+            .assertDoesNotExist()
     }
 
     @Test

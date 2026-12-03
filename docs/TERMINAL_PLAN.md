@@ -12,7 +12,7 @@ arm64-v8a, modelo NX789J) con la app instalada.
 | --- | --- |
 | Java en `app/src/main/java` | 63 (42 propios + 21 vendorizados de Termux) |
 | Kotlin en `app/src/main/java` | 29 |
-| Clases de prueba instrumentadas | 33 (153 pruebas; 5 omitidas sin sesión vinculada) |
+| Clases de prueba instrumentadas | 34 (163 pruebas; 5 omitidas sin sesión vinculada) |
 | `compileSdk` / `targetSdk` / `minSdk` | 36 / 36 / 31 |
 | APK debug con Node.js | 84 MB |
 | Motor ZIP/STK | `UniversalZip`, `PackImporter`, `PackValidator` |
@@ -383,7 +383,7 @@ muestra la ayuda en español y `sticker diagnostico` ejecuta Node de verdad.
 - **Pruebas aisladas**: `EntornoPrueba` crea un `STICKER_HOME` temporal con
   enlace al motor Node, y borra sin seguir enlaces simbólicos. Las pruebas de
   CLI y vinculación ya no tocan `whatsapp/auth` real ni matan el demonio de
-  fondo. La suite tiene 153 pruebas y 5 omitidas (`WhatsAppFondoTest`)
+  fondo. La suite tiene 163 pruebas y 5 omitidas (`WhatsAppFondoTest`)
   porque el almacén de prueba no tiene una cuenta vinculada; se ejecutan al
   vincular una. `WhatsAppLinkTest` pasa 12/12 y genera un código real sin
   `400`. En la última pasada completa, el juego

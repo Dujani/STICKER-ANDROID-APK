@@ -1,0 +1,250 @@
+package com.dujani.soundsticker
+
+import android.content.Context
+import android.net.Uri
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/**
+ * Guarda y restaura el tema aplicado en un ZIP propio de la app.
+ *
+ * El ZIP contiene `tema.json` (preferencias del tema) y `LEEME.txt`. Al
+ * restaurar solo se aceptan las claves conocidas del tema y sus tipos; un ZIP
+ * ajeno, corrupto o de una versión más nueva se rechaza sin tocar el tema
+ * actual. El idioma no forma parte del tema: vive en `app_locale`.
+ */
+object ThemeArchive {
+
+    const val MIME = "application/zip"
+    const val EXTENSION = "zip"
+    const val FORMATO = "laboratorio-stickers-tema"
+    const val VERSION = 1
+    const val ENTRY = "tema.json"
+    const val LEEME = "LEEME.txt"
+
+    private const val MAX_JSON = 1_048_576
+
+    data class Resultado(val ok: Boolean, val mensaje: String)
+
+    /** Nombre estable y legible para el selector de documentos. */
+    fun nombreSugerido(): String {
+        val fecha = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+        return "tema-laboratorio-$fecha.$EXTENSION"
+    }
+
+    fun guardar(context: Context, uri: Uri): Resultado = try {
+        val salida = context.contentResolver.openOutputStream(uri, "wt")
+            ?: return Resultado(false, "No se pudo abrir el destino del ZIP.")
+        salida.use { escribir(context, it) }
+        Resultado(true, "Tema guardado en el ZIP.")
+    } catch (e: Exception) {
+        Resultado(false, "No se pudo guardar: ${e.message ?: "error desconocido"}")
+    }
+
+    fun restaurar(context: Context, uri: Uri): Resultado = try {
+        val entrada = context.contentResolver.openInputStream(uri)
+            ?: return Resultado(false, "No se pudo abrir el ZIP.")
+        entrada.use { leer(context, it) }
+        Resultado(true, "Tema restaurado desde el ZIP.")
+    } catch (e: Exception) {
+        Resultado(false, "No se pudo restaurar: ${e.message ?: "archivo no válido"}")
+    }
+
+    fun resetear(context: Context): Resultado {
+        if (!prefs(context).edit().clear().commit()) {
+            return Resultado(false, "No se pudo borrar el tema actual.")
+        }
+        return Resultado(true, "Tema restablecido a los valores por defecto.")
+    }
+
+    /** Escribe el ZIP; visible para las pruebas sin pasar por SAF. */
+    fun escribir(context: Context, salida: OutputStream) {
+        val valores = JSONObject()
+        for ((clave, valor) in prefs(context).all) {
+            // `preset_index` es una clave muerta de los antiguos presets:
+            // no se escribe en el ZIP ni se restaura.
+            if (clave == "preset_index") continue
+            when (valor) {
+                is Int -> valores.put(clave, valor)
+                is Long -> valores.put(clave, valor)
+                is Boolean -> valores.put(clave, valor)
+                is Float -> valores.put(clave, valor.toDouble())
+                is String -> valores.put(clave, valor)
+                else -> Unit
+            }
+        }
+        val json = JSONObject()
+            .put("formato", FORMATO)
+            .put("version", VERSION)
+            .put("app", context.packageName)
+            .put("creado", System.currentTimeMillis())
+            .put("preferencias", valores)
+
+        ZipOutputStream(BufferedOutputStream(salida)).use { zip ->
+            zip.putNextEntry(ZipEntry(ENTRY))
+            zip.write(json.toString(2).toByteArray(StandardCharsets.UTF_8))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry(LEEME))
+            zip.write(textoLeeme().toByteArray(StandardCharsets.UTF_8))
+            zip.closeEntry()
+        }
+    }
+
+    /** Lee el ZIP y aplica el tema de forma atómica; visible para pruebas. */
+    fun leer(context: Context, entrada: InputStream) {
+        var bytes: ByteArray? = null
+        ZipInputStream(BufferedInputStream(entrada)).use { zip ->
+            var entry: ZipEntry? = zip.nextEntry
+            while (entry != null) {
+                if (!entry.isDirectory &&
+                    (entry.name == ENTRY || entry.name.endsWith("/$ENTRY"))
+                ) {
+                    bytes = leerLimitado(zip, MAX_JSON)
+                    break
+                }
+                entry = zip.nextEntry
+            }
+        }
+        val contenido = bytes ?: throw IllegalArgumentException(
+            "El ZIP no contiene $ENTRY."
+        )
+        val json = try {
+            JSONObject(String(contenido, StandardCharsets.UTF_8))
+        } catch (e: Exception) {
+            throw IllegalArgumentException("El archivo $ENTRY no es JSON válido.")
+        }
+        if (json.optString("formato") != FORMATO) {
+            throw IllegalArgumentException(
+                "El ZIP no es un tema de Laboratorio de Stickers."
+            )
+        }
+        val version = json.optInt("version", -1)
+        if (version < 1) {
+            throw IllegalArgumentException("El tema no indica su versión.")
+        }
+        if (version > VERSION) {
+            throw IllegalArgumentException(
+                "El tema es de una versión más nueva ($version)."
+            )
+        }
+        val valores = json.optJSONObject("preferencias")
+            ?: throw IllegalArgumentException("El tema no contiene preferencias.")
+
+        val editor = prefs(context).edit().clear()
+        val claves = valores.keys()
+        var aplicadas = 0
+        while (claves.hasNext()) {
+            val clave = claves.next()
+            if (!esClaveTema(clave)) continue
+            val valor = valores.opt(clave)
+            when {
+                clave.endsWith("_outline") -> {
+                    if (valor !is Boolean) {
+                        throw IllegalArgumentException("Valor no válido para $clave.")
+                    }
+                    editor.putBoolean(clave, valor)
+                }
+                valor is Int -> {
+                    validarRango(clave, valor)
+                    editor.putInt(clave, valor)
+                }
+                valor is Number -> {
+                    val numero = valor.toInt()
+                    validarRango(clave, numero)
+                    editor.putInt(clave, numero)
+                }
+                else -> throw IllegalArgumentException("Valor no válido para $clave.")
+            }
+            aplicadas++
+        }
+        if (aplicadas == 0) {
+            throw IllegalArgumentException("El tema no tiene ajustes compatibles.")
+        }
+        if (!editor.commit()) {
+            throw IllegalStateException("No se pudo aplicar el tema.")
+        }
+    }
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences("theme", Context.MODE_PRIVATE)
+
+    private fun esClaveTema(clave: String): Boolean =
+        clave in CONOCIDAS ||
+            clave.startsWith("custom_") ||
+            clave == "opt_global_mode" ||
+            clave.startsWith("opt_global_c") ||
+            clave == "opt_global_stroke" ||
+            (clave.startsWith("opt_") && clave.endsWith("_mode")) ||
+            (clave.startsWith("opt_") && clave.endsWith("_c1")) ||
+            (clave.startsWith("opt_") && clave.endsWith("_c2")) ||
+            (clave.startsWith("opt_") && clave.endsWith("_stroke")) ||
+            (clave.startsWith("opt_") && clave.endsWith("_outline"))
+
+    private fun validarRango(clave: String, valor: Int) {
+        val valido = when {
+            clave == "theme_mode" -> valor in 0..4
+            clave == "bg_style" -> valor in 0 until ThemeManager.BG_NAMES.size
+            clave == "ui_style" -> valor in 0..2
+            clave == "corner_percent" -> valor in 1..100
+            clave == "card_opacity" -> valor in 0..255
+            clave == "glass_blur" -> valor in 0..100
+            clave == "bottom_style" -> valor in 0..2
+            clave.endsWith("_mode") -> valor in 0..3
+            else -> true
+        }
+        if (!valido) {
+            throw IllegalArgumentException("Valor fuera de rango para $clave.")
+        }
+    }
+
+    private fun leerLimitado(entrada: InputStream, maximo: Int): ByteArray {
+        val salida = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val leidos = entrada.read(buffer)
+            if (leidos < 0) break
+            total += leidos
+            if (total > maximo) {
+                throw IllegalArgumentException("El tema es demasiado grande.")
+            }
+            salida.write(buffer, 0, leidos)
+        }
+        return salida.toByteArray()
+    }
+
+    private fun textoLeeme(): String = """
+        LABORATORIO DE STICKERS — ARCHIVO DE TEMA
+        =========================================
+
+        Este ZIP guarda el tema aplicado de Laboratorio de Stickers.
+        Contiene tema.json con los colores, fondo, contornos, estilo y
+        opciones. LEEME.txt solo explica el archivo.
+
+        Restaurar: abre TEMAS Y FONDOS y pulsa RESTAURAR TEMA.
+        No edites tema.json a mano: el formato se valida al restaurar.
+
+        El idioma de la app no forma parte del tema.
+    """.trimIndent() + "\n"
+
+    private val CONOCIDAS = setOf(
+        "theme_mode",
+        "bg_style",
+        "ui_style",
+        "corner_percent",
+        "card_opacity",
+        "glass_blur",
+        "bottom_style"
+    )
+}

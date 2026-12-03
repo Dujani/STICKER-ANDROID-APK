@@ -3,7 +3,9 @@ package com.dujani.soundsticker
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -63,6 +66,48 @@ class ThemePresetActivity : ComponentActivity() {
             var generation by remember { mutableIntStateOf(0) }
             var corners by remember { mutableIntStateOf(ThemeManager.getCornerPercent(activity)) }
             var uiStyle by remember { mutableIntStateOf(ThemeManager.getUiStyle(activity)) }
+            var message by remember { mutableStateOf<String?>(null) }
+            var messageIsError by remember { mutableStateOf(false) }
+            var confirmReset by remember { mutableStateOf(false) }
+
+            fun recargarTema() {
+                palette = ThemeManager.load(activity)
+                background = ThemeManager.getBackgroundStyle(activity)
+                corners = ThemeManager.getCornerPercent(activity)
+                uiStyle = ThemeManager.getUiStyle(activity)
+                generation += 1
+            }
+
+            val guardar = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument(ThemeArchive.MIME)
+            ) { uri ->
+                if (uri != null) {
+                    val resultado = ThemeArchive.guardar(activity, uri)
+                    messageIsError = !resultado.ok
+                    message = if (resultado.ok) {
+                        activity.getString(R.string.theme_save_ok)
+                    } else {
+                        activity.getString(R.string.theme_archive_error, resultado.mensaje)
+                    }
+                }
+            }
+
+            val restaurar = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    val resultado = ThemeArchive.restaurar(activity, uri)
+                    messageIsError = !resultado.ok
+                    message = if (resultado.ok) {
+                        recargarTema()
+                        // MainActivity aplica el tema al volver de esta pantalla.
+                        activity.setResult(RESULT_OK)
+                        activity.getString(R.string.theme_restore_ok)
+                    } else {
+                        activity.getString(R.string.theme_archive_error, resultado.mensaje)
+                    }
+                }
+            }
 
             ThemePresetScreen(
                 palette = palette,
@@ -72,26 +117,82 @@ class ThemePresetActivity : ComponentActivity() {
                 uiStyle = uiStyle,
                 currentLanguage = currentLanguage,
                 followSystem = followSystem,
+                message = message,
+                messageIsError = messageIsError,
+                onDismissMessage = { message = null },
                 onBackground = {
                     background = it
                     ThemeManager.setBackgroundStyle(activity, it)
                 },
                 onRandom = {
                     ThemeManager.randomTheme(activity)
-                    palette = ThemeManager.load(activity)
-                    background = ThemeManager.getBackgroundStyle(activity)
-                    corners = ThemeManager.getCornerPercent(activity)
-                    uiStyle = ThemeManager.getUiStyle(activity)
-                    generation += 1
+                    recargarTema()
                     // MainActivity aplica el tema al volver de esta pantalla.
                     activity.setResult(RESULT_OK)
                 },
+                onSave = { guardar.launch(ThemeArchive.nombreSugerido()) },
+                onRestore = {
+                    restaurar.launch(
+                        arrayOf(
+                            ThemeArchive.MIME,
+                            "application/x-zip-compressed",
+                            "application/octet-stream"
+                        )
+                    )
+                },
+                onReset = { confirmReset = true },
                 onLanguage = { language ->
                     LocaleManager.set(activity, language)
                     activity.recreate()
                 },
                 onBack = { activity.finish() }
             )
+
+            if (confirmReset) {
+                LabDialog(
+                    title = activity.getString(R.string.theme_reset),
+                    palette = palette,
+                    onDismiss = { confirmReset = false }
+                ) {
+                    Text(
+                        activity.getString(R.string.theme_reset_confirm),
+                        color = Color(palette.muted),
+                        fontSize = 10.sp,
+                        lineHeight = 15.sp
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    LabActionsRow {
+                        LabAction(
+                            activity.getString(R.string.theme_cancel),
+                            LabActionStyle.OUTLINE_MUTED,
+                            palette,
+                            { confirmReset = false },
+                            modifier = Modifier.weight(1f)
+                        )
+                        LabAction(
+                            activity.getString(R.string.theme_reset_do),
+                            LabActionStyle.FILLED_RED,
+                            palette,
+                            {
+                                val resultado = ThemeArchive.resetear(activity)
+                                confirmReset = false
+                                messageIsError = !resultado.ok
+                                message = if (resultado.ok) {
+                                    recargarTema()
+                                    activity.setResult(RESULT_OK)
+                                    activity.getString(R.string.theme_reset_ok)
+                                } else {
+                                    activity.getString(
+                                        R.string.theme_archive_error,
+                                        resultado.mensaje
+                                    )
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -105,8 +206,14 @@ private fun ThemePresetScreen(
     uiStyle: Int,
     currentLanguage: AppLanguage,
     followSystem: Boolean,
+    message: String?,
+    messageIsError: Boolean,
+    onDismissMessage: () -> Unit,
     onBackground: (Int) -> Unit,
     onRandom: () -> Unit,
+    onSave: () -> Unit,
+    onRestore: () -> Unit,
+    onReset: () -> Unit,
     onLanguage: (AppLanguage?) -> Unit,
     onBack: () -> Unit
 ) {
@@ -265,12 +372,71 @@ private fun ThemePresetScreen(
             }
 
             item {
+                LabCard(
+                    palette = palette,
+                    number = "04",
+                    title = stringResource(R.string.theme_card_archive),
+                    sectionColor = Color(palette.amber)
+                ) {
+                    Text(
+                        stringResource(R.string.theme_archive_help),
+                        color = Color(palette.muted),
+                        fontSize = 9.sp,
+                        lineHeight = 13.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    LabAction(
+                        stringResource(R.string.theme_save),
+                        LabActionStyle.FILLED_GREEN,
+                        palette,
+                        onSave,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LabAction(
+                        stringResource(R.string.theme_restore),
+                        LabActionStyle.OUTLINE_GREEN,
+                        palette,
+                        onRestore,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LabAction(
+                        stringResource(R.string.theme_reset),
+                        LabActionStyle.OUTLINE_RED,
+                        palette,
+                        onReset,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            item {
                 Text(
                     stringResource(R.string.theme_footer),
                     color = Color(palette.muted),
                     fontSize = 8.sp,
                     fontFamily = FontFamily.Monospace,
                     lineHeight = 12.sp
+                )
+            }
+        }
+
+        // El aviso flota sobre la lista: guardar o restaurar ocurre al final
+        // de la pantalla y el resultado debe verse sin tener que subir.
+        val aviso = message
+        if (aviso != null) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            ) {
+                LabMessage(
+                    text = aviso,
+                    palette = palette,
+                    color = Color(if (messageIsError) palette.red else palette.green),
+                    onDismiss = onDismissMessage
                 )
             }
         }

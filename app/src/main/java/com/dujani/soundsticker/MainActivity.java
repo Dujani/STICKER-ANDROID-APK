@@ -2906,24 +2906,41 @@ public class MainActivity extends Activity {
                         applyThemeLive();
                     }
                 });
+        // Cuatro opciones en una cuadrícula 2x2 de celdas iguales: todas
+        // comparten ancho, alto y separación, sin que el nombre más largo
+        // desplace al resto. El porcentaje va en una segunda línea centrada.
         LinearLayout presets = new LinearLayout(this);
-        presets.setOrientation(LinearLayout.HORIZONTAL);
+        presets.setOrientation(LinearLayout.VERTICAL);
         content.addView(presets, lpMatchWrapTop(dp(6)));
-        String[] names = {"CUADRADO 1%", "SUAVE 25%", "REDONDEADO 50%", "PÍLDORA 100%"};
+        String[] names = {"CUADRADO", "SUAVE", "REDONDO", "PÍLDORA"};
+        String[] percents = {"1%", "25%", "50%", "100%"};
         int[] values = {1, 25, 50, 100};
-        for (int i = 0; i < names.length; i++) {
-            final int value = values[i];
-            Button preset = action(names[i], false, 0, ACCENT);
-            preset.setTextSize(9);
-            preset.setOnClickListener(v -> {
-                ThemeManager.setCornerPercent(this, value);
-                dialog.dismiss();
-                applyThemeLive();
-            });
-            LinearLayout.LayoutParams presetLp = new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) presetLp.leftMargin = dp(4);
-            presets.addView(preset, presetLp);
+        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
+            LinearLayout presetRow = new LinearLayout(this);
+            presetRow.setOrientation(LinearLayout.HORIZONTAL);
+            presetRow.setBaselineAligned(false);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (rowIndex > 0) rowLp.topMargin = dp(6);
+            presets.addView(presetRow, rowLp);
+            for (int col = 0; col < 2; col++) {
+                final int index = rowIndex * 2 + col;
+                final int value = values[index];
+                Button preset = action(names[index] + "\n" + percents[index], false, 0, ACCENT);
+                preset.setTextSize(9);
+                preset.setLineSpacing(0f, 1.05f);
+                preset.setGravity(Gravity.CENTER);
+                preset.setOnClickListener(v -> {
+                    ThemeManager.setCornerPercent(this, value);
+                    dialog.dismiss();
+                    applyThemeLive();
+                });
+                LinearLayout.LayoutParams presetLp = new LinearLayout.LayoutParams(
+                        0, dp(52), 1f);
+                if (col > 0) presetLp.leftMargin = dp(6);
+                presetRow.addView(preset, presetLp);
+            }
         }
 
         ScrollView themeScroll = new ScrollView(this);

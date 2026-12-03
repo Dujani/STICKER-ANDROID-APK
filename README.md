@@ -2,7 +2,7 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.61.10** (versionCode 114)
+- Versión actual: **2.61.11** (versionCode 115)
 - APK: `app/build/outputs/apk/debug/app-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
@@ -38,7 +38,7 @@ Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, K
 10. **Fotogramas seleccionables**: toca una imagen o mantén pulsado para abrir un menú con Elegir imagen, Elegir varias imágenes, Eliminar imagen y Eliminar varias imágenes.
 11. **AÑADIR STICKER**: añade a WhatsApp solo los fotogramas seleccionados. Si eliges 1 o 2, WhatsApp exige un mínimo de 3 y se completan con stickers transparentes.
 12. **Duración persistente**: la opción elegida en `DURACIÓN DE CADA STICKER` (5, 10, 20 o 30 s) se guarda en preferencias y se restaura al cerrar o reiniciar la app.
-13. **Temas**: Personalizado (color de fondo, tarjetas, borde, texto, secundario, acento, botones y color de cada sección), Material AMOLED (negro puro) y Material You (colores dinámicos). Incluye restablecer y paleta aleatoria. Los diálogos y menús usan el tema.
+13. **Temas**: Personalizado (color de fondo, tarjetas, borde, texto, secundario, acento, botones y color de cada sección), Material AMOLED (negro puro) y Material You (colores dinámicos). Incluye paleta aleatoria, guardar el tema en un ZIP propio, restaurarlo y resetearlo con confirmación. Los diálogos y menús usan el tema.
 14. **Crear pack para compartir**: botones separados “CREAR PACK IMAGEN PARA COMPARTIR” y “CREAR PACK MOVIMIENTO SIN AUDIO PARA COMPARTIR” encima de “ENVIAR PACK A UN CHAT O GRUPO”. El pack creado (imagen o movimiento) se envía después como `.wastickers`.
 15. **Estilos de interfaz**: Material 3, Liquid Glass (tarjetas translúcidas y fondo desenfocado) y MIUIX (esquinas muy redondeadas y sombras suaves), con opacidad y desenfoque.
 16. **Fondos de las opciones**: contorno por defecto y personalización por opción con SÓLIDO, DEGRADADO, CONTORNO o SIN FONDO, colores principal/secundario/borde y contorno opcional.
@@ -1415,6 +1415,32 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
 - `ThemeManager.randomize()` se conserva como alias compatible.
 - El diálogo de temas ofrece **ALEATORIO · COMBINACIÓN INFINITA** y
   **TEMAS Y FONDOS**; el tema se aplica en vivo sin reiniciar la app.
+
+## Archivo del tema: guardar, restaurar y resetear (2.61.11)
+
+- **Guardar tema** abre el selector del sistema y crea un ZIP propio de la app
+  con `tema.json` y `LEEME.txt`. El ZIP contiene solo las preferencias del
+  tema: colores personalizados, fondo, estilo de interfaz, contornos,
+  opacidad, desenfoque y estilos de las opciones. El idioma (`app_locale`) no
+  forma parte del tema.
+- **Restaurar tema** valida el ZIP antes de tocar nada: formato
+  `laboratorio-stickers-tema`, versión admitida, `tema.json` presente, JSON
+  válido y valores dentro de rango. Las claves desconocidas se ignoran y, si no
+  queda ningún ajuste compatible, se rechaza. Un ZIP ajeno, corrupto o de una
+  versión más nueva deja el tema actual intacto.
+- **Resetear tema** pide confirmación y borra solo las preferencias `theme`;
+  vuelve a Personalizado con los colores por defecto, fondo Malla, contornos
+  50 %, Material 3 y opacidad estándar. No toca stickers ni sesiones de
+  WhatsApp.
+- La pantalla TEMAS Y FONDOS muestra el resultado real de cada operación, sea
+  correcto o un error, sin simular éxito.
+- **Contornos uniformes**: CUADRADO 1 %, SUAVE 25 %, REDONDO 50 % y PÍLDORA
+  100 % se muestran en una cuadrícula 2×2 de celdas iguales, con el porcentaje
+  en una segunda línea centrada; ningún nombre largo desplaza a los demás.
+- Pruebas: `ThemeArchiveTest` (8) comprueba ida y vuelta exacta, reset,
+  rechazo de ZIP ajeno/sin tema/versión futura/claves incompatibles sin
+  modificar el tema; `ThemePresetUiTest` comprueba que las tres acciones están
+  visibles, traducidas y que RESETEAR TEMA pide confirmación antes de borrar.
 
 ## Vinculación por código (2.61.10)
 
