@@ -3,6 +3,7 @@ package com.dujani.soundsticker
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -31,8 +32,11 @@ class LanguageSwitchUiTest {
 
     @After
     fun restore() {
+        // Tras cambiar de idioma la actividad se recrea; el contexto de la app
+        // sigue siendo válido aunque la instancia anterior esté destruida.
         LocaleManager.set(
-            rule.activity,
+            androidx.test.platform.app.InstrumentationRegistry
+                .getInstrumentation().targetContext,
             AppLanguage.fromTag(originalTag)
         )
         Locale.setDefault(originalLocale)
@@ -71,6 +75,11 @@ class LanguageSwitchUiTest {
     }
 
     private fun scrollTo(text: String) {
+        // Al cambiar de idioma la actividad se recrea; hay que esperar a que
+        // la nueva jerarquía Compose esté montada antes de desplazarse.
+        rule.waitUntil(20_000) {
+            rule.onAllNodesWithTag("theme_list").fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithTag("theme_list").performScrollToNode(hasText(text))
         rule.waitForIdle()
     }

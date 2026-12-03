@@ -201,11 +201,11 @@
             android:label="MP4 generados"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
-        <!-- Selector global de los 15 temas futuristas en Compose. -->
+        <!-- Temas y fondos: combinaciones aleatorias infinitas, fondo e idioma. -->
         <activity
             android:name=".ThemePresetActivity"
             android:exported="false"
-            android:label="Temas futuristas"
+            android:label="Temas y fondos"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <!-- Terminal integrada: emulación y PTY de Termux (Apache 2.0),

@@ -48,14 +48,14 @@
     <string name="finder_import_summary">Успешно импортировано файлов: %1$d из %2$d.</string>
     <string name="finder_root_folder">папка</string>
     <string name="theme_title">ТЕМЫ И ФОНЫ</string>
-    <string name="theme_subtitle">15 ПРЕСЕТОВ · 6 ФОНОВ · ГЛОБАЛЬНОЕ ИЗМЕНЕНИЕ</string>
+    <string name="theme_subtitle">БЕСКОНЕЧНЫЕ КОМБИНАЦИИ · 6 ФОНОВ · ГЛОБАЛЬНОЕ ИЗМЕНЕНИЕ</string>
     <string name="theme_card_global">ГЛОБАЛЬНАЯ ТЕМА</string>
-    <string name="theme_global_help">Тема применяется к главному экрану, меню, диалогам и второстепенным экранам. Сохраняется при применении.</string>
+    <string name="theme_card_random">СЛУЧАЙНАЯ ТЕМА</string>
+    <string name="theme_global_help">Каждое нажатие создаёт новую неповторимую комбинацию цветов, фона, скруглений и стиля. Предустановленных тем нет: сочетаются все существующие возможности.</string>
     <string name="theme_apply">ПРИМЕНИТЬ ТЕМУ</string>
     <string name="theme_random">СЛУЧАЙНО</string>
     <string name="theme_card_bg">АНИМИРОВАННЫЙ ФОН</string>
     <string name="theme_bg_help">Рисуется на едином Canvas, общем для экранов с футуристическим фоном.</string>
-    <string name="theme_card_presets">ПРЕСЕТЫ · %1$d</string>
     <string name="theme_footer">Активная тема сохраняется в ThemeManager и восстанавливается при перезапуске приложения.</string>
     <string name="theme_active">● АКТИВНА</string>
     <string name="theme_inactive">○</string>

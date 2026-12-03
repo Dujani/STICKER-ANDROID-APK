@@ -1,22 +1,24 @@
 package com.dujani.soundsticker
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Prueba real del selector de temas con el nuevo aspecto de la pantalla
- * principal: tarjetas numeradas, botones APLICAR TEMA / ALEATORIO y lista de
- * los 15 presets. No aplica el tema para no alterar la configuración del
- * dispositivo durante las pruebas.
+ * La pantalla de temas ya no ofrece una lista de presets: solo conserva la
+ * función ALEATORIO, que combina colores, fondo, contornos y estilo.
  */
 @RunWith(AndroidJUnit4::class)
 class ThemePresetUiTest {
@@ -24,35 +26,83 @@ class ThemePresetUiTest {
     @get:Rule
     val rule = createAndroidComposeRule<ThemePresetActivity>()
 
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val prefs = context.getSharedPreferences("theme", android.content.Context.MODE_PRIVATE)
+    private var saved: Map<String, *> = emptyMap<String, Any?>()
+
+    @Before
+    fun snapshot() {
+        saved = HashMap(prefs.all)
+    }
+
+    @After
+    fun restore() {
+        val editor = prefs.edit().clear()
+        for ((key, value) in saved) {
+            when (value) {
+                is Int -> editor.putInt(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                is Float -> editor.putFloat(key, value)
+                is Long -> editor.putLong(key, value)
+                is String -> editor.putString(key, value)
+                is Set<*> -> {
+                    @Suppress("UNCHECKED_CAST")
+                    editor.putStringSet(key, value as Set<String>)
+                }
+            }
+        }
+        editor.commit()
+    }
+
     @Test
-    fun temasUsaTarjetasYSeleccionaPreset() {
+    fun temasSoloOfreceAleatorioInfinito() {
         val activity = rule.activity
         rule.onNodeWithText(activity.getString(R.string.theme_title))
             .assertIsDisplayed()
-        rule.onNodeWithText(activity.getString(R.string.theme_apply))
+        rule.onNodeWithText(activity.getString(R.string.theme_card_random))
             .assertIsDisplayed()
-        rule.onNodeWithText(activity.getString(R.string.theme_random))
+        rule.onNodeWithText(activity.getString(R.string.theme_random) + " · ∞")
             .assertIsDisplayed()
         rule.onNodeWithText(activity.getString(R.string.theme_card_bg))
             .assertIsDisplayed()
-        rule.onNodeWithText(
-            activity.getString(R.string.theme_card_presets, ThemeManager.PRESET_NAMES.size)
-        ).assertIsDisplayed()
-
-        val before = ThemeManager.getPreset(rule.activity)
-        val targetIndex = 3
-        val targetName = ThemeManager.PRESET_NAMES[targetIndex]
-        rule.onNodeWithText(targetName).performClick()
-
-        rule.onNode(
-            hasText(targetName) and hasText(activity.getString(R.string.theme_active))
-        )
+        rule.onNodeWithText(activity.getString(R.string.language_card))
             .performScrollTo()
             .assertIsDisplayed()
+
+        // No debe quedar ningún tema predefinido de la lista anterior.
         assertEquals(
-            "Seleccionar un preset no debe aplicarlo hasta pulsar APLICAR TEMA",
-            before,
-            ThemeManager.getPreset(rule.activity)
+            0,
+            rule.onAllNodesWithText("Cyberpunk Neon").fetchSemanticsNodes().size
+        )
+        assertEquals(
+            0,
+            rule.onAllNodesWithText("PRESETS", substring = true)
+                .fetchSemanticsNodes().size
+        )
+    }
+
+    @Test
+    fun aleatorioGeneraYAplicaUnaCombinacionNueva() {
+        val activity = rule.activity
+        ThemeManager.setMode(activity, ThemeManager.MODE_DARK)
+        val before = ThemeManager.load(activity)
+
+        rule.onNodeWithText(activity.getString(R.string.theme_random) + " · ∞")
+            .performClick()
+        rule.waitForIdle()
+
+        assertEquals(ThemeManager.MODE_CUSTOM, ThemeManager.getMode(activity))
+        val after = ThemeManager.load(activity)
+        assertTrue(
+            "La combinación debe cambiar respecto al tema anterior",
+            before.accent != after.accent ||
+                before.bg != after.bg ||
+                before.card != after.card
+        )
+        assertTrue(ThemeManager.getCornerPercent(activity) in 1..100)
+        assertTrue(
+            ThemeManager.getBackgroundStyle(activity) in
+                0 until ThemeManager.BG_NAMES.size
         )
     }
 }

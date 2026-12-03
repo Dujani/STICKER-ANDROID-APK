@@ -2,7 +2,7 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.61.8** (versionCode 112)
+- Versión actual: **2.61.9** (versionCode 113)
 - APK: `app/build/outputs/apk/debug/app-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
@@ -280,16 +280,16 @@ build.sh                   compilación/firma/instalación con Gradle
 ## ThemeManager en Kotlin (2.57.0)
 
 - `ThemeManager` migrado de Java (538 líneas) a un objeto Kotlin conservando
-  **todo** el contrato estático: modos (`MODE_CUSTOM/AMOLED/YOU/LIGHT/DARK/
-  PRESET`), fondos, estilos de UI y opciones, claves `custom_*`, colores
-  públicos, `SWATCHES`, `OPTIONS`, `BG_NAMES`, `PRESET_NAMES`, `Palette` y
-  `OptionStyle` siguen accesibles desde Java sin cambios.
-- Se mantienen los 15 presets, las paletas clara/oscura/AMOLED/You, el
-  personalizado, `randomize()`, `randomPreset()`, el redondeo de esquinas y
-  los overrides por opción (`optionStyle`, `clearOptionOverrides`).
-- Pruebas nuevas: `ThemeManagerTest` (10) con restauración de preferencias
-  para no contaminar el tema del dispositivo. La suite completa pasa
-  **56/56** en el dispositivo.
+  **todo** el contrato estático: modos (`MODE_CUSTOM/AMOLED/YOU/LIGHT/DARK`),
+  fondos, estilos de UI y opciones, claves `custom_*`, colores públicos,
+  `SWATCHES`, `OPTIONS`, `BG_NAMES`, `Palette` y `OptionStyle` siguen
+  accesibles desde Java sin cambios.
+- Se mantienen las paletas clara/oscura/AMOLED/You, el personalizado,
+  `randomTheme()`, el redondeo de esquinas y los overrides por opción
+  (`optionStyle`, `clearOptionOverrides`). Los 15 presets y `MODE_PRESET` se
+  eliminaron en 2.61.9; el modo aleatorio ya no depende de una lista fija.
+- Pruebas nuevas: `ThemeManagerTest` con restauración de preferencias para no
+  contaminar el tema del dispositivo.
 - Verificado en dispositivo: la app arranca con el tema guardado y los
   cambios de tema siguen aplicándose en vivo.
 
@@ -1396,6 +1396,25 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
 - Formatos: WebP 512×512; estático ≤100 KB; animado ≤500 KB y ≤10 s; 3–30 stickers por pack; portada PNG 96×96 ≤50 KB; sin mezclar estáticos y animados.
 - **Sound stickers**: el par WebP (EXIF 0x5741 con `sound-sha256`) + Ogg/Opus 48 kHz mono es el formato correcto. WhatsApp los envía con el protobuf privado `audioStickerMessage` (campo 134). Una app sin sesión de WhatsApp no puede publicarlo; con una sesión secundaria vinculada por Baileys, la terminal interna sí lo envía como un solo mensaje (`sticker whatsapp enviar-audio`). El ZIP y los dos adjuntos sueltos quedan como compatibilidad, no como flujo principal.
 - Alternativas reales: Sticker Maker y Sticker.ly usan `.wastickers` + `ENABLE_STICKER_PACK`; ninguna app externa puede enviar el mensaje nativo de pack ni `SEND_STICKER` sin firma autorizada.
+
+## Temas aleatorios infinitos (2.61.9)
+
+- Se eliminaron por completo los 15 temas predefinidos (`PRESET_NAMES`,
+  `PRESET_COLORS`, `MODE_PRESET`, `getPreset/setPreset/randomPreset/preset`) y
+  la lista de presets de la pantalla de temas.
+- `ThemeManager.randomTheme()` crea una combinación nueva sin lista fija:
+  paleta de 13 colores calculada en HSV con armonías monocromática,
+  complementaria, tríada, análoga y complementaria dividida; elige entre los
+  6 fondos animados, los 3 estilos de interfaz, redondeo de 1–100 % y
+  opacidad de tarjetas de 170–235. Dos combinaciones consecutivas nunca son
+  iguales.
+- La pantalla TEMAS Y FONDOS conserva **ALEATORIO · ∞**, el fondo animado y el
+  idioma. `ThemePresetUiTest` comprueba que no quede ningún preset y que el
+  botón aplique una combinación nueva; `ThemeManagerTest` verifica el rango de
+  cada valor y que dos toques seguidos cambien el tema.
+- `ThemeManager.randomize()` se conserva como alias compatible.
+- El diálogo de temas ofrece **ALEATORIO · COMBINACIÓN INFINITA** y
+  **TEMAS Y FONDOS**; el tema se aplica en vivo sin reiniciar la app.
 
 ## Controlador de envío (2.1.0)
 

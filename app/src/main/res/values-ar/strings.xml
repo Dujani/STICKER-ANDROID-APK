@@ -48,14 +48,14 @@
     <string name="finder_import_summary">تم استيراد %1$d/%2$d ملفًا بنجاح.</string>
     <string name="finder_root_folder">مجلد</string>
     <string name="theme_title">السمات والخلفيات</string>
-    <string name="theme_subtitle">15 إعدادًا · 6 خلفيات · تغيير عام</string>
+    <string name="theme_subtitle">تركيبات لا نهائية · 6 خلفيات · تغيير عام</string>
     <string name="theme_card_global">السمة العامة</string>
-    <string name="theme_global_help">تُطبَّق السمة على الشاشة الرئيسية والقوائم والحوارات والشاشات الثانوية. تُحفظ عند التطبيق.</string>
+    <string name="theme_card_random">سمة عشوائية</string>
+    <string name="theme_global_help">كل لمسة تنشئ تركيبة جديدة وفريدة من الألوان والخلفية والحواف والنمط. لا توجد سمات محددة مسبقًا: يتم دمج جميع الاحتمالات الموجودة.</string>
     <string name="theme_apply">تطبيق السمة</string>
     <string name="theme_random">عشوائي</string>
     <string name="theme_card_bg">خلفية متحركة</string>
     <string name="theme_bg_help">تُرسم على Canvas واحد مشترك بين الشاشات التي تستخدم الخلفية المستقبلية.</string>
-    <string name="theme_card_presets">الإعدادات · %1$d</string>
     <string name="theme_footer">تُحفظ السمة النشطة في ThemeManager وتُستعاد عند إعادة تشغيل التطبيق.</string>
     <string name="theme_active">● نشطة</string>
     <string name="theme_inactive">○</string>

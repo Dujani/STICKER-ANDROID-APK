@@ -10,8 +10,10 @@ import java.util.Random
  * Temas de la app: personalizado, Material AMOLED y Material You.
  *
  * Migrado de Java a Kotlin conservando el contrato estático que usan
- * `MainActivity`, `DebugActivity`, `ThemePresetActivity` y los tests:
- * constantes, `Palette`, `OptionStyle` y todos los métodos `@JvmStatic`.
+ * `MainActivity`, `DebugActivity`, `ThemePresetActivity` y los tests.
+ * No hay temas predefinidos: el modo aleatorio combina las 24 bits de
+ * color, los 6 fondos, los 3 estilos de interfaz, el redondeo y la
+ * opacidad, de modo que cada combinación es prácticamente irrepetible.
  */
 object ThemeManager {
 
@@ -20,7 +22,6 @@ object ThemeManager {
     const val MODE_YOU = 2
     const val MODE_LIGHT = 3
     const val MODE_DARK = 4
-    const val MODE_PRESET = 5
 
     const val BG_GRID = 0
     const val BG_PARTICLES = 1
@@ -31,123 +32,6 @@ object ThemeManager {
     @JvmField
     val BG_NAMES = arrayOf(
         "Malla", "Partículas", "Matrix", "Galaxia", "Nebulosa", "Circuitos"
-    )
-
-    @JvmField
-    val PRESET_NAMES = arrayOf(
-        "Cyberpunk Neon", "Matrix Green", "Holographic Blue", "Purple Quantum",
-        "Red Plasma", "Electric Cyan", "Aurora", "Deep Space", "Dark Glass",
-        "Titanium", "Digital Core", "Synthwave", "Neon Minimal",
-        "Quantum Violet", "Futuristic White"
-    )
-
-    // bg, card, stroke, text, muted, accent, green, amber, red, sec1..sec4
-    private val PRESET_COLORS = arrayOf(
-        intArrayOf(
-            0xFF05010F.toInt(), 0xFF12061F.toInt(), 0xFF3B0A5C.toInt(),
-            0xFFF5E9FF.toInt(), 0xFFB49ACB.toInt(), 0xFFFF2BD6.toInt(),
-            0xFF00F5A0.toInt(), 0xFFFFD60A.toInt(), 0xFFFF3B5C.toInt(),
-            0xFFFF2BD6.toInt(), 0xFF00F5A0.toInt(), 0xFFFFD60A.toInt(),
-            0xFF7C3AED.toInt()
-        ),
-        intArrayOf(
-            0xFF000A05.toInt(), 0xFF02150C.toInt(), 0xFF064E3B.toInt(),
-            0xFFD1FAE5.toInt(), 0xFF6EE7B7.toInt(), 0xFF00FF7F.toInt(),
-            0xFF22C55E.toInt(), 0xFFFDE047.toInt(), 0xFFFB7185.toInt(),
-            0xFF00FF7F.toInt(), 0xFF22C55E.toInt(), 0xFFFDE047.toInt(),
-            0xFF2DD4BF.toInt()
-        ),
-        intArrayOf(
-            0xFF030A1A.toInt(), 0xFF07162E.toInt(), 0xFF123B66.toInt(),
-            0xFFE0F2FE.toInt(), 0xFF7DD3FC.toInt(), 0xFF38BDF8.toInt(),
-            0xFF2DD4BF.toInt(), 0xFFFBBF24.toInt(), 0xFFFB7185.toInt(),
-            0xFF38BDF8.toInt(), 0xFF2DD4BF.toInt(), 0xFFFBBF24.toInt(),
-            0xFF818CF8.toInt()
-        ),
-        intArrayOf(
-            0xFF0B0418.toInt(), 0xFF170A2B.toInt(), 0xFF3B1D66.toInt(),
-            0xFFF3E8FF.toInt(), 0xFFC4B5FD.toInt(), 0xFFA855F7.toInt(),
-            0xFF34D399.toInt(), 0xFFFBBF24.toInt(), 0xFFFB7185.toInt(),
-            0xFFA855F7.toInt(), 0xFF34D399.toInt(), 0xFFFBBF24.toInt(),
-            0xFFF472B6.toInt()
-        ),
-        intArrayOf(
-            0xFF120305.toInt(), 0xFF22070B.toInt(), 0xFF5C1018.toInt(),
-            0xFFFFE4E6.toInt(), 0xFFFCA5A5.toInt(), 0xFFFF3B5C.toInt(),
-            0xFF22C55E.toInt(), 0xFFFFB020.toInt(), 0xFFFF6B81.toInt(),
-            0xFFFF3B5C.toInt(), 0xFFFF6B81.toInt(), 0xFFFFB020.toInt(),
-            0xFF22C55E.toInt()
-        ),
-        intArrayOf(
-            0xFF001014.toInt(), 0xFF001E26.toInt(), 0xFF064E5C.toInt(),
-            0xFFCFFAFE.toInt(), 0xFF67E8F9.toInt(), 0xFF22D3EE.toInt(),
-            0xFF34D399.toInt(), 0xFFFFD166.toInt(), 0xFFFF6B81.toInt(),
-            0xFF22D3EE.toInt(), 0xFF34D399.toInt(), 0xFFFFD166.toInt(),
-            0xFF818CF8.toInt()
-        ),
-        intArrayOf(
-            0xFF06121A.toInt(), 0xFF0A2230.toInt(), 0xFF145A6A.toInt(),
-            0xFFE6FFFA.toInt(), 0xFF99F6E4.toInt(), 0xFF2DD4BF.toInt(),
-            0xFF86EFAC.toInt(), 0xFFFDE68A.toInt(), 0xFFFCA5A5.toInt(),
-            0xFF2DD4BF.toInt(), 0xFF86EFAC.toInt(), 0xFFFDE68A.toInt(),
-            0xFFC4B5FD.toInt()
-        ),
-        intArrayOf(
-            0xFF02040A.toInt(), 0xFF060B18.toInt(), 0xFF152238.toInt(),
-            0xFFE2E8F0.toInt(), 0xFF94A3B8.toInt(), 0xFF60A5FA.toInt(),
-            0xFF34D399.toInt(), 0xFFFBBF24.toInt(), 0xFFFB7185.toInt(),
-            0xFF60A5FA.toInt(), 0xFF34D399.toInt(), 0xFFFBBF24.toInt(),
-            0xFFA78BFA.toInt()
-        ),
-        intArrayOf(
-            0xFF05080C.toInt(), 0xFF0E151D.toInt(), 0xFF26384A.toInt(),
-            0xFFE8F0F8.toInt(), 0xFFA8BAC9.toInt(), 0xFF7DD3FC.toInt(),
-            0xFF6EE7B7.toInt(), 0xFFFCD34D.toInt(), 0xFFFDA4AF.toInt(),
-            0xFF7DD3FC.toInt(), 0xFF6EE7B7.toInt(), 0xFFFCD34D.toInt(),
-            0xFFC4B5FD.toInt()
-        ),
-        intArrayOf(
-            0xFF0B0D10.toInt(), 0xFF171B21.toInt(), 0xFF3A4654.toInt(),
-            0xFFF1F5F9.toInt(), 0xFFAAB6C4.toInt(), 0xFFCBD5E1.toInt(),
-            0xFF94A3B8.toInt(), 0xFFFCD34D.toInt(), 0xFFF87171.toInt(),
-            0xFFCBD5E1.toInt(), 0xFF94A3B8.toInt(), 0xFFFCD34D.toInt(),
-            0xFF7DD3FC.toInt()
-        ),
-        intArrayOf(
-            0xFF00110D.toInt(), 0xFF00251C.toInt(), 0xFF04543F.toInt(),
-            0xFFCCFBF1.toInt(), 0xFF5EEAD4.toInt(), 0xFF00FFC8.toInt(),
-            0xFF4ADE80.toInt(), 0xFFFDE047.toInt(), 0xFFFB7185.toInt(),
-            0xFF00FFC8.toInt(), 0xFF4ADE80.toInt(), 0xFFFDE047.toInt(),
-            0xFF38BDF8.toInt()
-        ),
-        intArrayOf(
-            0xFF14021A.toInt(), 0xFF26052E.toInt(), 0xFF5B1266.toInt(),
-            0xFFFFE4FF.toInt(), 0xFFF0ABFC.toInt(), 0xFFFF4FD8.toInt(),
-            0xFF22D3EE.toInt(), 0xFFFFD166.toInt(), 0xFFFF6B81.toInt(),
-            0xFFFF4FD8.toInt(), 0xFF22D3EE.toInt(), 0xFFFFD166.toInt(),
-            0xFFA78BFA.toInt()
-        ),
-        intArrayOf(
-            0xFF08090B.toInt(), 0xFF121417.toInt(), 0xFF2A2E35.toInt(),
-            0xFFF4F4F5.toInt(), 0xFFA1A1AA.toInt(), 0xFFE4E4E7.toInt(),
-            0xFF4ADE80.toInt(), 0xFFFACC15.toInt(), 0xFFF87171.toInt(),
-            0xFFE4E4E7.toInt(), 0xFF4ADE80.toInt(), 0xFFFACC15.toInt(),
-            0xFF60A5FA.toInt()
-        ),
-        intArrayOf(
-            0xFF080317.toInt(), 0xFF130A2A.toInt(), 0xFF3A1D6E.toInt(),
-            0xFFF5F3FF.toInt(), 0xFFC4B5FD.toInt(), 0xFF8B5CF6.toInt(),
-            0xFF2DD4BF.toInt(), 0xFFFBBF24.toInt(), 0xFFFB7185.toInt(),
-            0xFF8B5CF6.toInt(), 0xFF2DD4BF.toInt(), 0xFFFBBF24.toInt(),
-            0xFFF472B6.toInt()
-        ),
-        intArrayOf(
-            0xFFF7FAFC.toInt(), 0xFFFFFFFF.toInt(), 0xFFCBD5E1.toInt(),
-            0xFF0F172A.toInt(), 0xFF64748B.toInt(), 0xFF0891B2.toInt(),
-            0xFF059669.toInt(), 0xFFD97706.toInt(), 0xFFDC2626.toInt(),
-            0xFF0891B2.toInt(), 0xFF059669.toInt(), 0xFFD97706.toInt(),
-            0xFF7C3AED.toInt()
-        )
     )
 
     const val STYLE_M3 = 0
@@ -246,8 +130,12 @@ object ThemeManager {
         context.getSharedPreferences("theme", Context.MODE_PRIVATE)
 
     @JvmStatic
-    fun getMode(context: Context): Int =
-        prefs(context).getInt("theme_mode", MODE_CUSTOM)
+    fun getMode(context: Context): Int {
+        val mode = prefs(context).getInt("theme_mode", MODE_CUSTOM)
+        // Migración: el antiguo MODE_PRESET (5) ya no existe; sus colores
+        // guardados se conservan como tema personalizado.
+        return if (mode == 5) MODE_CUSTOM else mode
+    }
 
     @JvmStatic
     fun setMode(context: Context, mode: Int) {
@@ -278,62 +166,11 @@ object ThemeManager {
     }
 
     @JvmStatic
-    fun getPreset(context: Context): Int = Math.max(
-        0,
-        Math.min(
-            PRESET_NAMES.size - 1,
-            prefs(context).getInt("preset_index", 0)
-        )
-    )
-
-    @JvmStatic
-    fun setPreset(context: Context, index: Int) {
-        val value = Math.max(0, Math.min(PRESET_NAMES.size - 1, index))
-        prefs(context).edit().putInt("preset_index", value)
-            .putInt("theme_mode", MODE_PRESET).apply()
-    }
-
-    @JvmStatic
-    fun randomPreset(context: Context) {
-        val previous = getPreset(context)
-        var next = previous
-        val random = Random()
-        var i = 0
-        while (i < 20 && next == previous) {
-            next = random.nextInt(PRESET_NAMES.size)
-            i++
-        }
-        setPreset(context, next)
-    }
-
-    @JvmStatic
-    fun preset(index: Int): Palette {
-        val safe = Math.max(0, Math.min(PRESET_COLORS.size - 1, index))
-        val c = PRESET_COLORS[safe]
-        val p = Palette()
-        p.bg = c[0]
-        p.card = c[1]
-        p.stroke = c[2]
-        p.text = c[3]
-        p.muted = c[4]
-        p.accent = c[5]
-        p.green = c[6]
-        p.amber = c[7]
-        p.red = c[8]
-        p.section[0] = c[9]
-        p.section[1] = c[10]
-        p.section[2] = c[11]
-        p.section[3] = c[12]
-        return p
-    }
-
-    @JvmStatic
     fun load(context: Context): Palette = when (getMode(context)) {
         MODE_AMOLED -> amoled()
         MODE_YOU -> you(context)
         MODE_LIGHT -> light()
         MODE_DARK -> dark()
-        MODE_PRESET -> preset(getPreset(context))
         else -> custom(context)
     }
 
@@ -593,24 +430,44 @@ object ThemeManager {
             .apply()
     }
 
+    /**
+     * Genera un tema completo nuevo sin partir de una lista de presets.
+     *
+     * Combina todas las posibilidades existentes: paleta de 13 colores,
+     * 6 fondos animados, 3 estilos de interfaz, redondeo de 1–100 % y
+     * opacidad de tarjetas de 170–235. Los colores se calculan en HSV, así
+     * que el número de combinaciones es prácticamente infinito.
+     */
     @JvmStatic
-    fun randomize(context: Context) {
+    fun randomTheme(context: Context) {
         val random = Random()
-        val hue = random.nextFloat() * 360f
-        val p = Palette()
-        p.bg = Color.HSVToColor(floatArrayOf(hue, 0.35f, 0.06f))
-        p.card = Color.HSVToColor(floatArrayOf(hue, 0.30f, 0.11f))
-        p.stroke = Color.HSVToColor(floatArrayOf(hue, 0.25f, 0.20f))
-        p.text = Color.HSVToColor(floatArrayOf(hue, 0.06f, 0.96f))
-        p.muted = Color.HSVToColor(floatArrayOf(hue, 0.15f, 0.62f))
-        p.accent = Color.HSVToColor(floatArrayOf(hue, 0.75f, 0.95f))
-        p.green = Color.HSVToColor(floatArrayOf(140f, 0.65f, 0.85f))
-        p.amber = Color.HSVToColor(floatArrayOf(45f, 0.85f, 0.98f))
-        p.red = Color.HSVToColor(floatArrayOf(2f, 0.70f, 0.95f))
-        p.section[0] = p.accent
-        p.section[1] = p.green
-        p.section[2] = p.amber
-        p.section[3] = Color.HSVToColor(floatArrayOf((hue + 150f) % 360f, 0.60f, 0.95f))
+        val previous = custom(context)
+        var p = randomPalette(random)
+        var intentos = 0
+        while (intentos < 12 &&
+            p.bg == previous.bg &&
+            p.card == previous.card &&
+            p.accent == previous.accent
+        ) {
+            p = randomPalette(random)
+            intentos++
+        }
+        if (p.bg == previous.bg && p.accent == previous.accent) {
+            // Garantiza que dos toques seguidos nunca dejen el mismo acento.
+            p.accent = hsv(
+                random.nextFloat() * 360f,
+                0.70f + random.nextFloat() * 0.28f,
+                0.88f + random.nextFloat() * 0.12f
+            )
+            p.section[0] = p.accent
+        }
+
+        val background = random.nextInt(BG_NAMES.size)
+        val uiStyle = random.nextInt(3)
+        val corners = 1 + random.nextInt(100)
+        val opacity = 170 + random.nextInt(66)
+        val blur = 8 + random.nextInt(23)
+
         prefs(context).edit()
             .putInt("theme_mode", MODE_CUSTOM)
             .putInt("custom_$KEY_BG", p.bg)
@@ -626,7 +483,84 @@ object ThemeManager {
             .putInt("custom_$KEY_SEC2", p.section[1])
             .putInt("custom_$KEY_SEC3", p.section[2])
             .putInt("custom_$KEY_SEC4", p.section[3])
+            .putInt("bg_style", background)
+            .putInt("ui_style", uiStyle)
+            .putInt("corner_percent", corners)
+            .putInt("card_opacity", opacity)
+            .putInt("glass_blur", blur)
             .apply()
+    }
+
+    /** Nombre anterior del generador; conserva compatibilidad. */
+    @JvmStatic
+    fun randomize(context: Context) = randomTheme(context)
+
+    private fun randomPalette(random: Random): Palette {
+        val base = random.nextFloat() * 360f
+        // Armonías: monocromática, complementaria, tríada, análoga y
+        // complementaria dividida. El acento siempre contrasta con el fondo.
+        val accentHue = when (random.nextInt(5)) {
+            0 -> base
+            1 -> base + 180f
+            2 -> base + 120f
+            3 -> base + 30f
+            else -> base + 210f
+        }
+        val oscuro = random.nextBoolean()
+        val p = Palette()
+        if (oscuro) {
+            p.bg = hsv(base, 0.35f + random.nextFloat() * 0.20f,
+                0.035f + random.nextFloat() * 0.055f)
+            p.card = hsv(base, 0.30f + random.nextFloat() * 0.20f,
+                0.090f + random.nextFloat() * 0.070f)
+            p.stroke = hsv(base, 0.25f + random.nextFloat() * 0.20f,
+                0.170f + random.nextFloat() * 0.100f)
+            p.text = hsv(base, 0.04f + random.nextFloat() * 0.08f,
+                0.94f + random.nextFloat() * 0.05f)
+            p.muted = hsv(base, 0.10f + random.nextFloat() * 0.12f,
+                0.58f + random.nextFloat() * 0.14f)
+        } else {
+            p.bg = hsv(base, 0.05f + random.nextFloat() * 0.08f,
+                0.94f + random.nextFloat() * 0.04f)
+            p.card = hsv(base, 0.02f + random.nextFloat() * 0.06f,
+                0.98f + random.nextFloat() * 0.02f)
+            p.stroke = hsv(base, 0.09f + random.nextFloat() * 0.10f,
+                0.78f + random.nextFloat() * 0.10f)
+            p.text = hsv(base, 0.10f + random.nextFloat() * 0.14f,
+                0.10f + random.nextFloat() * 0.08f)
+            p.muted = hsv(base, 0.08f + random.nextFloat() * 0.10f,
+                0.36f + random.nextFloat() * 0.12f)
+        }
+        p.accent = hsv(accentHue, 0.62f + random.nextFloat() * 0.33f,
+            0.86f + random.nextFloat() * 0.14f)
+        p.green = hsv(132f + random.nextFloat() * 22f,
+            0.55f + random.nextFloat() * 0.25f,
+            0.76f + random.nextFloat() * 0.18f)
+        p.amber = hsv(38f + random.nextFloat() * 14f,
+            0.70f + random.nextFloat() * 0.25f,
+            0.90f + random.nextFloat() * 0.10f)
+        p.red = hsv(350f + random.nextFloat() * 20f,
+            0.60f + random.nextFloat() * 0.25f,
+            0.86f + random.nextFloat() * 0.12f)
+        p.section[0] = p.accent
+        p.section[1] = p.green
+        p.section[2] = p.amber
+        p.section[3] = hsv(accentHue + 120f + random.nextFloat() * 90f,
+            0.55f + random.nextFloat() * 0.25f,
+            0.82f + random.nextFloat() * 0.16f)
+        return p
+    }
+
+    private fun hsv(hue: Float, saturation: Float, value: Float): Int {
+        var h = hue % 360f
+        if (h < 0f) h += 360f
+        return Color.HSVToColor(
+            floatArrayOf(
+                h,
+                saturation.coerceIn(0f, 1f),
+                value.coerceIn(0f, 1f)
+            )
+        )
     }
 
     private fun blend(from: Int, to: Int, amount: Float): Int {

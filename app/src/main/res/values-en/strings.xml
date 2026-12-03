@@ -48,14 +48,14 @@
     <string name="finder_import_summary">%1$d/%2$d file(s) imported successfully.</string>
     <string name="finder_root_folder">folder</string>
     <string name="theme_title">THEMES AND BACKGROUNDS</string>
-    <string name="theme_subtitle">15 PRESETS · 6 BACKGROUNDS · GLOBAL CHANGE</string>
+    <string name="theme_subtitle">INFINITE COMBINATIONS · 6 BACKGROUNDS · GLOBAL CHANGE</string>
     <string name="theme_card_global">GLOBAL THEME</string>
-    <string name="theme_global_help">The theme applies to the main screen, menus, dialogs and secondary screens. It is saved when applied.</string>
+    <string name="theme_card_random">RANDOM THEME</string>
+    <string name="theme_global_help">Each tap creates a new, unrepeatable combination of colors, background, corners and style. There are no predefined themes: every existing possibility is combined.</string>
     <string name="theme_apply">APPLY THEME</string>
     <string name="theme_random">RANDOM</string>
     <string name="theme_card_bg">ANIMATED BACKGROUND</string>
     <string name="theme_bg_help">Drawn on a single Canvas shared by the screens that use the futuristic background.</string>
-    <string name="theme_card_presets">PRESETS · %1$d</string>
     <string name="theme_footer">The active theme is saved in ThemeManager and restored when the app restarts.</string>
     <string name="theme_active">● ACTIVE</string>
     <string name="theme_inactive">○</string>

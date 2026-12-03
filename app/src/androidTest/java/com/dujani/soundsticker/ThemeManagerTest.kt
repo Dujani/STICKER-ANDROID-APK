@@ -48,33 +48,6 @@ class ThemeManagerTest {
     }
 
     @Test
-    fun presetsConservanNombresYColores() {
-        assertEquals(15, ThemeManager.PRESET_NAMES.size)
-        assertEquals("Cyberpunk Neon", ThemeManager.PRESET_NAMES[0])
-        assertEquals("Electric Cyan", ThemeManager.PRESET_NAMES[5])
-        assertEquals("Futuristic White", ThemeManager.PRESET_NAMES[14])
-
-        val neon = ThemeManager.preset(0)
-        assertEquals(0xFF05010F.toInt(), neon.bg)
-        assertEquals(0xFF12061F.toInt(), neon.card)
-        assertEquals(0xFFFF2BD6.toInt(), neon.accent)
-        assertEquals(0xFF7C3AED.toInt(), neon.section[3])
-
-        val cyan = ThemeManager.preset(5)
-        assertEquals(0xFF22D3EE.toInt(), cyan.accent)
-        assertEquals(4, cyan.section.size)
-    }
-
-    @Test
-    fun presetFueraDeRangoSeLimitaSinRomper() {
-        assertEquals(ThemeManager.preset(0).bg, ThemeManager.preset(-99).bg)
-        assertEquals(
-            ThemeManager.preset(ThemeManager.PRESET_NAMES.size - 1).bg,
-            ThemeManager.preset(999).bg
-        )
-    }
-
-    @Test
     fun loadDevuelveLaPaletaDelModoActivo() {
         ThemeManager.setMode(context, ThemeManager.MODE_LIGHT)
         assertEquals(0xFFF5F7FA.toInt(), ThemeManager.load(context).bg)
@@ -86,11 +59,12 @@ class ThemeManagerTest {
         val amoled = ThemeManager.load(context)
         assertEquals(0xFF000000.toInt(), amoled.bg)
         assertEquals(ThemeManager.COLOR_ACCENT, amoled.accent)
+    }
 
-        ThemeManager.setMode(context, ThemeManager.MODE_PRESET)
-        ThemeManager.setPreset(context, 2)
-        assertEquals(ThemeManager.preset(2).bg, ThemeManager.load(context).bg)
-        assertEquals(ThemeManager.MODE_PRESET, ThemeManager.getMode(context))
+    @Test
+    fun elAntiguoModoPresetMigraAPersonalizado() {
+        ThemeManager.setMode(context, 5)
+        assertEquals(ThemeManager.MODE_CUSTOM, ThemeManager.getMode(context))
     }
 
     @Test
@@ -192,11 +166,31 @@ class ThemeManagerTest {
     }
 
     @Test
-    fun randomPresetCambiaYActivaModoPreset() {
-        ThemeManager.setPreset(context, 0)
-        ThemeManager.randomPreset(context)
-        assertEquals(ThemeManager.MODE_PRESET, ThemeManager.getMode(context))
-        assertNotEquals(0, ThemeManager.getPreset(context))
+    fun randomThemeCombinaTodoYNoRepite() {
+        ThemeManager.setBackgroundStyle(context, ThemeManager.BG_GRID)
+        ThemeManager.setCornerPercent(context, 50)
+        ThemeManager.setUiStyle(context, ThemeManager.STYLE_M3)
+
+        ThemeManager.randomTheme(context)
+        val first = ThemeManager.load(context)
+        val firstBg = ThemeManager.getBackgroundStyle(context)
+        val firstCorners = ThemeManager.getCornerPercent(context)
+        val firstUi = ThemeManager.getUiStyle(context)
+        assertEquals(ThemeManager.MODE_CUSTOM, ThemeManager.getMode(context))
+        assertTrue(firstCorners in 1..100)
+        assertTrue(firstBg in 0 until ThemeManager.BG_NAMES.size)
+        assertTrue(firstUi in 0..2)
+
+        ThemeManager.randomTheme(context)
+        val second = ThemeManager.load(context)
+        assertTrue(
+            "Dos combinaciones seguidas deben diferir",
+            first.accent != second.accent ||
+                first.bg != second.bg ||
+                firstBg != ThemeManager.getBackgroundStyle(context) ||
+                firstCorners != ThemeManager.getCornerPercent(context) ||
+                firstUi != ThemeManager.getUiStyle(context)
+        )
     }
 
     @Test

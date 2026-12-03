@@ -48,14 +48,14 @@
     <string name="finder_import_summary">%1$d/%2$d ファイルを正常にインポートしました。</string>
     <string name="finder_root_folder">フォルダー</string>
     <string name="theme_title">テーマと背景</string>
-    <string name="theme_subtitle">15 プリセット · 6 背景 · 全体変更</string>
+    <string name="theme_subtitle">無限の組み合わせ · 6 背景 · 全体変更</string>
     <string name="theme_card_global">全体テーマ</string>
-    <string name="theme_global_help">テーマはメイン画面、メニュー、ダイアログ、サブ画面に適用されます。適用時に保存されます。</string>
+    <string name="theme_card_random">ランダムテーマ</string>
+    <string name="theme_global_help">タップするたびに、色・背景・角丸・スタイルの新しい組み合わせを生成します。プリセットテーマはなく、既存のすべての可能性を組み合わせます。</string>
     <string name="theme_apply">テーマを適用</string>
     <string name="theme_random">ランダム</string>
     <string name="theme_card_bg">アニメーション背景</string>
     <string name="theme_bg_help">未来的な背景を使う画面で共有される単一の Canvas に描画されます。</string>
-    <string name="theme_card_presets">プリセット · %1$d</string>
     <string name="theme_footer">有効なテーマは ThemeManager に保存され、アプリ再起動時に復元されます。</string>
     <string name="theme_active">● 有効</string>
     <string name="theme_inactive">○</string>

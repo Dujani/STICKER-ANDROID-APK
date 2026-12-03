@@ -48,14 +48,14 @@
     <string name="finder_import_summary">成功导入 %1$d/%2$d 个文件。</string>
     <string name="finder_root_folder">文件夹</string>
     <string name="theme_title">主题与背景</string>
-    <string name="theme_subtitle">15 个预设 · 6 种背景 · 全局更改</string>
+    <string name="theme_subtitle">无限组合 · 6 种背景 · 全局更改</string>
     <string name="theme_card_global">全局主题</string>
-    <string name="theme_global_help">主题会应用到主屏幕、菜单、对话框和次要屏幕。应用后即保存。</string>
+    <string name="theme_card_random">随机主题</string>
+    <string name="theme_global_help">每次点击都会创建全新的颜色、背景、圆角和风格组合，不会重复。没有预设主题：所有现有可能性都会参与组合。</string>
     <string name="theme_apply">应用主题</string>
     <string name="theme_random">随机</string>
     <string name="theme_card_bg">动态背景</string>
     <string name="theme_bg_help">由使用未来风格背景的屏幕共享同一个 Canvas 绘制。</string>
-    <string name="theme_card_presets">预设 · %1$d</string>
     <string name="theme_footer">当前主题保存在 ThemeManager 中，应用重新启动后恢复。</string>
     <string name="theme_active">● 已启用</string>
     <string name="theme_inactive">○</string>

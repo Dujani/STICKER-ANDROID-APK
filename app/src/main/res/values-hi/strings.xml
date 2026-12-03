@@ -48,14 +48,14 @@
     <string name="finder_import_summary">%1$d/%2$d फ़ाइलें सफलतापूर्वक इम्पोर्ट हुईं।</string>
     <string name="finder_root_folder">फ़ोल्डर</string>
     <string name="theme_title">थीम और बैकग्राउंड</string>
-    <string name="theme_subtitle">15 प्रीसेट · 6 बैकग्राउंड · ग्लोबल बदलाव</string>
+    <string name="theme_subtitle">असीमित संयोजन · 6 बैकग्राउंड · ग्लोबल बदलाव</string>
     <string name="theme_card_global">ग्लोबल थीम</string>
-    <string name="theme_global_help">थीम मुख्य स्क्रीन, मेन्यू, डायलॉग और दूसरी स्क्रीन पर लागू होती है। लागू करने पर सहेजी जाती है।</string>
+    <string name="theme_card_random">यादृच्छिक थीम</string>
+    <string name="theme_global_help">हर टैप रंगों, बैकग्राउंड, कोनों और शैली का नया और अनोखा संयोजन बनाता है। कोई पूर्वनिर्धारित थीम नहीं है: सभी मौजूदा संभावनाएँ मिलाई जाती हैं।</string>
     <string name="theme_apply">थीम लागू करें</string>
     <string name="theme_random">यादृच्छिक</string>
     <string name="theme_card_bg">एनिमेटेड बैकग्राउंड</string>
     <string name="theme_bg_help">भविष्यवादी बैकग्राउंड वाली स्क्रीनों द्वारा साझा एक ही Canvas पर बनाया जाता है।</string>
-    <string name="theme_card_presets">प्रीसेट · %1$d</string>
     <string name="theme_footer">सक्रिय थीम ThemeManager में सहेजी जाती है और ऐप फिर से खुलने पर बहाल होती है।</string>
     <string name="theme_active">● सक्रिय</string>
     <string name="theme_inactive">○</string>

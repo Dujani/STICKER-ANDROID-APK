@@ -48,14 +48,14 @@
     <string name="finder_import_summary">%1$d/%2$d Datei(en) erfolgreich importiert.</string>
     <string name="finder_root_folder">Ordner</string>
     <string name="theme_title">THEMES UND HINTERGRÜNDE</string>
-    <string name="theme_subtitle">15 PRESETS · 6 HINTERGRÜNDE · GLOBALE ÄNDERUNG</string>
+    <string name="theme_subtitle">UNENDLICHE KOMBINATIONEN · 6 HINTERGRÜNDE · GLOBALER WECHSEL</string>
     <string name="theme_card_global">GLOBALES THEME</string>
-    <string name="theme_global_help">Das Theme gilt für Hauptbildschirm, Menüs, Dialoge und Nebenscreens. Es wird beim Anwenden gespeichert.</string>
+    <string name="theme_card_random">ZUFÄLLIGES THEMA</string>
+    <string name="theme_global_help">Jedes Tippen erzeugt eine neue, einzigartige Kombination aus Farben, Hintergrund, Ecken und Stil. Es gibt keine vorgegebenen Themes: alle vorhandenen Möglichkeiten werden kombiniert.</string>
     <string name="theme_apply">THEME ANWENDEN</string>
     <string name="theme_random">ZUFÄLLIG</string>
     <string name="theme_card_bg">ANIMIERTER HINTERGRUND</string>
     <string name="theme_bg_help">Wird auf einem einzigen Canvas gezeichnet, den sich die Screens mit futuristischem Hintergrund teilen.</string>
-    <string name="theme_card_presets">PRESETS · %1$d</string>
     <string name="theme_footer">Das aktive Theme wird in ThemeManager gespeichert und beim Neustart der App wiederhergestellt.</string>
     <string name="theme_active">● AKTIV</string>
     <string name="theme_inactive">○</string>

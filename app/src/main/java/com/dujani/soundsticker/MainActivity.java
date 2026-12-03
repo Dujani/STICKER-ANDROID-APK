@@ -2802,13 +2802,22 @@ public class MainActivity extends Activity {
         addThemeModeRow(content, "MATERIAL OSCURO", "Interfaz oscura equilibrada",
                 mode == ThemeManager.MODE_DARK, ThemeManager.MODE_DARK, dialog);
 
-        Button presetsButton = action("PRESETS FUTURISTAS · 15 TEMAS", false, 0, AMBER);
-        presetsButton.setOnClickListener(v -> {
+        Button randomThemeButton = action(
+                "ALEATORIO · COMBINACIÓN INFINITA", false, 0, AMBER);
+        randomThemeButton.setOnClickListener(v -> {
+            ThemeManager.randomTheme(this);
+            dialog.dismiss();
+            applyThemeLive();
+        });
+        content.addView(randomThemeButton, lpMatchWrapTop(dp(10)));
+
+        Button themesButton = action("TEMAS Y FONDOS", false, 0, ACCENT);
+        themesButton.setOnClickListener(v -> {
             dialog.dismiss();
             startActivityForResult(new android.content.Intent(
                     this, ThemePresetActivity.class), REQUEST_THEME_PRESET);
         });
-        content.addView(presetsButton, lpMatchWrapTop(dp(10)));
+        content.addView(themesButton, lpMatchWrapTop(dp(8)));
 
         Button styleButton = action("ESTILO DE INTERFAZ Y BARRAS", false, 0, ACCENT);
         styleButton.setOnClickListener(v -> {
@@ -2861,18 +2870,7 @@ public class MainActivity extends Activity {
                 applyThemeLive();
             });
             actions.addView(reset, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            Button random = action("ALEATORIO", false, 0, AMBER);
-            random.setOnClickListener(v -> {
-                ThemeManager.randomize(this);
-                dialog.dismiss();
-                applyThemeLive();
-            });
-            LinearLayout.LayoutParams randomLp = new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            randomLp.leftMargin = dp(8);
-            actions.addView(random, randomLp);
-        }
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));        }
 
         TextView cornerLabel = sectionLabel("CONTORNOS");
         content.addView(cornerLabel, lpMatchWrapTop(dp(14)));

@@ -48,14 +48,14 @@
     <string name="finder_import_summary">%1$d/%2$d file importati correttamente.</string>
     <string name="finder_root_folder">cartella</string>
     <string name="theme_title">TEMI E SFONDI</string>
-    <string name="theme_subtitle">15 PRESET · 6 SFONDI · CAMBIO GLOBALE</string>
+    <string name="theme_subtitle">COMBINAZIONI INFINITE · 6 SFONDI · CAMBIO GLOBALE</string>
     <string name="theme_card_global">TEMA GLOBALE</string>
-    <string name="theme_global_help">Il tema si applica alla schermata principale, ai menu, ai dialoghi e alle schermate secondarie. Viene salvato all’applicazione.</string>
+    <string name="theme_card_random">TEMA CASUALE</string>
+    <string name="theme_global_help">Ogni tocco crea una combinazione nuova e irripetibile di colori, sfondo, contorni e stile. Non ci sono temi predefiniti: si combinano tutte le possibilità esistenti.</string>
     <string name="theme_apply">APPLICA TEMA</string>
     <string name="theme_random">CASUALE</string>
     <string name="theme_card_bg">SFONDO ANIMATO</string>
     <string name="theme_bg_help">Disegnato su un unico Canvas condiviso dalle schermate che usano lo sfondo futuristico.</string>
-    <string name="theme_card_presets">PRESET · %1$d</string>
     <string name="theme_footer">Il tema attivo viene salvato in ThemeManager e ripristinato al riavvio dell’app.</string>
     <string name="theme_active">● ATTIVO</string>
     <string name="theme_inactive">○</string>

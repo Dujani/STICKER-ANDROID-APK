@@ -48,14 +48,14 @@
     <string name="finder_import_summary">%1$d/%2$d개 파일을 가져왔습니다.</string>
     <string name="finder_root_folder">폴더</string>
     <string name="theme_title">테마 및 배경</string>
-    <string name="theme_subtitle">15개 프리셋 · 6개 배경 · 전체 변경</string>
+    <string name="theme_subtitle">무한 조합 · 6가지 배경 · 전체 변경</string>
     <string name="theme_card_global">전체 테마</string>
-    <string name="theme_global_help">테마는 메인 화면, 메뉴, 대화상자, 보조 화면에 적용됩니다. 적용할 때 저장됩니다.</string>
+    <string name="theme_card_random">무작위 테마</string>
+    <string name="theme_global_help">누를 때마다 색상, 배경, 모서리, 스타일의 새롭고 반복되지 않는 조합을 만듭니다. 미리 정의된 테마는 없으며 모든 가능성을 조합합니다.</string>
     <string name="theme_apply">테마 적용</string>
     <string name="theme_random">무작위</string>
     <string name="theme_card_bg">애니메이션 배경</string>
     <string name="theme_bg_help">미래형 배경을 사용하는 화면들이 공유하는 하나의 Canvas에 그려집니다.</string>
-    <string name="theme_card_presets">프리셋 · %1$d</string>
     <string name="theme_footer">활성 테마는 ThemeManager에 저장되며 앱을 다시 시작하면 복원됩니다.</string>
     <string name="theme_active">● 활성</string>
     <string name="theme_inactive">○</string>
