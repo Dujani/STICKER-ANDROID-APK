@@ -92,7 +92,7 @@ fun SourceDurationScreen(
 
     Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
         Box(Modifier.fillMaxSize()) {
-            LabBackground(palette)
+            GlobalAnimatedBackground(palette)
             Column(
                 modifier = Modifier
                     .fillMaxSize()

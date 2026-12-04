@@ -151,7 +151,7 @@ private fun FileCenterScreen(
     val totalBytes = state.files.sumOf { it.size }
 
     Box(Modifier.fillMaxSize()) {
-        LabLegacyBackground(palette)
+        GlobalAnimatedBackground(palette)
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()

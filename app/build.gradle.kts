@@ -12,8 +12,8 @@ android {
         applicationId = "com.dujani.soundsticker"
         minSdk = 31
         targetSdk = 36
-        versionCode = 115
-        versionName = "2.61.11"
+        versionCode = 116
+        versionName = "2.61.12"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -66,6 +66,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0")
     implementation("androidx.navigation:navigation-compose:2.9.0")
     implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.datastore:datastore-preferences:1.1.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
 
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))

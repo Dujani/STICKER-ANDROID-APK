@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Paneles visuales de la terminal. Reutilizan LabDialog, LabAction y
@@ -188,7 +190,8 @@ internal fun PanelWhatsApp(
     var telefono by remember { mutableStateOf("") }
     var destino by remember { mutableStateOf("") }
     val context = LocalContext.current
-    var fondoActivo by remember { mutableStateOf(WhatsAppFondo.activo(context)) }
+    var inspeccion by remember { mutableStateOf(WhatsAppFondoManager.inspeccionar(context)) }
+    val alcance = rememberCoroutineScope()
     var perfil by remember { mutableStateOf(WhatsAppPerfil.leer(context)) }
     var panelPerfil by remember { mutableStateOf(false) }
     var pais by remember { mutableStateOf(WhatsAppPaises.detectar(context)) }
@@ -197,8 +200,9 @@ internal fun PanelWhatsApp(
         ActivityResultContracts.RequestPermission()
     ) { }
     LaunchedEffect(Unit) {
+        WhatsAppFondoStore.iniciar(context)
         while (true) {
-            fondoActivo = WhatsAppFondo.activo(context)
+            inspeccion = WhatsAppFondoManager.inspeccionar(context)
             delay(1500)
         }
     }
@@ -362,13 +366,29 @@ internal fun PanelWhatsApp(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                if (fondoActivo) {
-                    "Estado actual: ACTIVO en segundo plano."
-                } else {
-                    "Estado actual: DETENIDO."
-                },
-                color = Color(if (fondoActivo) palette.green else palette.muted),
-                fontSize = 10.sp
+                "Estado: " + inspeccion.estado.etiqueta,
+                color = Color(
+                    when (inspeccion.estado) {
+                        EstadoSegundoPlano.ACTIVADO -> palette.green
+                        EstadoSegundoPlano.ERROR -> palette.red
+                        EstadoSegundoPlano.PENDIENTE_PERMISOS -> palette.amber
+                        EstadoSegundoPlano.DETENIDO -> palette.muted
+                        else -> palette.accent
+                    }
+                ),
+                fontSize = 11.sp
+            )
+            Text(
+                inspeccion.detalle,
+                color = Color(palette.muted),
+                fontSize = 9.sp
+            )
+            Text(
+                "Servicio: ${inspeccion.servicio} · Notificación: ${inspeccion.notificacion}\n" +
+                    "Sesión: ${inspeccion.sesion} · Conexión: ${inspeccion.conexion}",
+                color = Color(palette.muted),
+                fontSize = 8.sp,
+                lineHeight = 11.sp
             )
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth()) {
@@ -376,7 +396,8 @@ internal fun PanelWhatsApp(
                     label = "ACTIVAR",
                     style = LabActionStyle.OUTLINE_GREEN,
                     palette = palette,
-                    enabled = !fondoActivo,
+                    enabled = inspeccion.estado == EstadoSegundoPlano.DETENIDO ||
+                        inspeccion.estado == EstadoSegundoPlano.ERROR,
                     onClick = {
                         if (
                             Build.VERSION.SDK_INT >= 33 &&
@@ -392,8 +413,9 @@ internal fun PanelWhatsApp(
                         if (!PermisosApp.bateria(context)) {
                             PermisosApp.pedirBateria(context)
                         }
-                        WhatsAppFondo.iniciar(context)
-                        fondoActivo = true
+                        alcance.launch {
+                            inspeccion = WhatsAppFondoManager.activar(context)
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -402,10 +424,37 @@ internal fun PanelWhatsApp(
                     label = "DETENER",
                     style = LabActionStyle.OUTLINE_AMBER,
                     palette = palette,
-                    enabled = fondoActivo,
+                    enabled = inspeccion.estado != EstadoSegundoPlano.DETENIDO &&
+                        inspeccion.estado != EstadoSegundoPlano.DETENIENDO,
                     onClick = {
-                        WhatsAppFondo.detener(context)
-                        fondoActivo = false
+                        alcance.launch {
+                            inspeccion = WhatsAppFondoManager.detener(context)
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth()) {
+                LabAction(
+                    label = "REINICIAR",
+                    style = LabActionStyle.OUTLINE_WHITE,
+                    palette = palette,
+                    enabled = inspeccion.estado != EstadoSegundoPlano.DETENIENDO,
+                    onClick = {
+                        alcance.launch {
+                            inspeccion = WhatsAppFondoManager.reiniciar(context)
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(6.dp))
+                LabAction(
+                    label = "DIAGNÓSTICO",
+                    style = LabActionStyle.OUTLINE_WHITE,
+                    palette = palette,
+                    onClick = {
+                        onComando("sticker whatsapp segundo-plano diagnostico")
                     },
                     modifier = Modifier.weight(1f)
                 )

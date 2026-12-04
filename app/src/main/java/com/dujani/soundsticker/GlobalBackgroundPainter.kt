@@ -1,0 +1,1471 @@
+package com.dujani.soundsticker
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * Escena precalculada de un efecto. Las posiciones son normalizadas (0..1)
+ * para que el mismo motor sirva a cualquier tamaño de pantalla, tanto en
+ * Compose como en las pantallas Views.
+ */
+class BackgroundScene(
+    val effect: String,
+    val elements: List<Element>
+) {
+    data class Element(
+        val x: Float,
+        val y: Float,
+        val tamano: Float,
+        val velocidad: Float,
+        val fase: Float,
+        val profundidad: Float,
+        val giro: Float,
+        val variante: Int,
+        val color: Int
+    )
+}
+
+object BackgroundSceneFactory {
+
+    fun crear(ajustes: BackgroundSettings): BackgroundScene {
+        val densidad = ajustes.density.coerceIn(0.2f, 2.5f)
+        val azar = Random(
+            (ajustes.effect.hashCode() * 31 + (densidad * 100).toInt() * 17).toLong()
+        )
+        val lista = mutableListOf<BackgroundScene.Element>()
+
+        fun agregar(
+            cantidad: Int,
+            tamMin: Float,
+            tamMax: Float,
+            variante: Int = 0,
+            yMin: Float = 0f,
+            yMax: Float = 1f,
+            colorMax: Int = 5,
+            profMin: Float = 0.45f,
+            profMax: Float = 1.25f
+        ) {
+            repeat(max(1, (cantidad * densidad).toInt())) {
+                lista += BackgroundScene.Element(
+                    x = azar.nextFloat(),
+                    y = yMin + azar.nextFloat() * (yMax - yMin),
+                    tamano = tamMin + azar.nextFloat() * (tamMax - tamMin),
+                    velocidad = 0.55f + azar.nextFloat() * 0.9f,
+                    fase = azar.nextFloat() * 6.2831855f,
+                    profundidad = profMin + azar.nextFloat() * (profMax - profMin),
+                    giro = azar.nextFloat() * 360f,
+                    variante = if (variante == 0) azar.nextInt(3) else variante,
+                    color = azar.nextInt(colorMax.coerceAtLeast(1))
+                )
+            }
+        }
+
+        when (ajustes.effect) {
+            "particulas" -> agregar(92, 1.2f, 4.6f)
+            "matrix" -> agregar(20, 7f, 13f, variante = 0, yMin = 0f, yMax = 0.2f)
+            "galaxia" -> {
+                agregar(135, 0.9f, 3.4f, profMin = 0.3f, profMax = 1.1f)
+                agregar(7, 60f, 130f, variante = 1, profMin = 0.3f, profMax = 0.8f)
+            }
+            "nebulosa" -> {
+                agregar(9, 90f, 210f, variante = 1)
+                agregar(90, 0.8f, 2.8f)
+            }
+            "circuitos" -> agregar(12, 8f, 18f)
+            "estrellas" -> {
+                agregar(120, 1.4f, 5.2f)
+                agregar(10, 8f, 18f, variante = 1)
+            }
+            "nevada" -> agregar(95, 2.2f, 7.5f)
+            "lluvia" -> agregar(130, 3f, 10f)
+            "ondas" -> agregar(6, 40f, 90f, variante = 0, colorMax = 4)
+            "halloween" -> {
+                agregar(17, 12f, 34f, variante = 0, yMin = 0.05f, yMax = 0.95f)
+                agregar(26, 1.2f, 3.4f, variante = 1, colorMax = 3)
+            }
+            "dia_muertos" -> {
+                agregar(11, 24f, 52f, variante = 0, yMin = 0.08f, yMax = 0.9f)
+                agregar(46, 3.5f, 9f, variante = 1, colorMax = 4)
+                agregar(30, 1.2f, 3.2f, variante = 2, colorMax = 3)
+            }
+            "primavera" -> {
+                agregar(20, 12f, 30f, variante = 0, colorMax = 5)
+                agregar(42, 3.5f, 8f, variante = 1, colorMax = 5)
+                agregar(9, 10f, 22f, variante = 2, colorMax = 4)
+                agregar(28, 1.1f, 3f, variante = 3, colorMax = 3)
+            }
+            "verano" -> {
+                agregar(28, 7f, 24f, variante = 0, colorMax = 4)
+                agregar(7, 70f, 150f, variante = 1, colorMax = 3)
+                agregar(8, 30f, 70f, variante = 2, colorMax = 3)
+                agregar(36, 1.2f, 3.2f, variante = 3, colorMax = 3)
+            }
+            "otono" -> agregar(58, 9f, 24f, colorMax = 5)
+            "invierno" -> {
+                agregar(85, 2.4f, 7.8f, variante = 0)
+                agregar(10, 34f, 80f, variante = 1, colorMax = 3)
+                agregar(24, 1.1f, 2.8f, variante = 2, colorMax = 3)
+            }
+            "navidad" -> {
+                agregar(72, 2.4f, 7.2f, variante = 0)
+                agregar(18, 4f, 11f, variante = 1, colorMax = 4)
+                agregar(9, 18f, 34f, variante = 2, colorMax = 5)
+                agregar(22, 1.4f, 3.4f, variante = 3, colorMax = 4)
+            }
+            "ano_nuevo" -> {
+                agregar(120, 5f, 13f, variante = 0, colorMax = 6)
+                agregar(7, 44f, 96f, variante = 1, colorMax = 5)
+                agregar(30, 1.4f, 3.6f, variante = 2, colorMax = 5)
+            }
+            "san_valentin" -> {
+                agregar(28, 11f, 32f, colorMax = 4)
+                agregar(20, 1.4f, 3.6f, variante = 1, colorMax = 3)
+            }
+            "san_patricio" -> {
+                agregar(30, 12f, 30f, colorMax = 3)
+                agregar(32, 1.4f, 3.8f, variante = 1, colorMax = 3)
+            }
+            "pascua" -> {
+                agregar(15, 20f, 42f, variante = 0, colorMax = 5)
+                agregar(7, 26f, 46f, variante = 1, yMin = 0.68f, yMax = 0.95f, colorMax = 4)
+                agregar(16, 10f, 24f, variante = 2, colorMax = 5)
+                agregar(20, 1.2f, 3.2f, variante = 3, colorMax = 3)
+            }
+            "independencia_mx" -> {
+                agregar(100, 5f, 13f, variante = 0, colorMax = 3)
+                agregar(10, 30f, 60f, variante = 1, yMin = 0f, yMax = 0.18f, colorMax = 3)
+                agregar(28, 1.4f, 3.6f, variante = 2, colorMax = 3)
+            }
+            else -> agregar(32, 1.2f, 4.2f)
+        }
+
+        return BackgroundScene(ajustes.effect, lista)
+    }
+}
+
+/**
+ * Motor de dibujo único. Lo usan el componente Compose
+ * `GlobalAnimatedBackground` y la vista `GlobalBackgroundView`; no hay dos
+ * implementaciones visuales que puedan divergir.
+ */
+class BackgroundRenderer {
+
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val trazo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val camino = Path()
+    private val rect = RectF()
+
+    private var anchoShader = -1
+    private var altoShader = -1
+    private var colorShader = 0
+    private var shader: Shader? = null
+
+    private var intensidad = 1f
+    private var opacidad = 1f
+    private var escalaTamano = 1f
+    private var profundidadGlobal = 1f
+    private var direccion = BackgroundSettings.DIRECCION_ABAJO
+    private var densidadPx = 1f
+    private var primario = Color.CYAN
+    private var secundario = Color.GREEN
+    private var paleta = ThemeManager.Palette()
+
+    fun dibujar(
+        canvas: Canvas,
+        ancho: Float,
+        alto: Float,
+        tiempo: Float,
+        ajustes: BackgroundSettings,
+        palette: ThemeManager.Palette,
+        escena: BackgroundScene,
+        densidad: Float
+    ) {
+        if (ancho <= 0f || alto <= 0f) return
+        paleta = palette
+        intensidad = ajustes.intensity.coerceIn(0.2f, 2f)
+        opacidad = ajustes.opacity.coerceIn(0.1f, 1f)
+        escalaTamano = ajustes.size.coerceIn(0.4f, 2f)
+        profundidadGlobal = ajustes.depth.coerceIn(0.2f, 2f)
+        direccion = ajustes.direction
+        densidadPx = densidad.coerceAtLeast(0.5f)
+        primario = if (ajustes.colorPrimary != 0) ajustes.colorPrimary else palette.accent
+        secundario = if (ajustes.colorSecondary != 0) ajustes.colorSecondary else palette.green
+
+        pintarFondo(canvas, ancho, alto, palette)
+        if (!ajustes.enabled) return
+
+        val t = tiempo * ajustes.speed.coerceIn(0.1f, 3f)
+        when (escena.effect) {
+            "particulas" -> particulas(canvas, ancho, alto, t, escena)
+            "matrix" -> matrix(canvas, ancho, alto, t, escena)
+            "galaxia" -> galaxia(canvas, ancho, alto, t, escena)
+            "nebulosa" -> nebulosa(canvas, ancho, alto, t, escena)
+            "circuitos" -> circuitos(canvas, ancho, alto, t, escena)
+            "estrellas" -> estrellas(canvas, ancho, alto, t, escena)
+            "nevada" -> nevada(canvas, ancho, alto, t, escena)
+            "lluvia" -> lluvia(canvas, ancho, alto, t, escena)
+            "ondas" -> ondas(canvas, ancho, alto, t, escena)
+            "halloween" -> halloween(canvas, ancho, alto, t, escena)
+            "dia_muertos" -> diaMuertos(canvas, ancho, alto, t, escena)
+            "primavera" -> primavera(canvas, ancho, alto, t, escena)
+            "verano" -> verano(canvas, ancho, alto, t, escena)
+            "otono" -> otono(canvas, ancho, alto, t, escena)
+            "invierno" -> invierno(canvas, ancho, alto, t, escena)
+            "navidad" -> navidad(canvas, ancho, alto, t, escena)
+            "ano_nuevo" -> anoNuevo(canvas, ancho, alto, t, escena)
+            "san_valentin" -> sanValentin(canvas, ancho, alto, t, escena)
+            "san_patricio" -> sanPatricio(canvas, ancho, alto, t, escena)
+            "pascua" -> pascua(canvas, ancho, alto, t, escena)
+            "independencia_mx" -> independencia(canvas, ancho, alto, t, escena)
+            else -> malla(canvas, ancho, alto, t, escena)
+        }
+    }
+
+    // --------------------------------------------------------------- fondo
+
+    private fun pintarFondo(
+        canvas: Canvas,
+        ancho: Float,
+        alto: Float,
+        palette: ThemeManager.Palette
+    ) {
+        val clave = palette.bg * 31 + primario
+        if (shader == null || anchoShader != ancho.toInt() ||
+            altoShader != alto.toInt() || colorShader != clave
+        ) {
+            val oscuro = Color.luminance(palette.bg) < 0.5f
+            val arriba = mezclar(palette.bg, primario, 0.10f)
+            val abajo = if (oscuro) {
+                mezclar(palette.bg, Color.BLACK, 0.36f)
+            } else {
+                mezclar(palette.bg, Color.WHITE, 0.42f)
+            }
+            shader = LinearGradient(
+                0f, 0f, ancho, alto,
+                intArrayOf(arriba, palette.bg, abajo),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            anchoShader = ancho.toInt()
+            altoShader = alto.toInt()
+            colorShader = clave
+        }
+        p.style = Paint.Style.FILL
+        p.shader = shader
+        canvas.drawRect(0f, 0f, ancho, alto, p)
+        p.shader = null
+    }
+
+    // ------------------------------------------------------------ clásicos
+
+    private fun malla(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        val paso = w / 12f
+        trazo.color = conAlfa(primario, 0.055f)
+        trazo.strokeWidth = 1f * densidadPx
+        for (i in 0..12) {
+            canvas.drawLine(i * paso, 0f, i * paso, h, trazo)
+        }
+        var y = 0f
+        while (y <= h) {
+            canvas.drawLine(0f, y, w, y, trazo)
+            y += paso
+        }
+        for (el in e.elements) {
+            val px = envolver(el.x + t * el.velocidad * 0.012f) * w
+            val py = envolver(el.y + t * el.velocidad * 0.03f) * h
+            p.style = Paint.Style.FILL
+            p.color = conAlfa(primario, 0.20f + 0.18f * el.profundidad)
+            canvas.drawCircle(px, py, el.tamano * densidadPx * escalaTamano, p)
+        }
+        val scan = envolver(t * 0.035f) * h
+        trazo.color = conAlfa(primario, 0.28f)
+        trazo.strokeWidth = 2f * densidadPx
+        canvas.drawLine(0f, scan, w, scan, trazo)
+    }
+
+    private fun particulas(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        for (el in e.elements) {
+            val px = envolver(el.x + sin(t * 0.18f * el.velocidad + el.fase) * 0.035f) * w
+            val py = envolver(el.y + t * el.velocidad * 0.022f * signoY()) * h
+            val radio = el.tamano * densidadPx * escalaTamano * (0.55f + el.profundidad * 0.45f)
+            p.style = Paint.Style.FILL
+            p.color = conAlfa(colorElemento(el.color), 0.25f + 0.55f * el.profundidad)
+            canvas.drawCircle(px, py, radio, p)
+        }
+    }
+
+    private fun matrix(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        val columnas = max(8, e.elements.size)
+        val paso = w / columnas
+        p.style = Paint.Style.FILL
+        p.textSize = 12f * densidadPx * escalaTamano
+        for (i in 0 until columnas) {
+            val el = e.elements[i % e.elements.size]
+            val base = el.y
+            for (segmento in 0 until 9) {
+                val avance = t * (0.08f + el.velocidad * 0.05f) + base + segmento * 0.105f
+                val py = envolver(avance) * h
+                val alfa = (0.10f + 0.42f * (1f - segmento / 9f)) * el.profundidad
+                p.color = conAlfa(secundario, alfa)
+                canvas.drawText(
+                    if ((i + segmento) % 3 == 0) "1" else "0",
+                    i * paso + paso * 0.35f,
+                    py,
+                    p
+                )
+            }
+        }
+    }
+
+    private fun galaxia(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        val cx = w * 0.52f
+        val cy = h * 0.42f
+        for (el in e.elements) {
+            if (el.variante == 1) {
+                val radio = el.tamano * densidadPx * escalaTamano
+                p.style = Paint.Style.FILL
+                p.shader = RadialGradient(
+                    envolver(el.x + sin(t * 0.04f + el.fase) * 0.02f) * w,
+                    envolver(el.y + cos(t * 0.03f + el.fase) * 0.02f) * h,
+                    radio,
+                    intArrayOf(
+                        conAlfa(colorElemento(el.color), 0.13f),
+                        Color.TRANSPARENT
+                    ),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawCircle(
+                    envolver(el.x + sin(t * 0.04f + el.fase) * 0.02f) * w,
+                    envolver(el.y + cos(t * 0.03f + el.fase) * 0.02f) * h,
+                    radio, p
+                )
+                p.shader = null
+            } else {
+                val angulo = t * 0.018f * el.velocidad + el.fase
+                val dx = (el.x - 0.5f)
+                val dy = (el.y - 0.5f)
+                val rx = dx * cos(angulo) - dy * sin(angulo)
+                val ry = dx * sin(angulo) + dy * cos(angulo)
+                val px = cx + rx * w * 1.15f
+                val py = cy + ry * h * 1.15f
+                val brillo = 0.35f + 0.65f * (0.5f + 0.5f * sin(t * 1.4f + el.fase))
+                estrella(
+                    canvas, px, py,
+                    el.tamano * densidadPx * escalaTamano * (0.6f + el.profundidad),
+                    colorElemento(el.color), 0.55f * brillo
+                )
+            }
+        }
+    }
+
+    private fun nebulosa(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        for (el in e.elements) {
+            if (el.variante == 1) {
+                val px = envolver(el.x + sin(t * 0.025f + el.fase) * 0.03f) * w
+                val py = envolver(el.y + cos(t * 0.02f + el.fase) * 0.03f) * h
+                val radio = el.tamano * densidadPx * escalaTamano
+                p.style = Paint.Style.FILL
+                p.shader = RadialGradient(
+                    px, py, radio,
+                    intArrayOf(
+                        conAlfa(colorElemento(el.color), 0.14f),
+                        conAlfa(colorElemento(el.color), 0.04f),
+                        Color.TRANSPARENT
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawCircle(px, py, radio, p)
+                p.shader = null
+            } else {
+                val px = envolver(el.x + t * 0.004f * el.velocidad) * w
+                val py = envolver(el.y + sin(t * 0.5f + el.fase) * 0.01f) * h
+                p.style = Paint.Style.FILL
+                p.color = conAlfa(paleta.text, 0.18f + 0.35f * el.profundidad)
+                canvas.drawCircle(px, py, el.tamano * densidadPx * escalaTamano * 0.5f, p)
+            }
+        }
+    }
+
+    private fun circuitos(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        val filas = max(5, e.elements.size / 2)
+        for (fila in 0 until filas) {
+            val el = e.elements[fila % e.elements.size]
+            val yBase = (0.08f + fila * 0.11f) * h
+            camino.reset()
+            camino.moveTo(0f, yBase)
+            var x = 0f
+            var y = yBase
+            val segmentos = 5
+            for (s in 0 until segmentos) {
+                x += w / segmentos
+                val objetivo = yBase + sin(el.fase + s * 1.7f + fila) * h * 0.055f
+                camino.lineTo(x, y)
+                camino.lineTo(x, objetivo)
+                y = objetivo
+            }
+            trazo.color = conAlfa(primario, 0.13f + 0.05f * el.profundidad)
+            trazo.strokeWidth = 1.3f * densidadPx
+            canvas.drawPath(camino, trazo)
+            val pulso = envolver(t * (0.06f + el.velocidad * 0.03f) + el.x)
+            p.style = Paint.Style.FILL
+            p.color = conAlfa(secundario, 0.55f)
+            canvas.drawCircle(pulso * w, yBase + sin(pulso * 12f) * h * 0.02f,
+                2.6f * densidadPx * escalaTamano, p)
+        }
+        val scan = envolver(t * 0.03f) * h
+        trazo.color = conAlfa(primario, 0.22f)
+        trazo.strokeWidth = 2f * densidadPx
+        canvas.drawLine(0f, scan, w, scan, trazo)
+    }
+
+    private fun estrellas(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        for (el in e.elements) {
+            val px = envolver(el.x + sin(t * 0.05f + el.fase) * 0.012f) * w
+            val py = envolver(el.y + cos(t * 0.04f + el.fase) * 0.012f) * h
+            val brillo = 0.35f + 0.65f * (0.5f + 0.5f * sin(t * 1.1f * el.velocidad + el.fase))
+            val radio = el.tamano * densidadPx * escalaTamano *
+                (if (el.variante == 1) 1.35f else 0.55f + el.profundidad * 0.4f)
+            estrella(canvas, px, py, radio, colorElemento(el.color), 0.25f + 0.65f * brillo)
+        }
+    }
+
+    private fun nevada(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        for (el in e.elements) {
+            val px = envolver(
+                el.x + sin(t * 0.25f * el.velocidad + el.fase) * 0.045f +
+                    direccionX() * t * 0.006f
+            ) * w
+            val py = envolver(el.y + t * el.velocidad * 0.035f * signoY()) * h
+            copo(canvas, px, py, el.tamano * densidadPx * escalaTamano,
+                conAlfa(Color.WHITE, 0.30f + 0.55f * el.profundidad))
+        }
+    }
+
+    private fun lluvia(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        val viento = direccionX() * 0.12f
+        for (el in e.elements) {
+            val px = envolver(el.x + t * 0.006f * viento) * w
+            val py = envolver(el.y + t * el.velocidad * 0.12f * signoY()) * h
+            val largo = el.tamano * densidadPx * escalaTamano
+            trazo.color = conAlfa(primario, 0.20f + 0.40f * el.profundidad)
+            trazo.strokeWidth = (1f + el.profundidad) * densidadPx * 0.8f
+            canvas.drawLine(px, py, px + viento * largo, py + largo, trazo)
+        }
+    }
+
+    private fun ondas(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        val bandas = max(4, e.elements.size)
+        for (i in 0 until bandas) {
+            val el = e.elements[i % e.elements.size]
+            val base = h * (0.25f + i * 0.17f)
+            val amplitud = h * (0.025f + 0.02f * el.profundidad)
+            camino.reset()
+            camino.moveTo(0f, base)
+            var x = 0f
+            val paso = w / 80f
+            while (x <= w) {
+                val y = base + sin(x / w * 6.2831855f * (1.1f + el.variedad()) +
+                    t * (0.7f + el.velocidad * 0.3f) + el.fase) * amplitud
+                camino.lineTo(x, y)
+                x += paso
+            }
+            camino.lineTo(w, h)
+            camino.lineTo(0f, h)
+            camino.close()
+            p.style = Paint.Style.FILL
+            p.color = conAlfa(colorElemento(el.color), 0.055f + 0.035f * el.profundidad)
+            canvas.drawPath(camino, p)
+            camino.reset()
+            camino.moveTo(0f, base)
+            x = 0f
+            while (x <= w) {
+                val y = base + sin(x / w * 6.2831855f * (1.1f + el.variedad()) +
+                    t * (0.7f + el.velocidad * 0.3f) + el.fase) * amplitud
+                camino.lineTo(x, y)
+                x += paso
+            }
+            trazo.color = conAlfa(colorElemento(el.color), 0.18f + 0.20f * el.profundidad)
+            trazo.strokeWidth = (1.2f + el.profundidad) * densidadPx
+            canvas.drawPath(camino, trazo)
+        }
+    }
+
+    // --------------------------------------------------------- festividades
+
+    private fun halloween(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        // Luna.
+        p.style = Paint.Style.FILL
+        p.color = conAlfa(0xFFFFE8B0.toInt(), 0.65f)
+        canvas.drawCircle(w * 0.83f, h * 0.15f, min(w, h) * 0.11f, p)
+        p.color = conAlfa(0xFFD8C48A.toInt(), 0.30f)
+        canvas.drawCircle(w * 0.79f, h * 0.12f, min(w, h) * 0.018f, p)
+        canvas.drawCircle(w * 0.86f, h * 0.19f, min(w, h) * 0.012f, p)
+
+        // Niebla baja.
+        for (i in 0 until 3) {
+            val px = envolver(0.2f + i * 0.3f + sin(t * 0.05f + i) * 0.08f) * w
+            val py = h * (0.78f + 0.05f * sin(t * 0.1f + i))
+            val radio = min(w, h) * (0.30f + i * 0.05f)
+            p.style = Paint.Style.FILL
+            p.shader = RadialGradient(
+                px, py, radio,
+                intArrayOf(conAlfa(0xFFB8C6D0.toInt(), 0.07f), Color.TRANSPARENT),
+                null, Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(px, py, radio, p)
+            p.shader = null
+        }
+
+        // Siluetas de árboles.
+        arbol(canvas, w * 0.08f, h * 0.98f, min(w, h) * 0.26f, conAlfa(Color.BLACK, 0.45f))
+        arbol(canvas, w * 0.92f, h * 0.99f, min(w, h) * 0.34f, conAlfa(Color.BLACK, 0.55f))
+        arbol(canvas, w * 0.62f, h * 1.0f, min(w, h) * 0.20f, conAlfa(Color.BLACK, 0.35f))
+
+        for (el in e.elements) {
+            if (el.variante == 1) {
+                val px = envolver(el.x + t * 0.008f * el.velocidad) * w
+                val py = envolver(el.y + t * 0.01f * signoY()) * h
+                p.style = Paint.Style.FILL
+                p.color = conAlfa(0xFFB07CFF.toInt(), 0.18f + 0.25f * el.profundidad)
+                canvas.drawCircle(px, py, el.tamano * densidadPx * escalaTamano * 0.4f, p)
+                continue
+            }
+            val sentido = if (direccion == BackgroundSettings.DIRECCION_IZQUIERDA) -1f else 1f
+            val px = envolver(
+                el.x + t * el.velocidad * 0.045f * sentido +
+                    sin(t * 0.4f + el.fase) * 0.03f
+            ) * w
+            val py = (
+                el.y + sin(t * 0.8f * el.velocidad + el.fase) * 0.10f +
+                    cos(t * 0.35f + el.fase) * 0.035f
+                ).coerceIn(0.03f, 0.97f) * h
+            val tam = el.tamano * densidadPx * escalaTamano * (0.55f + el.profundidad * 0.55f)
+            murcielago(
+                canvas, px, py, tam,
+                sin(t * 9f * el.velocidad + el.fase),
+                conAlfa(Color.BLACK, 0.55f + 0.30f * el.profundidad)
+            )
+        }
+    }
+
+    private fun diaMuertos(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        // Papel picado superior.
+        papelPicado(canvas, w, h * 0.035f, 9, 0.030f, t, true)
+        // Velas al pie.
+        vela(canvas, w * 0.12f, h * 0.94f, min(w, h) * 0.06f, 0xFFFFB74D.toInt())
+        vela(canvas, w * 0.88f, h * 0.95f, min(w, h) * 0.05f, 0xFFF48FB1.toInt())
+
+        for (el in e.elements) {
+            when (el.variante) {
+                1 -> {
+                    // Pétalos de cempasúchil.
+                    val px = envolver(
+                        el.x + sin(t * 0.3f * el.velocidad + el.fase) * 0.04f
+                    ) * w
+                    val py = envolver(el.y + t * el.velocidad * 0.025f * signoY()) * h
+                    canvas.save()
+                    canvas.rotate(el.giro + t * 30f * el.velocidad, px, py)
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(0xFFFFA726.toInt(), 0.45f + 0.35f * el.profundidad)
+                    rect.set(px - el.tamano, py - el.tamano * 0.45f,
+                        px + el.tamano, py + el.tamano * 0.45f)
+                    canvas.drawOval(rect, p)
+                    canvas.restore()
+                }
+                2 -> {
+                    val px = envolver(el.x + t * 0.006f) * w
+                    val py = envolver(el.y + sin(t * 0.4f + el.fase) * 0.02f) * h
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(0xFFFFD54F.toInt(), 0.25f + 0.35f * el.profundidad)
+                    canvas.drawCircle(px, py, el.tamano * densidadPx * escalaTamano, p)
+                }
+                else -> {
+                    val px = envolver(el.x + sin(t * 0.25f + el.fase) * 0.025f) * w
+                    val py = (
+                        el.y + sin(t * 0.5f * el.velocidad + el.fase) * 0.05f +
+                            cos(t * 0.2f + el.fase) * 0.02f
+                        ).coerceIn(0.10f, 0.90f) * h
+                    val tam = el.tamano * densidadPx * escalaTamano *
+                        (0.55f + el.profundidad * 0.5f)
+                    calavera(canvas, px, py, tam, el.giro + sin(t * 0.4f + el.fase) * 9f,
+                        el.color)
+                }
+            }
+        }
+    }
+
+    private fun primavera(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        for (el in e.elements) {
+            when (el.variante) {
+                0 -> {
+                    val px = envolver(el.x + sin(t * 0.2f + el.fase) * 0.02f) * w
+                    val py = (
+                        el.y + sin(t * 0.35f * el.velocidad + el.fase) * 0.035f
+                        ).coerceIn(0.03f, 0.97f) * h
+                    flor(canvas, px, py, el.tamano * densidadPx * escalaTamano,
+                        el.giro + t * 12f * el.velocidad, colorElemento(el.color), el.color)
+                }
+                1 -> {
+                    val px = envolver(el.x + sin(t * 0.4f + el.fase) * 0.05f) * w
+                    val py = envolver(el.y + t * el.velocidad * 0.025f * signoY()) * h
+                    canvas.save()
+                    canvas.rotate(el.giro + t * 45f, px, py)
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(colorElemento(el.color), 0.35f + 0.35f * el.profundidad)
+                    rect.set(px - el.tamano, py - el.tamano * 0.42f,
+                        px + el.tamano, py + el.tamano * 0.42f)
+                    canvas.drawOval(rect, p)
+                    canvas.restore()
+                }
+                2 -> {
+                    val px = envolver(
+                        el.x + t * el.velocidad * 0.02f +
+                            sin(t * 0.5f + el.fase) * 0.04f
+                    ) * w
+                    val py = (
+                        el.y + sin(t * 0.7f * el.velocidad + el.fase) * 0.07f
+                        ).coerceIn(0.05f, 0.95f) * h
+                    mariposa(canvas, px, py, el.tamano * densidadPx * escalaTamano,
+                        sin(t * 7f + el.fase), colorElemento(el.color))
+                }
+                else -> {
+                    val px = envolver(el.x + t * 0.01f) * w
+                    val py = envolver(el.y + sin(t * 0.6f + el.fase) * 0.02f) * h
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(0xFFFFF59D.toInt(), 0.30f + 0.35f * el.profundidad)
+                    canvas.drawCircle(px, py, el.tamano * densidadPx * escalaTamano, p)
+                }
+            }
+        }
+    }
+
+    private fun verano(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        // Rayos de luz desde arriba.
+        val origenX = w * 0.18f
+        for (el in e.elements) {
+            if (el.variante == 1) {
+                val giro = -0.55f + el.x * 1.1f + sin(t * 0.08f + el.fase) * 0.05f
+                canvas.save()
+                canvas.rotate(giro * 57.2958f, origenX, -h * 0.1f)
+                camino.reset()
+                camino.moveTo(origenX - el.tamano * 0.3f, -h * 0.1f)
+                camino.lineTo(origenX + el.tamano * 0.3f, -h * 0.1f)
+                camino.lineTo(origenX + el.tamano * 1.3f, h * 1.1f)
+                camino.lineTo(origenX - el.tamano * 1.3f, h * 1.1f)
+                camino.close()
+                p.style = Paint.Style.FILL
+                p.color = conAlfa(0xFFFFE082.toInt(), 0.035f + 0.02f * el.profundidad)
+                canvas.drawPath(camino, p)
+                canvas.restore()
+            } else if (el.variante == 0) {
+                val px = envolver(el.x + sin(t * 0.25f + el.fase) * 0.03f) * w
+                val py = envolver(el.y - t * el.velocidad * 0.018f) * h
+                val radio = el.tamano * densidadPx * escalaTamano *
+                    (0.55f + el.profundidad * 0.45f)
+                trazo.color = conAlfa(0xFFB3E5FC.toInt(), 0.30f + 0.35f * el.profundidad)
+                trazo.strokeWidth = 1.4f * densidadPx
+                canvas.drawCircle(px, py, radio, trazo)
+                p.style = Paint.Style.FILL
+                p.color = conAlfa(Color.WHITE, 0.45f)
+                canvas.drawCircle(px - radio * 0.3f, py - radio * 0.3f, radio * 0.18f, p)
+            } else if (el.variante == 2) {
+                hojaTropical(canvas, w, h, el, t)
+            } else {
+                val px = envolver(el.x + t * 0.008f) * w
+                val py = envolver(el.y + sin(t * 0.5f + el.fase) * 0.02f) * h
+                p.style = Paint.Style.FILL
+                p.color = conAlfa(0xFFFFF176.toInt(), 0.22f + 0.30f * el.profundidad)
+                canvas.drawCircle(px, py, el.tamano * densidadPx * escalaTamano, p)
+            }
+        }
+    }
+
+    private fun otono(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        val viento = direccionX()
+        for (el in e.elements) {
+            val px = envolver(
+                el.x + t * el.velocidad * 0.012f * viento +
+                    sin(t * 0.45f + el.fase) * 0.045f
+            ) * w
+            val py = envolver(el.y + t * el.velocidad * 0.035f * signoY()) * h
+            hoja(canvas, px, py, el.tamano * densidadPx * escalaTamano,
+                el.giro + t * 55f * el.velocidad + sin(t * 2f + el.fase) * 18f,
+                colorOtono(el.color))
+        }
+    }
+
+    private fun invierno(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        // Escarcha en las esquinas.
+        for (i in 0 until 4) {
+            cristal(canvas, if (i % 2 == 0) 0f else w, if (i < 2) 0f else h,
+                min(w, h) * (0.16f + i * 0.02f), conAlfa(0xFFB3E5FC.toInt(), 0.10f))
+        }
+        for (el in e.elements) {
+            when (el.variante) {
+                0 -> {
+                    val px = envolver(
+                        el.x + sin(t * 0.3f * el.velocidad + el.fase) * 0.04f
+                    ) * w
+                    val py = envolver(el.y + t * el.velocidad * 0.03f * signoY()) * h
+                    copo(canvas, px, py, el.tamano * densidadPx * escalaTamano,
+                        conAlfa(Color.WHITE, 0.30f + 0.50f * el.profundidad))
+                }
+                1 -> {
+                    val px = envolver(el.x + sin(t * 0.05f + el.fase) * 0.01f) * w
+                    val py = envolver(el.y + cos(t * 0.04f + el.fase) * 0.01f) * h
+                    cristal(canvas, px, py, el.tamano * densidadPx * escalaTamano,
+                        conAlfa(0xFFB3E5FC.toInt(), 0.16f + 0.20f * el.profundidad))
+                }
+                else -> {
+                    val px = envolver(el.x + t * 0.006f) * w
+                    val py = envolver(el.y + sin(t * 0.5f + el.fase) * 0.02f) * h
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(0xFFE1F5FE.toInt(), 0.25f + 0.30f * el.profundidad)
+                    canvas.drawCircle(px, py, el.tamano * densidadPx * escalaTamano, p)
+                }
+            }
+        }
+    }
+
+    private fun navidad(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        for (el in e.elements) {
+            when (el.variante) {
+                0 -> {
+                    val px = envolver(el.x + sin(t * 0.25f + el.fase) * 0.04f) * w
+                    val py = envolver(el.y + t * el.velocidad * 0.03f * signoY()) * h
+                    copo(canvas, px, py, el.tamano * densidadPx * escalaTamano,
+                        conAlfa(Color.WHITE, 0.28f + 0.50f * el.profundidad))
+                }
+                1 -> {
+                    val px = envolver(el.x + sin(t * 0.1f + el.fase) * 0.01f) * w
+                    val py = envolver(el.y + cos(t * 0.08f + el.fase) * 0.01f) * h
+                    val brillo = 0.5f + 0.5f * sin(t * 1.4f + el.fase)
+                    estrella(canvas, px, py, el.tamano * densidadPx * escalaTamano,
+                        0xFFFFF59D.toInt(), 0.35f + 0.55f * brillo)
+                }
+                2 -> {
+                    val px = envolver(el.x + sin(t * 0.1f + el.fase) * 0.01f) * w
+                    adorno(canvas, px, h * 0.02f, el.tamano * densidadPx * escalaTamano,
+                        h * 0.16f + el.y * h * 0.16f, colorElemento(el.color))
+                }
+                else -> {
+                    val px = envolver(el.x + t * 0.005f) * w
+                    val py = envolver(el.y + sin(t * 0.6f + el.fase) * 0.02f) * h
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(0xFFFFF9C4.toInt(), 0.30f + 0.40f * el.profundidad)
+                    canvas.drawCircle(px, py, el.tamano * densidadPx * escalaTamano, p)
+                }
+            }
+        }
+    }
+
+    private fun anoNuevo(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        for (el in e.elements) {
+            when (el.variante) {
+                0 -> {
+                    val px = envolver(
+                        el.x + sin(t * 0.6f + el.fase) * 0.035f
+                    ) * w
+                    val py = envolver(el.y + t * el.velocidad * 0.045f * signoY()) * h
+                    canvas.save()
+                    canvas.rotate(el.giro + t * 120f * el.velocidad, px, py)
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(colorFiesta(el.color), 0.55f + 0.35f * el.profundidad)
+                    rect.set(px - el.tamano * 0.5f, py - el.tamano * 0.22f,
+                        px + el.tamano * 0.5f, py + el.tamano * 0.22f)
+                    canvas.drawRect(rect, p)
+                    canvas.restore()
+                }
+                1 -> {
+                    val fase = envolver(t * 0.11f + el.fase)
+                    if (fase < 0.55f) {
+                        fuegos(canvas, el.x * w, (0.12f + el.y * 0.45f) * h,
+                            el.tamano * densidadPx * escalaTamano * (0.5f + fase),
+                            (1f - fase / 0.55f), colorFiesta(el.color))
+                    }
+                }
+                else -> {
+                    val px = envolver(el.x + t * 0.008f) * w
+                    val py = envolver(el.y + sin(t * 0.7f + el.fase) * 0.02f) * h
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(0xFFFFF59D.toInt(), 0.30f + 0.45f * el.profundidad)
+                    canvas.drawCircle(px, py, el.tamano * densidadPx * escalaTamano, p)
+                }
+            }
+        }
+    }
+
+    private fun sanValentin(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        for (el in e.elements) {
+            if (el.variante == 1) {
+                val px = envolver(el.x + t * 0.006f) * w
+                val py = envolver(el.y + sin(t * 0.5f + el.fase) * 0.02f) * h
+                p.style = Paint.Style.FILL
+                p.color = conAlfa(0xFFFF80AB.toInt(), 0.20f + 0.30f * el.profundidad)
+                canvas.drawCircle(px, py, el.tamano * densidadPx * escalaTamano, p)
+                continue
+            }
+            val px = envolver(
+                el.x + sin(t * 0.25f + el.fase) * 0.03f
+            ) * w
+            val py = envolver(
+                el.y - t * el.velocidad * 0.018f +
+                    sin(t * 0.4f + el.fase) * 0.03f
+            ) * h
+            val pulso = 0.55f + 0.45f * (0.5f + 0.5f * sin(t * 0.8f + el.fase))
+            corazon(canvas, px, py, el.tamano * densidadPx * escalaTamano *
+                (0.6f + el.profundidad * 0.5f), colorCorazon(el.color), 0.35f + 0.55f * pulso)
+        }
+    }
+
+    private fun sanPatricio(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        for (el in e.elements) {
+            if (el.variante == 1) {
+                val px = envolver(el.x + t * 0.008f) * w
+                val py = envolver(el.y + sin(t * 0.5f + el.fase) * 0.02f) * h
+                p.style = Paint.Style.FILL
+                p.color = conAlfa(0xFF69F0AE.toInt(), 0.25f + 0.30f * el.profundidad)
+                canvas.drawCircle(px, py, el.tamano * densidadPx * escalaTamano, p)
+                continue
+            }
+            val px = envolver(
+                el.x + sin(t * 0.2f + el.fase) * 0.025f
+            ) * w
+            val py = (
+                el.y + sin(t * 0.4f * el.velocidad + el.fase) * 0.035f
+                ).coerceIn(0.03f, 0.97f) * h
+            trebol(canvas, px, py, el.tamano * densidadPx * escalaTamano,
+                el.giro + sin(t * 0.5f + el.fase) * 10f,
+                conAlfa(0xFF00C853.toInt(), 0.40f + 0.40f * el.profundidad))
+        }
+    }
+
+    private fun pascua(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        for (el in e.elements) {
+            when (el.variante) {
+                0 -> {
+                    val px = envolver(el.x + sin(t * 0.2f + el.fase) * 0.025f) * w
+                    val py = (
+                        el.y + sin(t * 0.4f * el.velocidad + el.fase) * 0.035f
+                        ).coerceIn(0.05f, 0.95f) * h
+                    huevo(canvas, px, py, el.tamano * densidadPx * escalaTamano,
+                        el.giro + sin(t * 0.4f + el.fase) * 12f, el.color)
+                }
+                1 -> {
+                    val px = envolver(el.x + sin(t * 0.15f + el.fase) * 0.015f) * w
+                    val py = (el.y + sin(t * 0.5f + el.fase) * 0.012f) * h
+                    conejo(canvas, px, py, el.tamano * densidadPx * escalaTamano,
+                        colorElemento(el.color))
+                }
+                2 -> {
+                    val px = envolver(el.x + sin(t * 0.25f + el.fase) * 0.02f) * w
+                    val py = (
+                        el.y + sin(t * 0.35f + el.fase) * 0.03f
+                        ).coerceIn(0.04f, 0.96f) * h
+                    flor(canvas, px, py, el.tamano * densidadPx * escalaTamano,
+                        el.giro + t * 10f, colorElemento(el.color), el.color)
+                }
+                else -> {
+                    val px = envolver(el.x + t * 0.01f) * w
+                    val py = envolver(el.y + sin(t * 0.6f + el.fase) * 0.02f) * h
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(0xFFFFF59D.toInt(), 0.30f + 0.35f * el.profundidad)
+                    canvas.drawCircle(px, py, el.tamano * densidadPx * escalaTamano, p)
+                }
+            }
+        }
+    }
+
+    private fun independencia(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        papelPicado(canvas, w, h * 0.04f, 10, 0.032f, t, true)
+        for (el in e.elements) {
+            when (el.variante) {
+                0 -> {
+                    val px = envolver(
+                        el.x + sin(t * 0.5f + el.fase) * 0.035f
+                    ) * w
+                    val py = envolver(el.y + t * el.velocidad * 0.045f * signoY()) * h
+                    canvas.save()
+                    canvas.rotate(el.giro + t * 110f * el.velocidad, px, py)
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(colorMexico(el.color), 0.55f + 0.35f * el.profundidad)
+                    rect.set(px - el.tamano * 0.5f, py - el.tamano * 0.22f,
+                        px + el.tamano * 0.5f, py + el.tamano * 0.22f)
+                    canvas.drawRect(rect, p)
+                    canvas.restore()
+                }
+                1 -> {
+                    val px = envolver(el.x + t * 0.008f) * w
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(colorMexico(el.color), 0.20f + 0.20f * el.profundidad)
+                    canvas.drawRect(
+                        px - el.tamano * 0.5f, 0f,
+                        px + el.tamano * 0.5f, h * 0.10f, p
+                    )
+                }
+                else -> {
+                    val px = envolver(el.x + t * 0.01f) * w
+                    val py = envolver(el.y + sin(t * 0.6f + el.fase) * 0.02f) * h
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(0xFFFFF59D.toInt(), 0.28f + 0.35f * el.profundidad)
+                    canvas.drawCircle(px, py, el.tamano * densidadPx * escalaTamano, p)
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- auxiliares
+
+    private fun signoY(): Float =
+        if (direccion == BackgroundSettings.DIRECCION_ARRIBA) -1f else 1f
+
+    private fun direccionX(): Float = when (direccion) {
+        BackgroundSettings.DIRECCION_DERECHA -> 1f
+        BackgroundSettings.DIRECCION_IZQUIERDA -> -1f
+        else -> 0f
+    }
+
+    private fun BackgroundScene.Element.variedad(): Float =
+        0.75f + (variante % 4) * 0.16f
+
+    private fun envolver(v: Float): Float {
+        val r = v % 1f
+        return if (r < 0f) r + 1f else r
+    }
+
+    private fun conAlfa(color: Int, alfa: Float): Int {
+        val a = (alfa * intensidad * opacidad * 255f).toInt().coerceIn(0, 255)
+        return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
+    }
+
+    private fun mezclar(a: Int, b: Int, f: Float): Int = Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * f).toInt(),
+        (Color.green(a) + (Color.green(b) - Color.green(a)) * f).toInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f).toInt()
+    )
+
+    private fun colorElemento(indice: Int): Int = when (indice % 6) {
+        0 -> primario
+        1 -> secundario
+        2 -> paleta.amber
+        3 -> paleta.section[3]
+        4 -> paleta.red
+        else -> paleta.text
+    }
+
+    private fun colorFiesta(indice: Int): Int = when (indice % 6) {
+        0 -> 0xFFFF5252.toInt()
+        1 -> 0xFFFFD740.toInt()
+        2 -> 0xFF40C4FF.toInt()
+        3 -> 0xFF69F0AE.toInt()
+        4 -> 0xFFFF4081.toInt()
+        else -> 0xFFB388FF.toInt()
+    }
+
+    private fun colorOtono(indice: Int): Int = when (indice % 5) {
+        0 -> 0xFFFF7043.toInt()
+        1 -> 0xFFFFB300.toInt()
+        2 -> 0xFFD84315.toInt()
+        3 -> 0xFFF9A825.toInt()
+        else -> 0xFF8D6E63.toInt()
+    }
+
+    private fun colorCorazon(indice: Int): Int = when (indice % 4) {
+        0 -> 0xFFFF4081.toInt()
+        1 -> 0xFFFF1744.toInt()
+        2 -> 0xFFFF80AB.toInt()
+        else -> 0xFFF48FB1.toInt()
+    }
+
+    private fun colorMexico(indice: Int): Int = when (indice % 3) {
+        0 -> 0xFF006847.toInt()
+        1 -> 0xFFFFFFFF.toInt()
+        else -> 0xFFCE1126.toInt()
+    }
+
+    private fun estrella(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        color: Int,
+        alfa: Float
+    ) {
+        if (r <= 0f) return
+        camino.reset()
+        val puntas = 4
+        val interno = r * 0.34f
+        for (i in 0 until puntas * 2) {
+            val ang = -Math.PI / 2 + i * Math.PI / puntas
+            val radio = if (i % 2 == 0) r else interno
+            val x = cx + (cos(ang) * radio).toFloat()
+            val y = cy + (sin(ang) * radio).toFloat()
+            if (i == 0) camino.moveTo(x, y) else camino.lineTo(x, y)
+        }
+        camino.close()
+        p.style = Paint.Style.FILL
+        p.color = conAlfa(color, alfa)
+        canvas.drawPath(camino, p)
+    }
+
+    private fun copo(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
+        if (r <= 0f) return
+        trazo.color = color
+        trazo.strokeWidth = max(0.8f, r * 0.16f)
+        for (i in 0 until 3) {
+            val ang = i * Math.PI / 3
+            val dx = (cos(ang) * r).toFloat()
+            val dy = (sin(ang) * r).toFloat()
+            canvas.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, trazo)
+            var lado = -1f
+            while (lado <= 1f) {
+                val bx = cx + dx * 0.55f * lado
+                val by = cy + dy * 0.55f * lado
+                val bx2 = bx + (cos(ang + 0.9f) * r * 0.32f).toFloat()
+                val by2 = by + (sin(ang + 0.9f) * r * 0.32f).toFloat()
+                val bx3 = bx + (cos(ang - 0.9f) * r * 0.32f).toFloat()
+                val by3 = by + (sin(ang - 0.9f) * r * 0.32f).toFloat()
+                canvas.drawLine(bx, by, bx2, by2, trazo)
+                canvas.drawLine(bx, by, bx3, by3, trazo)
+                lado += 2f
+            }
+        }
+    }
+
+    private fun cristal(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
+        if (r <= 0f) return
+        trazo.color = color
+        trazo.strokeWidth = max(0.8f, r * 0.035f)
+        for (i in 0 until 6) {
+            val ang = i * Math.PI / 3
+            val dx = (cos(ang) * r).toFloat()
+            val dy = (sin(ang) * r).toFloat()
+            canvas.drawLine(cx, cy, cx + dx, cy + dy, trazo)
+            canvas.drawLine(
+                cx + dx * 0.62f, cy + dy * 0.62f,
+                cx + dx * 0.62f + (cos(ang + 0.7f) * r * 0.20f).toFloat(),
+                cy + dy * 0.62f + (sin(ang + 0.7f) * r * 0.20f).toFloat(),
+                trazo
+            )
+            canvas.drawLine(
+                cx + dx * 0.62f, cy + dy * 0.62f,
+                cx + dx * 0.62f + (cos(ang - 0.7f) * r * 0.20f).toFloat(),
+                cy + dy * 0.62f + (sin(ang - 0.7f) * r * 0.20f).toFloat(),
+                trazo
+            )
+        }
+    }
+
+    private fun murcielago(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        aleteo: Float,
+        color: Int
+    ) {
+        if (r <= 0f) return
+        val ala = r * (0.55f + 0.45f * abs(aleteo))
+        camino.reset()
+        camino.moveTo(cx, cy)
+        camino.quadTo(cx - r * 0.55f, cy - ala, cx - r * 1.35f, cy - r * 0.22f)
+        camino.quadTo(cx - r * 0.95f, cy + r * 0.30f, cx - r * 0.45f, cy + r * 0.18f)
+        camino.quadTo(cx - r * 0.20f, cy + r * 0.48f, cx, cy + r * 0.22f)
+        camino.quadTo(cx + r * 0.20f, cy + r * 0.48f, cx + r * 0.45f, cy + r * 0.18f)
+        camino.quadTo(cx + r * 0.95f, cy + r * 0.30f, cx + r * 1.35f, cy - r * 0.22f)
+        camino.quadTo(cx + r * 0.55f, cy - ala, cx, cy)
+        camino.close()
+        p.style = Paint.Style.FILL
+        p.color = color
+        canvas.drawPath(camino, p)
+        // Orejas.
+        camino.reset()
+        camino.moveTo(cx - r * 0.20f, cy - r * 0.05f)
+        camino.lineTo(cx - r * 0.34f, cy - r * 0.42f)
+        camino.lineTo(cx - r * 0.06f, cy - r * 0.20f)
+        camino.close()
+        camino.moveTo(cx + r * 0.20f, cy - r * 0.05f)
+        camino.lineTo(cx + r * 0.34f, cy - r * 0.42f)
+        camino.lineTo(cx + r * 0.06f, cy - r * 0.20f)
+        camino.close()
+        canvas.drawPath(camino, p)
+    }
+
+    private fun calavera(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        giro: Float,
+        color: Int
+    ) {
+        if (r <= 0f) return
+        canvas.save()
+        canvas.rotate(giro, cx, cy)
+        val hueso = 0xFFF5F0E6.toInt()
+        p.style = Paint.Style.FILL
+        p.color = conAlfa(hueso, 0.90f)
+        canvas.drawCircle(cx, cy - r * 0.18f, r * 0.52f, p)
+        rect.set(cx - r * 0.34f, cy + r * 0.02f, cx + r * 0.34f, cy + r * 0.58f)
+        canvas.drawRoundRect(rect, r * 0.18f, r * 0.18f, p)
+        // Cuencas.
+        p.color = conAlfa(0xFF1A1020.toInt(), 0.92f)
+        canvas.drawCircle(cx - r * 0.22f, cy - r * 0.18f, r * 0.16f, p)
+        canvas.drawCircle(cx + r * 0.22f, cy - r * 0.18f, r * 0.16f, p)
+        camino.reset()
+        camino.moveTo(cx, cy + r * 0.02f)
+        camino.lineTo(cx - r * 0.10f, cy + r * 0.20f)
+        camino.lineTo(cx + r * 0.10f, cy + r * 0.20f)
+        camino.close()
+        canvas.drawPath(camino, p)
+        // Dientes.
+        trazo.color = conAlfa(0xFF1A1020.toInt(), 0.65f)
+        trazo.strokeWidth = max(0.7f, r * 0.045f)
+        for (i in -2..2) {
+            canvas.drawLine(
+                cx + i * r * 0.11f, cy + r * 0.30f,
+                cx + i * r * 0.11f, cy + r * 0.52f, trazo
+            )
+        }
+        // Decoración floral de cempasúchil.
+        val colores = intArrayOf(
+            0xFFFFA000.toInt(), 0xFFE91E63.toInt(), 0xFF7C4DFF.toInt()
+        )
+        for (i in 0 until 6) {
+            val ang = i * Math.PI / 3 + giro * 0.02f
+            val px = cx + (cos(ang) * r * 0.72f).toFloat()
+            val py = cy - r * 0.12f + (sin(ang) * r * 0.55f).toFloat()
+            p.color = conAlfa(colores[i % colores.size], 0.75f)
+            canvas.drawCircle(px, py, r * 0.10f, p)
+            p.color = conAlfa(0xFFFFF176.toInt(), 0.85f)
+            canvas.drawCircle(px, py, r * 0.035f, p)
+        }
+        p.color = conAlfa(colores[color % colores.size], 0.9f)
+        canvas.drawCircle(cx, cy - r * 0.48f, r * 0.09f, p)
+        canvas.restore()
+    }
+
+    private fun flor(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        giro: Float,
+        color: Int,
+        indice: Int
+    ) {
+        if (r <= 0f) return
+        canvas.save()
+        canvas.rotate(giro, cx, cy)
+        p.style = Paint.Style.FILL
+        for (i in 0 until 5) {
+            val ang = i * Math.PI * 2 / 5
+            val px = cx + (cos(ang) * r * 0.52f).toFloat()
+            val py = cy + (sin(ang) * r * 0.52f).toFloat()
+            p.color = conAlfa(color, 0.55f)
+            canvas.drawCircle(px, py, r * 0.38f, p)
+        }
+        p.color = conAlfa(if (indice % 2 == 0) 0xFFFFF176.toInt() else 0xFFFFB300.toInt(), 0.9f)
+        canvas.drawCircle(cx, cy, r * 0.24f, p)
+        canvas.restore()
+    }
+
+    private fun mariposa(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        aleteo: Float,
+        color: Int
+    ) {
+        if (r <= 0f) return
+        val ala = r * (0.35f + 0.65f * abs(aleteo))
+        p.style = Paint.Style.FILL
+        p.color = conAlfa(color, 0.60f)
+        rect.set(cx - ala, cy - r * 0.55f, cx, cy + r * 0.10f)
+        canvas.drawOval(rect, p)
+        rect.set(cx, cy - r * 0.55f, cx + ala, cy + r * 0.10f)
+        canvas.drawOval(rect, p)
+        rect.set(cx - ala * 0.75f, cy - r * 0.05f, cx, cy + r * 0.55f)
+        canvas.drawOval(rect, p)
+        rect.set(cx, cy - r * 0.05f, cx + ala * 0.75f, cy + r * 0.55f)
+        canvas.drawOval(rect, p)
+        p.color = conAlfa(0xFF3E2723.toInt(), 0.8f)
+        rect.set(cx - r * 0.06f, cy - r * 0.45f, cx + r * 0.06f, cy + r * 0.45f)
+        canvas.drawRoundRect(rect, r * 0.06f, r * 0.06f, p)
+    }
+
+    private fun hoja(canvas: Canvas, cx: Float, cy: Float, r: Float, giro: Float, color: Int) {
+        if (r <= 0f) return
+        canvas.save()
+        canvas.rotate(giro, cx, cy)
+        camino.reset()
+        camino.moveTo(cx, cy - r * 0.65f)
+        camino.quadTo(cx + r * 0.62f, cy - r * 0.10f, cx, cy + r * 0.65f)
+        camino.quadTo(cx - r * 0.62f, cy - r * 0.10f, cx, cy - r * 0.65f)
+        camino.close()
+        p.style = Paint.Style.FILL
+        p.color = conAlfa(color, 0.55f)
+        canvas.drawPath(camino, p)
+        trazo.color = conAlfa(0xFF3E2723.toInt(), 0.35f)
+        trazo.strokeWidth = max(0.6f, r * 0.05f)
+        canvas.drawLine(cx, cy - r * 0.6f, cx, cy + r * 0.6f, trazo)
+        canvas.restore()
+    }
+
+    private fun hojaTropical(canvas: Canvas, w: Float, h: Float, el: BackgroundScene.Element, t: Float) {
+        val px = (if (el.x < 0.5f) 0.06f else 0.94f) * w
+        val py = (0.55f + el.y * 0.4f) * h
+        val r = el.tamano * densidadPx * escalaTamano
+        canvas.save()
+        canvas.rotate(
+            (if (el.x < 0.5f) -25f else 25f) + sin(t * 0.3f + el.fase) * 6f,
+            px, py
+        )
+        camino.reset()
+        camino.moveTo(px, py + r * 0.7f)
+        camino.quadTo(px - r * 0.55f, py, px, py - r * 0.8f)
+        camino.quadTo(px + r * 0.55f, py, px, py + r * 0.7f)
+        camino.close()
+        p.style = Paint.Style.FILL
+        p.color = conAlfa(0xFF2E7D32.toInt(), 0.28f + 0.15f * el.profundidad)
+        canvas.drawPath(camino, p)
+        trazo.color = conAlfa(0xFF66BB6A.toInt(), 0.35f)
+        trazo.strokeWidth = 1.2f * densidadPx
+        canvas.drawLine(px, py + r * 0.6f, px, py - r * 0.7f, trazo)
+        canvas.restore()
+    }
+
+    private fun corazon(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        color: Int,
+        alfa: Float
+    ) {
+        if (r <= 0f) return
+        camino.reset()
+        camino.moveTo(cx, cy + r * 0.75f)
+        camino.cubicTo(
+            cx - r * 1.35f, cy - r * 0.15f,
+            cx - r * 0.55f, cy - r * 1.15f,
+            cx, cy - r * 0.42f
+        )
+        camino.cubicTo(
+            cx + r * 0.55f, cy - r * 1.15f,
+            cx + r * 1.35f, cy - r * 0.15f,
+            cx, cy + r * 0.75f
+        )
+        camino.close()
+        p.style = Paint.Style.FILL
+        p.color = conAlfa(color, alfa)
+        canvas.drawPath(camino, p)
+    }
+
+    private fun trebol(canvas: Canvas, cx: Float, cy: Float, r: Float, giro: Float, color: Int) {
+        if (r <= 0f) return
+        canvas.save()
+        canvas.rotate(giro, cx, cy)
+        p.style = Paint.Style.FILL
+        p.color = color
+        for (i in 0 until 3) {
+            val ang = -Math.PI / 2 + i * Math.PI * 2 / 3
+            val px = cx + (cos(ang) * r * 0.42f).toFloat()
+            val py = cy + (sin(ang) * r * 0.42f).toFloat()
+            canvas.drawCircle(px, py, r * 0.40f, p)
+        }
+        trazo.color = color
+        trazo.strokeWidth = max(0.8f, r * 0.12f)
+        canvas.drawLine(cx, cy + r * 0.25f, cx, cy + r * 1.05f, trazo)
+        canvas.restore()
+    }
+
+    private fun huevo(canvas: Canvas, cx: Float, cy: Float, r: Float, giro: Float, color: Int) {
+        if (r <= 0f) return
+        canvas.save()
+        canvas.rotate(giro, cx, cy)
+        val colores = intArrayOf(
+            0xFFEF5350.toInt(), 0xFF42A5F5.toInt(), 0xFF66BB6A.toInt(),
+            0xFFFFCA28.toInt(), 0xFFAB47BC.toInt()
+        )
+        val base = colores[color % colores.size]
+        p.style = Paint.Style.FILL
+        p.color = conAlfa(0xFFFFF8E1.toInt(), 0.85f)
+        rect.set(cx - r * 0.48f, cy - r * 0.68f, cx + r * 0.48f, cy + r * 0.68f)
+        canvas.drawOval(rect, p)
+        camino.reset()
+        camino.addOval(rect, Path.Direction.CW)
+        canvas.save()
+        canvas.clipPath(camino)
+        p.color = conAlfa(base, 0.75f)
+        canvas.drawRect(cx - r * 0.55f, cy - r * 0.18f, cx + r * 0.55f, cy - r * 0.02f, p)
+        canvas.drawRect(cx - r * 0.55f, cy + r * 0.20f, cx + r * 0.55f, cy + r * 0.34f, p)
+        for (i in -1..1) {
+            canvas.drawCircle(cx + i * r * 0.24f, cy - r * 0.40f, r * 0.07f, p)
+            canvas.drawCircle(cx + i * r * 0.24f, cy + r * 0.48f, r * 0.07f, p)
+        }
+        canvas.restore()
+        canvas.restore()
+    }
+
+    private fun conejo(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
+        if (r <= 0f) return
+        p.style = Paint.Style.FILL
+        p.color = conAlfa(0xFFF5F5F5.toInt(), 0.88f)
+        rect.set(cx - r * 0.34f, cy - r * 1.15f, cx - r * 0.10f, cy - r * 0.10f)
+        canvas.drawOval(rect, p)
+        rect.set(cx + r * 0.10f, cy - r * 1.15f, cx + r * 0.34f, cy - r * 0.10f)
+        canvas.drawOval(rect, p)
+        canvas.drawCircle(cx, cy, r * 0.42f, p)
+        p.color = conAlfa(color, 0.55f)
+        rect.set(cx - r * 0.27f, cy - r * 1.08f, cx - r * 0.17f, cy - r * 0.22f)
+        canvas.drawOval(rect, p)
+        rect.set(cx + r * 0.17f, cy - r * 1.08f, cx + r * 0.27f, cy - r * 0.22f)
+        canvas.drawOval(rect, p)
+        p.color = conAlfa(0xFF263238.toInt(), 0.85f)
+        canvas.drawCircle(cx - r * 0.15f, cy - r * 0.08f, r * 0.055f, p)
+        canvas.drawCircle(cx + r * 0.15f, cy - r * 0.08f, r * 0.055f, p)
+        p.color = conAlfa(0xFFFF8A80.toInt(), 0.9f)
+        canvas.drawCircle(cx, cy + r * 0.10f, r * 0.07f, p)
+    }
+
+    private fun vela(canvas: Canvas, cx: Float, baseY: Float, r: Float, llama: Int) {
+        if (r <= 0f) return
+        p.style = Paint.Style.FILL
+        p.color = conAlfa(0xFFFFF3E0.toInt(), 0.82f)
+        rect.set(cx - r * 0.30f, baseY - r * 1.6f, cx + r * 0.30f, baseY)
+        canvas.drawRoundRect(rect, r * 0.08f, r * 0.08f, p)
+        p.color = conAlfa(llama, 0.90f)
+        camino.reset()
+        camino.moveTo(cx, baseY - r * 2.25f)
+        camino.quadTo(cx + r * 0.30f, baseY - r * 1.85f, cx, baseY - r * 1.55f)
+        camino.quadTo(cx - r * 0.30f, baseY - r * 1.85f, cx, baseY - r * 2.25f)
+        camino.close()
+        canvas.drawPath(camino, p)
+    }
+
+    private fun adorno(canvas: Canvas, cx: Float, topY: Float, r: Float, largo: Float, color: Int) {
+        if (r <= 0f) return
+        trazo.color = conAlfa(0xFFB0BEC5.toInt(), 0.35f)
+        trazo.strokeWidth = 1.2f * densidadPx
+        canvas.drawLine(cx, topY, cx, topY + largo, trazo)
+        p.style = Paint.Style.FILL
+        p.color = conAlfa(color, 0.70f)
+        canvas.drawCircle(cx, topY + largo, r * 0.55f, p)
+        p.color = conAlfa(Color.WHITE, 0.45f)
+        canvas.drawCircle(cx - r * 0.18f, topY + largo - r * 0.18f, r * 0.12f, p)
+    }
+
+    private fun arbol(canvas: Canvas, cx: Float, baseY: Float, r: Float, color: Int) {
+        if (r <= 0f) return
+        p.style = Paint.Style.FILL
+        p.color = color
+        camino.reset()
+        camino.moveTo(cx, baseY)
+        camino.lineTo(cx - r * 0.08f, baseY - r * 0.75f)
+        camino.lineTo(cx - r * 0.32f, baseY - r * 0.95f)
+        camino.lineTo(cx - r * 0.12f, baseY - r * 0.98f)
+        camino.lineTo(cx - r * 0.40f, baseY - r * 1.22f)
+        camino.lineTo(cx - r * 0.14f, baseY - r * 1.18f)
+        camino.lineTo(cx - r * 0.26f, baseY - r * 1.45f)
+        camino.lineTo(cx, baseY - r * 1.20f)
+        camino.lineTo(cx + r * 0.26f, baseY - r * 1.45f)
+        camino.lineTo(cx + r * 0.14f, baseY - r * 1.18f)
+        camino.lineTo(cx + r * 0.40f, baseY - r * 1.22f)
+        camino.lineTo(cx + r * 0.12f, baseY - r * 0.98f)
+        camino.lineTo(cx + r * 0.32f, baseY - r * 0.95f)
+        camino.lineTo(cx + r * 0.08f, baseY - r * 0.75f)
+        camino.lineTo(cx, baseY)
+        camino.close()
+        canvas.drawPath(camino, p)
+    }
+
+    private fun papelPicado(
+        canvas: Canvas,
+        w: Float,
+        y: Float,
+        cantidad: Int,
+        alto: Float,
+        t: Float,
+        mexicano: Boolean
+    ) {
+        val ancho = w / cantidad
+        trazo.color = conAlfa(0xFF90A4AE.toInt(), 0.30f)
+        trazo.strokeWidth = 1f * densidadPx
+        canvas.drawLine(0f, y, w, y, trazo)
+        for (i in 0 until cantidad) {
+            val x = i * ancho
+            val color = if (mexicano) {
+                when (i % 3) {
+                    0 -> 0xFF006847.toInt()
+                    1 -> 0xFFFFFFFF.toInt()
+                    else -> 0xFFCE1126.toInt()
+                }
+            } else {
+                colorFiesta(i)
+            }
+            val balanceo = sin(t * 0.9f + i * 0.7f) * alto * 0.12f
+            p.style = Paint.Style.FILL
+            p.color = conAlfa(color, 0.30f)
+            rect.set(x + ancho * 0.08f, y + balanceo, x + ancho * 0.92f,
+                y + balanceo + alto)
+            canvas.drawRect(rect, p)
+            // Triángulos troquelados.
+            p.color = conAlfa(paleta.bg, 0.9f)
+            camino.reset()
+            camino.moveTo(x + ancho * 0.22f, y + balanceo + alto)
+            camino.lineTo(x + ancho * 0.50f, y + balanceo + alto * 0.45f)
+            camino.lineTo(x + ancho * 0.78f, y + balanceo + alto)
+            camino.close()
+            canvas.drawPath(camino, p)
+            canvas.drawCircle(
+                x + ancho * 0.5f, y + balanceo + alto * 0.22f,
+                alto * 0.12f, p
+            )
+        }
+    }
+
+    private fun fuegos(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        vida: Float,
+        color: Int
+    ) {
+        if (r <= 0f || vida <= 0f) return
+        trazo.color = conAlfa(color, 0.65f * vida)
+        trazo.strokeWidth = max(1f, 1.8f * densidadPx * vida)
+        val rayos = 12
+        for (i in 0 until rayos) {
+            val ang = i * Math.PI * 2 / rayos
+            val dx = (cos(ang) * r).toFloat()
+            val dy = (sin(ang) * r).toFloat()
+            canvas.drawLine(cx, cy, cx + dx, cy + dy, trazo)
+            p.style = Paint.Style.FILL
+            p.color = conAlfa(color, 0.75f * vida)
+            canvas.drawCircle(cx + dx, cy + dy, 1.6f * densidadPx, p)
+        }
+        p.color = conAlfa(Color.WHITE, 0.55f * vida)
+        canvas.drawCircle(cx, cy, 2.2f * densidadPx, p)
+    }
+}

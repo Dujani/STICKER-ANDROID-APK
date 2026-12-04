@@ -42,8 +42,7 @@ class WhatsAppFondoTest {
      * almacén está vacío (instalación nueva o desvinculación), estas pruebas
      * se omiten: no se simula una sesión ni se inventa un «conectado».
      */
-    private fun haySesion(): Boolean =
-        File(context.filesDir, "terminal/whatsapp/auth/creds.json").isFile
+    private fun haySesion(): Boolean = WhatsAppFondo.vinculado(context)
 
     @Before
     fun preparar() {

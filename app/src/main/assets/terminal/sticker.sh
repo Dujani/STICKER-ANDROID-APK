@@ -217,6 +217,9 @@ WHATSAPP
   sticker whatsapp iniciar                  Vincula este dispositivo con QR.
   sticker whatsapp iniciar --codigo <tel>   Vincula con un código de 8 caracteres.
   sticker whatsapp estado                   Estado de la sesión vinculada.
+  sticker whatsapp segundo-plano <acción>   activar|detener|estado|diag-
+                                            nostico|reiniciar, con verificación
+                                            real del servicio y del proceso.
   sticker whatsapp grupos                   Grupos disponibles.
   sticker whatsapp enviar --chat <número> --archivo <ruta> [--audio <ogg>]
   sticker whatsapp enviar --grupo <nombre> --archivo <ruta> [--audio <ogg>]
@@ -442,6 +445,13 @@ sticker whatsapp — sesión de WhatsApp (Baileys)
       El segundo plano se activa en el panel WHATSAPP: mantiene una
       notificación fija y la sesión conectada aunque cierres la app. Android
       lo detiene si fuerzas la detención desde Ajustes.
+
+  sticker whatsapp segundo-plano activar|detener|estado|diagnostico|reiniciar
+      Controla el segundo plano desde la terminal con operaciones reales.
+      «activar» confirma servicio, proceso y conexión antes de decir ACTIVADO;
+      «detener» retira la notificación y termina el proceso; «diagnostico»
+      muestra permisos, servicio, PID y archivos. El estado se lee del archivo
+      que escribe la propia aplicación, nunca se simula.
 
   sticker whatsapp grupos
       Lista los grupos en los que participas (para --grupo).
@@ -1573,6 +1583,189 @@ audio_lote() {
 }
 
 # ---------------------------------------------------------------------------
+# Segundo plano de WhatsApp (control real desde la terminal)
+# ---------------------------------------------------------------------------
+
+SP_DIR="$STICKER_HOME/whatsapp"
+SP_ESTADO="$SP_DIR/segundo_plano.txt"
+SP_DIAGNOSTICO="$SP_DIR/segundo_plano_diagnostico.txt"
+SP_TOKEN="$SP_DIR/control.token"
+SP_PAQUETE="com.dujani.soundsticker"
+SP_RECEPTOR="com.dujani.soundsticker/.WhatsAppFondoReceiver"
+
+sp_token() {
+    mkdir -p "$SP_DIR" 2>/dev/null
+    if [ -s "$SP_TOKEN" ]; then
+        sed -n '1p' "$SP_TOKEN"
+        return 0
+    fi
+    NUEVO="$(cat /proc/sys/kernel/random/uuid 2>/dev/null)"
+    [ -n "$NUEVO" ] || NUEVO="$(date +%s)$$"
+    printf '%s' "$NUEVO" > "$SP_TOKEN" 2>/dev/null
+    printf '%s' "$NUEVO"
+}
+
+sp_enviar() {
+    ORDEN="$1"
+    TOKEN="$(sp_token)"
+    if ! command -v am >/dev/null 2>&1; then
+        error "El comando «am» de Android no está disponible."
+        return $SALIDA_DEPENDENCIA
+    fi
+    # La terminal corre con el UID de la app. Sin --user explícito, «am»
+    # intenta usar el usuario actual (-2) y exige INTERACT_ACROSS_USERS.
+    USUARIO=$(( $(id -u) / 100000 ))
+    SALIDA_AM="$(am broadcast --user "$USUARIO" -n "$SP_RECEPTOR" \
+        -a com.dujani.soundsticker.WHATSAPP_FONDO_CONTROL \
+        --es accion "$ORDEN" --es token "$TOKEN" 2>&1)"
+    EST=$?
+    case "$SALIDA_AM" in
+        *"Broadcast completed"*|*"Broadcast queued"*|*result=0*)
+            return 0
+            ;;
+    esac
+    printf '%s\n' "$SALIDA_AM" >&2
+    if [ $EST -ne 0 ]; then
+        error "No se pudo contactar con la aplicación."
+        return $SALIDA_OPERACION
+    fi
+    return 0
+}
+
+sp_leer() {
+    if [ ! -f "$SP_ESTADO" ]; then
+        printf 'Estado: SIN DATOS\n'
+        printf 'La aplicación todavía no ha escrito su estado real.\n'
+        return 0
+    fi
+    while IFS= read -r LINEA; do
+        case "$LINEA" in
+            estado=*) printf 'Estado: %s\n' "${LINEA#estado=}" ;;
+            servicio=*) printf 'Servicio: %s\n' "${LINEA#servicio=}" ;;
+            notificacion=*) printf 'Notificación: %s\n' "${LINEA#notificacion=}" ;;
+            persistencia=*) printf 'Persistencia: %s\n' "${LINEA#persistencia=}" ;;
+            recuperacion=*) printf 'Recuperación: %s\n' "${LINEA#recuperacion=}" ;;
+            sesion=*) printf 'Sesión: %s\n' "${LINEA#sesion=}" ;;
+            pid=*) [ -n "${LINEA#pid=}" ] && printf 'PID: %s\n' "${LINEA#pid=}" ;;
+            conexion=*) printf 'Conexión: %s\n' "${LINEA#conexion=}" ;;
+            deseado=*) printf 'Deseado por el usuario: %s\n' "${LINEA#deseado=}" ;;
+            actualizado=*) printf 'Actualizado: %s\n' "${LINEA#actualizado=}" ;;
+            detalle=*) printf 'Detalle: %s\n' "${LINEA#detalle=}" ;;
+            error=*) [ -n "${LINEA#error=}" ] && printf 'Último error: %s\n' "${LINEA#error=}" ;;
+        esac
+    done < "$SP_ESTADO"
+    return 0
+}
+
+sp_esperar() {
+    # Espera a que la app escriba un estado nuevo (máximo 10 s).
+    LIMITE=20
+    I=0
+    PREVIO=""
+    [ -f "$SP_ESTADO" ] && PREVIO="$(cat "$SP_ESTADO" 2>/dev/null)"
+    while [ "$I" -lt "$LIMITE" ]; do
+        sleep 0.5 2>/dev/null || sleep 1
+        if [ -f "$SP_ESTADO" ]; then
+            ACTUAL="$(cat "$SP_ESTADO" 2>/dev/null)"
+            if [ "$ACTUAL" != "$PREVIO" ]; then
+                return 0
+            fi
+        fi
+        I=$((I + 1))
+    done
+    return 1
+}
+
+sp_estado_actual() {
+    [ -f "$SP_ESTADO" ] || return 0
+    grep '^estado=' "$SP_ESTADO" 2>/dev/null | head -n 1 | cut -d= -f2-
+}
+
+sp_esperar_final() {
+    # Espera un estado terminal real, no solo el primer cambio del archivo.
+    # activar/reiniciar: ACTIVADO, o un fallo explícito.
+    # detener: DETENIDO, o ERROR.
+    OBJETIVO="$1"
+    LIMITE=180   # 180 × 0,5 s = 90 s
+    I=0
+    while [ "$I" -lt "$LIMITE" ]; do
+        ACTUAL="$(sp_estado_actual)"
+        case "$OBJETIVO:$ACTUAL" in
+            activar:ACTIVADO|reiniciar:ACTIVADO|detener:DETENIDO)
+                return 0
+                ;;
+            activar:ERROR|activar:"PENDIENTE DE PERMISOS"|activar:DETENIDO)
+                return 1
+                ;;
+            reiniciar:ERROR|reiniciar:"PENDIENTE DE PERMISOS"|reiniciar:DETENIDO)
+                return 1
+                ;;
+            detener:ERROR)
+                return 1
+                ;;
+        esac
+        sleep 0.5 2>/dev/null || sleep 1
+        I=$((I + 1))
+    done
+    return 2
+}
+
+whatsapp_segundo_plano() {
+    ACCION="${1:-estado}"
+    case "$ACCION" in
+        activar|detener|estado|diagnostico|reiniciar) ;;
+        *)
+            error "Acción no válida: $ACCION"
+            printf '       Usa: activar | detener | estado | diagnostico | reiniciar\n' >&2
+            return $SALIDA_USO
+            ;;
+    esac
+
+    sp_enviar "$ACCION" || return $?
+
+    case "$ACCION" in
+        activar|detener|reiniciar)
+            printf 'Orden enviada: %s\n' "$ACCION"
+            sp_esperar_final "$ACCION"
+            RESULTADO=$?
+            printf '\n'
+            sp_leer
+            ESTADO_VALOR="$(sp_estado_actual)"
+            if [ $RESULTADO -eq 2 ]; then
+                printf '\nLa aplicación no confirmó un estado final en 90 s.\n' >&2
+                return $SALIDA_OPERACION
+            fi
+            case "$ACCION:$ESTADO_VALOR" in
+                activar:ACTIVADO|reiniciar:ACTIVADO|detener:DETENIDO)
+                    return $SALIDA_OK
+                    ;;
+                *)
+                    printf '\nLa operación no se completó (%s).\n' "${ESTADO_VALOR:-sin estado}" >&2
+                    return $SALIDA_OPERACION
+                    ;;
+            esac
+            ;;
+        estado)
+            # Dar un instante para que la app responda.
+            sp_esperar >/dev/null 2>&1
+            sp_leer
+            return $SALIDA_OK
+            ;;
+        diagnostico)
+            sp_esperar >/dev/null 2>&1
+            if [ -f "$SP_DIAGNOSTICO" ]; then
+                cat "$SP_DIAGNOSTICO"
+            else
+                sp_leer
+                printf '\nEl diagnóstico detallado todavía no está disponible.\n'
+            fi
+            return $SALIDA_OK
+            ;;
+    esac
+    return $SALIDA_OK
+}
+
+# ---------------------------------------------------------------------------
 # Enrutado
 # ---------------------------------------------------------------------------
 
@@ -1647,6 +1840,10 @@ case "$COMANDO" in
                 ;;
             estado)
                 ejecutar_whatsapp estado
+                exit $?
+                ;;
+            segundo-plano)
+                whatsapp_segundo_plano "${1:-estado}"
                 exit $?
                 ;;
             limpiar)

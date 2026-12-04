@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -32,12 +36,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -338,6 +345,82 @@ fun LabChip(
 }
 
 @Composable
+fun LabSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    palette: ThemeManager.Palette,
+    formato: (Float) -> String = { String.format("%.2f", it) },
+    onChange: (Float) -> Unit
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                label,
+                color = Color(palette.muted),
+                fontSize = 8.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.8.sp
+            )
+            Text(
+                formato(value),
+                color = Color(palette.accent),
+                fontSize = 8.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = Color(palette.accent),
+                activeTrackColor = Color(palette.accent),
+                inactiveTrackColor = Color(palette.stroke),
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent
+            )
+        )
+    }
+}
+
+@Composable
+fun LabTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    hint: String,
+    palette: ThemeManager.Palette,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .background(Color(palette.bg), shape)
+            .border(1.dp, Color(palette.stroke), shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        if (value.isEmpty()) {
+            Text(hint, color = Color(palette.muted), fontSize = 10.sp)
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = TextStyle(color = Color(palette.text), fontSize = 11.sp),
+            cursorBrush = SolidColor(Color(palette.accent)),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
 fun LabMessage(
     text: String,
     palette: ThemeManager.Palette,
@@ -391,6 +474,13 @@ fun LabDialog(
                 .padding(18.dp),
             contentAlignment = Alignment.Center
         ) {
+            // El diálogo es una ventana propia con fondo transparente: la
+            // animación global de la pantalla continúa detrás, atenuada.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.30f))
+            )
             val shape = RoundedCornerShape(22.dp)
             Column(
                 Modifier

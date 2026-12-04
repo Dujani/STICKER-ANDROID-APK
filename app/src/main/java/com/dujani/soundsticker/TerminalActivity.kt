@@ -312,7 +312,7 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        LabLegacyBackground(palette)
+        GlobalAnimatedBackground(palette)
         Column(
             Modifier
                 .fillMaxSize()

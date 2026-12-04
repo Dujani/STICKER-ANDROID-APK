@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,12 +36,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Pantalla global de temas y fondos. Ya no existe una lista de temas
@@ -60,8 +62,10 @@ class ThemePresetActivity : ComponentActivity() {
         val followSystem = LocaleManager.isSystem(activity)
         setContent {
             var palette by remember { mutableStateOf(ThemeManager.load(activity)) }
-            var background by remember {
-                mutableIntStateOf(ThemeManager.getBackgroundStyle(activity))
+            val ajustes by BackgroundStore.estado.collectAsStateWithLifecycle()
+            LaunchedEffect(Unit) {
+                BackgroundStore.iniciar(activity)
+                BackgroundStore.preparar(activity)
             }
             var generation by remember { mutableIntStateOf(0) }
             var corners by remember { mutableIntStateOf(ThemeManager.getCornerPercent(activity)) }
@@ -72,7 +76,6 @@ class ThemePresetActivity : ComponentActivity() {
 
             fun recargarTema() {
                 palette = ThemeManager.load(activity)
-                background = ThemeManager.getBackgroundStyle(activity)
                 corners = ThemeManager.getCornerPercent(activity)
                 uiStyle = ThemeManager.getUiStyle(activity)
                 generation += 1
@@ -111,7 +114,7 @@ class ThemePresetActivity : ComponentActivity() {
 
             ThemePresetScreen(
                 palette = palette,
-                background = background,
+                ajustes = ajustes,
                 generation = generation,
                 corners = corners,
                 uiStyle = uiStyle,
@@ -120,12 +123,22 @@ class ThemePresetActivity : ComponentActivity() {
                 message = message,
                 messageIsError = messageIsError,
                 onDismissMessage = { message = null },
-                onBackground = {
-                    background = it
-                    ThemeManager.setBackgroundStyle(activity, it)
+                onAjustes = { transformar ->
+                    BackgroundStore.actualizar(activity, transformar)
+                    val elegido = BackgroundStore.estado.value.effect
+                    BackgroundCatalog.indiceLegado(elegido)?.let { indice ->
+                        ThemeManager.setBackgroundStyle(activity, indice)
+                    }
                 },
                 onRandom = {
                     ThemeManager.randomTheme(activity)
+                    BackgroundStore.actualizar(activity) { actual ->
+                        actual.copy(
+                            effect = BackgroundCatalog.desdeLegado(
+                                ThemeManager.getBackgroundStyle(activity)
+                            )
+                        )
+                    }
                     recargarTema()
                     // MainActivity aplica el tema al volver de esta pantalla.
                     activity.setResult(RESULT_OK)
@@ -200,7 +213,7 @@ class ThemePresetActivity : ComponentActivity() {
 @Composable
 private fun ThemePresetScreen(
     palette: ThemeManager.Palette,
-    background: Int,
+    ajustes: BackgroundSettings,
     generation: Int,
     corners: Int,
     uiStyle: Int,
@@ -209,7 +222,7 @@ private fun ThemePresetScreen(
     message: String?,
     messageIsError: Boolean,
     onDismissMessage: () -> Unit,
-    onBackground: (Int) -> Unit,
+    onAjustes: ((BackgroundSettings) -> BackgroundSettings) -> Unit,
     onRandom: () -> Unit,
     onSave: () -> Unit,
     onRestore: () -> Unit,
@@ -217,10 +230,9 @@ private fun ThemePresetScreen(
     onLanguage: (AppLanguage?) -> Unit,
     onBack: () -> Unit
 ) {
-    val backgroundNames = stringArrayResource(R.array.bg_names)
     val uiNames = arrayOf("MATERIAL 3", "LIQUID GLASS", "MIUIX")
     Box(Modifier.fillMaxSize()) {
-        LabLegacyBackground(palette)
+        GlobalAnimatedBackground(palette)
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -285,7 +297,7 @@ private fun ThemePresetScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "FONDO ${backgroundNames.getOrElse(background) { "?" }} · " +
+                        "FONDO ${BackgroundCatalog.etiqueta(ajustes.effect)} · " +
                             "CONTORNOS $corners% · " +
                             uiNames.getOrElse(uiStyle) { "?" } + "\n" +
                             "BG ${hex(palette.bg)} · ACENTO ${hex(palette.accent)}",
@@ -311,19 +323,256 @@ private fun ThemePresetScreen(
                         fontSize = 9.sp,
                         lineHeight = 13.sp
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LabChip(
+                            if (ajustes.enabled) "FONDO ACTIVADO" else "FONDO DESACTIVADO",
+                            ajustes.enabled,
+                            palette,
+                            Color(palette.green)
+                        ) {
+                            onAjustes { it.copy(enabled = !it.enabled) }
+                        }
+                        Text(
+                            "EFECTIVO: " + SeasonCalendar.etiquetaEfectivo(ajustes),
+                            color = Color(palette.accent),
+                            fontSize = 8.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    BackgroundCatalog.porCategoria.forEach { (categoria, temas) ->
+                        LabSectionLabel(categoria, palette)
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            temas.forEach { tema ->
+                                LabChip(
+                                    tema.label,
+                                    ajustes.effect == tema.id,
+                                    palette,
+                                    Color(palette.green)
+                                ) {
+                                    onAjustes { it.copy(effect = tema.id) }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+
+                    LabSectionLabel("CONTROLES DEL EFECTO", palette)
+                    LabSlider(
+                        "INTENSIDAD", ajustes.intensity, 0.2f..2f, palette
+                    ) { valor -> onAjustes { it.copy(intensity = valor) } }
+                    LabSlider(
+                        "VELOCIDAD", ajustes.speed, 0.1f..3f, palette
+                    ) { valor -> onAjustes { it.copy(speed = valor) } }
+                    LabSlider(
+                        "DENSIDAD", ajustes.density, 0.2f..2.5f, palette
+                    ) { valor -> onAjustes { it.copy(density = valor) } }
+                    LabSlider(
+                        "CANTIDAD / TAMAÑO", ajustes.size, 0.4f..2f, palette
+                    ) { valor -> onAjustes { it.copy(size = valor) } }
+                    LabSlider(
+                        "OPACIDAD", ajustes.opacity, 0.1f..1f, palette
+                    ) { valor -> onAjustes { it.copy(opacity = valor) } }
+                    LabSlider(
+                        "PROFUNDIDAD", ajustes.depth, 0.2f..2f, palette
+                    ) { valor -> onAjustes { it.copy(depth = valor) } }
+
+                    Spacer(Modifier.height(4.dp))
+                    LabSectionLabel("DIRECCIÓN DEL MOVIMIENTO", palette)
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier.horizontalScroll(rememberScrollState())
                     ) {
-                        backgroundNames.forEachIndexed { index, name ->
+                        listOf(
+                            BackgroundSettings.DIRECCION_ABAJO to "↓ ABAJO",
+                            BackgroundSettings.DIRECCION_ARRIBA to "↑ ARRIBA",
+                            BackgroundSettings.DIRECCION_DERECHA to "→ DERECHA",
+                            BackgroundSettings.DIRECCION_IZQUIERDA to "← IZQUIERDA"
+                        ).forEach { (valor, etiqueta) ->
                             LabChip(
-                                name,
-                                background == index,
+                                etiqueta,
+                                ajustes.direction == valor,
                                 palette,
-                                Color(palette.green)
-                            ) { onBackground(index) }
+                                Color(palette.accent)
+                            ) { onAjustes { it.copy(direction = valor) } }
                         }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    LabSectionLabel("COLOR PRINCIPAL", palette)
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(
+                            0 to "TEMA",
+                            0xFF22D3EE.toInt() to "CIAN",
+                            0xFF34D399.toInt() to "VERDE",
+                            0xFFFBBF24.toInt() to "ÁMBAR",
+                            0xFFF87171.toInt() to "ROJO",
+                            0xFFF472B6.toInt() to "ROSA",
+                            0xFFA78BFA.toInt() to "VIOLETA",
+                            0xFFFFFFFF.toInt() to "BLANCO"
+                        ).forEach { (valor, etiqueta) ->
+                            LabChip(
+                                etiqueta,
+                                ajustes.colorPrimary == valor,
+                                palette,
+                                Color(if (valor == 0) palette.accent else valor)
+                            ) { onAjustes { it.copy(colorPrimary = valor) } }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    LabSectionLabel("COLOR SECUNDARIO", palette)
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(
+                            0 to "TEMA",
+                            0xFF22D3EE.toInt() to "CIAN",
+                            0xFF34D399.toInt() to "VERDE",
+                            0xFFFBBF24.toInt() to "ÁMBAR",
+                            0xFFF87171.toInt() to "ROJO",
+                            0xFFA78BFA.toInt() to "VIOLETA",
+                            0xFFFFFFFF.toInt() to "BLANCO"
+                        ).forEach { (valor, etiqueta) ->
+                            LabChip(
+                                etiqueta,
+                                ajustes.colorSecondary == valor,
+                                palette,
+                                Color(if (valor == 0) palette.green else valor)
+                            ) { onAjustes { it.copy(colorSecondary = valor) } }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    LabSectionLabel("TEMPORADA AUTOMÁTICA", palette)
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LabChip(
+                            if (ajustes.autoSeason) "AUTOMÁTICA: SÍ" else "AUTOMÁTICA: NO",
+                            ajustes.autoSeason,
+                            palette,
+                            Color(palette.amber)
+                        ) { onAjustes { it.copy(autoSeason = !it.autoSeason) } }
+                        LabChip(
+                            "HEMISFERIO NORTE",
+                            ajustes.region == "MX" ||
+                                ajustes.hemisphere == BackgroundSettings.HEMISFERIO_NORTE,
+                            palette,
+                            Color(palette.amber)
+                        ) {
+                            onAjustes {
+                                it.copy(hemisphere = BackgroundSettings.HEMISFERIO_NORTE)
+                            }
+                        }
+                        LabChip(
+                            "HEMISFERIO SUR",
+                            ajustes.region != "MX" &&
+                                ajustes.hemisphere == BackgroundSettings.HEMISFERIO_SUR,
+                            palette,
+                            Color(palette.amber)
+                        ) {
+                            // México está en el hemisferio norte: elegir sur
+                            // cambia la región en lugar de dejar un estado
+                            // contradictorio en la interfaz.
+                            onAjustes {
+                                it.copy(
+                                    region = "OTRA",
+                                    hemisphere = BackgroundSettings.HEMISFERIO_SUR
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LabChip(
+                            "REGIÓN: MÉXICO",
+                            ajustes.region == "MX",
+                            palette,
+                            Color(palette.amber)
+                        ) {
+                            onAjustes {
+                                it.copy(
+                                    region = "MX",
+                                    hemisphere = BackgroundSettings.HEMISFERIO_NORTE
+                                )
+                            }
+                        }
+                        LabChip(
+                            "OTRA REGIÓN",
+                            ajustes.region != "MX",
+                            palette,
+                            Color(palette.amber)
+                        ) { onAjustes { it.copy(region = "OTRA") } }
+                    }
+                    if (ajustes.region == "MX") {
+                        Text(
+                            "México usa siempre el hemisferio norte para las estaciones.",
+                            color = Color(palette.muted),
+                            fontSize = 8.sp
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Fechas personalizadas (MM-DD). Si se rellenan, dentro de " +
+                            "ese rango se usa el efecto elegido; fuera, el calendario.",
+                        color = Color(palette.muted),
+                        fontSize = 8.sp,
+                        lineHeight = 11.sp
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LabTextField(
+                            ajustes.customStart,
+                            { texto ->
+                                onAjustes {
+                                    it.copy(
+                                        customStart = texto.take(5),
+                                        customEffect = it.effect
+                                    )
+                                }
+                            },
+                            "INICIO MM-DD",
+                            palette,
+                            KeyboardType.Text,
+                            Modifier.weight(1f)
+                        )
+                        LabTextField(
+                            ajustes.customEnd,
+                            { texto ->
+                                onAjustes {
+                                    it.copy(
+                                        customEnd = texto.take(5),
+                                        customEffect = it.effect
+                                    )
+                                }
+                            },
+                            "FIN MM-DD",
+                            palette,
+                            KeyboardType.Text,
+                            Modifier.weight(1f)
+                        )
                     }
                 }
             }

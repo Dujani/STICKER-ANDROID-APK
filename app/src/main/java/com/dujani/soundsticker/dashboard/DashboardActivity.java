@@ -1,6 +1,8 @@
 package com.dujani.soundsticker.dashboard;
 
+import com.dujani.soundsticker.GlobalBackgroundView;
 import com.dujani.soundsticker.LocaleManager;
+import com.dujani.soundsticker.ThemeManager;
 
 import android.animation.ObjectAnimator;
 import android.animation.StateListAnimator;
@@ -100,13 +102,13 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
 
     private void buildShell() {
         FrameLayout root = new FrameLayout(this);
-        // Mismo fondo que la pantalla principal: degradado tenue sin animación.
-        GradientDrawable background = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{DashboardTheme.blend(scheme.bgTop, scheme.accent, 0.07f),
-                        scheme.bgTop,
-                        DashboardTheme.blend(scheme.bgTop, Color.BLACK, 0.30f)});
-        root.setBackground(background);
+        // Mismo motor global que la pantalla principal y las pantallas
+        // Compose: el contenedor queda transparente para no ocultarlo.
+        root.setBackgroundColor(Color.TRANSPARENT);
+        GlobalBackgroundView fondo = new GlobalBackgroundView(this, ThemeManager.load(this));
+        root.addView(fondo, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
 
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);

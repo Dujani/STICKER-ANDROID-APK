@@ -48,6 +48,10 @@ const SALIDA_ARCHIVO = 2
 const SALIDA_DEPENDENCIA = 3
 const SALIDA_OPERACION = 4
 const SALIDA_CANCELADA = 5
+// Códigos propios del servicio de fondo, distintos de los genéricos para que
+// la app pueda distinguir «sin sesión» y «sesión cerrada» de un fallo temporal.
+const SALIDA_SIN_SESION = 6
+const SALIDA_SESION_CERRADA = 7
 
 function error(texto) {
   process.stderr.write(`ERROR: ${texto}\n`)
@@ -1917,7 +1921,7 @@ async function fondo() {
       if (motivo.codigo === DisconnectReason.loggedOut) {
         limpiarCredenciales()
         escribirConexion('sesion-cerrada')
-        return SALIDA_OPERACION
+        return SALIDA_SESION_CERRADA
       }
 
       if (motivo.codigo === DisconnectReason.restartRequired) {

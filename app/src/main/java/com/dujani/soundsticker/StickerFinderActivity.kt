@@ -137,7 +137,7 @@ private fun StickerFinderScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        LabLegacyBackground(palette)
+        GlobalAnimatedBackground(palette)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = LabScreenPadding,

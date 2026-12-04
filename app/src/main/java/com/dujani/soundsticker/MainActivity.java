@@ -1041,15 +1041,9 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(20), dp(20), dp(20), dp(28));
         boolean dark = luminance(BG) < 0.5;
-        GradientDrawable background = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{blend(BG, ACCENT, 0.07f), BG,
-                        dark ? blend(BG, 0xFF000000, 0.30f) : blend(BG, 0xFFFFFFFF, 0.45f)});
-        if (glassStyle) {
-            root.setBackgroundColor(Color.TRANSPARENT);
-        } else {
-            root.setBackground(background);
-        }
+        // El fondo animado global vive en una capa propia detrás del
+        // contenido. El contenedor debe ser transparente para no taparlo.
+        root.setBackgroundColor(Color.TRANSPARENT);
 
         // Cabecera
         LinearLayout header = new LinearLayout(this);
@@ -1979,17 +1973,15 @@ public class MainActivity extends Activity {
                 ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
 
         FrameLayout shell = new FrameLayout(this);
-        ImageView backdrop = new ImageView(this);
-        backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        backdrop.setImageBitmap(makeBackdrop());
+        GlobalBackgroundView fondo = new GlobalBackgroundView(this, ThemeManager.load(this));
         if (glassStyle && glassBlur > 0) {
             try {
-                backdrop.setRenderEffect(RenderEffect.createBlurEffect(
+                fondo.setRenderEffect(RenderEffect.createBlurEffect(
                         dp(glassBlur * 0.8f), dp(glassBlur * 0.8f), Shader.TileMode.CLAMP));
             } catch (RuntimeException ignored) {
             }
         }
-        shell.addView(backdrop, new FrameLayout.LayoutParams(
+        shell.addView(fondo, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         shell.addView(mainScroll, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));

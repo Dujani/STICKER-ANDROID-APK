@@ -21,15 +21,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Sesión de WhatsApp en segundo plano.
  *
- * WhatsApp ya conserva la vinculación en el almacén privado, pero una sesión
- * de Baileys solo recibe mensajes mientras hay un proceso conectado. Este
- * servicio en primer plano mantiene ese proceso vivo aunque se cierre la
- * pantalla o la tarea reciente. No puede sobrevivir a «Forzar detención».
+ * La decisión del usuario y el último estado real viven en DataStore. Este
+ * objeto solo conserva los ayudantes de bajo nivel (credenciales, PID y
+ * arranque) para no romper a los consumidores existentes; la lógica de
+ * estados y verificación está en [WhatsAppFondoManager].
  */
 object WhatsAppFondo {
-
-    private const val PREFS = "whatsapp_fondo"
-    private const val CLAVE_HABILITADO = "habilitado"
 
     @JvmStatic
     fun almacen(context: Context): File = File(context.filesDir, "terminal/whatsapp")
@@ -41,21 +38,17 @@ object WhatsAppFondo {
     @JvmStatic
     fun vinculado(context: Context): Boolean {
         val archivo = credenciales(context)
-        if (!archivo.isFile) return false
+        if (!archivo.isFile || archivo.length() == 0L) return false
         return runCatching {
             JSONObject(archivo.readText()).optBoolean("registered", false)
         }.getOrDefault(false)
     }
 
     @JvmStatic
-    fun habilitado(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(CLAVE_HABILITADO, true)
+    fun deseado(context: Context): Boolean = WhatsAppFondoStore.deseado(context)
 
-    private fun definirHabilitado(context: Context, valor: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(CLAVE_HABILITADO, valor).apply()
-    }
+    @JvmStatic
+    fun habilitado(context: Context): Boolean = WhatsAppFondoStore.deseado(context)
 
     /** PID real del proceso Node que mantiene la conexión. */
     @JvmStatic
@@ -70,36 +63,91 @@ object WhatsAppFondo {
     @JvmStatic
     fun activo(context: Context): Boolean = pid(context) != null
 
+    /**
+     * Arranque síncrono para la interfaz y las pruebas existentes. La
+     * verificación de «ACTIVADO» no ocurre aquí: la hace el servicio y el
+     * administrador cuando el PID y la conexión existen de verdad.
+     */
     @JvmStatic
     fun iniciar(context: Context) {
-        definirHabilitado(context, true)
+        WhatsAppFondoStore.iniciar(context)
+        WhatsAppFondoStore.guardarAsync(context) {
+            it.copy(
+                deseado = true,
+                recuperacion = true,
+                ultimoEstado = EstadoSegundoPlano.INICIANDO.name,
+                ultimoError = "",
+                ultimaComprobacion = System.currentTimeMillis(),
+                ultimoIntento = System.currentTimeMillis()
+            )
+        }
+        if (!vinculado(context)) {
+            WhatsAppFondoManager.publicar(
+                context,
+                forzarEstado = EstadoSegundoPlano.DETENIDO,
+                detalle = "Sin sesión vinculada: no se inicia el segundo plano.",
+                error = ""
+            )
+            return
+        }
+        if (!PermisosApp.notificaciones(context)) {
+            WhatsAppFondoManager.publicar(
+                context,
+                forzarEstado = EstadoSegundoPlano.PENDIENTE_PERMISOS,
+                detalle = "Falta el permiso de notificaciones (Android 13+).",
+                error = "Permiso de notificaciones no concedido."
+            )
+            return
+        }
+        WhatsAppFondoManager.publicar(
+            context,
+            forzarEstado = EstadoSegundoPlano.INICIANDO,
+            detalle = "Iniciando el servicio en primer plano…",
+            error = ""
+        )
         val intent = Intent(context, WhatsAppFondoService::class.java)
             .setAction(WhatsAppFondoService.ACCION_INICIAR)
         try {
             ContextCompat.startForegroundService(context, intent)
         } catch (t: Throwable) {
-            // Android 12+ puede impedir el inicio si la app no está visible.
-            Log.w("WhatsAppFondo", "No se pudo iniciar el servicio: ${t.message}")
+            Log.w("WhatsAppFondo", "No se pudo iniciar el servicio: ${t.message}", t)
+            WhatsAppFondoManager.marcarError(
+                context,
+                "No se pudo iniciar el servicio: ${t.message}"
+            )
         }
     }
 
+    /**
+     * Detención síncrona. Desactiva primero la recuperación, para que ni el
+     * arranque ni una recreación del servicio lo vuelvan a iniciar.
+     */
     @JvmStatic
     fun detener(context: Context) {
-        definirHabilitado(context, false)
-        // No se usa stopService a secas: si hay un startForegroundService
-        // recién pedido, Android exige que el servicio llame a
-        // startForeground antes de morir o mata el proceso. Con la acción
-        // DETENER el servicio siempre alcanza a subir a primer plano y
-        // después se detiene solo.
+        WhatsAppFondoStore.iniciar(context)
+        WhatsAppFondoStore.guardarAsync(context) {
+            it.copy(
+                deseado = false,
+                recuperacion = false,
+                ultimoEstado = EstadoSegundoPlano.DETENIENDO.name,
+                ultimaComprobacion = System.currentTimeMillis()
+            )
+        }
         val intent = Intent(context, WhatsAppFondoService::class.java)
             .setAction(WhatsAppFondoService.ACCION_DETENER)
         try {
             context.startService(intent)
         } catch (_: Throwable) {
-            // Sin servicio en ejecución y en segundo plano, startService no
-            // está permitido: ahí stopService es seguro porque no hay ningún
-            // arranque pendiente.
-            context.stopService(Intent(context, WhatsAppFondoService::class.java))
+            runCatching {
+                context.stopService(Intent(context, WhatsAppFondoService::class.java))
+            }
+        }
+        pid(context)?.let { numero ->
+            runCatching { android.os.Process.sendSignal(numero.toInt(), 15) }
+        }
+        runCatching {
+            val gestor = context.getSystemService(NotificationManager::class.java)
+            gestor?.cancel(WhatsAppFondoService.ID)
         }
     }
 
@@ -109,9 +157,19 @@ object WhatsAppFondo {
      */
     @JvmStatic
     fun autoIniciar(context: Context) {
+        WhatsAppFondoStore.iniciar(context)
         if (!habilitado(context)) return
         if (!vinculado(context)) return
-        if (activo(context)) return
+        if (!PermisosApp.notificaciones(context)) {
+            WhatsAppFondoManager.publicar(
+                context,
+                forzarEstado = EstadoSegundoPlano.PENDIENTE_PERMISOS,
+                detalle = "Falta el permiso de notificaciones (Android 13+).",
+                error = "Permiso de notificaciones no concedido."
+            )
+            return
+        }
+        if (WhatsAppFondoManager.servicioActivo(context) && activo(context)) return
         iniciar(context)
     }
 }
@@ -121,11 +179,15 @@ class WhatsAppFondoService : Service() {
     companion object {
         const val ACCION_INICIAR = "com.dujani.soundsticker.WHATSAPP_FONDO_INICIAR"
         const val ACCION_DETENER = "com.dujani.soundsticker.WHATSAPP_FONDO_DETENER"
-        private const val CANAL = "whatsapp_fondo"
-        private const val ID = 4201
+        const val CANAL = "whatsapp_fondo"
+        const val ID = 4201
         private const val TAG = "WhatsAppFondo"
-        private const val SALIDA_SIN_SESION = 3
-        private const val SALIDA_SESION_CERRADA = 4
+        private const val SALIDA_SIN_SESION = 6
+        private const val SALIDA_SESION_CERRADA = 7
+
+        @Volatile
+        var activa: Boolean = false
+            private set
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -135,17 +197,20 @@ class WhatsAppFondoService : Service() {
     private var detenido = false
     private var reintentos = 0
     private var ultimoTexto = ""
+    private var ultimoEstadoPublicado = ""
 
     override fun onCreate() {
         super.onCreate()
+        activa = true
+        WhatsAppFondoStore.iniciar(this)
         crearCanal()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        WhatsAppFondoStore.iniciar(this)
         if (intent?.action == ACCION_DETENER) {
             // Si esta orden llegara desde startForegroundService, Android
-            // exige startForeground antes de parar; hacerlo evita el
-            // ForegroundServiceDidNotStartInTimeException.
+            // exige startForeground antes de parar.
             subirPrimerPlano("Deteniendo…")
             detenerTodo()
             return START_NOT_STICKY
@@ -154,12 +219,26 @@ class WhatsAppFondoService : Service() {
         detenido = false
         subirPrimerPlano("Preparando la sesión…")
 
+        if (!WhatsAppFondo.deseado(this)) {
+            publicar(EstadoSegundoPlano.DETENIDO, "Desactivado por el usuario.")
+            detenerTodo()
+            return START_NOT_STICKY
+        }
+        if (!PermisosApp.notificaciones(this)) {
+            publicar(
+                EstadoSegundoPlano.PENDIENTE_PERMISOS,
+                "Falta el permiso de notificaciones (Android 13+)."
+            )
+            detenerTodo()
+            return START_NOT_STICKY
+        }
         if (!WhatsAppFondo.vinculado(this)) {
-            actualizar("Sin sesión vinculada")
+            publicar(EstadoSegundoPlano.DETENIDO, "Sin sesión vinculada.")
             detenerTodo()
             return START_NOT_STICKY
         }
 
+        publicar(EstadoSegundoPlano.INICIANDO, "Servicio en primer plano; preparando el motor.")
         asegurarProceso()
         handler.removeCallbacks(refresco)
         handler.postDelayed(refresco, 1200)
@@ -174,9 +253,19 @@ class WhatsAppFondoService : Service() {
     }
 
     override fun onDestroy() {
+        activa = false
+        val deseado = WhatsAppFondo.deseado(this)
         detenido = true
         handler.removeCallbacksAndMessages(null)
         matarProceso(esperar = false)
+        if (deseado) {
+            publicar(
+                EstadoSegundoPlano.RECUPERANDO,
+                "El servicio fue detenido por el sistema; se intentará recuperar."
+            )
+        } else {
+            publicar(EstadoSegundoPlano.DETENIDO, "Servicio detenido por el usuario.")
+        }
         super.onDestroy()
     }
 
@@ -213,9 +302,13 @@ class WhatsAppFondoService : Service() {
             return
         }
         if (detenido) return
+        if (!WhatsAppFondo.deseado(this)) {
+            handler.post { detenerTodo() }
+            return
+        }
         if (!WhatsAppFondo.vinculado(this)) {
             handler.post {
-                actualizar("Sin sesión vinculada")
+                publicar(EstadoSegundoPlano.DETENIDO, "Sin sesión vinculada.")
                 detenerTodo()
             }
             return
@@ -252,25 +345,46 @@ class WhatsAppFondoService : Service() {
         }
 
         try {
+            handler.post {
+                publicar(
+                    EstadoSegundoPlano.INICIANDO,
+                    "Lanzando el proceso de WhatsApp (Baileys)…"
+                )
+            }
             val iniciado = constructor.start()
             proceso = iniciado
             reintentos = 0
-            handler.post { actualizar("Conectando…") }
+            handler.post {
+                actualizar("Conectando…")
+                publicar(
+                    EstadoSegundoPlano.INICIANDO,
+                    "Proceso vivo; esperando la conexión con WhatsApp…"
+                )
+            }
             val codigo = iniciado.waitFor()
             proceso = null
             if (detenido) return
 
             when (codigo) {
                 SALIDA_SESION_CERRADA -> {
+                    WhatsAppFondoStore.guardarAsync(this) {
+                        it.copy(deseado = false, recuperacion = false)
+                    }
                     handler.post {
-                        actualizar("Sesión cerrada desde el teléfono")
-                        detenerTodo()
+                        publicar(
+                            EstadoSegundoPlano.ERROR,
+                            "La sesión se cerró desde el teléfono. Vuelve a vincular."
+                        )
+                        detenerTodo(publicarEstado = false)
                     }
                 }
                 SALIDA_SIN_SESION -> {
+                    WhatsAppFondoStore.guardarAsync(this) {
+                        it.copy(deseado = false, recuperacion = false)
+                    }
                     handler.post {
-                        actualizar("Sin sesión vinculada")
-                        detenerTodo()
+                        publicar(EstadoSegundoPlano.DETENIDO, "Sin sesión vinculada.")
+                        detenerTodo(publicarEstado = false)
                     }
                 }
                 else -> reintentar()
@@ -287,6 +401,10 @@ class WhatsAppFondoService : Service() {
         reintentos = (reintentos + 1).coerceAtMost(8)
         val espera = (2000L shl (reintentos - 1)).coerceAtMost(60000L)
         handler.post {
+            publicar(
+                EstadoSegundoPlano.RECUPERANDO,
+                "Reintentando en ${espera / 1000} s…"
+            )
             actualizar("Reintentando en ${espera / 1000} s…")
             handler.postDelayed({ asegurarProceso() }, espera)
         }
@@ -330,13 +448,20 @@ class WhatsAppFondoService : Service() {
         }
     }
 
-    private fun detenerTodo() {
+    private fun detenerTodo(publicarEstado: Boolean = true) {
         detenido = true
         handler.removeCallbacksAndMessages(null)
         Thread({
             matarProceso()
+            if (publicarEstado) {
+                publicar(EstadoSegundoPlano.DETENIDO, "Servicio y proceso terminados.")
+            }
             handler.post {
                 stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching {
+                    getSystemService(NotificationManager::class.java)
+                        ?.cancel(ID)
+                }
                 stopSelf()
             }
         }, "whatsapp-fondo-parada").start()
@@ -353,6 +478,9 @@ class WhatsAppFondoService : Service() {
         )
         canal.description = "Mantiene la sesión vinculada activa en segundo plano"
         canal.setShowBadge(false)
+        canal.setSound(null, null)
+        canal.enableVibration(false)
+        canal.lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
         gestor.createNotificationChannel(canal)
     }
 
@@ -379,6 +507,7 @@ class WhatsAppFondoService : Service() {
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(0, "DETENER", parar)
             .build()
     }
@@ -393,17 +522,32 @@ class WhatsAppFondoService : Service() {
                     notificacion,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING
                 )
+                return
             } catch (t: Throwable) {
                 Log.w(TAG, "remoteMessaging no disponible: ${t.message}")
+            }
+            try {
                 startForeground(
                     ID,
                     notificacion,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
                 )
+                return
+            } catch (t: Throwable) {
+                Log.w(TAG, "dataSync no disponible: ${t.message}")
             }
         } else {
             startForeground(ID, notificacion)
+            return
         }
+        // Sin un tipo válido no se puede mantener el primer plano. Se
+        // registra el error real y se detiene el servicio; no se muestra
+        // «ACTIVADO».
+        publicar(
+            EstadoSegundoPlano.ERROR,
+            "Android rechazó el servicio en primer plano: ${ultimoTexto}"
+        )
+        stopSelf()
     }
 
     private fun actualizar(texto: String) {
@@ -416,7 +560,22 @@ class WhatsAppFondoService : Service() {
 
     private fun aviso(texto: String) {
         Log.w(TAG, texto)
-        handler.post { actualizar(texto) }
+        handler.post {
+            actualizar(texto)
+            publicar(EstadoSegundoPlano.RECUPERANDO, texto)
+        }
+    }
+
+    private fun publicar(estado: EstadoSegundoPlano, detalle: String) {
+        val clave = "${estado.name}|$detalle"
+        if (clave == ultimoEstadoPublicado) return
+        ultimoEstadoPublicado = clave
+        WhatsAppFondoManager.publicar(
+            this,
+            forzarEstado = estado,
+            detalle = detalle,
+            error = if (estado == EstadoSegundoPlano.ERROR) detalle else ""
+        )
     }
 
     private val refresco = object : Runnable {
@@ -424,15 +583,39 @@ class WhatsAppFondoService : Service() {
             if (detenido) return
             val vivo = WhatsAppFondo.activo(this@WhatsAppFondoService) ||
                 proceso?.isAlive == true
+            val conexion = WhatsAppFondoManager.leerConexion(this@WhatsAppFondoService)
             val texto = if (vivo) leerEstado() else "Detenido"
             actualizar(texto)
 
-            if (texto.contains("SESIÓN CERRADA", ignoreCase = true) ||
-                !WhatsAppFondo.vinculado(this@WhatsAppFondoService)
-            ) {
-                detenerTodo()
+            if (!WhatsAppFondo.deseado(this@WhatsAppFondoService)) {
+                publicar(EstadoSegundoPlano.DETENIDO, "Desactivado por el usuario.")
+                detenerTodo(publicarEstado = false)
                 return
             }
+            if (!WhatsAppFondo.vinculado(this@WhatsAppFondoService)) {
+                WhatsAppFondoStore.guardarAsync(this@WhatsAppFondoService) {
+                    it.copy(deseado = false, recuperacion = false)
+                }
+                publicar(EstadoSegundoPlano.DETENIDO, "Sin sesión vinculada.")
+                detenerTodo(publicarEstado = false)
+                return
+            }
+
+            when {
+                vivo && conexion == "conectado" -> publicar(
+                    EstadoSegundoPlano.ACTIVADO,
+                    "Servicio en primer plano y sesión conectada."
+                )
+                vivo -> publicar(
+                    EstadoSegundoPlano.INICIANDO,
+                    "Proceso vivo; esperando confirmación de conexión…"
+                )
+                else -> publicar(
+                    EstadoSegundoPlano.RECUPERANDO,
+                    "Proceso no disponible; reintentando."
+                )
+            }
+
             if (!vivo) asegurarProceso()
             handler.postDelayed(this, 2500)
         }

@@ -1,0 +1,112 @@
+package com.dujani.soundsticker
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Canvas
+import android.os.SystemClock
+import android.view.View
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+/**
+ * Equivalente Views del motor global. Comparte exactamente el mismo
+ * `BackgroundRenderer` y la misma configuración DataStore que Compose, de
+ * modo que la pantalla principal y el dashboard no tienen un fondo distinto.
+ */
+class GlobalBackgroundView(
+    context: Context,
+    private val palette: ThemeManager.Palette
+) : View(context) {
+
+    private val renderizador = BackgroundRenderer()
+    private val reducido = !ValueAnimator.areAnimatorsEnabled()
+    private var alcance: CoroutineScope? = null
+
+    private var ajustes = BackgroundSettings()
+    private var efectivo = BackgroundCatalog.PREDETERMINADO
+    private var escena = BackgroundSceneFactory.crear(ajustes)
+    private var tiempo = GlobalBackgroundClock.segundos()
+    private var ultimo = 0L
+    private var corriendo = false
+    private var visible = false
+
+    init {
+        setLayerType(LAYER_TYPE_HARDWARE, null)
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        BackgroundStore.iniciar(context)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // Una vista puede desprenderse y volver a la ventana (rotación,
+        // cambio de tarea). La escucha se crea en cada adhesión para no
+        // quedarse con ajustes congelados tras el primer desprendimiento.
+        alcance?.cancel()
+        alcance = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { nuevo ->
+            nuevo.launch {
+                BackgroundStore.estado.collect { ajustesNuevos ->
+                    ajustes = ajustesNuevos
+                    efectivo = SeasonCalendar.efectoEfectivo(ajustesNuevos)
+                    escena = BackgroundSceneFactory.crear(
+                        ajustesNuevos.copy(effect = efectivo)
+                    )
+                    invalidate()
+                }
+            }
+        }
+        corriendo = true
+        visible = isShown
+        ultimo = SystemClock.elapsedRealtime()
+        if (!reducido) postInvalidateOnAnimation()
+    }
+
+    override fun onDetachedFromWindow() {
+        corriendo = false
+        visible = false
+        alcance?.cancel()
+        alcance = null
+        super.onDetachedFromWindow()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        visible = visibility == VISIBLE && isShown
+        if (visible) postInvalidateOnAnimation()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        visible = visibility == VISIBLE && isShown
+        if (visible) postInvalidateOnAnimation()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (width <= 0 || height <= 0) return
+        val ahora = SystemClock.elapsedRealtime()
+        if (corriendo && visible && !reducido) {
+            if (ultimo > 0L) {
+                tiempo += ((ahora - ultimo) / 1000f).coerceIn(0f, 0.08f)
+            }
+            ultimo = ahora
+        }
+        renderizador.dibujar(
+            canvas,
+            width.toFloat(),
+            height.toFloat(),
+            if (reducido) 8f else tiempo,
+            ajustes.copy(effect = efectivo),
+            palette,
+            escena,
+            resources.displayMetrics.density
+        )
+        if (corriendo && visible && !reducido) {
+            postInvalidateOnAnimation()
+        }
+    }
+}

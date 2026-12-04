@@ -68,7 +68,7 @@ private fun Mp4ResultScreen(paths: List<String>) {
 
     Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
         Box(Modifier.fillMaxSize()) {
-            LabBackground(palette)
+            GlobalAnimatedBackground(palette)
             Column(
                 Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
