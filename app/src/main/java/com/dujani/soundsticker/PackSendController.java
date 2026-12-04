@@ -835,7 +835,7 @@ public final class PackSendController {
         Button shareAny = option("COMPARTIR CON OTRA APP", palette.accent, () -> {
             dialog.dismiss();
             WhatsAppIntegrationManager.shareFileAny(activity, file,
-                    stk ? "application/octet-stream" : "application/zip");
+                    stk ? MediaMime.STK : MediaMime.ZIP);
         });
         panel.addView(shareAny, lp(dp(6)));
 
@@ -844,7 +844,7 @@ public final class PackSendController {
             dialog.dismiss();
             if (activity instanceof MainActivity) {
                 ((MainActivity) activity).saveFileWithPicker(file,
-                        stk ? "application/octet-stream" : "application/zip");
+                        stk ? MediaMime.STK : MediaMime.ZIP);
             } else {
                 Toast.makeText(activity, "Selector de carpetas no disponible",
                         Toast.LENGTH_LONG).show();

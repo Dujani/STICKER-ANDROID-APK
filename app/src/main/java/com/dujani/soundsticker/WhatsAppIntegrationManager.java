@@ -175,9 +175,13 @@ public final class WhatsAppIntegrationManager {
         return true;
     }
 
+    /**
+     * Resuelve el MIME y comprueba que la firma binaria corresponda al formato
+     * anunciado. Así nunca se comparte un MP3, MP4 o WebP como BIN y nunca se
+     * etiqueta un archivo renombrado con un tipo que WhatsApp no reproduce.
+     */
     private static String mimeOf(File file, String requested) {
-        if (requested != null && !requested.trim().isEmpty()) return requested;
-        return StickerPackShare.mimeFor(file);
+        return MediaMime.validated(file, requested);
     }
 
     /** Comparte un archivo concreto con cualquier app compatible. */
@@ -197,8 +201,13 @@ public final class WhatsAppIntegrationManager {
         if (uris.isEmpty()) return;
         Intent intent = new Intent(uris.size() == 1
                 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
-        String type = mime == null || mime.trim().isEmpty()
-                ? StickerPackShare.mimeFor(files.get(0)) : mime;
+        String type;
+        try {
+            type = mimeOf(files.get(0), mime);
+        } catch (IllegalArgumentException e) {
+            toast(activity, e.getMessage());
+            return;
+        }
         intent.setType(type);
         if (uris.size() == 1) {
             intent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
@@ -232,8 +241,7 @@ public final class WhatsAppIntegrationManager {
             throws RuntimeException {
         Uri uri = StickerPackShare.uriFor(context, file);
         Intent intent = new Intent(Intent.ACTION_SEND);
-        intent.setType(mime == null || mime.trim().isEmpty()
-                ? StickerPackShare.mimeFor(file) : mime);
+        intent.setType(mimeOf(file, mime));
         intent.putExtra(Intent.EXTRA_STREAM, uri);
         intent.putExtra(Intent.EXTRA_TITLE, file.getName());
         intent.putExtra(Intent.EXTRA_SUBJECT, file.getName());
@@ -265,7 +273,7 @@ public final class WhatsAppIntegrationManager {
     }
 
     public static void shareStkAny(Activity activity, File stk) {
-        shareFileAny(activity, stk, "application/octet-stream");
+        shareFileAny(activity, stk, MediaMime.STK);
     }
 
     public static void shareWebpsAny(Activity activity, StickerPackBuilder.Pack pack,
@@ -425,7 +433,7 @@ public final class WhatsAppIntegrationManager {
         try {
             Uri uri = StickerPackShare.uriFor(activity, stk);
             Intent intent = new Intent(Intent.ACTION_SEND);
-            intent.setType("application/octet-stream");
+            intent.setType(mimeOf(stk, MediaMime.STK));
             intent.putExtra(Intent.EXTRA_STREAM, uri);
             intent.putExtra(Intent.EXTRA_TITLE, stk.getName());
             intent.putExtra(Intent.EXTRA_SUBJECT, stk.getName());

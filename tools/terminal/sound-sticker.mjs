@@ -344,6 +344,12 @@ export async function sendSoundSticker(sock, jid, options = {}) {
   if (audioBuffer.subarray(0, 4).toString('ascii') !== 'OggS') {
     throw new Error('El audio del sound sticker no es un OGG/Opus válido')
   }
+  // Ogg es solo el contenedor: el campo 134 exige Opus. Un Ogg/Vorbis con la
+  // misma extensión no se reproduce como sound sticker, así que se rechaza
+  // antes de subirlo a WhatsApp.
+  if (!audioBuffer.subarray(0, 256).includes(Buffer.from('OpusHead', 'ascii'))) {
+    throw new Error('El Ogg no contiene una pista Opus (OpusHead); conviértelo a Ogg/Opus')
+  }
 
   const userJid = sock.authState?.creds?.me?.id || sock.user?.id
   if (!userJid) throw new Error('El socket no tiene una sesión autenticada')

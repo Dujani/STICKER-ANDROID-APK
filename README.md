@@ -2,7 +2,7 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.61.11** (versionCode 115)
+- Versión actual: **2.61.15** (versionCode 119)
 - APK: `app/build/outputs/apk/debug/app-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
@@ -1463,6 +1463,26 @@ Se eliminó la línea duplicada de versión debajo del chip de WhatsApp.
   `Código: Chrome (Ubuntu)` y el servidor devuelve un código (`CODIGO=YYYY-…`)
   sin `400`, quedando a la espera de la confirmación del teléfono. La aceptación
   final en WhatsApp requiere el teléfono del usuario.
+
+## MIME real al compartir (2.61.15)
+
+- **Causa raíz**: los `.mp3`, `.m4a`, `.wav`, `.aac`, `.flac` y `.pdf` caían en
+  `application/octet-stream`; además, los `.stk` se anunciaban como binario
+  aunque su formato es conocido. Un archivo renombrado (por ejemplo, un PNG
+  llamado `.mp4`) podía anunciarse como `video/mp4` y WhatsApp lo mostraba como
+  BIN o lo rechazaba.
+- **Corrección**: `MediaMime` es la única tabla de tipos de la app. Resuelve por
+  extensión y comprueba la firma binaria de WebP, PNG, JPEG, GIF, OGG/Opus,
+  MP3, MP4/M4A, WebM, WAV, FLAC, ZIP/STK/WASTICKERS y PDF. Si el contenido
+  contradice al tipo declarado, la compartición se detiene con un mensaje claro
+  en lugar de enviar un archivo irreproducible.
+- **Alcance**: `StickerPackShare`, `SharedFileProvider`, `WhatsAppIntegrationManager`
+  y `PackSendController` usan la misma tabla. La CLI de Baileys (`mime.mjs`)
+  aplica la misma validación antes de `sock.sendMessage`, de modo que un MP3 se
+  envía como `audio/mpeg` y un `.stk` como `application/x-sticker-whatsapp`.
+- **Límite real**: el MIME correcto no garantiza que WhatsApp acepte el envío ni
+  sustituye la prueba en un chat con un dispositivo destinatario. `application/octet-stream`
+  solo queda para archivos cuyo formato no se puede identificar.
 
 ## Controlador de envío (2.1.0)
 

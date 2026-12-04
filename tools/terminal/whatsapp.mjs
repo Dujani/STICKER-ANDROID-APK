@@ -26,6 +26,7 @@ import pino from 'pino'
 import fs from 'node:fs'
 import path from 'node:path'
 import { sendSoundSticker } from './sound-sticker.mjs'
+import { resolve as mimeReal, OGG as MIME_OGG, WEBP as MIME_WEBP } from './mime.mjs'
 
 const HOME = process.env.STICKER_HOME || path.resolve(process.cwd())
 const BAILEYS = { proto, generateWAMessage, prepareWAMessageMedia }
@@ -1538,29 +1539,43 @@ async function enviar() {
   if (!destino.jid) return destino.codigo
   const jid = destino.jid
 
-  const extension = path.extname(archivo).toLowerCase()
+  // El MIME se deduce del contenido real, no solo de la extensión. Si el
+  // archivo fue renombrado, resolve() lo rechaza antes de enviarlo como BIN.
+  let mime
+  try {
+    mime = mimeReal(archivo)
+    if (audio) {
+      const mimeAudio = mimeReal(audio)
+      if (mimeAudio !== MIME_OGG) {
+        throw new Error(`El audio del sound sticker debe ser OGG/Opus; se recibió ${mimeAudio}.`)
+      }
+    }
+  } catch (e) {
+    error(e.message)
+    return SALIDA_ARCHIVO
+  }
   const contenido = fs.readFileSync(archivo)
   const mensaje = {}
-  if (extension === '.webp') {
+  if (mime === MIME_WEBP) {
     mensaje.sticker = contenido
-  } else if (extension === '.ogg' || extension === '.opus') {
+  } else if (mime.startsWith('audio/')) {
     mensaje.audio = contenido
-    mensaje.mimetype = 'audio/ogg; codecs=opus'
-    mensaje.ptt = true
-  } else if (['.png', '.jpg', '.jpeg'].includes(extension)) {
+    mensaje.mimetype = mime === MIME_OGG ? 'audio/ogg; codecs=opus' : mime
+    mensaje.ptt = mime === MIME_OGG
+  } else if (mime.startsWith('image/')) {
     mensaje.image = contenido
     if (texto) mensaje.caption = texto
-  } else if (extension === '.mp4') {
+  } else if (mime.startsWith('video/')) {
     mensaje.video = contenido
     if (texto) mensaje.caption = texto
   } else {
     mensaje.document = contenido
     mensaje.fileName = path.basename(archivo)
-    mensaje.mimetype = 'application/octet-stream'
+    mensaje.mimetype = mime
   }
 
   try {
-    if (audio && extension === '.webp') {
+    if (audio && mime === MIME_WEBP) {
       // Un solo mensaje nativo: WebP animado + Ogg/Opus (campo 134).
       const resultado = await enviarSoundStickerSeguro(sock, jid, {
         webpBuffer: contenido,
@@ -1578,7 +1593,7 @@ async function enviar() {
     }
 
     await enviarConRitmo(sock, jid, mensaje)
-    if (texto && extension === '.webp') {
+    if (texto && mime === MIME_WEBP) {
       await enviarConRitmo(sock, jid, { text: texto })
     }
     process.stdout.write('ENVIADO\n')
@@ -1616,6 +1631,17 @@ async function enviarAudio() {
       error(`No se encontró el ${nombre}: ${ruta}`)
       return SALIDA_ARCHIVO
     }
+  }
+  try {
+    if (mimeReal(webp) !== MIME_WEBP) {
+      throw new Error('El sticker no es un WebP real; corrige la conversión.')
+    }
+    if (mimeReal(ogg) !== MIME_OGG) {
+      throw new Error('El audio del sound sticker debe ser OGG/Opus.')
+    }
+  } catch (e) {
+    error(e.message)
+    return SALIDA_ARCHIVO
   }
   if (!credenciales().vinculado) {
     error('No hay una sesión de WhatsApp vinculada.')

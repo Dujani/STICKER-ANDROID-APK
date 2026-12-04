@@ -40,7 +40,7 @@ total = 0
 
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     # El código propio se toma del repositorio, no del directorio temporal.
-    for nombre in ("whatsapp.mjs", "sound-sticker.mjs", "textos.mjs", "package.json"):
+    for nombre in ("whatsapp.mjs", "sound-sticker.mjs", "textos.mjs", "mime.mjs", "package.json"):
         z.write(os.path.join(fuente, nombre), nombre)
         total += 1
 

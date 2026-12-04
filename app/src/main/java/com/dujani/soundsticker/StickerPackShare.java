@@ -184,19 +184,12 @@ public final class StickerPackShare {
         return dest;
     }
 
+    /**
+     * MIME por extensión. La tabla real vive en {@link MediaMime}; este método
+     * se conserva para no romper a los llamadores existentes.
+     */
     public static String mimeFor(File file) {
-        if (file == null) return "application/octet-stream";
-        String name = file.getName() == null ? "" : file.getName().toLowerCase(java.util.Locale.US);
-        if (name.endsWith(".wastickers")) return MIME;
-        if (name.endsWith(".webp")) return "image/webp";
-        if (name.endsWith(".png")) return "image/png";
-        if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
-        if (name.endsWith(".zip")) return "application/zip";
-        if (name.endsWith(".stk")) return "application/x-sticker-whatsapp";
-        if (name.endsWith(".mp4")) return "video/mp4";
-        if (name.endsWith(".ogg") || name.endsWith(".opus")) return "audio/ogg";
-        if (name.endsWith(".m4a")) return "audio/mp4";
-        return "application/octet-stream";
+        return MediaMime.forFile(file);
     }
 
     public static String safeFileName(String name) {

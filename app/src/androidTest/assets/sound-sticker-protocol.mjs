@@ -5,7 +5,8 @@ import { sendSoundSticker, scanWireFields } from './sound-sticker.mjs'
 
 const { proto } = b
 const webp = Buffer.from('RIFFxxxxWEBPVP8L' + 'x'.repeat(256))
-const ogg = Buffer.from('OggS' + 'y'.repeat(256))
+// Ogg con una página Opus válida: el campo 134 exige OpusHead, no solo OggS.
+const ogg = Buffer.from('OggS' + 'y'.repeat(20) + 'OpusHead' + 'y'.repeat(230))
 let capturado = null
 
 const sock = {
