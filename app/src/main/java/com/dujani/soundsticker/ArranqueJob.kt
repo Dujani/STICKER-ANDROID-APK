@@ -36,12 +36,20 @@ class ArranqueJobService : JobService() {
             try {
                 val servicioVivo = WhatsAppFondoManager.servicioActivo(this)
                 val motorVivo = WhatsAppFondo.activo(this)
-                WhatsAppFondoManager.registrarArranque(
-                    this,
-                    "TRABAJO: ejecución (id=${trabajo.jobId} servicio=$servicioVivo " +
-                        "motor=$motorVivo)."
-                )
-                if (!servicioVivo || !motorVivo) {
+                if (servicioVivo && motorVivo) {
+                    // Latido: mientras la conexión vive, siempre queda un
+                    // trabajo pendiente que sobrevive al próximo apagado.
+                    ArranqueJob.programarInmediato(this, ArranqueJob.LATENCIA_CORAZON_MS)
+                    WhatsAppFondoManager.registrarArranque(
+                        this,
+                        "TRABAJO: latido (id=${trabajo.jobId}); siguiente revisión en 5 min."
+                    )
+                } else {
+                    WhatsAppFondoManager.registrarArranque(
+                        this,
+                        "TRABAJO: ejecución (id=${trabajo.jobId} servicio=$servicioVivo " +
+                            "motor=$motorVivo)."
+                    )
                     BootReceiver.recuperarBloqueante(this)
                 }
             } catch (t: Throwable) {
@@ -64,6 +72,9 @@ object ArranqueJob {
 
     const val ID = 4210
     const val ID_INMEDIATO = 4211
+
+    /** Latencia del latido que mantiene siempre un trabajo pendiente. */
+    const val LATENCIA_CORAZON_MS = 5 * 60 * 1000L
 
     const val EXTRA_BOOT_ID = "boot_id"
     const val EXTRA_BOOT_WALL = "boot_wall"
@@ -104,25 +115,26 @@ object ArranqueJob {
     }
 
     /**
-     * Se programa al apagar el dispositivo. La latencia de 30 s impide que el
-     * trabajo se ejecute y se consuma mientras el apagado está en curso: el
-     * teléfono se apaga antes y el trabajo persistente queda para el próximo
-     * arranque.
+     * Se programa al apagar el dispositivo o como latido. La latencia impide
+     * que el trabajo se ejecute y se consuma mientras el apagado está en
+     * curso: el teléfono se apaga antes y el trabajo persistente queda para
+     * el próximo arranque.
      */
-    fun programarInmediato(context: Context) {
+    fun programarInmediato(context: Context, latenciaMs: Long = 30_000L) {
         val gestor = gestor(context) ?: return
         val resultado = runCatching {
             gestor.schedule(
                 JobInfo.Builder(ID_INMEDIATO, componente(context))
                     .setPersisted(true)
-                    .setMinimumLatency(30_000L)
+                    .setMinimumLatency(latenciaMs)
                     .setExtras(extras())
                     .build()
             )
         }.getOrElse { -1 }
         WhatsAppFondoManager.registrarArranque(
             context,
-            "TRABAJO: recuperación inmediata programada (resultado=$resultado)."
+            "TRABAJO: recuperación inmediata programada " +
+                "(resultado=$resultado latencia=${latenciaMs / 1000} s)."
         )
     }
 

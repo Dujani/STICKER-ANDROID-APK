@@ -52,6 +52,23 @@ class ArranqueJobTest {
     }
 
     @Test
+    fun elLatidoMantieneUnTrabajoPendiente() {
+        ArranqueJob.cancelar(context)
+        ArranqueJob.programarInmediato(context, ArranqueJob.LATENCIA_CORAZON_MS)
+
+        val gestor = context.getSystemService(JobScheduler::class.java)
+        assertNotNull("Falta el JobScheduler", gestor)
+        val latido = gestor!!.allPendingJobs
+            .firstOrNull { it.id == ArranqueJob.ID_INMEDIATO }
+        assertNotNull("El latido debe dejar un trabajo pendiente", latido)
+        assertTrue("El latido debe sobrevivir al reinicio", latido!!.isPersisted)
+        assertTrue(
+            "El latido espera 5 minutos antes de volver a ejecutarse",
+            latido.minLatencyMillis >= ArranqueJob.LATENCIA_CORAZON_MS - 1_000L
+        )
+    }
+
+    @Test
     fun laHuellaDelArranqueSePuedeLeer() {
         assertTrue(
             "Debe existir una huella del arranque o un respaldo por reloj",

@@ -235,7 +235,9 @@ class WhatsAppFondoService : Service() {
                 val prueba = BuildConfig.DEBUG &&
                     accion == "com.dujani.soundsticker.PRUEBA_APAGADO"
                 if (!apagado && !prueba) return
-                ArranqueJob.programarInmediato(this@WhatsAppFondoService)
+                // 60 s: suficiente para que el apagado termine antes de que
+                // el trabajo se ejecute y se consuma.
+                ArranqueJob.programarInmediato(this@WhatsAppFondoService, 60_000L)
                 WhatsAppFondoManager.registrarArranque(
                     this@WhatsAppFondoService,
                     "APAGADO: recibido $accion."
@@ -256,6 +258,9 @@ class WhatsAppFondoService : Service() {
                 ContextCompat.RECEIVER_EXPORTED
             )
         }
+        // Latido: mientras el servicio vive queda siempre un trabajo
+        // persistente pendiente, aunque el ROM no entregue ACTION_SHUTDOWN.
+        ArranqueJob.programarInmediato(this, ArranqueJob.LATENCIA_CORAZON_MS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
