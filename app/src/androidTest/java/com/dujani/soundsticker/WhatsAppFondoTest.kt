@@ -133,6 +133,25 @@ class WhatsAppFondoTest {
     }
 
     @Test
+    fun elEstadoViejoNoSeMuestraAlEmpezarDeNuevo() {
+        val archivo = File(WhatsAppFondo.almacen(context), "conexion.json")
+        val previo = if (archivo.isFile) archivo.readText() else null
+        val pausa = File(WhatsAppFondo.almacen(context), "pausa.req")
+        try {
+            archivo.writeText("""{"estado":"pausado","latido":0,"mensajes":9}""")
+            pausa.writeText("""{"pid":999999,"tiempo":0}""")
+            WhatsAppFondoManager.marcarConexionIniciando(context)
+            assertTrue(
+                "El estado viejo debe descartarse",
+                WhatsAppFondoManager.leerConexion(context) == "iniciando"
+            )
+            assertFalse("La pausa huérfana debe retirarse", pausa.exists())
+        } finally {
+            if (previo != null) archivo.writeText(previo) else archivo.delete()
+        }
+    }
+
+    @Test
     fun pausaCooperativaCedeYRecuperaLaConexion() {
         val pausa = File(WhatsAppFondo.almacen(context), "pausa.req")
         pausa.writeText("""{"pid":${android.os.Process.myPid()},"tiempo":${System.currentTimeMillis()}}""")

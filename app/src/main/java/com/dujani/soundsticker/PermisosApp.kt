@@ -2,6 +2,7 @@ package com.dujani.soundsticker
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,6 +11,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
+import java.io.File
 
 /**
  * Permisos que necesita la app para funcionar sin recortes:
@@ -40,6 +42,75 @@ object PermisosApp {
         val gestor = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
             ?: return false
         return gestor.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    private const val ARCHIVO_ARRANQUE = "arranque_recibido.txt"
+
+    /** Deja constancia de que el sistema entregó BOOT_COMPLETED en este arranque. */
+    fun registrarArranqueRecibido(context: Context) {
+        runCatching {
+            val carpeta = WhatsAppFondo.almacen(context)
+            carpeta.mkdirs()
+            File(carpeta, ARCHIVO_ARRANQUE).writeText(
+                "${ArranqueJob.bootId()}\n${System.currentTimeMillis()}"
+            )
+        }
+    }
+
+    /**
+     * ¿El sistema entregó BOOT_COMPLETED en el arranque actual? Si es falso,
+     * el ROM está filtrando el aviso y la app solo puede recuperarse cuando
+     * el sistema se lo permite o cuando el usuario la abre.
+     */
+    fun autoarranqueRecibido(context: Context): Boolean {
+        val texto = runCatching {
+            File(WhatsAppFondo.almacen(context), ARCHIVO_ARRANQUE).readText()
+        }.getOrNull() ?: return false
+        val lineas = texto.lineSequence().toList()
+        val guardado = lineas.getOrNull(0).orEmpty()
+        val actual = ArranqueJob.bootId()
+        if (guardado.isNotEmpty() && actual.isNotEmpty()) return guardado == actual
+        val sello = lineas.getOrNull(1)?.toLongOrNull() ?: return false
+        return sello >= ArranqueJob.bootWall() - 60_000L
+    }
+
+    /**
+     * Abre la pantalla del fabricante donde se permite el autoarranque. Si el
+     * ROM no expone esa pantalla, abre la ficha de la app para que el usuario
+     * llegue a «Batería» o «Inicio automático» desde ahí.
+     */
+    fun abrirAutoarranque(context: Context) {
+        val candidatos = listOf(
+            ComponentName(
+                "com.zte.powersavemode",
+                "com.zte.powersavemode.appspowersave.AppManagerActivity"
+            ),
+            ComponentName(
+                "com.zte.powersavemode",
+                "com.zte.powersavemode.appspowersave.RestrictedAppsActivity"
+            )
+        )
+        for (componente in candidatos) {
+            try {
+                context.startActivity(
+                    Intent().setComponent(componente)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                return
+            } catch (_: Throwable) {
+                /* el fabricante no expone esta pantalla */
+            }
+        }
+        try {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${context.packageName}")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Throwable) {
+            /* sin actividad de ajustes */
+        }
     }
 
     /** Permisos que aún se pueden pedir con un diálogo del sistema. */

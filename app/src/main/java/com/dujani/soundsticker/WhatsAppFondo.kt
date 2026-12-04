@@ -4,8 +4,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -17,6 +19,11 @@ import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Sesión de WhatsApp en segundo plano.
@@ -57,7 +64,17 @@ object WhatsAppFondo {
         if (!archivo.isFile) return null
         val numero = archivo.readText().trim().toLongOrNull() ?: return null
         if (numero <= 0) return null
-        return if (File("/proc/$numero").exists()) numero else null
+        if (!File("/proc/$numero").exists()) return null
+        // Tras un reinicio el PID guardado puede pertenecer a otro proceso.
+        // Se comprueba la línea de comandos real, igual que hace el motor.
+        val linea = runCatching {
+            File("/proc/$numero/cmdline").readText()
+                .replace('\u0000', ' ')
+                .trim()
+        }.getOrNull() ?: return null
+        if (linea.isEmpty()) return null
+        if (!linea.contains("whatsapp.mjs") || !linea.contains("fondo")) return null
+        return numero
     }
 
     @JvmStatic
@@ -90,6 +107,7 @@ object WhatsAppFondo {
             )
             return
         }
+        ArranqueJob.programar(context)
         if (!PermisosApp.notificaciones(context)) {
             WhatsAppFondoManager.publicar(
                 context,
@@ -125,6 +143,7 @@ object WhatsAppFondo {
     @JvmStatic
     fun detener(context: Context) {
         WhatsAppFondoStore.iniciar(context)
+        ArranqueJob.cancelar(context)
         WhatsAppFondoStore.guardarAsync(context) {
             it.copy(
                 deseado = false,
@@ -192,18 +211,51 @@ class WhatsAppFondoService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val arrancando = AtomicBoolean(false)
+    private val persistencia = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var proceso: Process? = null
     private var hilo: Thread? = null
     private var detenido = false
     private var reintentos = 0
     private var ultimoTexto = ""
     private var ultimoEstadoPublicado = ""
+    private var receptorApagado: BroadcastReceiver? = null
 
     override fun onCreate() {
         super.onCreate()
         activa = true
         WhatsAppFondoStore.iniciar(this)
         crearCanal()
+        // El trabajo inmediato queda pendiente antes de apagar y el sistema
+        // lo ejecuta al arrancar, sin depender de BOOT_COMPLETED.
+        receptorApagado = object : BroadcastReceiver() {
+            override fun onReceive(contexto: Context?, intencion: Intent?) {
+                val accion = intencion?.action ?: return
+                val apagado = accion == Intent.ACTION_SHUTDOWN ||
+                    accion == "android.intent.action.QUICKBOOT_POWEROFF"
+                val prueba = BuildConfig.DEBUG &&
+                    accion == "com.dujani.soundsticker.PRUEBA_APAGADO"
+                if (!apagado && !prueba) return
+                ArranqueJob.programarInmediato(this@WhatsAppFondoService)
+                WhatsAppFondoManager.registrarArranque(
+                    this@WhatsAppFondoService,
+                    "APAGADO: recibido $accion."
+                )
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                receptorApagado,
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SHUTDOWN)
+                    addAction("android.intent.action.QUICKBOOT_POWEROFF")
+                    if (BuildConfig.DEBUG) {
+                        addAction("com.dujani.soundsticker.PRUEBA_APAGADO")
+                    }
+                },
+                ContextCompat.RECEIVER_EXPORTED
+            )
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -212,11 +264,34 @@ class WhatsAppFondoService : Service() {
             // Si esta orden llegara desde startForegroundService, Android
             // exige startForeground antes de parar.
             subirPrimerPlano("Deteniendo…")
-            detenerTodo()
+            // El botón DETENER de la notificación debe desactivar también la
+            // recuperación. Se persiste antes de terminar el servicio para
+            // que un reinicio no vuelva a conectar la sesión.
+            persistencia.launch {
+                ArranqueJob.cancelar(this@WhatsAppFondoService)
+                val actual = WhatsAppFondoStore.preparar(this@WhatsAppFondoService)
+                WhatsAppFondoStore.guardar(
+                    this@WhatsAppFondoService,
+                    actual.copy(
+                        deseado = false,
+                        recuperacion = false,
+                        ultimoEstado = EstadoSegundoPlano.DETENIENDO.name,
+                        ultimoError = "",
+                        ultimaComprobacion = System.currentTimeMillis()
+                    )
+                )
+                handler.post { detenerTodo() }
+            }
             return START_NOT_STICKY
         }
 
         detenido = false
+        // Si no sobrevive ningún motor, la conexión anterior ya no es válida.
+        // Se evita mostrar «pausado» o «conectado» de la sesión que acaba de
+        // terminar mientras el nuevo proceso arranca.
+        if (!WhatsAppFondo.activo(this)) {
+            WhatsAppFondoManager.marcarConexionIniciando(this)
+        }
         subirPrimerPlano("Preparando la sesión…")
 
         if (!WhatsAppFondo.deseado(this)) {
@@ -254,6 +329,9 @@ class WhatsAppFondoService : Service() {
 
     override fun onDestroy() {
         activa = false
+        receptorApagado?.let { runCatching { unregisterReceiver(it) } }
+        receptorApagado = null
+        persistencia.cancel()
         val deseado = WhatsAppFondo.deseado(this)
         detenido = true
         handler.removeCallbacksAndMessages(null)

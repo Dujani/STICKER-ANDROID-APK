@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -466,11 +467,18 @@ fun LabDialog(
 ) {
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            // El teclado lo gestiona el propio diálogo con safeDrawingPadding;
+            // si la ventana también se redimensiona, el contenido salta y
+            // parpadea mientras se escribe.
+            decorFitsSystemWindows = false
+        )
     ) {
         Box(
             Modifier
                 .fillMaxSize()
+                .safeDrawingPadding()
                 .padding(18.dp),
             contentAlignment = Alignment.Center
         ) {

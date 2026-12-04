@@ -16,45 +16,123 @@ import android.util.Log
  */
 class BootReceiver : BroadcastReceiver() {
 
+    companion object {
+        private val ACCIONES = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_USER_UNLOCKED,
+            Intent.ACTION_SHUTDOWN,
+            "android.intent.action.QUICKBOOT_POWERON",
+            "android.intent.action.QUICKBOOT_POWEROFF"
+        )
+
+        const val ACCION_PRUEBA = "com.dujani.soundsticker.PRUEBA_ARRANQUE"
+        const val ACCION_PRUEBA_TRABAJO = "com.dujani.soundsticker.PRUEBA_TRABAJO"
+
+        fun aplica(accion: String?): Boolean =
+            accion != null && (
+                accion in ACCIONES ||
+                    (BuildConfig.DEBUG &&
+                        (accion == ACCION_PRUEBA || accion == ACCION_PRUEBA_TRABAJO))
+                )
+
+        /**
+         * Trabajo real de recuperación. Es bloqueante y no depende de recibir
+         * el broadcast protegido, de modo que puede probarse directamente.
+         */
+        fun recuperarBloqueante(context: Context) {
+            WhatsAppFondoManager.registrarArranque(context, "ARRANQUE: evaluando recuperación.")
+            WhatsAppFondoStore.iniciar(context)
+            val ajustes = kotlinx.coroutines.runBlocking {
+                WhatsAppFondoStore.preparar(context)
+            }
+            WhatsAppFondoManager.registrarArranque(
+                context,
+                "ARRANQUE: deseado=${ajustes.deseado} recuperacion=${ajustes.recuperacion} " +
+                    "sesion=${WhatsAppFondo.vinculado(context)}"
+            )
+            if (!ajustes.deseado) {
+                ArranqueJob.cancelar(context)
+                WhatsAppFondoManager.publicar(
+                    context,
+                    forzarEstado = EstadoSegundoPlano.DETENIDO,
+                    detalle = "El usuario desactivó el segundo plano antes del reinicio."
+                )
+                WhatsAppFondoManager.registrarArranque(
+                    context,
+                    "ARRANQUE: detenido porque el usuario lo desactivó."
+                )
+                return
+            }
+            if (!ajustes.recuperacion) {
+                ArranqueJob.cancelar(context)
+                WhatsAppFondoManager.registrarArranque(
+                    context,
+                    "ARRANQUE: recuperación deshabilitada por el usuario."
+                )
+                return
+            }
+            if (!WhatsAppFondo.vinculado(context)) {
+                ArranqueJob.cancelar(context)
+                WhatsAppFondoManager.publicar(
+                    context,
+                    forzarEstado = EstadoSegundoPlano.DETENIDO,
+                    detalle = "Sin sesión vinculada: no se recupera tras el reinicio."
+                )
+                WhatsAppFondoManager.registrarArranque(
+                    context,
+                    "ARRANQUE: detenido porque no hay sesión."
+                )
+                return
+            }
+            WhatsAppFondoManager.registrarArranque(
+                context,
+                "ARRANQUE: lanzando el servicio en primer plano."
+            )
+            if (!WhatsAppFondoManager.servicioActivo(context) &&
+                !WhatsAppFondo.activo(context)
+            ) {
+                // La conexión guardada pertenece al proceso que terminó con
+                // el apagado; no debe mostrarse como «pausada» o «conectada».
+                WhatsAppFondoManager.marcarConexionIniciando(context)
+            }
+            WhatsAppFondoManager.publicar(
+                context,
+                forzarEstado = EstadoSegundoPlano.RECUPERANDO,
+                detalle = "Recuperando la sesión tras el reinicio del dispositivo…"
+            )
+            WhatsAppFondo.iniciar(context)
+        }
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
-        val accion = intent.action ?: return
-        if (accion != Intent.ACTION_BOOT_COMPLETED &&
-            accion != Intent.ACTION_MY_PACKAGE_REPLACED &&
-            accion != Intent.ACTION_USER_UNLOCKED &&
-            accion != "android.intent.action.QUICKBOOT_POWERON"
+        if (!aplica(intent.action)) return
+        WhatsAppFondoManager.registrarArranque(
+            context,
+            "ARRANQUE: broadcast recibido (${intent.action})."
+        )
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            // Marca real de que este ROM sí entrega el aviso de arranque.
+            PermisosApp.registrarArranqueRecibido(context)
+        }
+        if (BuildConfig.DEBUG && intent.action == ACCION_PRUEBA_TRABAJO) {
+            ArranqueJob.programarInmediato(context)
+            return
+        }
+        if (intent.action == Intent.ACTION_SHUTDOWN ||
+            intent.action == "android.intent.action.QUICKBOOT_POWEROFF"
         ) {
+            ArranqueJob.programarInmediato(context)
+            WhatsAppFondoManager.registrarArranque(
+                context,
+                "APAGADO: trabajo inmediato programado desde el receptor."
+            )
             return
         }
         val pendiente = goAsync()
         Thread({
             try {
-                WhatsAppFondoStore.iniciar(context)
-                val ajustes = kotlinx.coroutines.runBlocking {
-                    WhatsAppFondoStore.preparar(context)
-                }
-                if (!ajustes.deseado) {
-                    WhatsAppFondoManager.publicar(
-                        context,
-                        forzarEstado = EstadoSegundoPlano.DETENIDO,
-                        detalle = "El usuario desactivó el segundo plano antes del reinicio."
-                    )
-                    return@Thread
-                }
-                if (!ajustes.recuperacion) return@Thread
-                if (!WhatsAppFondo.vinculado(context)) {
-                    WhatsAppFondoManager.publicar(
-                        context,
-                        forzarEstado = EstadoSegundoPlano.DETENIDO,
-                        detalle = "Sin sesión vinculada: no se recupera tras el reinicio."
-                    )
-                    return@Thread
-                }
-                WhatsAppFondoManager.publicar(
-                    context,
-                    forzarEstado = EstadoSegundoPlano.RECUPERANDO,
-                    detalle = "Recuperando la sesión tras el reinicio del dispositivo…"
-                )
-                WhatsAppFondo.iniciar(context)
+                recuperarBloqueante(context)
             } catch (t: Throwable) {
                 Log.w("WhatsAppFondo", "Fallo al recuperar tras reinicio", t)
                 WhatsAppFondoManager.marcarError(

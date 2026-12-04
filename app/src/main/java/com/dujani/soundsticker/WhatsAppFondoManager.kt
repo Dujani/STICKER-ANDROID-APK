@@ -292,6 +292,9 @@ object WhatsAppFondoManager {
         )
     }
 
+    /** Registro público para dejar evidencia de decisiones de arranque. */
+    fun registrarArranque(context: Context, linea: String) = registrar(context, linea)
+
     private fun registrar(context: Context, linea: String) {
         runCatching {
             val carpeta = WhatsAppFondo.almacen(context)
@@ -358,6 +361,7 @@ object WhatsAppFondoManager {
                 ultimoIntento = ahora
             )
         )
+        ArranqueJob.programar(context)
         val inicial = publicar(
             context,
             forzarEstado = EstadoSegundoPlano.INICIANDO,
@@ -391,6 +395,7 @@ object WhatsAppFondoManager {
     }
 
     suspend fun detener(context: Context): InspeccionFondo {
+        ArranqueJob.cancelar(context)
         val ahora = System.currentTimeMillis()
         WhatsAppFondoStore.guardar(
             context,
@@ -577,6 +582,33 @@ object WhatsAppFondoManager {
             System.currentTimeMillis() - archivo.lastModified() < 90_000L
         }
         return if (estado == "conectado" && !reciente) "conectado-sin-latido" else estado
+    }
+
+    /**
+     * Marca la conexión como «iniciando» cuando el motor anterior ya no
+     * existe. Así la notificación no muestra una pausa o una conexión vieja
+     * mientras se levanta el proceso real. También retira una petición de
+     * pausa huérfana que pudo quedar al apagar el teléfono.
+     */
+    fun marcarConexionIniciando(context: Context) {
+        runCatching {
+            val carpeta = WhatsAppFondo.almacen(context)
+            carpeta.mkdirs()
+            val archivo = File(carpeta, "conexion.json")
+            val temporal = File(carpeta, "conexion.json.tmp")
+            val datos = JSONObject().apply {
+                put("estado", "iniciando")
+                put("latido", 0L)
+                put("mensajes", 0)
+                put("actualizado", System.currentTimeMillis())
+            }
+            temporal.writeText(datos.toString())
+            if (!temporal.renameTo(archivo)) {
+                archivo.writeText(datos.toString())
+                temporal.delete()
+            }
+            File(carpeta, "pausa.req").delete()
+        }
     }
 
     fun ejecutarBloqueante(context: Context, accion: String): InspeccionFondo = runBlocking {

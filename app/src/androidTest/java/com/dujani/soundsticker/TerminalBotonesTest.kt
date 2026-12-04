@@ -2,12 +2,16 @@ package com.dujani.soundsticker
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
@@ -219,6 +223,32 @@ class TerminalBotonesTest {
         rule.onNodeWithText("250 países o territorios").assertIsDisplayed()
         rule.onNodeWithText("México").assertIsDisplayed().performClick()
         rule.onNodeWithText("PAÍS: 🇲🇽 México (+52)").assertIsDisplayed()
+    }
+
+    @Test
+    fun elPerfilPersonalizadoSeGuardaYSeLeeDeVerdad() {
+        esperarSesion()
+        rule.onNodeWithText("WHATSAPP").performClick()
+        rule.onNodeWithText("ELEGIR PERFIL").assertIsDisplayed().performClick()
+        rule.onNodeWithText("PERSONALIZAR").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("perfil-nombre").performTextClearance()
+        rule.onNodeWithTag("perfil-nombre").performTextInput("Mi equipo")
+        rule.onNodeWithTag("perfil-sistema").performTextClearance()
+        rule.onNodeWithTag("perfil-sistema").performTextInput("Linux")
+        rule.onNodeWithText("GUARDAR PERFIL").assertIsDisplayed().performClick()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        rule.waitUntil(10_000) {
+            WhatsAppPerfil.leer(context).nombre == "Mi equipo"
+        }
+        val leido = WhatsAppPerfil.leer(context)
+        assertEquals("Mi equipo", leido.nombre)
+        assertEquals("Linux", leido.sistema)
+        assertEquals("Mi equipo (Linux)", leido.etiqueta)
+        // El motor Node usa exactamente este JSON en la próxima vinculación.
+        val json = org.json.JSONObject(WhatsAppPerfil.archivo(context).readText())
+        assertEquals("Mi equipo", json.getString("nombre"))
+        assertEquals("Linux", json.getString("sistema"))
+        WhatsAppPerfil.guardar(context, WhatsAppPerfil.POR_DEFECTO)
     }
 
     @Test

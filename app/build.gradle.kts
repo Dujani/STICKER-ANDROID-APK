@@ -12,8 +12,8 @@ android {
         applicationId = "com.dujani.soundsticker"
         minSdk = 31
         targetSdk = 36
-        versionCode = 116
-        versionName = "2.61.12"
+        versionCode = 117
+        versionName = "2.61.13"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

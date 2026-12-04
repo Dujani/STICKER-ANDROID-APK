@@ -228,17 +228,29 @@
             android:foregroundServiceType="remoteMessaging|dataSync"
             android:stopWithTask="false" />
 
+        <!-- Vigilante persistente: recupera el segundo plano tras el arranque
+             aunque el ROM no entregue BOOT_COMPLETED a la app. -->
+        <service
+            android:name=".ArranqueJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Recupera la sesión después de reiniciar, actualizar el APK o
              desbloquear el dispositivo. Respeta la decisión del usuario y
              no arranca si se desactivó desde el panel. -->
         <receiver
             android:name=".BootReceiver"
-            android:exported="false"
+            android:exported="true"
             android:enabled="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.USER_UNLOCKED" />
+                <action android:name="android.intent.action.ACTION_SHUTDOWN" />
+                <action android:name="android.intent.action.QUICKBOOT_POWEROFF" />
+                <!-- Solo se atienden en compilaciones de depuración. -->
+                <action android:name="com.dujani.soundsticker.PRUEBA_ARRANQUE" />
+                <action android:name="com.dujani.soundsticker.PRUEBA_TRABAJO" />
             </intent-filter>
         </receiver>
 

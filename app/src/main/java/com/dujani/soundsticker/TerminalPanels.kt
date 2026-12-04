@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -199,8 +200,12 @@ internal fun PanelWhatsApp(
     val pedirNotificaciones = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(panelPerfil, panelPais) {
         WhatsAppFondoStore.iniciar(context)
+        // Mientras hay un subpanel abierto (por ejemplo, el teclado del
+        // perfil), no se refresca el estado: cada actualización recompone
+        // este diálogo y produce un parpadeo visible al escribir.
+        if (panelPerfil || panelPais) return@LaunchedEffect
         while (true) {
             inspeccion = WhatsAppFondoManager.inspeccionar(context)
             delay(1500)
@@ -390,6 +395,19 @@ internal fun PanelWhatsApp(
                 fontSize = 8.sp,
                 lineHeight = 11.sp
             )
+            val autoarranque = remember(inspeccion.actualizado) {
+                PermisosApp.autoarranqueRecibido(context)
+            }
+            if (inspeccion.estado == EstadoSegundoPlano.RECUPERANDO && !autoarranque) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "El sistema no ha entregado el aviso de reinicio. Si la " +
+                        "conexión no vuelve sola, activa el autoarranque de la " +
+                        "app en PERMISOS.",
+                    color = Color(palette.amber),
+                    fontSize = 9.sp
+                )
+            }
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth()) {
                 LabAction(
@@ -747,7 +765,8 @@ private fun PanelPerfil(
                     onCambio = { nombre = it.take(40) },
                     pista = "Mi equipo",
                     palette = palette,
-                    tipoTeclado = KeyboardType.Text
+                    tipoTeclado = KeyboardType.Text,
+                    etiquetaPrueba = "perfil-nombre"
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -761,7 +780,8 @@ private fun PanelPerfil(
                     onCambio = { sistema = it.take(40) },
                     pista = "Ubuntu",
                     palette = palette,
-                    tipoTeclado = KeyboardType.Text
+                    tipoTeclado = KeyboardType.Text,
+                    etiquetaPrueba = "perfil-sistema"
                 )
                 Spacer(Modifier.height(8.dp))
                 LabAction(
@@ -808,7 +828,8 @@ private fun CampoTexto(
     onCambio: (String) -> Unit,
     pista: String,
     palette: ThemeManager.Palette,
-    tipoTeclado: KeyboardType
+    tipoTeclado: KeyboardType,
+    etiquetaPrueba: String? = null
 ) {
     val forma = RoundedCornerShape(10.dp)
     Box(
@@ -828,7 +849,15 @@ private fun CampoTexto(
             textStyle = TextStyle(color = Color(palette.text), fontSize = 13.sp),
             cursorBrush = SolidColor(Color(palette.accent)),
             keyboardOptions = KeyboardOptions(keyboardType = tipoTeclado),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (etiquetaPrueba != null) {
+                        Modifier.testTag(etiquetaPrueba)
+                    } else {
+                        Modifier
+                    }
+                )
         )
     }
 }
@@ -853,6 +882,7 @@ internal fun PanelPermisos(
     val medios = remember(version) { PermisosApp.medios(context) }
     val archivos = remember(version) { PermisosApp.todosArchivos(context) }
     val bateria = remember(version) { PermisosApp.bateria(context) }
+    val autoarranque = remember(version) { PermisosApp.autoarranqueRecibido(context) }
     val faltantes = remember(version) { PermisosApp.faltantesRuntime(context) }
 
     LaunchedEffect(Unit) {
@@ -892,6 +922,7 @@ internal fun PanelPermisos(
             estado("Vídeos", medios)
             estado("Todos los archivos", archivos)
             estado("Batería sin restricciones", bateria)
+            estado("Autoarranque del sistema", autoarranque)
 
             Spacer(Modifier.height(12.dp))
             LabAction(
@@ -932,12 +963,28 @@ internal fun PanelPermisos(
                 onClick = { PermisosApp.pedirBateria(context) },
                 modifier = Modifier.fillMaxWidth()
             )
+            Spacer(Modifier.height(6.dp))
+            LabAction(
+                label = if (autoarranque) {
+                    "AUTOARRANQUE DETECTADO"
+                } else {
+                    "ABRIR AJUSTES DE AUTOARRANQUE"
+                },
+                style = LabActionStyle.OUTLINE_ACCENT,
+                palette = palette,
+                enabled = !autoarranque,
+                onClick = { PermisosApp.abrirAutoarranque(context) },
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(8.dp))
             Text(
                 "El acceso a todos los archivos es necesario para que la " +
                     "terminal lea y escriba en /sdcard. La batería sin " +
                     "restricciones evita que Android suspenda la sesión de " +
-                    "WhatsApp en segundo plano.",
+                    "WhatsApp en segundo plano. Algunos fabricantes (Nubia/ZTE) " +
+                    "solo entregan el aviso de reinicio a las apps autorizadas " +
+                    "para iniciarse automáticamente: si el autoarranque sigue " +
+                    "pendiente, actívalo en los ajustes del fabricante.",
                 color = Color(palette.muted),
                 fontSize = 10.sp
             )
