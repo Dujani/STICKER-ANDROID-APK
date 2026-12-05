@@ -5147,7 +5147,8 @@ public class MainActivity extends Activity {
             go.setOnClickListener(v -> {
                 dialog.dismiss();
                 Intent intent = new Intent(this, TerminalActivity.class);
-                intent.putExtra(TerminalActivity.EXTRA_COMANDO, "sticker whatsapp iniciar");
+                intent.putExtra(TerminalActivity.EXTRA_COMANDO,
+                        TerminalScriptManager.comandoSticker("whatsapp iniciar"));
                 intent.putExtra(TerminalActivity.EXTRA_TITULO,
                         "vinculación · escanea el código QR");
                 startActivity(intent);

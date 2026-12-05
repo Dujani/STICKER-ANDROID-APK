@@ -140,6 +140,15 @@ object TerminalScriptManager {
     @JvmStatic
     fun comando(archivo: File): String = "/system/bin/sh " + citar(archivo.absolutePath)
 
+    /**
+     * Comando para ejecutar la CLI en una sesión no interactiva (`sh -c`).
+     * `profile.sh` solo se carga en sesiones interactivas, así que la función
+     * `sticker` no existe ahí: hay que invocar `bin/sticker.sh` directamente.
+     */
+    @JvmStatic
+    fun comandoSticker(argumentos: String): String =
+        "exec /system/bin/sh \"\$STICKER_HOME/bin/sticker.sh\" $argumentos"
+
     @JvmStatic
     fun citar(texto: String): String = "'" + texto.replace("'", "'\\''") + "'"
 

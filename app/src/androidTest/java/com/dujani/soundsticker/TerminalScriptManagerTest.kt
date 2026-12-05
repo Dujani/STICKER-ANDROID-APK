@@ -183,6 +183,37 @@ class TerminalScriptManagerTest {
     }
 
     @Test
+    fun laCliFuncionaTambienSinSesionInteractiva() {
+        // `profile.sh` (y su función `sticker`) solo se carga con -i. En -c
+        // hay que llamar a bin/sticker.sh; antes el botón de vinculación
+        // terminaba con «sticker: not found» (127).
+        TerminalActivity.sesionPrueba = null
+        val intent = Intent(context, TerminalActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(TerminalActivity.EXTRA_COMANDO,
+                TerminalScriptManager.comandoSticker("ayuda"))
+        }
+        val escenario = ActivityScenario.launch<TerminalActivity>(intent)
+        try {
+            val limite = System.currentTimeMillis() + 45_000L
+            var sesion: com.termux.terminal.TerminalSession? = null
+            while (System.currentTimeMillis() < limite) {
+                sesion = TerminalActivity.sesionPrueba
+                if (sesion != null && !sesion.isRunning) break
+                Thread.sleep(250L)
+            }
+            assertNotNull("La terminal no inició la CLI", sesion)
+            assertFalse("La CLI no terminó", sesion!!.isRunning)
+            assertEquals(
+                "La CLI no se encontró en sh -c (sticker: not found)",
+                0, sesion.exitStatus
+            )
+        } finally {
+            escenario.close()
+        }
+    }
+
+    @Test
     fun noEjecutaNadaSiElGuionIndicadoNoExiste() {
         val marca = File(tmp, "no-debe-ejecutarse-${System.currentTimeMillis()}.out")
         val inexistente = File(tmp, "falta-${System.currentTimeMillis()}.sh")
