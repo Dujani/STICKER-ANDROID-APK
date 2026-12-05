@@ -4972,6 +4972,17 @@ public class MainActivity extends Activity {
         });
         panel.addView(play, lpMatchWrapTop(dp(6)));
 
+        // Acción principal del flujo nuevo: debe quedar arriba porque el
+        // diálogo tiene muchas opciones y en pantallas altas las últimas
+        // quedan fuera del área visible.
+        Button baileys = action("AÑADIR CON AUDIO (BAILEYS)", true,
+                AMBER, contrastText(AMBER));
+        baileys.setOnClickListener(v -> {
+            dialog.dismiss();
+            iniciarEnvioSoundSticker(pack, sound, motionMedia);
+        });
+        panel.addView(baileys, lpMatchWrapTop(dp(6)));
+
         panel.addView(PackPreview.summary(this, pack), lpMatchWrapTop(dp(6)));
 
         Button sendZip = action("ENVIAR ZIP A CHAT O GRUPO", true,
@@ -5058,14 +5069,6 @@ public class MainActivity extends Activity {
             }
         });
         panel.addView(saveDownloads, lpMatchWrapTop(dp(6)));
-
-        Button baileys = action("AÑADIR CON AUDIO (BAILEYS)", true,
-                AMBER, contrastText(AMBER));
-        baileys.setOnClickListener(v -> {
-            dialog.dismiss();
-            iniciarEnvioSoundSticker(pack, sound, motionMedia);
-        });
-        panel.addView(baileys, lpMatchWrapTop(dp(6)));
 
         Button options = action("VER TODAS LAS OPCIONES", false, STROKE, TEXT);
         options.setOnClickListener(v -> {
