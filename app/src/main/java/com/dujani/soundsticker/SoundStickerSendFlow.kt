@@ -220,14 +220,8 @@ object SoundStickerSendFlow {
     }
 
     @JvmStatic
-    fun escribirGuion(context: Context, nombre: String, contenido: String): File {
-        val tmp = File(context.filesDir, "terminal/tmp")
-        tmp.mkdirs()
-        val archivo = File(tmp, "$nombre-${System.currentTimeMillis()}.sh")
-        archivo.writeText(contenido)
-        archivo.setReadable(true, true)
-        return archivo
-    }
+    fun escribirGuion(context: Context, nombre: String, contenido: String): File =
+        TerminalScriptManager.crear(context, nombre, contenido)
 
     private fun citar(texto: String): String =
         "'" + texto.replace("'", "'\\''") + "'"

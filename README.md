@@ -2,7 +2,7 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.61.18** (versionCode 122)
+- Versión actual: **2.61.19** (versionCode 123)
 - APK: `app/build/outputs/apk/debug/app-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
@@ -73,6 +73,17 @@ escala/recorta y MediaCodec vuelve a codificar; el audio se decodifica a PCM,
 se mezcla a mono 48 kHz y se codifica en AAC. No se sube nada a Internet.
 
 ### Envío automático de sound stickers (2.61.18)
+
+**Corrección 2.61.19 · error «No such file or directory» / código 127.**
+La terminal integrada llamaba al JNI con `argv = ["-c", comando]`, sin
+anteponer el intérprete. `mksh` tomaba el comando completo como nombre de
+archivo, nunca abría el guion y terminaba con código 127 aunque el archivo
+existiera. Ahora `argv[0]` es `/system/bin/sh`, y todos los guiones pasan por
+`TerminalScriptManager`: escritura atómica con `fsync`, validación de
+existencia/tamaño/intérprete antes de lanzar, nombres únicos, conservación
+durante la ejecución, limpieza solo de guiones con más de 6 horas y
+reclamación de ejecución única para que recrear la pantalla no duplique el
+envío.
 
 El botón **AÑADIR CON AUDIO (BAILEYS)** ya no copia comandos ni pide números.
 Al pulsarlo la app:

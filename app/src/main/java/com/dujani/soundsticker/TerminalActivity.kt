@@ -75,6 +75,9 @@ class TerminalActivity : ComponentActivity() {
         /** JSON de resultado que se lee al terminar el comando automático. */
         const val EXTRA_RESULTADO = "resultado_automatico"
 
+        /** Guion .sh que se valida antes de lanzar el comando automático. */
+        const val EXTRA_SCRIPT = "script_automatico"
+
         /** Subtítulo opcional para identificar el flujo automático. */
         const val EXTRA_TITULO = "titulo_automatico"
     }
@@ -88,6 +91,7 @@ class TerminalActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val comando = intent.getStringExtra(EXTRA_COMANDO)
         val resultado = intent.getStringExtra(EXTRA_RESULTADO)
+        val script = intent.getStringExtra(EXTRA_SCRIPT)
         val titulo = intent.getStringExtra(EXTRA_TITULO)
         setContent {
             val palette = rememberLabPalette()
@@ -96,6 +100,7 @@ class TerminalActivity : ComponentActivity() {
                 onBack = { finish() },
                 comandoAutomatico = comando,
                 resultadoAutomatico = resultado,
+                scriptAutomatico = script,
                 tituloAutomatico = titulo
             )
         }
@@ -108,6 +113,7 @@ private fun TerminalScreen(
     onBack: () -> Unit,
     comandoAutomatico: String? = null,
     resultadoAutomatico: String? = null,
+    scriptAutomatico: String? = null,
     tituloAutomatico: String? = null
 ) {
     val context = LocalContext.current
@@ -130,6 +136,7 @@ private fun TerminalScreen(
     // «completado» si el JSON contiene un messageId real.
     var sesionAutoId by remember { mutableIntStateOf(0) }
     var envioAuto by remember { mutableStateOf<SoundStickerSendFlow.Envio?>(null) }
+    var errorAuto by remember { mutableStateOf<String?>(null) }
     var resultadoAutoLeido by remember { mutableStateOf(false) }
 
     // La extracción del motor de WhatsApp (≈32 MB) se hace fuera del hilo
@@ -239,8 +246,16 @@ private fun TerminalScreen(
                     resultadoAutoLeido = true
                     envioAuto = resultadoAutomatico
                         ?.let { SoundStickerSendFlow.leerEnvio(java.io.File(it)) }
+                    val codigo = finishedSession.exitStatus
+                    errorAuto = when {
+                        envioAuto?.ok == true -> null
+                        codigo == 127 -> "El guion no llegó a ejecutarse (código 127). " +
+                                "La terminal no pudo abrir el archivo del envío."
+                        else -> envioAuto?.error
+                    }
                     estado = when {
                         envioAuto?.ok == true -> "Envío completado."
+                        errorAuto != null -> "Error de compatibilidad o envío."
                         envioAuto == null -> "Error: no se recibió confirmación."
                         else -> "Error de compatibilidad o envío."
                     }
@@ -298,12 +313,38 @@ private fun TerminalScreen(
     fun crearSesion(automatica: Boolean = false) {
         val entorno = spec ?: return
         val view = terminalView ?: return
+        if (automatica && scriptAutomatico != null) {
+            val archivoGuion = java.io.File(scriptAutomatico)
+            val problemaGuion = TerminalScriptManager.validar(archivoGuion)
+            if (problemaGuion != null) {
+                problema = "No se pudo ejecutar el envío: $problemaGuion"
+                estado = "No se pudo ejecutar el envío."
+                return
+            }
+            if (!TerminalScriptManager.reclamarEjecucion(context, archivoGuion)) {
+                // La pantalla se recreó (rotación, tema, muerte del proceso):
+                // el guion ya se lanzó y no se repite para no duplicar el
+                // envío. Se muestra el resultado real si ya está escrito.
+                resultadoAutoLeido = true
+                envioAuto = resultadoAutomatico
+                    ?.let { SoundStickerSendFlow.leerEnvio(java.io.File(it)) }
+                estado = when {
+                    envioAuto?.ok == true -> "El envío ya se había completado."
+                    envioAuto != null -> "El envío ya se había ejecutado."
+                    else -> "El envío ya se había iniciado; no se repite."
+                }
+                return
+            }
+        }
         try {
             val id = siguienteId
+            // El JNI de la terminal NO antepone el shell a argv: argv[0] debe
+            // ser el propio intérprete. Con solo "-c", mksh interpreta el
+            // comando como un nombre de archivo y termina con código 127.
             val argumentos = if (automatica && comandoAutomatico != null) {
-                arrayOf("-c", comandoAutomatico)
+                arrayOf(entorno.shell, "-c", comandoAutomatico)
             } else {
-                arrayOf("-i")
+                arrayOf(entorno.shell, "-i")
             }
             if (automatica && comandoAutomatico != null) {
                 sesionAutoId = id
@@ -589,8 +630,8 @@ private fun TerminalScreen(
                         }
                     } else {
                         Text(
-                            "El motor no dejó un resultado verificable. " +
-                                "No se puede afirmar que el envío se completara.",
+                            errorAuto ?: ("El motor no dejó un resultado verificable. " +
+                                "No se puede afirmar que el envío se completara."),
                             color = Color(palette.muted),
                             fontSize = 9.sp
                         )

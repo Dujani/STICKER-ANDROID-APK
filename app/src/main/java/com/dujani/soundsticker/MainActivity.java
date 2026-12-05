@@ -224,6 +224,10 @@ public class MainActivity extends Activity {
                     : "SESIÓN RESTAURADA\nVídeo cargado y funciones activas.");
         }
         maybeRequestLegacyStoragePermission();
+        // Los guiones de envío viven en terminal/tmp. Se limpian solo los que
+        // ya tienen horas; nunca el de una ejecución en curso.
+        new Thread(() -> TerminalScriptManager.limpiarAntiguos(this),
+                "limpiar-guiones").start();
         handleTestIntent(getIntent());
         handleUiIntent(getIntent());
         handleDeepLink(getIntent());
@@ -5288,11 +5292,19 @@ public class MainActivity extends Activity {
             return;
         }
 
-        File script = SoundStickerSendFlow.INSTANCE.escribirGuion(
-                this, "envio-audio", guion);
+        final TerminalScriptManager.Guion guionListo;
+        try {
+            guionListo = TerminalScriptManager.guion(this, "envio-audio", guion);
+        } catch (Exception e) {
+            showEnvioError("No se pudo preparar el guion del envío: "
+                    + (e.getMessage() == null ? e.getClass().getSimpleName()
+                    : e.getMessage()));
+            return;
+        }
         Intent intent = new Intent(this, TerminalActivity.class);
-        intent.putExtra(TerminalActivity.EXTRA_COMANDO,
-                "/system/bin/sh " + shellQuote(script.getAbsolutePath()));
+        intent.putExtra(TerminalActivity.EXTRA_COMANDO, guionListo.getComando());
+        intent.putExtra(TerminalActivity.EXTRA_SCRIPT,
+                guionListo.getArchivo().getAbsolutePath());
         intent.putExtra(TerminalActivity.EXTRA_RESULTADO, resultado.getAbsolutePath());
         intent.putExtra(TerminalActivity.EXTRA_TITULO,
                 "envío automático · audio y movimiento");
@@ -5330,10 +5342,6 @@ public class MainActivity extends Activity {
         close.setOnClickListener(v -> dialog.dismiss());
         panel.addView(close, lpMatchWrapTop(dp(6)));
         showDialogWindow(dialog, panel);
-    }
-
-    private static String shellQuote(String texto) {
-        return "'" + texto.replace("'", "'\\''") + "'";
     }
 
     /** Abre el selector SAF para guardar una copia en la carpeta que elija el usuario. */
