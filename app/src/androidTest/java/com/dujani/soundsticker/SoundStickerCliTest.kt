@@ -122,6 +122,24 @@ class SoundStickerCliTest {
         assertTrue(r.salida, r.salida.contains("sticker whatsapp enviar-audio"))
         assertTrue(r.salida, r.salida.contains("campo 134"))
         assertTrue(r.salida, r.salida.contains("No crea ni envía ningún ZIP"))
+        assertTrue(r.salida, r.salida.contains("destinos"))
+        assertTrue(r.salida, r.salida.contains("--jid"))
+    }
+
+    @Test
+    fun destinosSinSesionNoInventaChatsNiGrupos() {
+        val r = sticker("whatsapp", "destinos")
+        assertEquals(r.salida, 3, r.codigo)
+        assertTrue(r.salida, r.salida.contains("No hay una sesión de WhatsApp vinculada."))
+        assertFalse(r.salida, r.salida.contains("DESTINOS DISPONIBLES"))
+    }
+
+    @Test
+    fun elDestinoPorJidSeAceptaSinPedirNumero() {
+        val r = sticker("whatsapp", "enviar-audio", "--jid", "120363000000000000@g.us")
+        assertEquals(r.salida, 1, r.codigo)
+        assertTrue(r.salida, r.salida.contains("Falta --video <archivo> o el par --webp/--ogg."))
+        assertFalse(r.salida, r.salida.contains("Indica un destinatario"))
     }
 
     @Test

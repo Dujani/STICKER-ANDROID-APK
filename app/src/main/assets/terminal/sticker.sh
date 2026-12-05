@@ -221,19 +221,24 @@ WHATSAPP
                                             nostico|reiniciar, con verificación
                                             real del servicio y del proceso.
   sticker whatsapp grupos                   Grupos disponibles.
+  sticker whatsapp destinos [--json]        Chats y grupos con su JID real,
+                                            sin pedir números. La app lo usa
+                                            para su selector de destinatario.
   sticker whatsapp enviar --chat <número> --archivo <ruta> [--audio <ogg>]
   sticker whatsapp enviar --grupo <nombre> --archivo <ruta> [--audio <ogg>]
+  sticker whatsapp enviar --jid <JID> --archivo <ruta> [--audio <ogg>]
                                             Con --audio y un .webp envía un
                                             sound sticker nativo (campo 134).
   sticker whatsapp enviar-audio --video <archivo> [--audio <archivo>] \
       --chat <número> [--duracion <s>]
   sticker whatsapp enviar-audio --webp <archivo> --ogg <archivo> \
-      --chat <número>
+      --chat <número> | --grupo <nombre> | --jid <JID>
                                             Genera con FFmpeg el WebP animado
                                             y el OGG/Opus, y los envía como UN
                                             solo sound sticker. No usa ZIP.
   sticker whatsapp enviar-lote --destino <dir> --chat <número>
   sticker whatsapp enviar-lote --destino <dir> --grupo <nombre>
+  sticker whatsapp enviar-lote --destino <dir> --jid <JID>
                                             Envía cada par WebP + OGG del
                                             directorio como un sound sticker.
   sticker whatsapp cerrar                   Cierra solo esta sesión.
@@ -314,15 +319,18 @@ sticker audio — operaciones de audio
       más corto y se recorta si es más largo. La duración máxima admitida por
       WhatsApp es 10 s.
 
-  sticker audio lote --video <v> --audio-dir <carpeta> --duracion <s>
+  sticker audio lote --video <v> [--audio-dir <carpeta>] --duracion <s>
+      [--cantidad <n>]
       Asocia un audio distinto a cada sticker del pack. Divide el vídeo en
       segmentos de <s> segundos y usa, por orden alfabético, los audios de la
       carpeta (mp3, m4a, aac, wav, flac, ogg, opus). Genera:
         sticker_01.webp + sticker_01.ogg
         sticker_02.webp + sticker_02.ogg …
       Si hay menos audios que segmentos, los restantes usan el audio del vídeo.
+      --cantidad limita los pares al número exacto de stickers del pack.
       Después se envían todos con:
         sticker whatsapp enviar-lote --destino <carpeta> --chat <número>
+        sticker whatsapp enviar-lote --destino <carpeta> --jid <JID>
 
   sticker audio previsualizar
   sticker audio validar
@@ -456,8 +464,13 @@ sticker whatsapp — sesión de WhatsApp (Baileys)
   sticker whatsapp grupos
       Lista los grupos en los que participas (para --grupo).
 
+  sticker whatsapp destinos [--json] [--resultado <archivo>]
+      Lista tu propio chat y los grupos con su JID real, sin pedir números.
+      Es la fuente del selector de destinatario de la app.
+
   sticker whatsapp enviar --chat <número|JID> --archivo <ruta> [--audio <ogg>]
   sticker whatsapp enviar --grupo <nombre> --archivo <ruta> [--audio <ogg>]
+  sticker whatsapp enviar --jid <JID> --archivo <ruta> [--audio <ogg>]
       Envía UN archivo por operación, como exige WhatsApp:
         · .webp  → sticker
         · .webp + --audio .ogg → sound sticker nativo (campo 134)
@@ -469,16 +482,20 @@ sticker whatsapp — sesión de WhatsApp (Baileys)
   sticker whatsapp enviar-audio --video <archivo> [--audio <audio>] \
       --chat <número> [--duracion <s>] [--calidad alta|media|baja]
   sticker whatsapp enviar-audio --webp <archivo> --ogg <archivo> \
-      --chat <número> | --grupo <nombre>
+      --chat <número> | --grupo <nombre> | --jid <JID>
       Genera el WebP animado 512×512 y el OGG/Opus con el FFmpeg interno y
       los envía como UN solo sound sticker (movimiento + audio integrado).
       No crea ni envía ningún ZIP. El audio se alinea a la animación.
 
   sticker whatsapp enviar-lote --destino <dir> --chat <número>
   sticker whatsapp enviar-lote --destino <dir> --grupo <nombre>
+  sticker whatsapp enviar-lote --destino <dir> --jid <JID>
       Envía cada par sticker_NN.webp + sticker_NN.ogg del directorio como un
       sound sticker independiente, en orden. WhatsApp no permite varios
       stickers con audio en un solo mensaje; se envían uno a uno.
+
+  --jid <JID>      Identificador real de WhatsApp (contacto o grupo) tal y
+                   como lo devuelve «destinos». Evita pedir números.
 
   --chat <número>  Número internacional con prefijo de país.
                    Ejemplo: 5215512345678 (52 = país, 155… = número).
@@ -1388,6 +1405,8 @@ whatsapp_enviar_audio() {
     SOBRESCRIBIR=0
     MODALIDAD=""
     DESTINO=""
+    JID=""
+    RESULTADO=""
 
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -1401,14 +1420,20 @@ whatsapp_enviar_audio() {
             --destino) DESTINO_DIR="$2"; shift 2 ;;
             --chat) MODALIDAD="chat"; DESTINO="$2"; shift 2 ;;
             --grupo) MODALIDAD="grupo"; DESTINO="$2"; shift 2 ;;
+            --jid) MODALIDAD="jid"; JID="$2"; shift 2 ;;
+            --resultado) RESULTADO="$2"; shift 2 ;;
             --sobrescribir) SOBRESCRIBIR=1; shift ;;
             --forzar) shift ;;
             *) error "Parámetro no reconocido: $1"; return $SALIDA_USO ;;
         esac
     done
 
-    if [ -z "$MODALIDAD" ] || [ -z "$DESTINO" ]; then
-        error "Indica un destinatario: --chat <número> o --grupo <nombre>."
+    if [ "$MODALIDAD" != "jid" ] && { [ -z "$MODALIDAD" ] || [ -z "$DESTINO" ]; }; then
+        error "Indica un destinatario: --chat <número>, --grupo <nombre> o --jid <JID>."
+        return $SALIDA_USO
+    fi
+    if [ "$MODALIDAD" = "jid" ] && [ -z "$JID" ]; then
+        error "Falta --jid <JID>."
         return $SALIDA_USO
     fi
 
@@ -1451,10 +1476,15 @@ whatsapp_enviar_audio() {
         printf '\n'
     fi
 
-    if [ "$MODALIDAD" = "grupo" ]; then
-        ejecutar_whatsapp enviar-audio --webp "$WEBP" --ogg "$OGG" --grupo "$DESTINO"
+    if [ "$MODALIDAD" = "jid" ]; then
+        ejecutar_whatsapp enviar-audio --webp "$WEBP" --ogg "$OGG" \
+            --jid "$JID" ${RESULTADO:+--resultado "$RESULTADO"}
+    elif [ "$MODALIDAD" = "grupo" ]; then
+        ejecutar_whatsapp enviar-audio --webp "$WEBP" --ogg "$OGG" \
+            --grupo "$DESTINO" ${RESULTADO:+--resultado "$RESULTADO"}
     else
-        ejecutar_whatsapp enviar-audio --webp "$WEBP" --ogg "$OGG" --chat "$DESTINO"
+        ejecutar_whatsapp enviar-audio --webp "$WEBP" --ogg "$OGG" \
+            --chat "$DESTINO" ${RESULTADO:+--resultado "$RESULTADO"}
     fi
     EST=$?
     if [ $EST -eq 0 ]; then
@@ -1478,12 +1508,14 @@ audio_lote() {
     CALIDAD="alta"
     TAMANO="512"
     SOBRESCRIBIR=0
+    CANTIDAD=""
 
     while [ $# -gt 0 ]; do
         case "$1" in
             --video) VIDEO="$2"; shift 2 ;;
             --audio-dir) AUDIO_DIR="$2"; shift 2 ;;
             --duracion) DURACION="$2"; shift 2 ;;
+            --cantidad) CANTIDAD="$2"; shift 2 ;;
             --calidad) CALIDAD="$2"; shift 2 ;;
             --resolucion) TAMANO="${2%%x*}"; shift 2 ;;
             --destino) DESTINO_DIR="$2"; shift 2 ;;
@@ -1515,6 +1547,19 @@ audio_lote() {
     if [ "$N" -gt 30 ]; then
         aviso "El vídeo produce $N stickers; WhatsApp admite 30 por pack. Se generan 30."
         N=30
+    fi
+    if [ -n "$CANTIDAD" ]; then
+        case "$CANTIDAD" in
+            ''|*[!0-9]*) error "La cantidad debe ser un número entero."; return $SALIDA_USO ;;
+        esac
+        if [ "$CANTIDAD" -lt 1 ]; then
+            error "La cantidad debe ser al menos 1."; return $SALIDA_USO
+        fi
+        if [ "$CANTIDAD" -lt "$N" ]; then
+            N="$CANTIDAD"
+        elif [ "$CANTIDAD" -gt "$N" ]; then
+            aviso "El vídeo solo alcanza para $N stickers; se generan $N."
+        fi
     fi
 
     [ -n "$DESTINO_DIR" ] || DESTINO_DIR="$(dirname "$VIDEO")/lote-$(date '+%Y%m%d-%H%M%S')"
@@ -1860,6 +1905,10 @@ case "$COMANDO" in
                 ;;
             grupos)
                 ejecutar_whatsapp grupos
+                exit $?
+                ;;
+            destinos)
+                ejecutar_whatsapp destinos "$@"
                 exit $?
                 ;;
             enviar)

@@ -189,6 +189,23 @@ function escribirConexion(estado, extra = {}) {
   }
 }
 
+/**
+ * Resultado legible por la app Android. La interfaz solo declara «enviado»
+ * cuando este archivo contiene ok=true y un messageId real; nunca por haber
+ * abierto WhatsApp ni por el código de salida aislado.
+ */
+function escribirResultado(datos) {
+  const ruta = parametro('--resultado')
+  if (!ruta) return
+  try {
+    const temporal = ruta + '.tmp'
+    fs.writeFileSync(temporal, JSON.stringify(datos))
+    fs.renameSync(temporal, ruta)
+  } catch (_) {
+    /* el resultado es informativo; el código de salida sigue siendo real */
+  }
+}
+
 /** La CLI pide una pausa breve para usar una conexión propia. */
 function pausaSolicitada() {
   const peticion = leerJson(PAUSA)
@@ -524,6 +541,27 @@ async function enviarSoundStickerSeguro(sock, jid, opciones) {
   return resultado
 }
 
+/**
+ * Envía un sound sticker y, si WhatsApp cierra el socket, reconecta y
+ * reintenta UNA vez. WhatsApp suele cerrar la conexión después de un envío;
+ * sin esto un lote marcaría como fallido un sticker que solo perdió el socket.
+ * Devuelve el socket vigente para reutilizarlo en el siguiente sticker.
+ */
+async function enviarSoundStickerConReintento(sock, jid, opciones) {
+  try {
+    return { sock, resultado: await enviarSoundStickerSeguro(sock, jid, opciones) }
+  } catch (e) {
+    if (!esConexionCaida(e)) throw e
+    try {
+      sock.end(undefined)
+    } catch (_) {
+      /* el socket ya estaba cerrado */
+    }
+    const nuevo = await conectarConSesion()
+    return { sock: nuevo, resultado: await enviarSoundStickerSeguro(nuevo, jid, opciones) }
+  }
+}
+
 process.on('exit', () => {
   desbloquear()
   reanudarFondo()
@@ -790,6 +828,14 @@ function esperarConexion(sock, limiteMs) {
 }
 
 /** Conecta con la sesión guardada, con reintentos acotados (nunca en bucle). */
+/** WhatsApp puede cerrar el socket después de un sticker; se reconecta. */
+function esConexionCaida(e) {
+  const texto = String(e && e.message ? e.message : e || '')
+  return /connection closed|connection terminated|socket closed|timed out|ECONNRESET|EPIPE|not open/i.test(
+    texto
+  )
+}
+
 async function conectarConSesion(limiteMs = 60000) {
   const version = await versionCliente()
   let ultimo = null
@@ -1372,6 +1418,57 @@ async function cerrar() {
   return SALIDA_OK
 }
 
+async function destinos() {
+  if (!credenciales().vinculado) {
+    const mensaje = 'No hay una sesión de WhatsApp vinculada.'
+    escribirResultado({ ok: false, error: mensaje })
+    error(mensaje)
+    process.stdout.write('       Ejecuta «sticker whatsapp iniciar».\n')
+    return SALIDA_DEPENDENCIA
+  }
+  await pausarFondo()
+  if (!tomarBloqueo()) {
+    escribirResultado({ ok: false, error: 'Hay otra operación de WhatsApp en curso.' })
+    return SALIDA_OPERACION
+  }
+  let sock
+  try {
+    sock = await conectarConSesion()
+  } catch (e) {
+    escribirResultado({ ok: false, error: `No se pudo conectar: ${e.message}` })
+    error(`No se pudo conectar: ${e.message}`)
+    return SALIDA_OPERACION
+  }
+  let gruposLista
+  try {
+    const todos = await sock.groupFetchAllParticipating()
+    gruposLista = Object.values(todos)
+      .map((g) => ({ jid: g.id, nombre: g.subject || g.id }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre))
+  } catch (e) {
+    escribirResultado({ ok: false, error: `No se pudieron leer los grupos: ${e.message}` })
+    error(`No se pudieron leer los grupos: ${e.message}`)
+    return SALIDA_OPERACION
+  }
+  const yo = jidPropio(sock)
+  const datos = {
+    ok: true,
+    yo: yo ? { jid: yo, nombre: 'Mi propio chat' } : null,
+    grupos: gruposLista
+  }
+  escribirResultado(datos)
+  if (bandera('--json')) {
+    process.stdout.write(JSON.stringify(datos) + '\n')
+  } else {
+    process.stdout.write('DESTINOS DISPONIBLES\n')
+    process.stdout.write('────────────────────\n')
+    if (datos.yo) process.stdout.write(`  ${datos.yo.nombre}\n`)
+    for (const g of gruposLista) process.stdout.write(`  ${g.nombre}\n`)
+    process.stdout.write('       La app puede usar --jid para enviar sin escribir números.\n')
+  }
+  return SALIDA_OK
+}
+
 async function grupos() {
   if (!credenciales().vinculado) {
     error('No hay una sesión de WhatsApp vinculada.')
@@ -1424,7 +1521,17 @@ function jidPropio(sock) {
  * país (solo dígitos; se aceptan +, espacios y guiones). Se normaliza y, si
  * WhatsApp responde, se comprueba que la cuenta exista antes de enviar.
  */
-async function resolverJid(sock, chat, grupo) {
+async function resolverJid(sock, chat, grupo, jid) {
+  if (jid) {
+    // JID elegido desde la app (grupo o contacto). No se pide ni se muestra
+    // ningún número: el identificador ya viene resuelto por WhatsApp.
+    const limpio = String(jid).trim()
+    if (!/^[0-9A-Za-z._:-]+@(s\.whatsapp\.net|g\.us|lid|broadcast)$/.test(limpio)) {
+      error('El identificador de destino no es un JID de WhatsApp válido.')
+      return { jid: null, codigo: SALIDA_USO }
+    }
+    return { jid: limpio, codigo: SALIDA_OK }
+  }
   if (chat) {
     if (esDestinoPropio(chat)) {
       const propio = jidPropio(sock)
@@ -1497,12 +1604,13 @@ async function resolverJid(sock, chat, grupo) {
 async function enviar() {
   const chat = parametro('--chat')
   const grupo = parametro('--grupo')
+  const jidDestino = parametro('--jid')
   const archivo = parametro('--archivo')
   const texto = parametro('--texto')
   const audio = parametro('--audio')
 
-  if ((!chat && !grupo) || (chat && grupo)) {
-    error('Indica un solo destinatario: --chat <número> o --grupo <nombre>.')
+  if ([chat, grupo, jidDestino].filter(Boolean).length !== 1) {
+    error('Indica un solo destinatario: --chat <número>, --grupo <nombre> o --jid <JID>.')
     return SALIDA_USO
   }
   if (!archivo) {
@@ -1520,23 +1628,32 @@ async function enviar() {
     return SALIDA_ARCHIVO
   }
   if (!credenciales().vinculado) {
-    error('No hay una sesión de WhatsApp vinculada.')
+    const mensaje = 'No hay una sesión de WhatsApp vinculada.'
+    escribirResultado({ ok: false, error: mensaje })
+    error(mensaje)
     process.stdout.write('       Ejecuta «sticker whatsapp iniciar».\n')
     return SALIDA_DEPENDENCIA
   }
   await pausarFondo()
-  if (!tomarBloqueo()) return SALIDA_OPERACION
+  if (!tomarBloqueo()) {
+    escribirResultado({ ok: false, error: 'Hay otra operación de WhatsApp en curso.' })
+    return SALIDA_OPERACION
+  }
 
   let sock
   try {
     sock = await conectarConSesion()
   } catch (e) {
+    escribirResultado({ ok: false, error: `No se pudo conectar con WhatsApp: ${e.message}` })
     error(`No se pudo conectar con WhatsApp: ${e.message}`)
     return SALIDA_OPERACION
   }
 
-  const destino = await resolverJid(sock, chat, grupo)
-  if (!destino.jid) return destino.codigo
+  const destino = await resolverJid(sock, chat, grupo, jidDestino)
+  if (!destino.jid) {
+    escribirResultado({ ok: false, error: 'No se pudo resolver el destinatario elegido.' })
+    return destino.codigo
+  }
   const jid = destino.jid
 
   // El MIME se deduce del contenido real, no solo de la extensión. Si el
@@ -1589,6 +1706,15 @@ async function enviar() {
       process.stdout.write(`Destino: ${jid}\n`)
       process.stdout.write(`WebP: ${resultado.webpBytes} bytes · ${resultado.width}×${resultado.height}\n`)
       process.stdout.write(`Audio: ${resultado.audioBytes} bytes · integrado en el mensaje\n`)
+      escribirResultado({
+        ok: true,
+        messageId: resultado.messageId,
+        jid,
+        webpBytes: resultado.webpBytes,
+        audioBytes: resultado.audioBytes,
+        hasAudio: resultado.hasAudio,
+        isAnimated: resultado.isAnimated
+      })
       return SALIDA_OK
     }
 
@@ -1614,11 +1740,12 @@ async function enviar() {
 async function enviarAudio() {
   const chat = parametro('--chat')
   const grupo = parametro('--grupo')
+  const jidDestino = parametro('--jid')
   const webp = parametro('--webp')
   const ogg = parametro('--ogg')
 
-  if ((!chat && !grupo) || (chat && grupo)) {
-    error('Indica un solo destinatario: --chat <número> o --grupo <nombre>.')
+  if ([chat, grupo, jidDestino].filter(Boolean).length !== 1) {
+    error('Indica un solo destinatario: --chat <número>, --grupo <nombre> o --jid <JID>.')
     return SALIDA_USO
   }
   if (!webp || !ogg) {
@@ -1644,32 +1771,43 @@ async function enviarAudio() {
     return SALIDA_ARCHIVO
   }
   if (!credenciales().vinculado) {
-    error('No hay una sesión de WhatsApp vinculada.')
+    const mensaje = 'No hay una sesión de WhatsApp vinculada.'
+    escribirResultado({ ok: false, error: mensaje })
+    error(mensaje)
     process.stdout.write('       Ejecuta «sticker whatsapp iniciar».\n')
     return SALIDA_DEPENDENCIA
   }
   await pausarFondo()
-  if (!tomarBloqueo()) return SALIDA_OPERACION
+  if (!tomarBloqueo()) {
+    escribirResultado({ ok: false, error: 'Hay otra operación de WhatsApp en curso.' })
+    return SALIDA_OPERACION
+  }
 
   let sock
   try {
     sock = await conectarConSesion()
   } catch (e) {
+    escribirResultado({ ok: false, error: `No se pudo conectar con WhatsApp: ${e.message}` })
     error(`No se pudo conectar con WhatsApp: ${e.message}`)
     return SALIDA_OPERACION
   }
 
-  const destino = await resolverJid(sock, chat, grupo)
-  if (!destino.jid) return destino.codigo
+  const destino = await resolverJid(sock, chat, grupo, jidDestino)
+  if (!destino.jid) {
+    escribirResultado({ ok: false, error: 'No se pudo resolver el destinatario elegido.' })
+    return destino.codigo
+  }
 
   try {
-    const resultado = await enviarSoundStickerSeguro(sock, destino.jid, {
+    const enviado = await enviarSoundStickerConReintento(sock, destino.jid, {
       webpBuffer: fs.readFileSync(webp),
       audioBuffer: fs.readFileSync(ogg),
       isAnimated: true,
       emojis: ['🔊'],
       baileys: BAILEYS
     })
+    sock = enviado.sock
+    const resultado = enviado.resultado
     process.stdout.write('SOUND STICKER ENVIADO\n')
     process.stdout.write('─────────────────────\n')
     process.stdout.write(`Mensaje: ${resultado.messageId}\n`)
@@ -1677,8 +1815,18 @@ async function enviarAudio() {
     process.stdout.write(`WebP: ${resultado.webpBytes} bytes · ${resultado.width}×${resultado.height}\n`)
     process.stdout.write(`Audio: ${resultado.audioBytes} bytes · dentro del mismo mensaje\n`)
     process.stdout.write('Formato: audioStickerMessage (campo 134), sin ZIP.\n')
+    escribirResultado({
+      ok: true,
+      messageId: resultado.messageId,
+      jid: destino.jid,
+      webpBytes: resultado.webpBytes,
+      audioBytes: resultado.audioBytes,
+      hasAudio: resultado.hasAudio,
+      isAnimated: resultado.isAnimated
+    })
     return SALIDA_OK
   } catch (e) {
+    escribirResultado({ ok: false, error: e.message, jid: destino.jid })
     error(`WhatsApp rechazó el sound sticker: ${e.message}`)
     return SALIDA_OPERACION
   }
@@ -1693,9 +1841,10 @@ async function enviarLote() {
   const destinoDir = parametro('--destino')
   const chat = parametro('--chat')
   const grupo = parametro('--grupo')
+  const jidDestino = parametro('--jid')
 
-  if ((!chat && !grupo) || (chat && grupo)) {
-    error('Indica un solo destinatario: --chat <número> o --grupo <nombre>.')
+  if ([chat, grupo, jidDestino].filter(Boolean).length !== 1) {
+    error('Indica un solo destinatario: --chat <número>, --grupo <nombre> o --jid <JID>.')
     return SALIDA_USO
   }
   if (!destinoDir) {
@@ -1723,49 +1872,70 @@ async function enviarLote() {
     return SALIDA_ARCHIVO
   }
   if (!credenciales().vinculado) {
-    error('No hay una sesión de WhatsApp vinculada.')
+    const mensaje = 'No hay una sesión de WhatsApp vinculada.'
+    escribirResultado({ ok: false, error: mensaje })
+    error(mensaje)
     process.stdout.write('       Ejecuta «sticker whatsapp iniciar».\n')
     return SALIDA_DEPENDENCIA
   }
   await pausarFondo()
-  if (!tomarBloqueo()) return SALIDA_OPERACION
+  if (!tomarBloqueo()) {
+    escribirResultado({ ok: false, error: 'Hay otra operación de WhatsApp en curso.' })
+    return SALIDA_OPERACION
+  }
 
   let sock
   try {
     sock = await conectarConSesion()
   } catch (e) {
+    escribirResultado({ ok: false, error: `No se pudo conectar con WhatsApp: ${e.message}` })
     error(`No se pudo conectar con WhatsApp: ${e.message}`)
     return SALIDA_OPERACION
   }
 
-  const destino = await resolverJid(sock, chat, grupo)
-  if (!destino.jid) return destino.codigo
+  const destino = await resolverJid(sock, chat, grupo, jidDestino)
+  if (!destino.jid) {
+    escribirResultado({ ok: false, error: 'No se pudo resolver el destinatario elegido.' })
+    return destino.codigo
+  }
 
   let enviados = 0
   let fallidos = 0
+  const mensajes = []
   process.stdout.write(`LOTE DE SOUND STICKERS (${pares.length})\n`)
   process.stdout.write('──────────────────────────────\n')
   for (let i = 0; i < pares.length; i += 1) {
     const par = pares[i]
     const etiqueta = `[${i + 1}/${pares.length}] ${path.basename(par.webp)}`
     try {
-      const resultado = await enviarSoundStickerSeguro(sock, destino.jid, {
+      const enviado = await enviarSoundStickerConReintento(sock, destino.jid, {
         webpBuffer: fs.readFileSync(par.webp),
         audioBuffer: fs.readFileSync(par.ogg),
         isAnimated: true,
         emojis: ['🔊'],
         baileys: BAILEYS
       })
+      sock = enviado.sock
+      const resultado = enviado.resultado
       enviados += 1
+      mensajes.push({ archivo: path.basename(par.webp), messageId: resultado.messageId })
       process.stdout.write(`${etiqueta} → ENVIADO (${resultado.messageId})\n`)
     } catch (e) {
       fallidos += 1
+      mensajes.push({ archivo: path.basename(par.webp), error: e.message })
       process.stdout.write(`${etiqueta} → ERROR: ${e.message}\n`)
     }
   }
 
   process.stdout.write('──────────────────────────────\n')
   process.stdout.write(`Enviados: ${enviados} · Fallidos: ${fallidos}\n`)
+  escribirResultado({
+    ok: fallidos === 0,
+    jid: destino.jid,
+    enviados,
+    fallidos,
+    mensajes
+  })
   if (fallidos > 0) {
     error('Algunos stickers del lote no se pudieron enviar.')
     return SALIDA_OPERACION
@@ -1990,6 +2160,7 @@ const comandos = {
   iniciar,
   cerrar,
   grupos,
+  destinos,
   enviar,
   'enviar-audio': enviarAudio,
   'enviar-lote': enviarLote
@@ -1998,7 +2169,7 @@ const comandos = {
 const ejecutar = comandos[comando]
 if (!ejecutar) {
   error(`El comando de WhatsApp no existe: ${comando || '(vacío)'}`)
-  process.stdout.write('       Comandos: estado, perfil, validar, paises, limpiar, iniciar, cerrar, grupos, enviar, enviar-audio, enviar-lote.\n')
+  process.stdout.write('       Comandos: estado, perfil, validar, paises, limpiar, iniciar, cerrar, grupos, destinos, enviar, enviar-audio, enviar-lote.\n')
   process.exit(SALIDA_USO)
 }
 

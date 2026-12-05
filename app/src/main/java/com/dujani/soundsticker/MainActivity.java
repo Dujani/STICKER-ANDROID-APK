@@ -5062,16 +5062,8 @@ public class MainActivity extends Activity {
         Button baileys = action("AÑADIR CON AUDIO (BAILEYS)", true,
                 AMBER, contrastText(AMBER));
         baileys.setOnClickListener(v -> {
-            String command = "cd ~/src/SoundStickerStudio/tools/wa-sound-bridge && "
-                    + "npm install && node bridge.js --zip /sdcard/Download/StickerWhatsApp/"
-                    + zip.getName() + " --to <NUMERO>";
-            ClipboardManager clipboard = (ClipboardManager)
-                    getSystemService(CLIPBOARD_SERVICE);
-            if (clipboard != null) {
-                clipboard.setPrimaryClip(ClipData.newPlainText("Baileys", command));
-                Toast.makeText(this, "Comando copiado. Guarda el ZIP en Descargas y "
-                        + "ejecútalo en Termux.", Toast.LENGTH_LONG).show();
-            }
+            dialog.dismiss();
+            iniciarEnvioSoundSticker(pack, sound, motionMedia);
         });
         panel.addView(baileys, lpMatchWrapTop(dp(6)));
 
@@ -5106,9 +5098,243 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ------------------------------------------------------------------
+    // Envío automático de sound stickers (sin comandos ni números)
+    // ------------------------------------------------------------------
+
+    /**
+     * Flujo único del botón «AÑADIR CON AUDIO (BAILEYS)»:
+     *  1. comprueba la sesión vinculada;
+     *  2. obtiene chats/grupos reales (JID) desde Baileys;
+     *  3. abre la terminal integrada y ejecuta el envío automáticamente;
+     *  4. solo declara éxito con el messageId que devuelve WhatsApp.
+     */
+    void iniciarEnvioSoundSticker(final StickerPackBuilder.Pack pack,
+                                  final SoundStickerWriter.SoundSticker sound,
+                                  final File media) {
+        if (pack == null || pack.stickers == null || pack.stickers.isEmpty()) {
+            Toast.makeText(this, "No hay stickers para enviar", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!WhatsAppFondo.vinculado(this)) {
+            Dialog dialog = new Dialog(this);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            LinearLayout panel = dialogPanel();
+            TextView title = new TextView(this);
+            title.setText("VINCULA WHATSAPP PRIMERO");
+            title.setTextSize(13);
+            title.setTextColor(AMBER);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            panel.addView(title);
+            TextView body = new TextView(this);
+            body.setText("Para enviar el sound sticker con audio y movimiento hace falta "
+                    + "la sesión de WhatsApp ya vinculada en este teléfono.\n\n"
+                    + "Se abrirá la terminal integrada con el código QR. Escanéalo desde "
+                    + "WhatsApp → Dispositivos vinculados. No tendrás que escribir comandos "
+                    + "ni números.");
+            body.setTextSize(9);
+            body.setTextColor(TEXT);
+            body.setPadding(0, dp(8), 0, dp(8));
+            panel.addView(body);
+            Button go = action("ABRIR TERMINAL Y VINCULAR", true, GREEN, contrastText(GREEN));
+            go.setOnClickListener(v -> {
+                dialog.dismiss();
+                Intent intent = new Intent(this, TerminalActivity.class);
+                intent.putExtra(TerminalActivity.EXTRA_COMANDO, "sticker whatsapp iniciar");
+                intent.putExtra(TerminalActivity.EXTRA_TITULO,
+                        "vinculación · escanea el código QR");
+                startActivity(intent);
+            });
+            panel.addView(go, lpMatchWrapTop(dp(6)));
+            Button cancel = action("CANCELAR", false, STROKE, TEXT);
+            cancel.setOnClickListener(v -> dialog.dismiss());
+            panel.addView(cancel, lpMatchWrapTop(dp(6)));
+            showDialogWindow(dialog, panel);
+            return;
+        }
+
+        final Dialog progress = new Dialog(this);
+        progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("PREPARANDO ENVÍO CON AUDIO");
+        title.setTextSize(13);
+        title.setTextColor(AMBER);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView hint = new TextView(this);
+        hint.setText("Comprobando conexión con WhatsApp…\n"
+                + "Leyendo chats y grupos de la sesión vinculada…\n"
+                + "No se pedirá ningún número ni comando.");
+        hint.setTextSize(9);
+        hint.setTextColor(MUTED);
+        hint.setPadding(0, dp(8), 0, dp(6));
+        panel.addView(hint);
+        ProgressBar bar = new ProgressBar(this);
+        bar.setIndeterminate(true);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        barLp.topMargin = dp(10);
+        barLp.gravity = Gravity.CENTER_HORIZONTAL;
+        panel.addView(bar, barLp);
+        progress.setCancelable(true);
+        showDialogWindow(progress, panel);
+
+        new Thread(() -> {
+            final SoundStickerSendFlow.Destinos destinos =
+                    SoundStickerSendFlow.destinos(this);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                progress.dismiss();
+                if (!destinos.getOk()) {
+                    showEnvioError(destinos.getError() == null
+                            ? "No se pudieron leer los destinos de WhatsApp."
+                            : destinos.getError());
+                    return;
+                }
+                showDestinosWhatsApp(pack, sound, media, destinos.getLista());
+            });
+        }, "destinos-whatsapp").start();
+    }
+
+    private void showDestinosWhatsApp(final StickerPackBuilder.Pack pack,
+                                      final SoundStickerWriter.SoundSticker sound,
+                                      final File media,
+                                      final java.util.List<SoundStickerSendFlow.Destino> lista) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("ELEGIR CHAT O GRUPO");
+        title.setTextSize(13);
+        title.setTextColor(ACCENT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView note = new TextView(this);
+        note.setText("Sesión vinculada · no hay que escribir números ni comandos.\n\n"
+                + "Elige el chat o grupo. El envío se hará automáticamente en la "
+                + "terminal integrada y solo se dará por completado cuando WhatsApp "
+                + "confirme el mensaje.");
+        note.setTextSize(9);
+        note.setTextColor(MUTED);
+        note.setPadding(0, dp(6), 0, dp(8));
+        panel.addView(note);
+
+        if (lista.isEmpty()) {
+            TextView none = new TextView(this);
+            none.setText("No hay chats ni grupos disponibles en esta sesión.");
+            none.setTextSize(9);
+            none.setTextColor(RED);
+            panel.addView(none);
+        } else {
+            LinearLayout list = new LinearLayout(this);
+            list.setOrientation(LinearLayout.VERTICAL);
+            for (final SoundStickerSendFlow.Destino destino : lista) {
+                Button row = action((destino.getEsGrupo() ? "GRUPO · " : "CHAT · ")
+                                + destino.getNombre(),
+                        false, destino.getEsGrupo() ? STROKE : ACCENT,
+                        destino.getEsGrupo() ? TEXT : ACCENT);
+                row.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    lanzarEnvioAutomatico(pack, sound, media, destino);
+                });
+                list.addView(row, lpMatchWrapTop(dp(5)));
+            }
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(list);
+            LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(360));
+            scrollLp.topMargin = dp(4);
+            panel.addView(scroll, scrollLp);
+        }
+
+        Button cancel = action("CANCELAR", false, STROKE, TEXT);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancel, lpMatchWrapTop(dp(8)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void lanzarEnvioAutomatico(final StickerPackBuilder.Pack pack,
+                                       final SoundStickerWriter.SoundSticker sound,
+                                       final File media,
+                                       final SoundStickerSendFlow.Destino destino) {
+        final int cantidad = pack.stickers.size();
+        final File video = resolverMedioConAudio(pack, media);
+        final File resultado = SoundStickerSendFlow.archivoResultado(this, "envio");
+        final int segundos = Math.max(1, Math.min(10,
+                pack.segmentSeconds > 0 ? pack.segmentSeconds : motionSegmentSeconds));
+
+        String guion;
+        if (cantidad <= 1 && sound != null && sound.webp != null && sound.ogg != null
+                && sound.webp.isFile() && sound.ogg.isFile()) {
+            guion = SoundStickerSendFlow.INSTANCE.guionIndividual(
+                    destino.getJid(), sound.webp, sound.ogg, resultado);
+        } else if (video != null) {
+            if (cantidad <= 1) {
+                guion = SoundStickerSendFlow.INSTANCE.guionIndividualDesdeVideo(
+                        destino.getJid(), video, segundos, resultado);
+            } else {
+                File pares = new File(getCacheDir(),
+                        "envio_pares_" + System.currentTimeMillis());
+                guion = SoundStickerSendFlow.INSTANCE.guionLote(
+                        destino.getJid(), video, segundos, cantidad, pares, resultado);
+            }
+        } else {
+            showEnvioError("No se encontró el vídeo original con audio de este pack. "
+                    + "Vuelve a crear el pack con «ENVIAR PACK DE VÍDEO CON AUDIO» y "
+                    + "después usa «AÑADIR CON AUDIO (BAILEYS)».");
+            return;
+        }
+
+        File script = SoundStickerSendFlow.INSTANCE.escribirGuion(
+                this, "envio-audio", guion);
+        Intent intent = new Intent(this, TerminalActivity.class);
+        intent.putExtra(TerminalActivity.EXTRA_COMANDO,
+                "/system/bin/sh " + shellQuote(script.getAbsolutePath()));
+        intent.putExtra(TerminalActivity.EXTRA_RESULTADO, resultado.getAbsolutePath());
+        intent.putExtra(TerminalActivity.EXTRA_TITULO,
+                "envío automático · audio y movimiento");
+        Toast.makeText(this, "Iniciando terminal integrada…", Toast.LENGTH_SHORT).show();
+        startActivity(intent);
+    }
+
+    private File resolverMedioConAudio(StickerPackBuilder.Pack pack, File media) {
+        if (media != null && media.isFile()) return media;
+        if (pack != null && pack.sourcePath != null) {
+            File source = new File(pack.sourcePath);
+            if (source.isFile()) return source;
+        }
+        if (exportedFile != null && exportedFile.isFile()) return exportedFile;
+        return null;
+    }
+
+    private void showEnvioError(String mensaje) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("ERROR DE COMPATIBILIDAD O ENVÍO");
+        title.setTextSize(13);
+        title.setTextColor(RED);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+        TextView body = new TextView(this);
+        body.setText(mensaje);
+        body.setTextSize(9);
+        body.setTextColor(TEXT);
+        body.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(body);
+        Button close = action("CERRAR", false, STROKE, TEXT);
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private static String shellQuote(String texto) {
+        return "'" + texto.replace("'", "'\\''") + "'";
+    }
+
     /** Abre el selector SAF para guardar una copia en la carpeta que elija el usuario. */
-    void saveFileWithPicker(final File file, final String mime) {
-        if (isFinishing() || isDestroyed()) return;
+    void saveFileWithPicker(final File file, final String mime) {        if (isFinishing() || isDestroyed()) return;
         if (!WhatsAppIntegrationManager.validate(this, file)) return;
         final String safeName = StickerPackShare.safeFileName(file.getName());
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -7403,6 +7629,14 @@ public class MainActivity extends Activity {
         body.setTextColor(TEXT);
         body.setPadding(0, dp(8), 0, dp(8));
         panel.addView(body);
+
+        Button soundNow = action("AÑADIR CON AUDIO (BAILEYS) · AUTOMÁTICO", true,
+                AMBER, contrastText(AMBER));
+        soundNow.setOnClickListener(v -> {
+            dialog.dismiss();
+            iniciarEnvioSoundSticker(pack, sound, media);
+        });
+        panel.addView(soundNow, lpMatchWrapTop(dp(6)));
 
         if (validation.ok) {
             for (final String target : packages) {

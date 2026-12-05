@@ -68,6 +68,15 @@ class TerminalActivity : ComponentActivity() {
         /** Última sesión PTY, expuesta solo para las pruebas instrumentadas. */
         @Volatile
         var sesionPrueba: TerminalSession? = null
+
+        /** Comando que la terminal ejecuta automáticamente al abrirse. */
+        const val EXTRA_COMANDO = "comando_automatico"
+
+        /** JSON de resultado que se lee al terminar el comando automático. */
+        const val EXTRA_RESULTADO = "resultado_automatico"
+
+        /** Subtítulo opcional para identificar el flujo automático. */
+        const val EXTRA_TITULO = "titulo_automatico"
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -77,15 +86,30 @@ class TerminalActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        val comando = intent.getStringExtra(EXTRA_COMANDO)
+        val resultado = intent.getStringExtra(EXTRA_RESULTADO)
+        val titulo = intent.getStringExtra(EXTRA_TITULO)
         setContent {
             val palette = rememberLabPalette()
-            TerminalScreen(palette = palette, onBack = { finish() })
+            TerminalScreen(
+                palette = palette,
+                onBack = { finish() },
+                comandoAutomatico = comando,
+                resultadoAutomatico = resultado,
+                tituloAutomatico = titulo
+            )
         }
     }
 }
 
 @Composable
-private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
+private fun TerminalScreen(
+    palette: ThemeManager.Palette,
+    onBack: () -> Unit,
+    comandoAutomatico: String? = null,
+    resultadoAutomatico: String? = null,
+    tituloAutomatico: String? = null
+) {
     val context = LocalContext.current
     var spec by remember { mutableStateOf<TerminalEnvironment.Spec?>(null) }
     var terminalView by remember { mutableStateOf<TerminalView?>(null) }
@@ -101,6 +125,12 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
     var panelComandos by remember { mutableStateOf(false) }
     var panelWhatsApp by remember { mutableStateOf(false) }
     var panelPermisos by remember { mutableStateOf(false) }
+    // Sesión automática del envío: no se cierra al terminar, para que el
+    // usuario pueda leer todos los registros. El resultado solo se declara
+    // «completado» si el JSON contiene un messageId real.
+    var sesionAutoId by remember { mutableIntStateOf(0) }
+    var envioAuto by remember { mutableStateOf<SoundStickerSendFlow.Envio?>(null) }
+    var resultadoAutoLeido by remember { mutableStateOf(false) }
 
     // La extracción del motor de WhatsApp (≈32 MB) se hace fuera del hilo
     // principal para no bloquear la interfaz. Si falla, se informa sin cerrar
@@ -202,6 +232,21 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
             val indice = sesiones.indexOfFirst { it.session === finishedSession }
             if (indice < 0) return
             val item = sesiones[indice]
+            if (item.id == sesionAutoId) {
+                // La sesión automática terminó: se conserva en pantalla para
+                // poder leer los registros y se valida el JSON real.
+                if (!resultadoAutoLeido) {
+                    resultadoAutoLeido = true
+                    envioAuto = resultadoAutomatico
+                        ?.let { SoundStickerSendFlow.leerEnvio(java.io.File(it)) }
+                    estado = when {
+                        envioAuto?.ok == true -> "Envío completado."
+                        envioAuto == null -> "Error: no se recibió confirmación."
+                        else -> "Error de compatibilidad o envío."
+                    }
+                }
+                return
+            }
             sesiones.removeAt(indice)
             if (activaId != item.id) return
             val siguiente = sesiones.getOrNull(indice) ?: sesiones.lastOrNull()
@@ -250,15 +295,24 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
         override fun logStackTrace(tag: String, e: Exception) = Unit
 }
 
-    fun crearSesion() {
+    fun crearSesion(automatica: Boolean = false) {
         val entorno = spec ?: return
         val view = terminalView ?: return
         try {
             val id = siguienteId
+            val argumentos = if (automatica && comandoAutomatico != null) {
+                arrayOf("-c", comandoAutomatico)
+            } else {
+                arrayOf("-i")
+            }
+            if (automatica && comandoAutomatico != null) {
+                sesionAutoId = id
+                estado = "Ejecutando envío automático…"
+            }
             val nueva = TerminalSession(
                 entorno.shell,
                 entorno.cwd,
-                arrayOf("-i"),
+                argumentos,
                 entorno.env,
                 4000,
                 crearCliente(view)
@@ -266,9 +320,11 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
             siguienteId = id + 1
             sesiones.add(SesionAbierta(id, nueva))
             activaId = id
+            if (!automatica || comandoAutomatico == null) {
+                estado = "Sesión $id · sh"
+            }
             view.attachSession(nueva)
             TerminalActivity.sesionPrueba = nueva
-            estado = "Sesión $id · sh"
             problema = null
         } catch (t: Throwable) {
             problema = "No se pudo iniciar la terminal: ${t.message}"
@@ -307,7 +363,20 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
 
     LaunchedEffect(spec, terminalView) {
         if (sesiones.isEmpty() && spec != null && terminalView != null) {
-            crearSesion()
+            crearSesion(automatica = comandoAutomatico != null)
+        }
+    }
+
+    // Tras un envío verificado se abre WhatsApp para que el usuario vea el
+    // chat. El destinatario ya se eligió en la app por JID real, porque
+    // WhatsApp no ofrece un selector público que conserve el sound sticker.
+    // El panel de resultado sigue disponible al volver.
+    LaunchedEffect(envioAuto?.ok) {
+        if (envioAuto?.ok == true) {
+            estado = "Abriendo WhatsApp…"
+            (context as? android.app.Activity)?.let {
+                WhatsAppIntegrationManager.openWhatsApp(it)
+            }
         }
     }
 
@@ -323,7 +392,7 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
             LabHeader(
                 palette = palette,
                 title = "TERMINAL INTEGRADA",
-                subtitle = "entorno privado · consola local",
+                subtitle = tituloAutomatico ?: "entorno privado · consola local",
                 onBack = onBack
             )
             Spacer(Modifier.height(12.dp))
@@ -470,6 +539,87 @@ private fun TerminalScreen(palette: ThemeManager.Palette, onBack: () -> Unit) {
                                 modifier = Modifier.padding(10.dp)
                             )
                         }
+                    }
+                }
+            }
+
+            if (resultadoAutoLeido) {
+                Spacer(Modifier.height(10.dp))
+                val envio = envioAuto
+                LabCard(
+                    palette = palette,
+                    number = "02",
+                    title = "RESULTADO DEL ENVÍO",
+                    sectionColor = Color(
+                        if (envio?.ok == true) palette.green else palette.red
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (envio?.ok == true) "Envío completado."
+                        else "Error de compatibilidad o envío.",
+                        color = Color(
+                            if (envio?.ok == true) palette.green else palette.red
+                        ),
+                        fontSize = 12.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                    )
+                    if (envio != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Confirmados por WhatsApp: ${envio.enviados}" +
+                                if (envio.fallidos > 0) " · fallidos: ${envio.fallidos}" else "",
+                            color = Color(palette.text),
+                            fontSize = 9.sp
+                        )
+                        envio.messageId?.let {
+                            Text(
+                                "Mensaje: $it",
+                                color = Color(palette.muted),
+                                fontSize = 8.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        envio.error?.let {
+                            Text(
+                                it,
+                                color = Color(palette.red),
+                                fontSize = 9.sp
+                            )
+                        }
+                    } else {
+                        Text(
+                            "El motor no dejó un resultado verificable. " +
+                                "No se puede afirmar que el envío se completara.",
+                            color = Color(palette.muted),
+                            fontSize = 9.sp
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LabAction(
+                            label = "ABRIR WHATSAPP",
+                            style = LabActionStyle.OUTLINE_GREEN,
+                            palette = palette,
+                            onClick = {
+                                (context as? android.app.Activity)?.let {
+                                    WhatsAppIntegrationManager.openWhatsApp(it)
+                                }
+                            },
+                            compact = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        LabAction(
+                            label = "VOLVER",
+                            style = LabActionStyle.OUTLINE_ACCENT,
+                            palette = palette,
+                            onClick = onBack,
+                            compact = true,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }

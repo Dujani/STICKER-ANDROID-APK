@@ -2,7 +2,7 @@
 
 **Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.61.15** (versionCode 119)
+- Versión actual: **2.61.18** (versionCode 122)
 - APK: `app/build/outputs/apk/debug/app-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
@@ -71,6 +71,34 @@ el pack directo es silencioso: es una limitación de WhatsApp, no del códec.
 La conversión se hace en el dispositivo: MediaCodec decodifica, OpenGL ES
 escala/recorta y MediaCodec vuelve a codificar; el audio se decodifica a PCM,
 se mezcla a mono 48 kHz y se codifica en AAC. No se sube nada a Internet.
+
+### Envío automático de sound stickers (2.61.18)
+
+El botón **AÑADIR CON AUDIO (BAILEYS)** ya no copia comandos ni pide números.
+Al pulsarlo la app:
+
+1. comprueba que la sesión Baileys de este teléfono esté vinculada;
+2. obtiene los chats y grupos reales con `sticker whatsapp destinos` (por JID,
+   sin escribir ningún número);
+3. muestra un selector de destino dentro de la app;
+4. abre la terminal integrada y ejecuta el envío automáticamente, mostrando
+   «Preparando sticker…», «Comprobando conexión con WhatsApp…», «Procesando
+   audio y movimiento…», «Preparando contenido para compartir…» y «Esperando
+   confirmación de envío…»;
+5. solo muestra «Envío completado.» si el JSON real del motor contiene un
+   `messageId` de WhatsApp y ningún fallo. Si el socket se cierra tras un envío,
+   el motor reconecta y reintenta una vez (el lote no marca ese sticker como
+   fallido por perder la conexión).
+
+Para packs animados se generan todos los pares WebP + OGG con el audio de cada
+segmento y se envían uno a uno; el pack no se vuelve estático ni pierde el
+audio. La sesión de WhatsApp se conserva: el servicio de fondo se pausa durante
+la operación y se reanuda al terminar.
+
+Límite real: WhatsApp no ofrece un Intent público para sound stickers nativos
+(campo 134). Por eso el destino se elige en la app y el envío usa la sesión
+vinculada; no se simula que compartir un vídeo o un archivo sea un sticker
+nativo. Abrir WhatsApp después del envío es solo para revisar el chat.
 
 ## Qué NO puede hacer (y por qué)
 

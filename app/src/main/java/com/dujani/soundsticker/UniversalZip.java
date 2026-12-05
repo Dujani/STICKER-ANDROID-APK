@@ -531,8 +531,8 @@ public final class UniversalZip {
             audio.put("bytes", sound.audioBytes);
             json.put("audio", audio);
             json.put("emojis", new JSONArray().put("🔊"));
-            json.put("note", "El mensaje nativo audioStickerMessage (campo 134) requiere "
-                    + "una sesión de WhatsApp. Usa tools/wa-sound-bridge.js con Baileys.");
+            json.put("note", "El mensaje nativo audioStickerMessage (campo 134) se envía "
+                    + "desde la app con «AÑADIR CON AUDIO (BAILEYS)», sin comandos ni números.");
         } catch (Exception ignored) {
         }
         return json.toString();

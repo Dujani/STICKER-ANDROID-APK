@@ -126,11 +126,11 @@ public final class PackSendController {
             panel.addView(videoAudio, lp(dp(6)));
 
             Button addWithAudio = option(
-                    "AÑADIR PACK ANIMADO A WHATSAPP (CON AUDIO)",
+                    "AÑADIR CON AUDIO (BAILEYS)",
                     palette.green, () -> {
                 dialog.dismiss();
                 if (activity instanceof MainActivity) {
-                    ((MainActivity) activity).addAnimatedPackWithAudio(pack, null);
+                    ((MainActivity) activity).iniciarEnvioSoundSticker(pack, null, null);
                 }
             });
             panel.addView(addWithAudio, lp(dp(6)));
@@ -666,10 +666,10 @@ public final class PackSendController {
         panel.addView(add, lp(dp(6)));
 
         Button addWithAudio = option(
-                "AÑADIR PACK ANIMADO A WHATSAPP (CON AUDIO)", palette.green, () -> {
+                "AÑADIR CON AUDIO (BAILEYS)", palette.green, () -> {
             dialog.dismiss();
             if (activity instanceof MainActivity) {
-                ((MainActivity) activity).addAnimatedPackWithAudio(pack, null);
+                ((MainActivity) activity).iniciarEnvioSoundSticker(pack, null, null);
             }
         });
         panel.addView(addWithAudio, lp(dp(6)));
