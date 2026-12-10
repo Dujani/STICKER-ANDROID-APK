@@ -49,6 +49,10 @@ class TerminalBotonesTest {
         rule.waitUntil(60_000) {
             TerminalActivity.sesionPrueba != null && transcript().contains("sticker>")
         }
+        // La sesión puede existir unos milisegundos antes de que Compose
+        // termine de publicar la jerarquía; se espera al árbol antes de tocar
+        // botones para que la prueba no dependa de la carga del emulador.
+        rule.waitForIdle()
     }
 
     @After
@@ -235,7 +239,8 @@ class TerminalBotonesTest {
         rule.onNodeWithTag("perfil-nombre").performTextInput("Mi equipo")
         rule.onNodeWithTag("perfil-sistema").performTextClearance()
         rule.onNodeWithTag("perfil-sistema").performTextInput("Linux")
-        rule.onNodeWithText("GUARDAR PERFIL").assertIsDisplayed().performClick()
+        rule.onNodeWithText("GUARDAR PERFIL").performScrollTo()
+            .assertIsDisplayed().performClick()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         rule.waitUntil(10_000) {
             WhatsAppPerfil.leer(context).nombre == "Mi equipo"

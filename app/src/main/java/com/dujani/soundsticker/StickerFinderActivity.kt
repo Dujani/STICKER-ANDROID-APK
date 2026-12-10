@@ -75,8 +75,11 @@ class StickerFinderActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppearanceStore.iniciar(this)
         setContent {
-            StickerFinderScreen(onBack = { finish() })
+            AppTypographyScope {
+                StickerFinderScreen(onBack = { finish() })
+            }
         }
     }
 }
@@ -162,8 +165,8 @@ private fun StickerFinderScreen(
                     Text(
                         stringResource(R.string.finder_help),
                         color = Color(palette.muted),
-                        fontSize = 9.5.sp,
-                        lineHeight = 14.sp
+                        fontSize = fsp(9.5f),
+                        lineHeight = fsp(14f)
                     )
                     Spacer(Modifier.height(12.dp))
                     LabActionsRow {
@@ -187,8 +190,8 @@ private fun StickerFinderScreen(
                         Text(
                             stringResource(R.string.finder_access_warning),
                             color = Color(palette.amber),
-                            fontSize = 8.5.sp,
-                            lineHeight = 12.sp
+                            fontSize = fsp(8.5f),
+                            lineHeight = fsp(12f)
                         )
                         Spacer(Modifier.height(8.dp))
                         LabAction(
@@ -282,8 +285,7 @@ private fun StickerFinderScreen(
                             state.selected.size
                         ),
                         color = Color(palette.muted),
-                        fontSize = 9.sp,
-                        fontFamily = FontFamily.Monospace
+                        fontSize = fsp(9f),
                     )
 
                     if (state.scanning) {
@@ -307,7 +309,7 @@ private fun StickerFinderScreen(
                                 )
                             },
                             color = Color(palette.muted),
-                            fontSize = 8.sp,
+                            fontSize = fsp(8f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -326,8 +328,8 @@ private fun StickerFinderScreen(
                             if (state.scanning) stringResource(R.string.finder_searching)
                             else stringResource(R.string.finder_empty),
                             color = Color(palette.muted),
-                            fontSize = 9.sp,
-                            lineHeight = 13.sp
+                            fontSize = fsp(9f),
+                            lineHeight = fsp(13f)
                         )
                     } else {
                         LazyColumn(
@@ -429,7 +431,7 @@ private fun FileRow(
                 if (checked) Color(palette.accent).copy(alpha = 0.14f)
                 else Color(palette.card)
             )
-            .border(1.dp, borderColor, shape)
+            .then(labBorder(borderColor, shape))
             .clickable { onToggle() }
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -438,11 +440,10 @@ private fun FileRow(
             Modifier
                 .size(20.dp)
                 .clip(CircleShape)
-                .border(
-                    1.dp,
+                .then(labBorder(
                     if (checked) Color(palette.accent) else Color(palette.stroke),
                     CircleShape
-                ),
+                )),
             contentAlignment = Alignment.Center
         ) {
             if (checked) {
@@ -461,38 +462,35 @@ private fun FileRow(
                     file.name,
                     modifier = Modifier.weight(1f, fill = false),
                     color = Color(palette.text),
-                    fontSize = 10.sp,
+                    fontSize = fsp(10f),
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     if (file.kind == StickerFileKind.STK) ".STK" else ".ZIP",
                     color = Color(palette.accent),
-                    fontSize = 8.sp,
-                    fontFamily = FontFamily.Monospace
+                    fontSize = fsp(8f),
                 )
                 if (file.duplicate) {
                     Spacer(Modifier.width(6.dp))
                     Text(
                         stringResource(R.string.finder_duplicate),
                         color = Color(palette.amber),
-                        fontSize = 7.sp,
-                        fontFamily = FontFamily.Monospace
+                        fontSize = fsp(7f),
                     )
                 }
             }
             Text(
                 "${formatBytes(context, file.size)} · ${formatDate(context, file.modified)}",
                 color = Color(palette.muted),
-                fontSize = 8.sp,
-                fontFamily = FontFamily.Monospace
+                fontSize = fsp(8f),
             )
             Text(
                 file.path,
                 color = Color(palette.muted),
-                fontSize = 7.5.sp,
+                fontSize = fsp(7.5f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -527,22 +525,22 @@ private fun ImportOutcomesDialog(
                         .fillMaxWidth()
                         .clip(shape)
                         .background(color.copy(alpha = 0.10f))
-                        .border(1.dp, color.copy(alpha = 0.55f), shape)
+                        .then(labBorder(color.copy(alpha = 0.55f), shape))
                         .padding(10.dp)
                 ) {
                     Text(
                         outcome.name,
                         color = Color(palette.text),
-                        fontSize = 9.5.sp,
+                        fontSize = fsp(9.5f),
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         outcome.message,
                         color = Color(palette.muted),
-                        fontSize = 8.5.sp,
-                        lineHeight = 12.sp
+                        fontSize = fsp(8.5f),
+                        lineHeight = fsp(12f)
                     )
                     if (outcome.ok && outcome.packId != null) {
                         Spacer(Modifier.height(6.dp))

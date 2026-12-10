@@ -1,7 +1,11 @@
 package com.dujani.soundsticker
 
 import android.animation.ValueAnimator
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -11,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -32,6 +37,31 @@ import kotlinx.coroutines.isActive
 object GlobalBackgroundClock {
     fun segundos(): Float =
         (SystemClock.elapsedRealtime() % 3_600_000L) / 1000f
+}
+
+/**
+ * Interruptor que solo usa el runner de pruebas instrumentadas para que el
+ * bucle de fotogramas no impida a Compose alcanzar el estado inactivo.
+ * En la app instalada siempre vale `false`.
+ */
+object AnimacionesUi {
+    @Volatile
+    var reducirForzado: Boolean = false
+}
+
+/**
+ * Comprueba el ajuste del sistema en cada consulta: la caché interna de
+ * `ValueAnimator` puede llegar tarde cuando una prueba desactiva las
+ * animaciones justo antes de abrir la pantalla.
+ */
+private fun animacionesActivas(context: android.content.Context): Boolean {
+    val escala = Settings.Global.getFloat(
+        context.contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f
+    )
+    if (AnimacionesUi.reducirForzado) return false
+    return escala > 0f && ValueAnimator.areAnimatorsEnabled()
 }
 
 /**
@@ -74,7 +104,23 @@ fun GlobalAnimatedBackground(
         onDispose { propietario.lifecycle.removeObserver(observador) }
     }
 
-    val reducido = remember { !ValueAnimator.areAnimatorsEnabled() }
+    // «Reducir movimiento» puede cambiar mientras la app está abierta; se
+    // observa el ajuste para pausar o reanudar el fondo sin reiniciar.
+    var reducido by remember { mutableStateOf(!animacionesActivas(context)) }
+    DisposableEffect(context) {
+        val observador = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reducido = !animacionesActivas(context)
+            }
+        }
+        context.contentResolver.registerContentObserver(
+            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+            false,
+            observador
+        )
+        onDispose { context.contentResolver.unregisterContentObserver(observador) }
+    }
+
     val efectivo = remember(
         ajustes.autoSeason, ajustes.hemisphere, ajustes.region,
         ajustes.customStart, ajustes.customEnd, ajustes.customEffect,

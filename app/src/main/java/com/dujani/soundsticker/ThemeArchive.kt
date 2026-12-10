@@ -126,7 +126,7 @@ object ThemeArchive {
         }
         if (json.optString("formato") != FORMATO) {
             throw IllegalArgumentException(
-                "El ZIP no es un tema de Laboratorio de Stickers."
+                "El ZIP no es un tema de SoundStickerStudio."
             )
         }
         val version = json.optInt("version", -1)
@@ -225,10 +225,10 @@ object ThemeArchive {
     }
 
     private fun textoLeeme(): String = """
-        LABORATORIO DE STICKERS — ARCHIVO DE TEMA
+        SoundStickerStudio — ARCHIVO DE TEMA
         =========================================
 
-        Este ZIP guarda el tema aplicado de Laboratorio de Stickers.
+        Este ZIP guarda el tema aplicado de SoundStickerStudio.
         Contiene tema.json con los colores, fondo, contornos, estilo y
         opciones. LEEME.txt solo explica el archivo.
 

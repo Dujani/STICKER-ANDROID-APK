@@ -1,4 +1,4 @@
-# Perfil de la terminal integrada del Laboratorio de Stickers.
+# Perfil de la terminal integrada del SoundStickerStudio.
 # Se carga mediante $ENV en la sesión interactiva. Define la función
 # «sticker» porque Android 16 no permite ejecutar archivos de filesDir:
 # los scripts se interpretan con /system/bin/sh.
@@ -13,6 +13,6 @@ export LANG=es_ES.UTF-8
 export LC_ALL=es_ES.UTF-8
 export PATH="$STICKER_HOME/bin:/system/bin:/system/xbin:$PATH"
 
-printf 'Laboratorio de Stickers · terminal integrada\n'
+printf 'LABORATORIO · terminal integrada\n'
 printf 'Entorno privado: %s\n' "$STICKER_HOME"
 printf 'Escribe «sticker ayuda» para ver los comandos.\n\n'

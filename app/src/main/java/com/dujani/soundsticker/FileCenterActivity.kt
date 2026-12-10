@@ -76,11 +76,14 @@ class FileCenterActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppearanceStore.iniciar(this)
         setContent {
-            FileCenterScreen(
-                onBack = { finish() },
-                vm = fileCenterViewModel
-            )
+            AppTypographyScope {
+                FileCenterScreen(
+                    onBack = { finish() },
+                    vm = fileCenterViewModel
+                )
+            }
         }
     }
 }
@@ -183,28 +186,25 @@ private fun FileCenterScreen(
                             Text(
                                 "${state.files.size} archivos",
                                 color = Color(palette.text),
-                                fontSize = 11.sp,
+                                fontSize = fsp(11f),
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 ShareableFiles.formatSize(totalBytes),
                                 color = Color(palette.muted),
-                                fontSize = 9.sp,
-                                fontFamily = FontFamily.Monospace
+                                fontSize = fsp(9f),
                             )
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 "PAPELERA ${state.trashCount}",
                                 color = Color(palette.amber),
-                                fontSize = 9.sp,
-                                fontFamily = FontFamily.Monospace
+                                fontSize = fsp(9f),
                             )
                             Text(
                                 "SAF · FILEPROVIDER",
                                 color = Color(palette.muted),
-                                fontSize = 8.sp,
-                                fontFamily = FontFamily.Monospace
+                                fontSize = fsp(8f),
                             )
                         }
                     }
@@ -285,23 +285,22 @@ private fun FileCenterScreen(
                         "${filtered.size} archivo(s) · " +
                             ShareableFiles.formatSize(totalBytes),
                         color = Color(palette.muted),
-                        fontSize = 9.sp,
-                        fontFamily = FontFamily.Monospace
+                        fontSize = fsp(9f),
                     )
                     Spacer(Modifier.height(10.dp))
                     if (state.loading) {
                         Text(
                             "Leyendo almacenamiento…",
                             color = Color(palette.muted),
-                            fontSize = 9.sp
+                            fontSize = fsp(9f)
                         )
                     } else if (filtered.isEmpty()) {
                         Text(
                             "No hay archivos con este filtro. Crea un pack, " +
                                 "exporta un MP4 o importa un ZIP/.STK.",
                             color = Color(palette.muted),
-                            fontSize = 9.sp,
-                            lineHeight = 13.sp
+                            fontSize = fsp(9f),
+                            lineHeight = fsp(13f)
                         )
                     } else {
                         LazyColumn(
@@ -353,8 +352,8 @@ private fun FileCenterScreen(
                         "Las mismas acciones del centro clásico, desplegadas " +
                             "aquí con este diseño. No se abre otra pantalla.",
                         color = Color(palette.muted),
-                        fontSize = 9.5.sp,
-                        lineHeight = 14.sp
+                        fontSize = fsp(9.5f),
+                        lineHeight = fsp(14f)
                     )
                     Spacer(Modifier.height(12.dp))
                     LabSectionLabel("EXPORTAR Y COMPARTIR", palette)
@@ -445,8 +444,8 @@ private fun FileCenterScreen(
                 "«${item.name}» se moverá a la papelera de la app. " +
                     "Podrás restaurarlo desde Opciones avanzadas.",
                 color = Color(palette.muted),
-                fontSize = 10.sp,
-                lineHeight = 15.sp
+                fontSize = fsp(10f),
+                lineHeight = fsp(15f)
             )
             Spacer(Modifier.height(14.dp))
             LabActionsRow {
@@ -483,7 +482,8 @@ private fun FileCenterScreen(
                     try {
                         when (format) {
                             ComposeExportFormat.ZIP -> UniversalZip.writeZip(
-                                context, pack, pack.stickers, null, null, null
+                                context, pack, pack.stickers, null, null,
+                                emptyList<SoundStickerWriter.SoundSticker>()
                             )
                             ComposeExportFormat.STK_PACKAGE ->
                                 UniversalZip.writeStkPackage(
@@ -530,8 +530,8 @@ private fun FileCenterScreen(
                     if (single) "ZIP, STK comprimido, STK individual y WebP individual."
                     else "ZIP y STK comprimido (varios stickers).",
                 color = Color(palette.muted),
-                fontSize = 9.5.sp,
-                lineHeight = 14.sp
+                fontSize = fsp(9.5f),
+                lineHeight = fsp(14f)
             )
             Spacer(Modifier.height(12.dp))
             LabAction(
@@ -594,8 +594,8 @@ private fun FileCenterScreen(
                 Text(
                     "Generando el archivo con fecha actual y contador propio…",
                     color = Color(palette.muted),
-                    fontSize = 9.5.sp,
-                    lineHeight = 14.sp
+                    fontSize = fsp(9.5f),
+                    lineHeight = fsp(14f)
                 )
             }
         }
@@ -610,15 +610,14 @@ private fun FileCenterScreen(
             Text(
                 file.name,
                 color = Color(palette.text),
-                fontSize = 10.5.sp,
+                fontSize = fsp(10.5f),
                 fontWeight = FontWeight.Bold
             )
             Text(
                 "${ShareableFiles.formatSize(file.length())} · " +
                     StickerPackShare.mimeFor(file),
                 color = Color(palette.muted),
-                fontSize = 8.5.sp,
-                fontFamily = FontFamily.Monospace
+                fontSize = fsp(8.5f),
             )
             Spacer(Modifier.height(12.dp))
             LabAction(
@@ -676,8 +675,8 @@ private fun FileCenterScreen(
                 (if (validation.ok) validation.message
                 else "El pack no cumple el contrato oficial:\n" + validation.message),
                 color = if (validation.ok) Color(palette.green) else Color(palette.red),
-                fontSize = 9.5.sp,
-                lineHeight = 14.sp
+                fontSize = fsp(9.5f),
+                lineHeight = fsp(14f)
             )
             Spacer(Modifier.height(10.dp))
             Text(
@@ -687,8 +686,8 @@ private fun FileCenterScreen(
                     "audio sincronizado (se comparte como vídeo).\n\nC · Sticker " +
                     "sonoro nativo: no disponible con la API pública.",
                 color = Color(palette.muted),
-                fontSize = 8.5.sp,
-                lineHeight = 13.sp
+                fontSize = fsp(8.5f),
+                lineHeight = fsp(13f)
             )
             Spacer(Modifier.height(12.dp))
             if (available.isEmpty()) {
@@ -696,7 +695,7 @@ private fun FileCenterScreen(
                     "No hay WhatsApp Messenger ni Business activos. " +
                         "Instálalos o actívalos para usar la API oficial.",
                     color = Color(palette.red),
-                    fontSize = 9.sp
+                    fontSize = fsp(9f)
                 )
             }
             available.forEach { target ->
@@ -790,15 +789,15 @@ private fun FileCenterScreen(
                     "la papelera y podrás restaurarlos.",
                 color = if (selected.isEmpty()) Color(palette.muted)
                 else Color(palette.red),
-                fontSize = 9.5.sp,
-                lineHeight = 14.sp
+                fontSize = fsp(9.5f),
+                lineHeight = fsp(14f)
             )
             Spacer(Modifier.height(10.dp))
             if (files.isEmpty()) {
                 Text(
                     "No hay archivos en el Centro de archivos.",
                     color = Color(palette.muted),
-                    fontSize = 9.5.sp
+                    fontSize = fsp(9.5f)
                 )
             } else {
                 LazyColumn(
@@ -879,15 +878,15 @@ private fun FileCenterScreen(
                     "La papelera está vacía. Los archivos que envíes desde " +
                         "«Limpiar centro» aparecerán aquí y podrás restaurarlos.",
                     color = Color(palette.muted),
-                    fontSize = 9.5.sp,
-                    lineHeight = 14.sp
+                    fontSize = fsp(9.5f),
+                    lineHeight = fsp(14f)
                 )
             } else {
                 Text(
                     "${selected.size} seleccionados de ${entries.size}",
                     color = if (selected.isEmpty()) Color(palette.muted)
                     else Color(palette.amber),
-                    fontSize = 9.5.sp
+                    fontSize = fsp(9.5f)
                 )
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(
@@ -997,10 +996,12 @@ private fun SelectableRow(
             .background(
                 if (selected) accent.copy(alpha = 0.16f) else Color(palette.card)
             )
-            .border(
-                if (selected) 2.dp else 1.dp,
-                if (selected) accent else Color(palette.stroke),
-                shape
+            .then(
+                labBorder(
+                    if (selected) accent else Color(palette.stroke),
+                    shape,
+                    if (selected) 2.dp else 1.dp
+                )
             )
             .clickable(onClick = onClick)
             .padding(10.dp),
@@ -1009,14 +1010,14 @@ private fun SelectableRow(
         Text(
             if (selected) "●" else "○",
             color = accent,
-            fontSize = 13.sp
+            fontSize = fsp(13f)
         )
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 title,
                 color = Color(palette.text),
-                fontSize = 9.5.sp,
+                fontSize = fsp(9.5f),
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -1024,9 +1025,8 @@ private fun SelectableRow(
             Text(
                 meta,
                 color = Color(palette.muted),
-                fontSize = 7.5.sp,
-                fontFamily = FontFamily.Monospace,
-                lineHeight = 11.sp
+                fontSize = fsp(7.5f),
+                lineHeight = fsp(11f)
             )
         }
     }
@@ -1047,7 +1047,7 @@ private fun FileCenterRow(
             .fillMaxWidth()
             .clip(shape)
             .background(Color(palette.card))
-            .border(1.dp, Color(palette.stroke), shape)
+            .then(labBorder(Color(palette.stroke), shape))
             .padding(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1055,29 +1055,27 @@ private fun FileCenterRow(
                 item.name,
                 modifier = Modifier.weight(1f),
                 color = Color(palette.text),
-                fontSize = 10.sp,
+                fontSize = fsp(10f),
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 item.extension.uppercase(Locale.US),
                 color = Color(palette.amber),
-                fontSize = 7.5.sp,
-                fontFamily = FontFamily.Monospace
+                fontSize = fsp(7.5f),
             )
         }
         Text(
             "${ShareableFiles.formatSize(item.size)} · ${formatDate(item.modified)}",
             color = Color(palette.muted),
-            fontSize = 8.sp,
-            fontFamily = FontFamily.Monospace
+            fontSize = fsp(8f),
         )
         Text(
             item.mime,
             color = Color(palette.muted),
-            fontSize = 7.5.sp,
+            fontSize = fsp(7.5f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

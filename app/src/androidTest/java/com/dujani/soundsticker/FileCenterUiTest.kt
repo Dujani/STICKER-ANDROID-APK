@@ -1,6 +1,7 @@
 package com.dujani.soundsticker
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -88,7 +89,7 @@ class FileCenterUiTest {
             rule.onAllNodesWithText("COMPARTIR").fetchSemanticsNodes().isNotEmpty()
         )
 
-        rule.onNodeWithText("MP4").performClick()
+        rule.onNode(hasText("MP4") and hasClickAction()).performClick()
         rule.waitForIdle()
         rule.onNodeWithText(testName).assertDoesNotExist()
 

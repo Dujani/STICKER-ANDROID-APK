@@ -19,6 +19,9 @@
 // https://github.com/alkhrzmy/wa-sound-sticker
 // ============================================================================
 
+import fs from 'node:fs'
+import { createHash } from 'node:crypto'
+
 const INSTALLED_SYMBOL = Symbol.for('laboratorio.sound_sticker.codec')
 const ATTACHMENT_SYMBOL = Symbol.for('laboratorio.sound_sticker.attachment')
 
@@ -101,6 +104,325 @@ export function scanWireFields(buf) {
     }
   }
   return fields
+}
+
+/** Duración real de un Ogg/Opus a partir del granule de su última página. */
+export function oggDurationSeconds(audioBuffer, rate = 48000) {
+  if (!audioBuffer?.length) return 0
+  const data = Buffer.isBuffer(audioBuffer) ? audioBuffer : Buffer.from(audioBuffer)
+  let i = 0
+  let ultimo = 0
+  while (i + 27 <= data.length) {
+    const j = data.indexOf('OggS', i)
+    if (j < 0) break
+    const nseg = data[j + 26]
+    if (j + 27 + nseg > data.length) break
+    let cuerpo = 0
+    for (let k = 0; k < nseg; k += 1) cuerpo += data[j + 27 + k]
+    try {
+      const granule = Number(data.readBigUInt64LE(j + 6))
+      if (granule > ultimo) ultimo = granule
+    } catch {
+      /* página incompleta */
+    }
+    i = j + 27 + nseg + cuerpo
+  }
+  return rate > 0 ? ultimo / rate : 0
+}
+
+/**
+ * Waveform de 64 barras (0–100) como la que usa WhatsApp en AudioMessage.
+ * Se deriva del tamaño de las páginas Ogg: en Opus VBR el tamaño del paquete
+ * crece con la energía de la señal. No se inventa un patrón fijo, pero tampoco
+ * se afirma que sea una medición de loudness exacta.
+ */
+export function buildWaveform(audioBuffer, bars = 64) {
+  const data = Buffer.isBuffer(audioBuffer) ? audioBuffer : Buffer.from(audioBuffer)
+  const barras = new Array(bars).fill(0)
+  if (!data?.length) return Uint8Array.from(barras)
+  const cuerpos = []
+  let i = 0
+  while (i + 27 <= data.length) {
+    const j = data.indexOf('OggS', i)
+    if (j < 0) break
+    const nseg = data[j + 26]
+    if (j + 27 + nseg > data.length) break
+    let cuerpo = 0
+    for (let k = 0; k < nseg; k += 1) cuerpo += data[j + 27 + k]
+    cuerpos.push(cuerpo)
+    i = j + 27 + nseg + cuerpo
+  }
+  if (cuerpos.length === 0) return Uint8Array.from(barras)
+  const maximo = Math.max(...cuerpos)
+  if (maximo <= 0) return Uint8Array.from(barras.map(() => 1))
+  for (let b = 0; b < bars; b += 1) {
+    const desde = Math.floor((b * cuerpos.length) / bars)
+    const hasta = Math.max(desde + 1, Math.floor(((b + 1) * cuerpos.length) / bars))
+    let suma = 0
+    for (let k = desde; k < hasta && k < cuerpos.length; k += 1) suma += cuerpos[k]
+    barras[b] = Math.min(100, Math.max(1, Math.round((100 * suma) / (hasta - desde) / maximo)))
+  }
+  return Uint8Array.from(barras)
+}
+
+/**
+ * Quita "sound-sha256" del EXIF 0x5741 del WebP. Se usa en el modo
+ * «sticker + audio separado» para que el receptor no muestre un icono de
+ * sonido que no corresponde: el audio viaja como nota de voz aparte.
+ * Si el WebP no tiene EXIF de WhatsApp, devuelve una copia intacta.
+ */
+export function stripSoundMetadata(webpBuffer) {
+  const data = Buffer.isBuffer(webpBuffer) ? webpBuffer : Buffer.from(webpBuffer)
+  if (data.length < 12 || data.toString('ascii', 0, 4) !== 'RIFF' ||
+      data.toString('ascii', 8, 12) !== 'WEBP') {
+    return data
+  }
+
+  const chunkEn = (inicio, fin) => ({
+    id: data.toString('ascii', inicio, inicio + 4),
+    size: data.readUInt32LE(inicio + 4),
+    inicio,
+    fin
+  })
+
+  const chunks = []
+  let offset = 12
+  while (offset + 8 <= data.length) {
+    const tam = data.readUInt32LE(offset + 4)
+    const fin = offset + 8 + tam + (tam & 1)
+    if (fin > data.length) return data
+    chunks.push(chunkEn(offset, fin))
+    offset = fin
+  }
+
+  const exif = chunks.find((c) => c.id === 'EXIF')
+  if (!exif) return data
+
+  const payload = data.subarray(exif.inicio + 8, exif.inicio + 8 + exif.size)
+  let jsonInicio = -1
+  let jsonFin = -1
+
+  if (payload.length >= 26 && payload.toString('ascii', 0, 2) === 'MM') {
+    // TIFF big-endian escrito por SoundStickerWriter: un IFD con tag 0x5741.
+    const ifd = payload.readUInt32BE(4)
+    if (ifd + 2 <= payload.length) {
+      const entradas = payload.readUInt16BE(ifd)
+      for (let e = 0; e < entradas; e += 1) {
+        const p = ifd + 2 + e * 12
+        if (p + 12 > payload.length) break
+        if (payload.readUInt16BE(p) !== 0x5741) continue
+        const tipo = payload.readUInt16BE(p + 2)
+        const cuenta = payload.readUInt32BE(p + 4)
+        const valor = payload.readUInt32BE(p + 8)
+        if (tipo === 7 && valor + cuenta <= payload.length) {
+          jsonInicio = valor
+          jsonFin = valor + cuenta
+        }
+        break
+      }
+    }
+  } else if (payload.toString('ascii', 0, 6) === 'Exif\0\0') {
+    const inicio = payload.indexOf(0x7b)
+    const fin = payload.lastIndexOf(0x7d)
+    if (inicio >= 0 && fin > inicio) {
+      jsonInicio = inicio
+      jsonFin = fin + 1
+    }
+  }
+
+  if (jsonInicio < 0) return data
+  let meta
+  try {
+    meta = JSON.parse(payload.toString('utf8', jsonInicio, jsonFin))
+  } catch {
+    return data
+  }
+  if (!meta || !Object.prototype.hasOwnProperty.call(meta, 'sound-sha256')) {
+    return data
+  }
+  delete meta['sound-sha256']
+  const nuevoJson = Buffer.from(JSON.stringify(meta), 'utf8')
+
+  let nuevoPayload
+  if (payload.toString('ascii', 0, 2) === 'MM') {
+    const cabecera = Buffer.alloc(26)
+    payload.copy(cabecera, 0, 0, 12)
+    cabecera.writeUInt16BE(7, 12) // tipo UNDEFINED, como el EXIF original
+    cabecera.writeUInt32BE(nuevoJson.length, 14)
+    cabecera.writeUInt32BE(26, 18)
+    cabecera.writeUInt32BE(0, 22)
+    nuevoPayload = Buffer.concat([cabecera, nuevoJson])
+  } else {
+    nuevoPayload = Buffer.concat([
+      payload.subarray(0, jsonInicio),
+      nuevoJson,
+      payload.subarray(jsonFin)
+    ])
+  }
+
+  const partes = []
+  const cabeceraRiff = Buffer.alloc(12)
+  data.copy(cabeceraRiff, 0, 0, 12)
+  partes.push(cabeceraRiff)
+  for (const c of chunks) {
+    if (c !== exif) {
+      partes.push(data.subarray(c.inicio, c.fin))
+      continue
+    }
+    const nueva = Buffer.alloc(8 + nuevoPayload.length + (nuevoPayload.length & 1))
+    nueva.write('EXIF', 0, 'ascii')
+    nueva.writeUInt32LE(nuevoPayload.length, 4)
+    nuevoPayload.copy(nueva, 8)
+    partes.push(nueva)
+  }
+  const salida = Buffer.concat(partes)
+  salida.writeUInt32LE(salida.length - 8, 4)
+  return marcarFlagExif(salida)
+}
+
+/**
+ * Lee el lienzo real del WebP extendido (VP8X). WhatsApp usa width/height
+ * para validar el sticker; declarar 512 cuando el archivo es 384 puede hacer
+ * que lo rechace o lo muestre mal.
+ */
+export function webpDimensions(buffer) {
+  const data = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer)
+  const chunks = chunksWebp(data)
+  const vp8x = chunks && chunks.find((c) => c.id === 'VP8X')
+  if (!vp8x || vp8x.size < 10) return null
+  const base = vp8x.inicio + 8
+  const width = data[base + 4] | (data[base + 5] << 8) | (data[base + 6] << 16)
+  const height = data[base + 7] | (data[base + 8] << 8) | (data[base + 9] << 16)
+  return width > 0 && height > 0 ? { width: width + 1, height: height + 1 } : null
+}
+
+function chunksWebp(data) {  if (data.length < 12 || data.toString('ascii', 0, 4) !== 'RIFF' ||
+      data.toString('ascii', 8, 12) !== 'WEBP') {
+    return null
+  }
+  const chunks = []
+  let offset = 12
+  while (offset + 8 <= data.length) {
+    const id = data.toString('ascii', offset, offset + 4)
+    const size = data.readUInt32LE(offset + 4)
+    const fin = offset + 8 + size + (size & 1)
+    if (fin > data.length) return null
+    chunks.push({ id, size, inicio: offset, fin })
+    offset = fin
+  }
+  return chunks
+}
+
+/** Lee el JSON del EXIF 0x5741 (formato WhatsApp) o de un EXIF genérico. */
+function leerMetaExif(payload) {
+  let inicio = -1
+  let fin = -1
+  if (payload.length >= 26 && payload.toString('ascii', 0, 2) === 'MM') {
+    const ifd = payload.readUInt32BE(4)
+    if (ifd + 2 <= payload.length) {
+      const entradas = payload.readUInt16BE(ifd)
+      for (let e = 0; e < entradas; e += 1) {
+        const p = ifd + 2 + e * 12
+        if (p + 12 > payload.length) break
+        if (payload.readUInt16BE(p) !== 0x5741) continue
+        const tipo = payload.readUInt16BE(p + 2)
+        const cuenta = payload.readUInt32BE(p + 4)
+        const valor = payload.readUInt32BE(p + 8)
+        if (tipo === 7 && valor + cuenta <= payload.length) {
+          inicio = valor
+          fin = valor + cuenta
+        }
+        break
+      }
+    }
+  } else if (payload.toString('ascii', 0, 6) === 'Exif\0\0') {
+    inicio = payload.indexOf(0x7b)
+    fin = payload.lastIndexOf(0x7d)
+    if (inicio >= 0 && fin > inicio) fin += 1
+  }
+  if (inicio < 0 || fin <= inicio) return null
+  try {
+    const meta = JSON.parse(payload.toString('utf8', inicio, fin))
+    return meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : null
+  } catch {
+    return null
+  }
+}
+
+/** Cabecera TIFF big-endian con un único tag 0x5741, igual que WhatsApp. */
+function exifWhatsApp(meta) {
+  const json = Buffer.from(JSON.stringify(meta), 'utf8')
+  const cabecera = Buffer.alloc(26)
+  cabecera.write('MM', 0, 'ascii')
+  cabecera.writeUInt16BE(0x002a, 2)
+  cabecera.writeUInt32BE(8, 4)
+  cabecera.writeUInt16BE(1, 8)
+  cabecera.writeUInt16BE(0x5741, 10)
+  cabecera.writeUInt16BE(7, 12)
+  cabecera.writeUInt32BE(json.length, 14)
+  cabecera.writeUInt32BE(26, 18)
+  cabecera.writeUInt32BE(0, 22)
+  return Buffer.concat([cabecera, json])
+}
+
+/**
+ * Garantiza que el WebP declara el SHA-256 real del Ogg/Opus en su EXIF
+ * 0x5741. Los pares generados por FFmpeg no traen ese metadato y WhatsApp
+ * puede mostrarlos como sticker mudo. Es reversible: no toca el archivo en
+ * disco, solo el buffer que se sube.
+ */
+export function withSoundMetadata(webpBuffer, soundSha256Base64, options = {}) {
+  const data = Buffer.isBuffer(webpBuffer) ? webpBuffer : Buffer.from(webpBuffer)
+  const chunks = chunksWebp(data)
+  if (!chunks || !soundSha256Base64) return data
+
+  const exif = chunks.find((c) => c.id === 'EXIF')
+  let meta = exif
+    ? leerMetaExif(data.subarray(exif.inicio + 8, exif.inicio + 8 + exif.size)) || {}
+    : {}
+  meta = { ...meta }
+  meta['sound-sha256'] = soundSha256Base64
+  if (!meta.emojis) meta.emojis = [options.emoji || '🔊']
+  if (!meta['sticker-pack-name']) {
+    meta['sticker-pack-name'] = options.packName || 'Laboratorio de Stickers'
+  }
+  if (!meta['sticker-pack-publisher']) {
+    meta['sticker-pack-publisher'] = options.publisher || 'Laboratorio de Stickers'
+  }
+
+  const payload = exifWhatsApp(meta)
+  const nuevo = Buffer.alloc(8 + payload.length + (payload.length & 1))
+  nuevo.write('EXIF', 0, 'ascii')
+  nuevo.writeUInt32LE(payload.length, 4)
+  payload.copy(nuevo, 8)
+
+  const partes = [data.subarray(0, 12)]
+  let vp8x = false
+  for (const c of chunks) {
+    if (c.id === 'EXIF') continue
+    if (c.id === 'VP8X') vp8x = true
+    partes.push(data.subarray(c.inicio, c.fin))
+  }
+  // El contenedor WebP recomienda EXIF después de la imagen (ANIM/ANMF);
+  // es el orden que usa WhatsApp y evita lectores que se detienen antes.
+  if (!vp8x) return data
+  partes.push(nuevo)
+  const salida = Buffer.concat(partes)
+  salida.writeUInt32LE(salida.length - 8, 4)
+  return marcarFlagExif(salida)
+}
+
+/**
+ * Activa el bit EXIF (0x08) del chunk VP8X. El contenedor WebP indica con
+ * ese bit que el bloque EXIF es válido; si falta, los lectores pueden
+ * ignorarlo y WhatsApp trata el sticker como si no tuviera sonido.
+ * Solo toca el byte de banderas: el resto del archivo queda intacto.
+ */
+function marcarFlagExif(salida) {
+  const chunks = chunksWebp(salida)
+  const vp8x = chunks && chunks.find((c) => c.id === 'VP8X')
+  if (vp8x && vp8x.size >= 4) salida[vp8x.inicio + 8] |= 0x08
+  return salida
 }
 
 function prunePendingCache() {
@@ -358,10 +680,29 @@ export async function sendSoundSticker(sock, jid, options = {}) {
     ? options.emojis
     : [options.emojis || '🔊']
 
+  // El EXIF 0x5741 del WebP debe declarar el SHA-256 real del Ogg. Los pares
+  // creados por FFmpeg no lo traen; se inyecta en memoria antes de subir.
+  const soundSha = createHash('sha256').update(audioBuffer).digest('base64')
+  const webpConSonido = withSoundMetadata(webpBuffer, soundSha, {
+    emoji: emojis[0],
+    packName: options.packName,
+    publisher: options.publisher
+  })
+
+  // WhatsApp escribe siempre `seconds` y `waveform` en el AudioMessage del
+  // sound sticker (FMessageStickerProtobuf). Sin waveform el mensaje puede
+  // mostrarse como sticker mudo aunque el Ogg esté bien subido.
+  const duracion = oggDurationSeconds(audioBuffer)
+  const audioSeconds = options.audioSeconds != null
+    ? options.audioSeconds
+    : Math.max(1, Math.round(duracion || 1))
+  const waveform = options.waveform || buildWaveform(audioBuffer)
+
+  const dimensiones = webpDimensions(webpBuffer) || { width: 512, height: 512 }
   const stickerContent = {
-    sticker: webpBuffer,
-    width: options.width || 512,
-    height: options.height || 512,
+    sticker: webpConSonido,
+    width: options.width || dimensiones.width,
+    height: options.height || dimensiones.height,
     isAnimated: options.isAnimated !== false,
     mimetype: 'image/webp',
     ...(options.mentions?.length ? { mentions: options.mentions } : {})
@@ -372,7 +713,8 @@ export async function sendSoundSticker(sock, jid, options = {}) {
       audio: audioBuffer,
       mimetype: options.audioMimetype || 'audio/ogg; codecs=opus',
       ptt: false,
-      ...(options.audioSeconds != null ? { seconds: options.audioSeconds } : {})
+      seconds: audioSeconds,
+      waveform
     },
     {
       upload: sock.waUploadToServer,
@@ -404,20 +746,84 @@ export async function sendSoundSticker(sock, jid, options = {}) {
     emojis: emojis.join('')
   })
 
+  // Diagnóstico opcional: serializa el mensaje tal como lo verá relayMessage y
+  // deja un JSON con los campos reales. No modifica el envío.
+  if (options.debugDump) {
+    try {
+      const encoded = proto.Message.encode(fullMsg.message).finish()
+      const decodificado = proto.Message.decode(encoded)
+      const sticker = decodificado?.audioStickerMessage?.message?.stickerMessage
+      const audioMsgDec = sticker?.audioMessage
+      const b64 = (v) => (v ? Buffer.from(v).toString('base64') : null)
+      const datos = {
+        messageId: fullMsg.key.id,
+        jid,
+        bytes: encoded.length,
+        camposRaiz: scanWireFields(encoded).map((f) => f.fieldNum),
+        audioSticker: Boolean(decodificado?.audioStickerMessage),
+        sticker: Boolean(sticker),
+        stickerCampos: sticker
+          ? {
+              premium: sticker.premium,
+              emojis: sticker.emojis,
+              isAnimated: sticker.isAnimated,
+              mimetype: sticker.mimetype,
+              fileSha256: b64(sticker.fileSha256),
+              fileEncSha256: b64(sticker.fileEncSha256)
+            }
+          : null,
+        audio: audioMsgDec
+          ? {
+              ptt: audioMsgDec.ptt === true,
+              seconds: audioMsgDec.seconds,
+              mimetype: audioMsgDec.mimetype,
+              fileLength: audioMsgDec.fileLength,
+              fileSha256: b64(audioMsgDec.fileSha256),
+              fileEncSha256: b64(audioMsgDec.fileEncSha256),
+              mediaKey: b64(audioMsgDec.mediaKey),
+              url: audioMsgDec.url || null,
+              directPath: audioMsgDec.directPath || null,
+              waveformBytes: audioMsgDec.waveform
+                ? Buffer.from(audioMsgDec.waveform).length
+                : 0
+            }
+          : null,
+        audioSha256Local: b64(createHash('sha256').update(audioBuffer).digest())
+      }
+      fs.writeFileSync(options.debugDump, JSON.stringify(datos, null, 2))
+    } catch (e) {
+      try {
+        fs.writeFileSync(
+          options.debugDump,
+          JSON.stringify({ error: e.message, messageId: fullMsg.key.id })
+        )
+      } catch {
+        /* el diagnóstico nunca debe impedir el envío */
+      }
+    }
+  }
+
   await sock.relayMessage(jid, fullMsg.message, {
     messageId: fullMsg.key.id,
     useCachedGroupMetadata: options.useCachedGroupMetadata,
     statusJidList: options.statusJidList
   })
 
+  const jidUsado = fullMsg.key.remoteJid || jid
   return {
     messageId: fullMsg.key.id,
+    // Se conserva el mensaje completo para responder a solicitudes de
+    // reenvío (retry receipts) sin volver a subir los archivos.
+    message: fullMsg,
+    jidUsado,
     hasAudio: true,
     isAnimated: Boolean(options.isAnimated !== false),
     width: stickerContent.width,
     height: stickerContent.height,
     webpBytes: webpBuffer.length,
     audioBytes: audioBuffer.length,
+    audioSeconds,
+    waveformBytes: waveform.length,
     emojis
   }
 }

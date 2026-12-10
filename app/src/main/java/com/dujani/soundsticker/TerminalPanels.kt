@@ -156,7 +156,7 @@ internal fun PanelComandos(
                     "para que completes la ruta o el destino antes de pulsar " +
                     "Enter.",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
             for ((titulo, acciones) in GRUPOS_DE_COMANDOS) {
                 Spacer(Modifier.height(12.dp))
@@ -223,7 +223,7 @@ internal fun PanelWhatsApp(
                 "La vinculación crea un dispositivo secundario, igual que " +
                     "WhatsApp Web. Tu sesión principal del teléfono no se cierra.",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
 
             Spacer(Modifier.height(12.dp))
@@ -232,14 +232,14 @@ internal fun PanelWhatsApp(
             Text(
                 "Nombre en WhatsApp → Dispositivos vinculados: ${perfil.etiqueta}",
                 color = Color(palette.text),
-                fontSize = 11.sp
+                fontSize = fsp(11f)
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 "Se aplica la próxima vez que vincules. WhatsApp no permite " +
                     "renombrar un dispositivo que ya está vinculado.",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
             Spacer(Modifier.height(6.dp))
             LabAction(
@@ -265,7 +265,7 @@ internal fun PanelWhatsApp(
                 "El QR se dibuja en la consola. Si se corta, reduce la letra " +
                     "con − antes de vincular: necesita unas 65 columnas.",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
             Spacer(Modifier.height(10.dp))
             Text(
@@ -276,7 +276,7 @@ internal fun PanelWhatsApp(
                     "(+52…) o elegir el país y escribir solo el número local. " +
                     "No cierres esta pantalla mientras introduces el código.",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
             Spacer(Modifier.height(4.dp))
             Text(
@@ -284,7 +284,7 @@ internal fun PanelWhatsApp(
                     "WhatsApp rechaza los códigos de perfiles no estándar. El " +
                     "perfil elegido se usa al vincular con QR.",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
             Spacer(Modifier.height(6.dp))
             LabAction(
@@ -307,7 +307,7 @@ internal fun PanelWhatsApp(
                 "Se usará ${vistaPreviaNumero(telefono, pais)}. " +
                     "La CLI confirma el E.164 exacto antes de conectar.",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
             Spacer(Modifier.height(6.dp))
             LabAction(
@@ -367,7 +367,7 @@ internal fun PanelWhatsApp(
                     "excepción de batería en PERMISOS. Si fuerzas la detención " +
                     "desde Ajustes, el sistema la cerrará.",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
             Spacer(Modifier.height(6.dp))
             Text(
@@ -381,19 +381,19 @@ internal fun PanelWhatsApp(
                         else -> palette.accent
                     }
                 ),
-                fontSize = 11.sp
+                fontSize = fsp(11f)
             )
             Text(
                 inspeccion.detalle,
                 color = Color(palette.muted),
-                fontSize = 9.sp
+                fontSize = fsp(9f)
             )
             Text(
                 "Servicio: ${inspeccion.servicio} · Notificación: ${inspeccion.notificacion}\n" +
                     "Sesión: ${inspeccion.sesion} · Conexión: ${inspeccion.conexion}",
                 color = Color(palette.muted),
-                fontSize = 8.sp,
-                lineHeight = 11.sp
+                fontSize = fsp(8f),
+                lineHeight = fsp(11f)
             )
             val autoarranque = remember(inspeccion.actualizado) {
                 PermisosApp.autoarranqueRecibido(context)
@@ -405,7 +405,7 @@ internal fun PanelWhatsApp(
                         "conexión no vuelve sola, activa el autoarranque de la " +
                         "app en PERMISOS.",
                     color = Color(palette.amber),
-                    fontSize = 9.sp
+                    fontSize = fsp(9f)
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -525,7 +525,7 @@ internal fun PanelWhatsApp(
                 "Cerrar la sesión solo afecta a este dispositivo; el teléfono " +
                     "sigue con su sesión principal.",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
         }
     }
@@ -611,7 +611,7 @@ private fun PanelPais(
                     "y el número local que escribas. También puedes cerrar esto " +
                     "y escribir el número completo con +.",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
             Spacer(Modifier.height(8.dp))
             CampoTexto(
@@ -625,7 +625,7 @@ private fun PanelPais(
             Text(
                 "${visibles.size} países o territorios",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
             Spacer(Modifier.height(4.dp))
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
@@ -642,7 +642,7 @@ private fun PanelPais(
                             color = Color(
                                 if (p.iso == actual.iso) palette.accent else palette.muted
                             ),
-                            fontSize = 12.sp
+                            fontSize = fsp(12f)
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
@@ -650,13 +650,13 @@ private fun PanelPais(
                             color = Color(
                                 if (p.iso == actual.iso) palette.accent else palette.text
                             ),
-                            fontSize = 12.sp,
+                            fontSize = fsp(12f),
                             modifier = Modifier.weight(1f)
                         )
                         Text(
                             "+${p.codigo}",
                             color = Color(palette.accent),
-                            fontSize = 12.sp
+                            fontSize = fsp(12f)
                         )
                     }
                 }
@@ -702,13 +702,13 @@ private fun PanelPerfil(
                     "Dispositivos vinculados. El cambio se usa en la próxima " +
                     "vinculación.",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
             Spacer(Modifier.height(6.dp))
             Text(
                 "Actual: ${actual.etiqueta}",
                 color = Color(palette.text),
-                fontSize = 11.sp
+                fontSize = fsp(11f)
             )
 
             Spacer(Modifier.height(12.dp))
@@ -757,7 +757,7 @@ private fun PanelPerfil(
                 Text(
                     "Nombre visible (1–40 caracteres)",
                     color = Color(palette.muted),
-                    fontSize = 10.sp
+                    fontSize = fsp(10f)
                 )
                 Spacer(Modifier.height(4.dp))
                 CampoTexto(
@@ -772,7 +772,7 @@ private fun PanelPerfil(
                 Text(
                     "Sistema que se anuncia (opcional)",
                     color = Color(palette.muted),
-                    fontSize = 10.sp
+                    fontSize = fsp(10f)
                 )
                 Spacer(Modifier.height(4.dp))
                 CampoTexto(
@@ -807,7 +807,7 @@ private fun PanelPerfil(
                 Text(
                     texto,
                     color = Color(palette.red),
-                    fontSize = 10.sp
+                    fontSize = fsp(10f)
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -816,7 +816,7 @@ private fun PanelPerfil(
                     "resultado exacto solo se ve en la lista de dispositivos " +
                     "del teléfono. No se simula ni se afirma otra cosa.",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
         }
     }
@@ -836,17 +836,24 @@ private fun CampoTexto(
         Modifier
             .fillMaxWidth()
             .background(Color(palette.bg), forma)
-            .border(1.dp, Color(palette.stroke), forma)
+            .then(labBorder(Color(palette.stroke), forma))
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         if (valor.isEmpty()) {
-            Text(pista, color = Color(palette.muted), fontSize = 12.sp)
+            Text(pista, color = Color(palette.muted), fontSize = fsp(12f))
         }
         BasicTextField(
             value = valor,
             onValueChange = onCambio,
             singleLine = true,
-            textStyle = TextStyle(color = Color(palette.text), fontSize = 13.sp),
+            // Hereda familia, peso, estilo y ancho del proveedor global; el
+            // campo de texto no es una excepción tipográfica.
+            textStyle = androidx.compose.material3.LocalTextStyle.current.merge(
+                TextStyle(
+                    color = Color(palette.text),
+                    fontSize = fsp(13f)
+                )
+            ),
             cursorBrush = SolidColor(Color(palette.accent)),
             keyboardOptions = KeyboardOptions(keyboardType = tipoTeclado),
             modifier = Modifier
@@ -897,7 +904,7 @@ internal fun PanelPermisos(
         Text(
             "$nombre: ${if (concedido) "CONCEDIDO" else "PENDIENTE"}",
             color = Color(if (concedido) palette.green else palette.amber),
-            fontSize = 10.sp,
+            fontSize = fsp(10f),
             modifier = Modifier.padding(vertical = 3.dp)
         )
     }
@@ -913,7 +920,7 @@ internal fun PanelPermisos(
                 "La app no concede permisos en silencio. Aquí se piden con " +
                     "los diálogos de Android y se muestra el estado real.",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
             Spacer(Modifier.height(12.dp))
             LabSectionLabel("ESTADO REAL", palette)
@@ -986,7 +993,7 @@ internal fun PanelPermisos(
                     "para iniciarse automáticamente: si el autoarranque sigue " +
                     "pendiente, actívalo en los ajustes del fabricante.",
                 color = Color(palette.muted),
-                fontSize = 10.sp
+                fontSize = fsp(10f)
             )
         }
     }

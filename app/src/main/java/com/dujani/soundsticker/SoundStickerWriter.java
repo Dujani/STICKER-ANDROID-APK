@@ -44,6 +44,19 @@ public final class SoundStickerWriter {
     public static SoundSticker create(Context context, File animatedWebp, File ogg,
                                       String packId, String packName, String publisher)
             throws Exception {
+        return create(context, animatedWebp, ogg, packId, packName, publisher,
+                "sound_sticker");
+    }
+
+    /**
+     * Igual que [create] pero con nombres propios. En un lote cada sticker
+     * recibe su par completo (`sound_sticker_1.webp/.ogg`, ...) sin pisar al
+     * anterior; el hash EXIF siempre corresponde a su propio Ogg.
+     */
+    public static SoundSticker create(Context context, File animatedWebp, File ogg,
+                                      String packId, String packName, String publisher,
+                                      String baseName)
+            throws Exception {
         if (animatedWebp == null || !animatedWebp.isFile()) {
             throw new IOException("Falta el WebP animado");
         }
@@ -53,9 +66,9 @@ public final class SoundStickerWriter {
         String sha = sha256Base64(ogg);
         JSONObject meta = new JSONObject();
         meta.put("sticker-pack-id", packId);
-        meta.put("sticker-pack-name", packName == null ? "Laboratorio de Stickers" : packName);
+        meta.put("sticker-pack-name", packName == null ? "SoundStickerStudio" : packName);
         meta.put("sticker-pack-publisher",
-                publisher == null ? "Laboratorio de Stickers" : publisher);
+                publisher == null ? "SoundStickerStudio" : publisher);
         meta.put("emojis", new JSONArray().put("🔊"));
         meta.put("sound-sha256", sha);
 
@@ -64,9 +77,11 @@ public final class SoundStickerWriter {
         if (!dir.isDirectory() && !dir.mkdirs()) {
             throw new IOException("No se pudo crear la carpeta compartida");
         }
-        File outWebp = new File(dir, "sound_sticker.webp");
+        String base = baseName == null || baseName.trim().isEmpty()
+                ? "sound_sticker" : baseName.trim();
+        File outWebp = new File(dir, base + ".webp");
         injectExif(animatedWebp, outWebp, exif);
-        File outOgg = new File(dir, "sound_sticker.ogg");
+        File outOgg = new File(dir, base + ".ogg");
         copy(ogg, outOgg);
 
         SoundSticker sticker = new SoundSticker();
@@ -77,6 +92,73 @@ public final class SoundStickerWriter {
         sticker.stickerSha256 = sha256Base64(outWebp);
         sticker.audioBytes = outOgg.length();
         return sticker;
+    }
+
+    /**
+     * Lee el valor `sound-sha256` que realmente quedó escrito en el EXIF
+     * 0x5741 del WebP. Devuelve null si falta el bloque o el campo.
+     */
+    public static String sha256Declarado(File webp) {
+        if (webp == null || !webp.isFile()) return null;
+        try {
+            byte[] data = readAll(webp);
+            String texto = new String(data, StandardCharsets.ISO_8859_1);
+            // El JSON real puede escapar «/» como «\/» (org.json lo hace con
+            // los hashes Base64). Se parsea el objeto completo en vez de
+            // recortar la cadena cruda para no comparar texto escapado con el
+            // hash binario real.
+            int claveMeta = texto.indexOf("\"sticker-pack-id\"");
+            if (claveMeta < 0) return null;
+            int inicioObj = texto.lastIndexOf('{', claveMeta);
+            int finObj = texto.lastIndexOf('}');
+            if (inicioObj < 0 || finObj <= inicioObj) return null;
+            JSONObject meta = new JSONObject(texto.substring(inicioObj, finObj + 1));
+            return meta.optString("sound-sha256", null);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Duración real de la animación WebP sumando los tiempos de cada ANMF.
+     * El audio se alinea a este valor, no al solicitado, para que ambos
+     * componentes terminen exactamente a la vez.
+     */
+    public static long duracionMs(File webp) {
+        if (webp == null || !webp.isFile()) return 0L;
+        try {
+            byte[] data = readAll(webp);
+            if (data.length < 12) return 0L;
+            long total = 0L;
+            int offset = 12;
+            while (offset + 8 <= data.length) {
+                String id = new String(data, offset, 4, StandardCharsets.US_ASCII);
+                int size = getInt(data, offset + 4);
+                if (size < 0 || offset + 8 + size > data.length) break;
+                if ("ANMF".equals(id) && size >= 16) {
+                    int p = offset + 8 + 12;
+                    total += (data[p] & 0xFF)
+                            | ((data[p + 1] & 0xFF) << 8)
+                            | ((data[p + 2] & 0xFF) << 16);
+                }
+                offset += 8 + size + (size & 1);
+            }
+            return total;
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
+    /** Confirma que el WebP contiene animación (chunks ANIM/ANMF). */
+    public static boolean esAnimado(File webp) {
+        if (webp == null || !webp.isFile()) return false;
+        try {
+            byte[] data = readAll(webp);
+            String texto = new String(data, StandardCharsets.ISO_8859_1);
+            return texto.contains("ANIM") && texto.contains("ANMF");
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public static String sha256Base64(File file) throws Exception {
@@ -118,7 +200,7 @@ public final class SoundStickerWriter {
         }
         List<byte[]> chunks = new ArrayList<>();
         int offset = 12;
-        int insertAt = -1;
+        boolean tieneVp8x = false;
         while (offset + 8 <= data.length) {
             int size = getInt(data, offset + 4);
             if (size < 0 || offset + 8 + size > data.length) {
@@ -130,10 +212,20 @@ public final class SoundStickerWriter {
             } else {
                 byte[] chunk = new byte[8 + size + (size & 1)];
                 System.arraycopy(data, offset, chunk, 0, 8 + size);
+                if ("VP8X".equals(id)) {
+                    tieneVp8x = true;
+                    if (size >= 4) {
+                        // Bit EXIF del VP8X: sin él los lectores pueden ignorar
+                        // el bloque EXIF y WhatsApp muestra el sticker mudo.
+                        chunk[8] = (byte) (chunk[8] | 0x08);
+                    }
+                }
                 chunks.add(chunk);
-                if ("VP8X".equals(id)) insertAt = chunks.size();
             }
             offset += 8 + size + (size & 1);
+        }
+        if (!tieneVp8x) {
+            throw new IOException("El WebP no es extendido (falta VP8X)");
         }
         byte[] exifChunk = new byte[8 + exif.length + (exif.length & 1)];
         exifChunk[0] = 'E';
@@ -142,8 +234,9 @@ public final class SoundStickerWriter {
         exifChunk[3] = 'F';
         putInt(exifChunk, 4, exif.length);
         System.arraycopy(exif, 0, exifChunk, 8, exif.length);
-        if (insertAt < 0) insertAt = 0;
-        chunks.add(insertAt, exifChunk);
+        // El orden recomendado por el contenedor WebP deja EXIF al final,
+        // después de ANIM/ANMF; es el mismo orden que usa WhatsApp.
+        chunks.add(exifChunk);
 
         int total = 12;
         for (byte[] chunk : chunks) total += chunk.length;

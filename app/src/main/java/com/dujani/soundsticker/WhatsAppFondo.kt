@@ -536,6 +536,13 @@ class WhatsAppFondoService : Service() {
         handler.removeCallbacksAndMessages(null)
         Thread({
             matarProceso()
+            // Si el PID registrado sigue vivo (Node puede ignorar SIGTERM),
+            // se escala para que el botón DETENER no deje un proceso huérfano.
+            WhatsAppFondo.pid(this@WhatsAppFondoService)?.let { restante ->
+                runCatching {
+                    android.os.Process.sendSignal(restante.toInt(), 9)
+                }
+            }
             if (publicarEstado) {
                 publicar(EstadoSegundoPlano.DETENIDO, "Servicio y proceso terminados.")
             }

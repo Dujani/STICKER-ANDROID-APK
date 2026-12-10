@@ -42,7 +42,7 @@ class StickerCliTest {
     fun ayudaGeneralEstaEnEspanolYListaLosComandos() {
         val r = sticker("ayuda")
         assertEquals(r.salida, 0, r.codigo)
-        assertTrue(r.salida, r.salida.contains("Laboratorio de Stickers"))
+        assertTrue(r.salida, r.salida.contains("LABORATORIO"))
         assertTrue(r.salida, r.salida.contains("sticker audio analizar"))
         assertTrue(r.salida, r.salida.contains("sticker video convertir"))
         assertTrue(r.salida, r.salida.contains("sticker audio enviar"))

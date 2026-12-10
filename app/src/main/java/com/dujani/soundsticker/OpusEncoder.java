@@ -26,6 +26,15 @@ public final class OpusEncoder {
     }
 
     public static boolean encode(File input, File output, long maxUs) {
+        return encode(input, output, 0L, maxUs);
+    }
+
+    /**
+     * Extrae el audio desde [startUs] durante [maxUs] microsegundos y lo
+     * codifica como Ogg/Opus 48 kHz mono. Cada sticker de un lote usa su
+     * propio tramo, de modo que su audio queda sincronizado con su animación.
+     */
+    public static boolean encode(File input, File output, long startUs, long maxUs) {
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec decoder = null;
         MediaMuxer muxer = null;
@@ -50,15 +59,19 @@ public final class OpusEncoder {
             if (channels <= 0) channels = 1;
 
             extractor.selectTrack(track);
+            if (startUs > 0) {
+                extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
+            }
             decoder = MediaCodec.createDecoderByType(mime);
             decoder.configure(format, null, null, 0);
             decoder.start();
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            ShortSink pcm = new ShortSink(RATE * 11);
+            ShortSink pcm = new ShortSink(RATE * 12);
             boolean inputDone = false;
             boolean outputDone = false;
-            long firstPts = Long.MIN_VALUE;
+            final long firstPts = Math.max(0L, startUs);
+            final long endPts = firstPts + Math.max(0L, maxUs);
             int pcmEncoding = android.media.AudioFormat.ENCODING_PCM_16BIT;
 
             while (!outputDone) {
@@ -68,12 +81,16 @@ public final class OpusEncoder {
                         ByteBuffer buffer = decoder.getInputBuffer(inIndex);
                         int size = buffer == null ? -1 : extractor.readSampleData(buffer, 0);
                         long pts = extractor.getSampleTime();
-                        if (size < 0 || (firstPts != Long.MIN_VALUE && pts - firstPts >= maxUs)) {
+                        // Se alimenta el decodificador desde el fotograma clave
+                        // anterior al corte (seekTo CLOSEST_SYNC) y se descarta
+                        // el PCM anterior a startUs en la salida. Descartar los
+                        // paquetes de entrada dejaría al decodificador sin su
+                        // fotograma de referencia y rompería el audio.
+                        if (size < 0 || (pts >= 0 && pts >= endPts)) {
                             decoder.queueInputBuffer(inIndex, 0, 0, 0,
                                     MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                             inputDone = true;
                         } else {
-                            if (firstPts == Long.MIN_VALUE) firstPts = pts;
                             decoder.queueInputBuffer(inIndex, 0, size, pts, 0);
                             extractor.advance();
                         }
@@ -96,16 +113,16 @@ public final class OpusEncoder {
                     continue;
                 }
                 if (outIndex >= 0) {
-                    if (info.size > 0) {
+                    boolean fin = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                    if (info.size > 0 && info.presentationTimeUs >= firstPts
+                            && !fin) {
                         ByteBuffer buffer = decoder.getOutputBuffer(outIndex);
                         if (buffer != null) {
                             appendPcm(buffer, info, pcmEncoding, channels, pcm);
                         }
                     }
                     decoder.releaseOutputBuffer(outIndex, false);
-                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                        outputDone = true;
-                    }
+                    if (fin) outputDone = true;
                 }
             }
             if (pcm.size == 0) return false;
@@ -113,6 +130,16 @@ public final class OpusEncoder {
             short[] mono = resample(pcm.data, pcm.size, srcRate, RATE,
                     (int) Math.min(maxUs * RATE / 1_000_000L, pcm.size * (long) RATE / srcRate));
             if (mono.length == 0) return false;
+            // Política explícita de desajuste de duración: el audio se recorta
+            // si es más largo y se completa con silencio si termina antes que
+            // la animación. Así cada par WebP+Ogg dura lo mismo sin inventar
+            // audio donde la fuente no tiene ninguno (pcm.size == 0 => fallo).
+            int objetivo = (int) Math.max(0L, maxUs * RATE / 1_000_000L);
+            if (objetivo > mono.length) {
+                short[] completado = new short[objetivo];
+                System.arraycopy(mono, 0, completado, 0, mono.length);
+                mono = completado;
+            }
 
             MediaFormat opusFormat = MediaFormat.createAudioFormat("audio/opus", RATE, 1);
             opusFormat.setInteger(MediaFormat.KEY_BIT_RATE, BITRATE);

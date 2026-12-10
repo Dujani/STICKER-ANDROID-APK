@@ -1,5 +1,7 @@
 package com.dujani.soundsticker.dashboard;
 
+import com.dujani.soundsticker.OutlineIntensity;
+
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -175,7 +177,8 @@ public final class DashboardTheme {
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{s.glassStrong, s.glass});
         drawable.setCornerRadius(s.cornerPx(context, radiusDp));
-        drawable.setStroke(dp(context, 1f), strokeColor);
+        drawable.setStroke(dp(context, OutlineIntensity.ancho(1f)),
+                OutlineIntensity.color(strokeColor));
         return drawable;
     }
 
@@ -184,7 +187,8 @@ public final class DashboardTheme {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(withAlpha(color, 0x26));
         drawable.setCornerRadius(s.cornerPx(context, 16f));
-        drawable.setStroke(1, withAlpha(color, 0x88));
+        drawable.setStroke(Math.max(0, Math.round(OutlineIntensity.ancho(1f))),
+                OutlineIntensity.color(withAlpha(color, 0x88), 0x88));
         return drawable;
     }
 

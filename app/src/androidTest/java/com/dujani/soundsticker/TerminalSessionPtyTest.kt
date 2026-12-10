@@ -81,7 +81,7 @@ class TerminalSessionPtyTest {
             assertTrue("El intérprete no arrancó:\n$banner", banner.contains("sticker>"))
             assertTrue(
                 "El perfil no se cargó:\n$banner",
-                banner.contains("Laboratorio de Stickers")
+                banner.contains("LABORATORIO")
             )
 
             session.write("sticker ayuda\r")

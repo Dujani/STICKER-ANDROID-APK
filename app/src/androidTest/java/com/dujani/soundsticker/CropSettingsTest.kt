@@ -1,6 +1,9 @@
 package com.dujani.soundsticker
 
+import android.graphics.Bitmap
 import android.graphics.Rect
+import android.view.MotionEvent
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -94,5 +97,63 @@ class CropSettingsTest {
         assertEquals(0, rect.height())
         crop.clampFor(-10, 0)
         assertEquals(0.5f, crop.centerX, 0.0001f)
+    }
+    @Test
+    fun arrastreEnPantallaCompletaSigueElDedoEnElMismoSentido() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val view = CropEditorView(instrumentation.targetContext)
+            view.setBitmap(Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888))
+            view.setFullFramePreview(true)
+            view.measure(
+                android.view.View.MeasureSpec.makeMeasureSpec(500, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(500, android.view.View.MeasureSpec.EXACTLY)
+            )
+            view.layout(0, 0, 500, 500)
+            view.setCrop(CropSettings(0.5f, 0.5f, 2f))
+
+            val abajo = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 250f, 250f, 0)
+            val derecha = MotionEvent.obtain(0, 16, MotionEvent.ACTION_MOVE, 300f, 300f, 0)
+            view.onTouchEvent(abajo)
+            view.onTouchEvent(derecha)
+            val crop = view.getCrop()
+            // Dedo a la derecha y abajo → el recuadro se mueve a la derecha y abajo.
+            assertTrue("centroX debe aumentar, fue ${crop.centerX}", crop.centerX > 0.5f)
+            assertTrue("centroY debe aumentar, fue ${crop.centerY}", crop.centerY > 0.5f)
+
+            val vuelta = MotionEvent.obtain(0, 32, MotionEvent.ACTION_MOVE, 240f, 240f, 0)
+            view.onTouchEvent(vuelta)
+            val inverso = view.getCrop()
+            assertTrue("centroX debe disminuir al arrastrar a la izquierda",
+                inverso.centerX < crop.centerX)
+            assertTrue("centroY debe disminuir al arrastrar arriba",
+                inverso.centerY < crop.centerY)
+            abajo.recycle(); derecha.recycle(); vuelta.recycle()
+        }
+    }
+
+    @Test
+    fun arrastreClasicoConservaElSentidoDeLaImagen() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val view = CropEditorView(instrumentation.targetContext)
+            view.setBitmap(Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888))
+            view.setFullFramePreview(false)
+            view.measure(
+                android.view.View.MeasureSpec.makeMeasureSpec(500, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(500, android.view.View.MeasureSpec.EXACTLY)
+            )
+            view.layout(0, 0, 500, 500)
+            view.setCrop(CropSettings(0.5f, 0.5f, 2f))
+            val abajo = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 250f, 250f, 0)
+            val derecha = MotionEvent.obtain(0, 16, MotionEvent.ACTION_MOVE, 300f, 300f, 0)
+            view.onTouchEvent(abajo)
+            view.onTouchEvent(derecha)
+            val crop = view.getCrop()
+            // En el modo clásico se arrastra la imagen: el centro se desplaza al lado contrario.
+            assertTrue(crop.centerX < 0.5f)
+            assertTrue(crop.centerY < 0.5f)
+            abajo.recycle(); derecha.recycle()
+        }
     }
 }

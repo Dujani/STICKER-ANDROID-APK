@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,11 +47,14 @@ class Mp4ResultActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppearanceStore.iniciar(this)
         val paths = intent.getStringArrayListExtra("paths") ?: arrayListOf()
         val palette = ThemeManager.load(this)
         setContent {
-            LabTheme(palette) {
-                Mp4ResultScreen(paths)
+            AppTypographyScope {
+                LabTheme(palette) {
+                    Mp4ResultScreen(paths)
+                }
             }
         }
     }
@@ -74,28 +76,28 @@ private fun Mp4ResultScreen(paths: List<String>) {
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("◈", color = Color(palette.amber), fontSize = 16.sp)
+                    Text("◈", color = Color(palette.amber), fontSize = fsp(16f))
                     Spacer(Modifier.width(7.dp))
                     Column {
                         Text(
                             "MP4 GENERADOS",
                             color = Color(palette.accent),
-                            fontSize = 15.sp,
+                            fontSize = fsp(15f),
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.3.sp
+                            letterSpacing = fsp(1.3f)
                         )
                         Text(
                             "${files.size} ARCHIVO(S) · H.264 + AAC",
                             color = Color(palette.amber),
-                            fontSize = 7.5.sp,
-                            letterSpacing = 1.sp
+                            fontSize = fsp(7.5f),
+                            letterSpacing = fsp(1f)
                         )
                     }
                 }
                 Text(
                     "Cada MP4 conserva la duración elegida en «Duración de stickers», " +
                         "con vídeo y audio sincronizados desde 0.",
-                    fontSize = 9.5.sp,
+                    fontSize = fsp(9.5f),
                     color = Color(palette.muted)
                 )
                 LazyColumn(
@@ -103,28 +105,29 @@ private fun Mp4ResultScreen(paths: List<String>) {
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     items(files, key = { it.absolutePath }) { file ->
+                        val forma = RoundedCornerShape(12.dp)
                         Card(
+                            modifier = Modifier.then(labBorder(
+                                Color(palette.stroke).copy(alpha = 0.85f), forma
+                            )),
                             colors = CardDefaults.cardColors(
                                 containerColor = Color(palette.card).copy(alpha = 0.82f)
                             ),
-                            border = BorderStroke(
-                                1.dp, Color(palette.stroke).copy(alpha = 0.65f)
-                            ),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = forma
                         ) {
                             Column(Modifier.padding(10.dp)) {
                                 Text(
                                     file.name,
-                                    fontSize = 10.sp,
+                                    fontSize = fsp(10f),
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     "${ShareableFiles.formatSize(file.length())} · " +
                                         formatDate(file.lastModified()) +
                                         "\nH.264/AAC · 512×512",
-                                    fontSize = 8.sp,
+                                    fontSize = fsp(8f),
                                     color = Color(palette.muted)
                                 )
                                 Row(
@@ -143,7 +146,7 @@ private fun Mp4ResultScreen(paths: List<String>) {
                                     ) {
                                         Text(
                                             "COMPARTIR",
-                                            fontSize = 7.5.sp,
+                                            fontSize = fsp(7.5f),
                                             color = Color(palette.accent)
                                         )
                                     }
@@ -159,7 +162,7 @@ private fun Mp4ResultScreen(paths: List<String>) {
                                     ) {
                                         Text(
                                             "ABRIR",
-                                            fontSize = 7.5.sp,
+                                            fontSize = fsp(7.5f),
                                             color = Color(palette.muted)
                                         )
                                     }
@@ -184,7 +187,7 @@ private fun Mp4ResultScreen(paths: List<String>) {
                             contentColor = Color(palette.bg)
                         )
                     ) {
-                        Text("COMPARTIR TODOS LOS MP4", fontSize = 9.sp)
+                        Text("COMPARTIR TODOS LOS MP4", fontSize = fsp(9f))
                     }
                 }
                 Button(
@@ -199,7 +202,7 @@ private fun Mp4ResultScreen(paths: List<String>) {
                         contentColor = Color(palette.bg)
                     )
                 ) {
-                    Text("ABRIR WHATSAPP", fontSize = 9.sp)
+                    Text("ABRIR WHATSAPP", fontSize = fsp(9f))
                 }
                 OutlinedButton(
                     onClick = {
@@ -207,7 +210,7 @@ private fun Mp4ResultScreen(paths: List<String>) {
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("CERRAR", fontSize = 9.sp)
+                    Text("CERRAR", fontSize = fsp(9f))
                 }
             }
         }

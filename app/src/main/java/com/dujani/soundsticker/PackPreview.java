@@ -5,7 +5,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.ImageDecoder;
-import android.graphics.Typeface;
 import android.graphics.drawable.AnimatedImageDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -53,7 +52,7 @@ public final class PackPreview {
         name.setText(pack.name);
         name.setTextSize(11);
         name.setTextColor(palette.text);
-        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        name.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         texts.addView(name);
 
         TextView meta = new TextView(activity);

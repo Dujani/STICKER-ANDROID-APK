@@ -50,13 +50,22 @@ object ThemeManager {
     const val COLOR_2 = 1
     const val COLOR_BORDER = 2
 
+    private val _cambio = kotlinx.coroutines.flow.MutableStateFlow(0L)
+
+    /** Señal reactiva: cualquier cambio de tema invalida la paleta en Compose. */
+    val cambio: kotlinx.coroutines.flow.StateFlow<Long> = _cambio
+
+    private fun notificarCambio() {
+        _cambio.value = System.currentTimeMillis()
+    }
+
     @JvmField
     val OPTIONS = arrayOf(
         arrayOf("pick", "ELEGIR VÍDEO"),
         arrayOf("export", "GENERAR STICKER"),
         arrayOf("play", "PROBAR AUDIO"),
         arrayOf("videoaudio", "VIDEO CON AUDIO"),
-        arrayOf("addsticker", "AÑADIR STICKER"),
+        arrayOf("addsticker", "AÑADIR STICKERS SELECCIONADOS"),
         arrayOf("addimage", "PACK DE IMÁGENES"),
         arrayOf("addmotion", "PACK DE MOVIMIENTO"),
         arrayOf("shareimage", "CREAR IMAGEN COMPARTIR"),
@@ -140,6 +149,7 @@ object ThemeManager {
     @JvmStatic
     fun setMode(context: Context, mode: Int) {
         prefs(context).edit().putInt("theme_mode", mode).apply()
+        notificarCambio()
     }
 
     @JvmStatic
@@ -149,6 +159,7 @@ object ThemeManager {
     @JvmStatic
     fun setCustom(context: Context, key: String, color: Int) {
         prefs(context).edit().putInt("custom_$key", color).apply()
+        notificarCambio()
     }
 
     @JvmStatic
@@ -163,6 +174,7 @@ object ThemeManager {
             "bg_style",
             Math.max(0, Math.min(BG_NAMES.size - 1, style))
         ).apply()
+        notificarCambio()
     }
 
     @JvmStatic
@@ -241,22 +253,26 @@ object ThemeManager {
     @JvmStatic
     fun setGlobalOptionMode(context: Context, mode: Int) {
         prefs(context).edit().putInt("opt_global_mode", mode).apply()
+        notificarCambio()
     }
 
     @JvmStatic
     fun setOptionMode(context: Context, key: String, mode: Int) {
         prefs(context).edit().putInt("opt_${key}_mode", mode).apply()
+        notificarCambio()
     }
 
     @JvmStatic
     fun setOptionColor(context: Context, key: String, field: Int, color: Int) {
         val name = if (field == COLOR_1) "c1" else if (field == COLOR_2) "c2" else "stroke"
         prefs(context).edit().putInt("opt_${key}_$name", color).apply()
+        notificarCambio()
     }
 
     @JvmStatic
     fun setOptionOutline(context: Context, key: String, outline: Boolean) {
         prefs(context).edit().putBoolean("opt_${key}_outline", outline).apply()
+        notificarCambio()
     }
 
     @JvmStatic
@@ -269,6 +285,7 @@ object ThemeManager {
             }
         }
         editor.apply()
+        notificarCambio()
     }
 
     @JvmStatic
@@ -283,6 +300,7 @@ object ThemeManager {
             "corner_percent",
             Math.max(1, Math.min(100, percent))
         ).apply()
+        notificarCambio()
     }
 
     /** Factor de redondeo: 1% ≈ cuadrado, 50% = actual, 100% = píldora. */
@@ -296,6 +314,7 @@ object ThemeManager {
     @JvmStatic
     fun setUiStyle(context: Context, style: Int) {
         prefs(context).edit().putInt("ui_style", style).apply()
+        notificarCambio()
     }
 
     @JvmStatic
@@ -305,6 +324,7 @@ object ThemeManager {
     @JvmStatic
     fun setCardOpacity(context: Context, opacity: Int) {
         prefs(context).edit().putInt("card_opacity", opacity).apply()
+        notificarCambio()
     }
 
     @JvmStatic
@@ -314,6 +334,7 @@ object ThemeManager {
     @JvmStatic
     fun setGlassBlur(context: Context, blur: Int) {
         prefs(context).edit().putInt("glass_blur", blur).apply()
+        notificarCambio()
     }
 
     @JvmStatic
@@ -323,6 +344,7 @@ object ThemeManager {
     @JvmStatic
     fun setBottomStyle(context: Context, style: Int) {
         prefs(context).edit().putInt("bottom_style", style).apply()
+        notificarCambio()
     }
 
     @JvmStatic
@@ -428,6 +450,7 @@ object ThemeManager {
             .putInt("custom_$KEY_SEC4", COLOR_SEC4)
             .putInt("theme_mode", MODE_CUSTOM)
             .apply()
+        notificarCambio()
     }
 
     /**
@@ -489,6 +512,7 @@ object ThemeManager {
             .putInt("card_opacity", opacity)
             .putInt("glass_blur", blur)
             .apply()
+        notificarCambio()
     }
 
     /** Nombre anterior del generador; conserva compatibilidad. */

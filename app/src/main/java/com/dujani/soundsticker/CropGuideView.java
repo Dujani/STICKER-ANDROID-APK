@@ -21,13 +21,14 @@ public final class CropGuideView extends View {
         setWillNotDraw(false);
         setClickable(false);
         setFocusable(false);
-        mask.setColor(0x99000000);
+        ThemeManager.Palette palette = ThemeManager.load(context);
+        mask.setColor((0x99 << 24) | (palette.bg & 0x00FFFFFF));
         border.setStyle(Paint.Style.STROKE);
-        border.setStrokeWidth(dp(2));
-        border.setColor(0xFF2DD4BF);
+        border.setStrokeWidth(OutlineIntensity.ancho(dp(2)));
+        border.setColor(OutlineIntensity.color(palette.accent));
         grid.setStyle(Paint.Style.STROKE);
         grid.setStrokeWidth(dp(1));
-        grid.setColor(0x552DD4BF);
+        grid.setColor(OutlineIntensity.color(palette.stroke, 0x55));
     }
 
     public void setVideoSize(int width, int height) {

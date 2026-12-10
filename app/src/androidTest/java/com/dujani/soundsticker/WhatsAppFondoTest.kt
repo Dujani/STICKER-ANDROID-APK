@@ -90,6 +90,7 @@ class WhatsAppFondoTest {
             "La notificación debe describir el estado real: $texto",
             texto.contains("Conectado", ignoreCase = true) ||
                 texto.contains("Conectando", ignoreCase = true) ||
+                texto.contains("Preparando", ignoreCase = true) ||
                 texto.contains("pausa", ignoreCase = true)
         )
     }

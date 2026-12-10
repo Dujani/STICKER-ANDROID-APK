@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # ============================================================================
-# sticker — CLI en español del Laboratorio de Stickers
+# sticker — CLI en español del SoundStickerStudio
 # ----------------------------------------------------------------------------
 # Se ejecuta SIEMPRE mediante el intérprete del sistema:
 #     /system/bin/sh "$STICKER_HOME/bin/sticker.sh" <comando> [parámetros]
@@ -18,10 +18,214 @@ STICKER_HOME="${STICKER_HOME:-$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)}"
 NATIVELIB="${STICKER_NATIVELIB:-}"
 TAREAS="$STICKER_HOME/tareas"
 REGISTROS="$STICKER_HOME/registros"
-mkdir -p "$TAREAS" "$REGISTROS" 2>/dev/null
+mkdir -p "$TAREAS" "$REGISTROS" "$STICKER_HOME/cache" 2>/dev/null
+# El entorno de la app no puede escribir en /data/local: los programas del
+# sistema crean archivos temporales ahí si TMPDIR apunta fuera del sandbox.
+TMPDIR="$STICKER_HOME/cache"
+export TMPDIR
 LOG="$REGISTROS/actividad.log"
 ERRLOG="$REGISTROS/ffmpeg.err"
 ULTIMO="$STICKER_HOME/ultimo"
+
+# Motor de creación: versión lógica para invalidar cachés cuando cambia el
+# algoritmo. Súbela al modificar la escalera, los filtros o la sincronización.
+MOTOR_VERSION="2026-12-07-predictor-14"
+CACHE="$STICKER_HOME/cache"
+CACHE_PARES="$CACHE/pares"
+CACHE_WEBP="$CACHE/webp"
+
+# Marca de tiempo monótona en milisegundos (toybox date soporta %3N).
+marca_ms() {
+    /system/bin/date +%s%3N 2>/dev/null || date +%s%3N
+}
+
+# Progreso real: solo se imprime lo que ya terminó, con el tiempo transcurrido.
+progreso() {
+    [ -n "${T_INICIO:-}" ] || T_INICIO="$(marca_ms)"
+    printf '  [%ss] %s\n' "$(( ($(marca_ms) - T_INICIO) / 1000 ))" "$*"
+}
+
+# Perfilado opt-in (STICKER_PERFIL=1). Escribe marcas reales en
+# registros/perfil.log sin afectar al usuario normal.
+perfil_marca() {
+    [ -n "${STICKER_PERFIL:-}" ] || return 0
+    printf '%s %s\n' "$(marca_ms)" "$*" >> "$REGISTROS/perfil.log" 2>/dev/null
+}
+
+nucleos_disponibles() {
+    local N
+    N="$(getconf _NPROCESSORS_ONLN 2>/dev/null)"
+    case "$N" in
+        ''|*[!0-9]*) N=4 ;;
+    esac
+    printf '%s' "$N"
+}
+
+# Número de codificaciones WebP simultáneas. Libwebp_anim no usa hilos, así
+# que cada candidato aprovecha un núcleo. Se limita para no saturar memoria,
+# térmica ni el resto del teléfono. STICKER_WEBP_JOBS lo fuerza (1-8).
+trabajos_webp() {
+    local N J M
+    if [ -n "${STICKER_WEBP_JOBS:-}" ]; then
+        case "$STICKER_WEBP_JOBS" in
+            ''|*[!0-9]*) : ;;
+            *) [ "$STICKER_WEBP_JOBS" -ge 1 ] && [ "$STICKER_WEBP_JOBS" -le 8 ] && {
+                printf '%s' "$STICKER_WEBP_JOBS"; return 0;
+            } ;;
+        esac
+    fi
+    N="$(nucleos_disponibles)"
+    case "$N" in
+        1) J=1 ;;
+        2|3) J=2 ;;
+        4|5) J=2 ;;
+        *) J=3 ;;
+    esac
+    # Con memoria disponible suficiente se mantienen 3 encodes a la vez. En
+    # el RedMagic 10 Pro esta cifra evita swap y contención de memoria.
+    M="$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)"
+    case "$M" in
+        ''|*[!0-9]*) : ;;
+        *) [ "$M" -gt 4096 ] && J=3 ;;
+    esac
+    printf '%s' "$J"
+}
+
+sha256_archivo() {
+    [ -f "$1" ] || return 1
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" 2>/dev/null | awk '{print $1}'
+    else
+        cksum "$1" 2>/dev/null | awk '{print $1 "-" $2}'
+    fi
+}
+
+huella_ffmpeg() {
+    stat -c '%s:%Y' "$FFM" 2>/dev/null
+}
+
+clave_cache_webp() {
+    local ENTRADA DUR TAM PERFIL INI LIM H
+    ENTRADA="$1"; DUR="$2"; TAM="$3"; PERFIL="$4"; INI="$5"; LIM="$6"
+    H="$(sha256_archivo "$ENTRADA")" || return 1
+    [ -n "$H" ] || return 1
+    printf '%s|%s|%s|%s|%s|%s|%s|%s' "$MOTOR_VERSION" \
+        "$(huella_ffmpeg)" "$H" "$DUR" "$TAM" "$PERFIL" "$INI" "$LIM" \
+        | sha256sum 2>/dev/null | awk '{print $1}'
+}
+
+clave_cache_par() {
+    local VIDEO FUENTE DUR CAL TAM INI LIM H1 H2
+    VIDEO="$1"; FUENTE="$2"; DUR="$3"; CAL="$4"; TAM="$5"; INI="$6"; LIM="$7"
+    H1="$(sha256_archivo "$FUENTE")" || return 1
+    [ -n "$H1" ] || return 1
+    H2=""
+    if [ "$VIDEO" != "$FUENTE" ]; then
+        H2="$(sha256_archivo "$VIDEO")" || return 1
+    fi
+    printf '%s|%s|%s|%s|%s|%s|%s|%s|%s' "$MOTOR_VERSION" \
+        "$(huella_ffmpeg)" "$H1" "$H2" "$DUR" "$(perfil_webp "$CAL")" \
+        "$TAM" "$INI" "$LIM" | sha256sum 2>/dev/null | awk '{print $1}'
+}
+
+cache_webp_recuperar() {
+    local CLAVE DESTINO CW CM WS WB
+    CLAVE="$1"; DESTINO="$2"
+    CW="$CACHE_WEBP/$CLAVE.webp"
+    CM="$CACHE_WEBP/$CLAVE.txt"
+    [ -s "$CW" ] && [ -s "$CM" ] || return 1
+    read -r WS WB < "$CM" 2>/dev/null || return 1
+    [ -n "$WS" ] && [ -n "$WB" ] || return 1
+    [ "$(stat -c %s "$CW" 2>/dev/null)" = "$WB" ] || return 1
+    [ "$(sha256_archivo "$CW")" = "$WS" ] || return 1
+    cp -f "$CW" "$DESTINO.tmp.$$" 2>/dev/null &&
+        mv -f "$DESTINO.tmp.$$" "$DESTINO" 2>/dev/null
+}
+
+cache_webp_guardar() {
+    local CLAVE ORIGEN WS WB
+    CLAVE="$1"; ORIGEN="$2"
+    [ -s "$ORIGEN" ] || return 1
+    mkdir -p "$CACHE_WEBP" 2>/dev/null || return 1
+    WS="$(sha256_archivo "$ORIGEN")" || return 1
+    [ -n "$WS" ] || return 1
+    WB="$(stat -c %s "$ORIGEN" 2>/dev/null)"
+    cp -f "$ORIGEN" "$CACHE_WEBP/$CLAVE.webp.tmp.$$" 2>/dev/null &&
+        mv -f "$CACHE_WEBP/$CLAVE.webp.tmp.$$" "$CACHE_WEBP/$CLAVE.webp" 2>/dev/null &&
+        printf '%s %s\n' "$WS" "$WB" > "$CACHE_WEBP/$CLAVE.txt.tmp.$$" 2>/dev/null &&
+        mv -f "$CACHE_WEBP/$CLAVE.txt.tmp.$$" "$CACHE_WEBP/$CLAVE.txt" 2>/dev/null
+}
+
+cache_par_recuperar() {
+    local CLAVE WEBP_DEST OGG_DEST CW CO CM WS OS WB OB
+    CLAVE="$1"; WEBP_DEST="$2"; OGG_DEST="$3"
+    CW="$CACHE_PARES/$CLAVE.webp"
+    CO="$CACHE_PARES/$CLAVE.ogg"
+    CM="$CACHE_PARES/$CLAVE.txt"
+    [ -s "$CW" ] && [ -s "$CO" ] && [ -s "$CM" ] || return 1
+    read -r WS OS WB OB < "$CM" 2>/dev/null || return 1
+    [ -n "$WS" ] && [ -n "$OS" ] && [ -n "$WB" ] && [ -n "$OB" ] || return 1
+    [ "$(stat -c %s "$CW" 2>/dev/null)" = "$WB" ] || return 1
+    [ "$(stat -c %s "$CO" 2>/dev/null)" = "$OB" ] || return 1
+    [ "$(sha256_archivo "$CW")" = "$WS" ] || return 1
+    [ "$(sha256_archivo "$CO")" = "$OS" ] || return 1
+    cp -f "$CW" "$WEBP_DEST.tmp.$$" 2>/dev/null &&
+        mv -f "$WEBP_DEST.tmp.$$" "$WEBP_DEST" 2>/dev/null || return 1
+    if ! { cp -f "$CO" "$OGG_DEST.tmp.$$" 2>/dev/null &&
+        mv -f "$OGG_DEST.tmp.$$" "$OGG_DEST" 2>/dev/null; }; then
+        rm -f "$WEBP_DEST" "$OGG_DEST.tmp.$$" 2>/dev/null
+        return 1
+    fi
+}
+
+cache_par_guardar() {
+    local CLAVE WEBP_SRC OGG_SRC WS OS WB OB
+    CLAVE="$1"; WEBP_SRC="$2"; OGG_SRC="$3"
+    [ -s "$WEBP_SRC" ] && [ -s "$OGG_SRC" ] || return 1
+    mkdir -p "$CACHE_PARES" 2>/dev/null || return 1
+    WS="$(sha256_archivo "$WEBP_SRC")" || return 1
+    OS="$(sha256_archivo "$OGG_SRC")" || return 1
+    [ -n "$WS" ] && [ -n "$OS" ] || return 1
+    WB="$(stat -c %s "$WEBP_SRC" 2>/dev/null)"
+    OB="$(stat -c %s "$OGG_SRC" 2>/dev/null)"
+    cp -f "$WEBP_SRC" "$CACHE_PARES/$CLAVE.webp.tmp.$$" 2>/dev/null &&
+        mv -f "$CACHE_PARES/$CLAVE.webp.tmp.$$" "$CACHE_PARES/$CLAVE.webp" 2>/dev/null || return 1
+    cp -f "$OGG_SRC" "$CACHE_PARES/$CLAVE.ogg.tmp.$$" 2>/dev/null &&
+        mv -f "$CACHE_PARES/$CLAVE.ogg.tmp.$$" "$CACHE_PARES/$CLAVE.ogg" 2>/dev/null || return 1
+    printf '%s %s %s %s\n' "$WS" "$OS" "$WB" "$OB" \
+        > "$CACHE_PARES/$CLAVE.txt.tmp.$$" 2>/dev/null &&
+        mv -f "$CACHE_PARES/$CLAVE.txt.tmp.$$" "$CACHE_PARES/$CLAVE.txt" 2>/dev/null
+    cache_limpiar
+}
+
+cache_descartar() {
+    local CLAVE
+    CLAVE="$1"
+    rm -f "$CACHE_PARES/$CLAVE.webp" "$CACHE_PARES/$CLAVE.ogg" \
+        "$CACHE_PARES/$CLAVE.txt" "$CACHE_WEBP/$CLAVE.webp" \
+        "$CACHE_WEBP/$CLAVE.txt" 2>/dev/null
+}
+
+cache_limpiar() {
+    local D MAX CUENTA F B
+    # Límite blando: 20 pares y 40 WebP por subcarpeta. Se ejecuta solo tras
+    # guardar, nunca en la ruta crítica de una caché acertada.
+    for D in "$CACHE_PARES" "$CACHE_WEBP"; do
+        [ -d "$D" ] || continue
+        case "$D" in
+            *pares) MAX=20 ;;
+            *) MAX=40 ;;
+        esac
+        CUENTA="$(ls -1 "$D"/*.webp 2>/dev/null | wc -l | tr -d ' ')"
+        case "$CUENTA" in ''|*[!0-9]*) continue ;; esac
+        [ "$CUENTA" -gt "$MAX" ] || continue
+        ls -1t "$D"/*.webp 2>/dev/null | tail -n +$((MAX + 1)) |
+            while IFS= read -r F; do
+                B="${F%.webp}"
+                rm -f "$F" "$B.ogg" "$B.txt" 2>/dev/null
+            done
+    done
+}
 
 SALIDA_OK=0
 SALIDA_USO=1
@@ -29,6 +233,19 @@ SALIDA_ARCHIVO=2
 SALIDA_DEPENDENCIA=3
 SALIDA_OPERACION=4
 SALIDA_CANCELADA=5
+
+# Rutas del par que se está creando. Si «audio cancelar» termina el proceso
+# principal, se borran los archivos a medio escribir para no dejar un Ogg o un
+# WebP huérfano. Se limpia al completar el par para no tocar nada después.
+LIMPIAR_AL_CANCELAR=""
+limpiar_al_cancelar() {
+    local F
+    for F in $LIMPIAR_AL_CANCELAR; do
+        rm -f "$F" 2>/dev/null
+    done
+    LIMPIAR_AL_CANCELAR=""
+}
+trap 'limpiar_al_cancelar; exit 143' TERM INT
 
 registrar() {
     printf '%s  %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG" 2>/dev/null
@@ -158,6 +375,7 @@ exigir_archivo() {
 }
 
 nombre_base() {
+    local B
     B="${1##*/}"
     printf '%s\n' "${B%.*}"
 }
@@ -168,7 +386,7 @@ nombre_base() {
 
 ayuda_general() {
     cat <<'FIN'
-sticker — Laboratorio de Stickers · terminal integrada
+sticker — LABORATORIO · terminal integrada
 
 USO
   sticker <comando> [subcomando] [parámetros]
@@ -185,7 +403,7 @@ CONVERSIÓN
   sticker audio convertir <archivo> --formato opus [--calidad alta|media|baja]
                                             Convierte audio a Opus 48 kHz mono.
   sticker video convertir <archivo> --formato webp [--duracion <segundos>]
-                                            Genera WebP animado 512×512 a 15 fps.
+                                            Genera WebP animado 512×512 con FPS adaptativo.
 
 CREACIÓN
   sticker audio crear <archivo> --duracion <segundos>
@@ -198,7 +416,7 @@ CREACIÓN
                                             sticker_02… y los deja listos para
                                             enviar-lote.
   sticker audio previsualizar               Resume el último resultado generado.
-  sticker audio validar                     Valida el último sticker (límites reales).
+  sticker audio validar [archivo]           Valida un sticker concreto o el último generado.
   sticker audio informe-calidad             Informe técnico del último sticker.
 
 ENVÍO
@@ -227,20 +445,48 @@ WHATSAPP
   sticker whatsapp enviar --chat <número> --archivo <ruta> [--audio <ogg>]
   sticker whatsapp enviar --grupo <nombre> --archivo <ruta> [--audio <ogg>]
   sticker whatsapp enviar --jid <JID> --archivo <ruta> [--audio <ogg>]
-                                            Con --audio y un .webp envía un
-                                            sound sticker nativo (campo 134).
+                                            Con --audio y un .webp usa el modo
+                                            elegido con --modo (ver abajo).
   sticker whatsapp enviar-audio --video <archivo> [--audio <archivo>] \
-      --chat <número> [--duracion <s>]
+      --chat <número> [--duracion <s>] [--modo separado|nativo]
   sticker whatsapp enviar-audio --webp <archivo> --ogg <archivo> \
-      --chat <número> | --grupo <nombre> | --jid <JID>
-                                            Genera con FFmpeg el WebP animado
-                                            y el OGG/Opus, y los envía como UN
-                                            solo sound sticker. No usa ZIP.
-  sticker whatsapp enviar-lote --destino <dir> --chat <número>
-  sticker whatsapp enviar-lote --destino <dir> --grupo <nombre>
-  sticker whatsapp enviar-lote --destino <dir> --jid <JID>
+      --chat <número> | --grupo <nombre> | --jid <JID> [--modo ...]
+                                            separado (predeterminado): sticker
+                                            animado + nota de voz Ogg/Opus que
+                                            cita al sticker. Son DOS mensajes,
+                                            garantizados y sin ZIP.
+                                            nativo (experimental): UN mensaje
+                                            audioStickerMessage (campo 134);
+                                            depende del despliegue de Meta.
+  sticker whatsapp enviar-lote --destino <dir> --chat <número> [--modo ...]
+  sticker whatsapp enviar-lote --destino <dir> --grupo <nombre> [--modo ...]
+  sticker whatsapp enviar-lote --destino <dir> --jid <JID> [--modo ...]
+  sticker whatsapp recibos [--operacion <id>] [--esperar <segundos>] [--json]
+                                            Escucha los acuses reales de
+                                            entrega y lectura; no reenvía nada.
+      --diagnostico                         Explica cada operación con las
+                                            etapas A–F: archivo, mensaje,
+                                            aceptación, recepción,
+                                            representación y audio. Un código
+                                            0 no es «entregado».
+  sticker whatsapp auditar [--json]         Credenciales, claves Signal,
+                                            Bad MAC, socket y recibos.
+  sticker whatsapp respaldo [--completo]    Copia de seguridad con SHA-256;
+                                            no borra ni mueve el original.
+
+SHIZUKU (DIAGNÓSTICO)
+  sticker shizuku estado                    Detecta servicio, privilegio y permiso.
+  sticker shizuku pedir                     Abre el diálogo de permiso de Shizuku.
+  sticker shizuku panel                     Abre la pantalla de diagnóstico.
+  sticker shizuku props [filtro]            Propiedades del sistema y A/B.
+  sticker shizuku logcat [lineas]           Logcat real de WhatsApp.
+  sticker shizuku prefs                     Ajustes y metadatos (preferencias
+                                            internas solo con root).
+  sticker shizuku diagnostico               Guarda el informe completo.
+  sticker shizuku shell <comando>           Comando de solo lectura con el UID
+                                            de Shizuku (lista blanca).
                                             Envía cada par WebP + OGG del
-                                            directorio como un sound sticker.
+                                            directorio en el modo elegido.
   sticker whatsapp cerrar                   Cierra solo esta sesión.
 
 TEXTOS
@@ -256,14 +502,16 @@ ENTORNO
   sticker ayuda [audio|video|enviar|whatsapp|texto|diagnostico]
 
 PARÁMETROS
-  --duracion <s>     Duración objetivo en segundos (máximo 10).
+  --duracion <s>     Duración objetivo en segundos (1–30). 20/30 s es
+                     experimental: WhatsApp puede reproducir solo 10 s.
   --video <archivo>  Vídeo de origen.
   --audio <archivo>  Audio de origen; al enviar, OGG/Opus del sound sticker.
   --audio-dir <dir>  Carpeta con un audio por sticker para «audio lote».
   --webp <archivo>   WebP animado ya generado.
   --ogg <archivo>    Audio Ogg/Opus ya generado.
   --formato <f>      Formato de salida (opus, webp).
-  --calidad <perfil> Perfil de calidad (alta, media, baja).
+  --calidad <perfil> rapido | equilibrado (predeterminado) | maxima | compatibilidad
+                     (también acepta rápido/alta/media/baja como alias).
   --resolucion <WxH> Resolución de salida (por defecto 512x512).
   --destino <dir>    Directorio de salida.
   --chat <número>    Destinatario individual: número internacional con
@@ -313,11 +561,14 @@ sticker audio — operaciones de audio
   sticker audio crear <archivo> --duracion <s>
   sticker audio crear --video <v> --audio <a> --duracion <s>
       Genera el par sound sticker:
-        · <nombre>.webp  animación 512×512 a 15 fps (≤500 KB, ≤10 s)
+        · <nombre>.webp  animación cuadrada (512×512). Objetivo 500 KB; el
+                         sound sticker admite hasta 950 KB. 1–10 s
+                         garantizado; 20/30 s se generan completos a 15 fps
+                         bajando la calidad, experimental.
         · <nombre>.ogg   Opus 48 kHz mono
-      El audio se alinea con la animación real: se rellena con silencio si es
-      más corto y se recorta si es más largo. La duración máxima admitida por
-      WhatsApp es 10 s.
+      El audio se alinea con la duración real de la animación: se rellena con
+      silencio si es más corto y se recorta si es más largo. 20/30 s se envían
+      completos (sin truncar a 10 s) pero deben probarse en el receptor.
 
   sticker audio lote --video <v> [--audio-dir <carpeta>] --duracion <s>
       [--cantidad <n>]
@@ -333,7 +584,7 @@ sticker audio — operaciones de audio
         sticker whatsapp enviar-lote --destino <carpeta> --jid <JID>
 
   sticker audio previsualizar
-  sticker audio validar
+  sticker audio validar [archivo]
   sticker audio informe-calidad
       Trabajan sobre el último resultado generado.
 
@@ -356,9 +607,10 @@ sticker video — operaciones de vídeo
       Motor: FFprobe. Informa resolución, códec, duración y pista de audio.
 
   sticker video convertir <archivo> --formato webp [--duracion <s>]
-                           [--resolucion 512x512] [--calidad alta|media|baja]
-      Motor: FFmpeg. Genera WebP animado para WhatsApp (512×512, 15 fps,
-      calidad adaptativa) respetando el límite de 500 KB y 10 s.
+                           [--resolucion 512x512]
+                           [--calidad rapido|equilibrado|maxima|compatibilidad]
+      Motor: FFmpeg. Genera WebP animado para WhatsApp (512×512, FPS y
+      calidad adaptativos) respetando el límite de 500 KB y 1–30 s.
 
   --sobrescribir  Sustituye el destino si ya existe.
   --forzar        Permite continuar tras una advertencia de compatibilidad.
@@ -400,6 +652,49 @@ Muestra, sin valores simulados:
 FIN
 }
 
+ayuda_shizuku() {
+    cat <<'FIN'
+sticker shizuku — diagnóstico con privilegio ADB/root
+
+  sticker shizuku estado
+      Detecta si Shizuku está instalado, si el servicio está activo, qué
+      privilegio tiene (UID 0 root o UID 2000 ADB) y si esta app tiene permiso.
+
+  sticker shizuku pedir
+      Abre la pantalla de permiso de Shizuku. El diálogo lo muestra Shizuku;
+      la app no puede concederse el permiso a sí misma.
+
+  sticker shizuku panel
+      Abre la pantalla de diagnóstico con botones para leer props, logcat,
+      ajustes y preferencias.
+
+  sticker shizuku props [filtro]
+      Lee propiedades del sistema y A/B con getprop. Sin filtro muestra
+      producto, build, arranque, vendor, sistema, APEX y ranura A/B.
+
+  sticker shizuku logcat [lineas]
+      Lee el logcat real de WhatsApp (por defecto 500 líneas).
+
+  sticker shizuku prefs
+      Lee ajustes globales/seguros/del sistema y metadatos de WhatsApp.
+      Las preferencias internas /data/data solo se leen si Shizuku corre
+      como root; con ADB se indica claramente que no es posible.
+
+  sticker shizuku shell <comando>
+      Ejecuta un comando de SOLO LECTURA con el UID de Shizuku. Lista blanca:
+      getprop, logcat, dumpsys, settings list/get, pm list/path, appops get,
+      ps, top, df, du, ls, cat /proc, cat /sys, wm size, wm density, ip addr,
+      ifconfig, uptime, date, id, whoami, uname.
+
+  sticker shizuku diagnostico
+      Guarda en registros/diagnostico-shizuku.txt el estado, props, logcat,
+      ajustes, WhatsApp, batería, térmica y almacenamiento.
+
+Si Shizuku está detenido, ábrelo y pulsa Iniciar; o ejecuta una vez:
+  adb shell /data/local/tmp/shizuku
+FIN
+}
+
 ayuda_whatsapp() {
     cat <<'FIN'
 sticker whatsapp — sesión de WhatsApp (Baileys)
@@ -412,7 +707,7 @@ sticker whatsapp — sesión de WhatsApp (Baileys)
       Vincula con un código de 8 caracteres (útil si no puedes escanear tu
       propia pantalla). El número debe ser el de la CUENTA PRINCIPAL de
       WhatsApp. Acepta cualquier país:
-        · Número completo: --codigo +5212821325108 (o 0052…, con espacios).
+        · Número completo: --codigo +5215500000000 (o 0052…, con espacios).
         · Número local + país: --codigo 2821325108 --pais MX.
       --pais acepta el ISO (MX), el código (52) o el nombre (México). Se
       quita el 0 de troncal y se aplican las reglas móviles de México
@@ -473,26 +768,50 @@ sticker whatsapp — sesión de WhatsApp (Baileys)
   sticker whatsapp enviar --jid <JID> --archivo <ruta> [--audio <ogg>]
       Envía UN archivo por operación, como exige WhatsApp:
         · .webp  → sticker
-        · .webp + --audio .ogg → sound sticker nativo (campo 134)
+        · .webp + --audio .ogg → par sticker + audio (según --modo)
         · .ogg/.opus → nota de voz (no es un sound sticker nativo)
         · .png/.jpg/.jpeg → imagen
         · .mp4 → vídeo
         · otro → documento
 
   sticker whatsapp enviar-audio --video <archivo> [--audio <audio>] \
-      --chat <número> [--duracion <s>] [--calidad alta|media|baja]
+      --chat <número> [--duracion <s>] \
+      [--calidad rapido|equilibrado|maxima|compatibilidad] \
+      [--modo separado|nativo]
   sticker whatsapp enviar-audio --webp <archivo> --ogg <archivo> \
-      --chat <número> | --grupo <nombre> | --jid <JID>
-      Genera el WebP animado 512×512 y el OGG/Opus con el FFmpeg interno y
-      los envía como UN solo sound sticker (movimiento + audio integrado).
+      --chat <número> | --grupo <nombre> | --jid <JID> [--modo ...]
+      Genera el WebP animado 512×512 y el OGG/Opus con el FFmpeg interno.
       No crea ni envía ningún ZIP. El audio se alinea a la animación.
 
-  sticker whatsapp enviar-lote --destino <dir> --chat <número>
-  sticker whatsapp enviar-lote --destino <dir> --grupo <nombre>
-  sticker whatsapp enviar-lote --destino <dir> --jid <JID>
-      Envía cada par sticker_NN.webp + sticker_NN.ogg del directorio como un
-      sound sticker independiente, en orden. WhatsApp no permite varios
-      stickers con audio en un solo mensaje; se envían uno a uno.
+      --modo separado (predeterminado y garantizado):
+        envía DOS mensajes: el sticker animado y una nota de voz Ogg/Opus
+        que cita al sticker. La nota suena con los controles normales de
+        WhatsApp aunque el receptor no tenga habilitados los sound stickers.
+        El resultado declara «separado: true» y el identificador de operación.
+
+      --modo nativo (experimental):
+        envía UN mensaje audioStickerMessage (campo 134) con el audio
+        incrustado. Meta despliega esta función desde el servidor; si el
+        receptor no la tiene, el sticker puede verse sin sonido.
+
+  sticker whatsapp enviar-lote --destino <dir> --chat <número> [--modo ...]
+  sticker whatsapp enviar-lote --destino <dir> --grupo <nombre> [--modo ...]
+  sticker whatsapp enviar-lote --destino <dir> --jid <JID> [--modo ...]
+  sticker whatsapp recibos [--operacion <id>] [--esperar <segundos>] [--json]
+                                            Escucha los acuses reales de
+                                            entrega y lectura; no reenvía nada.
+      --diagnostico                         Explica cada operación con las
+                                            etapas A–F: archivo, mensaje,
+                                            aceptación, recepción,
+                                            representación y audio. Un código
+                                            0 no es «entregado».
+  sticker whatsapp auditar [--json]         Credenciales, claves Signal,
+                                            Bad MAC, socket y recibos.
+  sticker whatsapp respaldo [--completo]    Copia de seguridad con SHA-256;
+                                            no borra ni mueve el original.
+      Envía cada par sticker_NN.webp + sticker_NN.ogg del directorio en el
+      modo elegido, en orden. En modo separado cada par produce un sticker y
+      una nota de voz citándolo.
 
   --jid <JID>      Identificador real de WhatsApp (contacto o grupo) tal y
                    como lo devuelve «destinos». Evita pedir números.
@@ -629,11 +948,13 @@ dato_stream() {
 }
 
 tiene_audio() {
+    local V
     V="$(sondeo -select_streams a:0 -show_entries stream=codec_type -of default=nw=1:nk=1 "$1")"
     [ "$V" = "audio" ]
 }
 
 tiene_video() {
+    local V
     V="$(sondeo -select_streams v:0 -show_entries stream=codec_type -of default=nw=1:nk=1 "$1")"
     [ "$V" = "video" ]
 }
@@ -642,9 +963,19 @@ duracion_seg() {
     sondeo -show_entries format=duration -of default=nw=1:nk=1 "$1"
 }
 
-# Duración exacta de un WebP animado a partir de sus fotogramas reales.
-# Devuelve segundos con tres decimales; falla si no puede contarlos.
+# Duración exacta de un WebP animado.
+# libwebp_anim puede fusionar fotogramas idénticos y repartir su tiempo entre
+# menos paquetes: por eso se suman las duraciones reales de paquete y no se
+# usa nb_frames / fps (que acortaba un clip de 30 s a 29.8 s).
 duracion_webp_seg() {
+    D="$("$FFP" -v error -select_streams v:0 \
+        -show_entries packet=duration_time -of default=nw=1:nk=1 "$1" 2>/dev/null \
+        | awk 'NF { s += $1; n++ } END { if (n > 0 && s > 0) printf "%.3f", s }')"
+    if [ -n "$D" ]; then
+        printf '%s\n' "$D"
+        return 0
+    fi
+
     FPS="$(dato_stream v:0 avg_frame_rate "$1")"
     N="$(sondeo -count_frames -select_streams v:0 \
         -show_entries stream=nb_read_frames -of default=nw=1:nk=1 "$1")"
@@ -757,8 +1088,17 @@ analizar() {
 # ---------------------------------------------------------------------------
 
 nueva_tarea() {
+    local DESCRIPCION BASE ID N DIR
     DESCRIPCION="$1"
-    ID="t$(date +%s)$$"
+    # date +%s y el PID pueden repetirse en dos tareas del mismo segundo; el
+    # sufijo evita que WebP y audio compartan carpeta y se pisen el pid/estado.
+    BASE="t$(date +%s)$$"
+    ID="$BASE"
+    N=1
+    while [ -e "$TAREAS/$ID" ]; do
+        N=$((N + 1))
+        ID="$BASE$N"
+    done
     DIR="$TAREAS/$ID"
     mkdir -p "$DIR"
     printf '%s\n' "$DESCRIPCION" > "$DIR/comando"
@@ -768,7 +1108,11 @@ nueva_tarea() {
 }
 
 ejecutar_tarea() {
-    DIR="$TAREAS/$1"
+    local ID_TAREA DIR PID EST ESTADO
+    # El identificador puede llegar como id (t…) o, por error de una interfaz
+    # antigua, como ruta completa. Se normaliza para no duplicar TAREAS.
+    ID_TAREA="$(printf '%s' "$1" | sed 's#.*/##')"
+    DIR="$TAREAS/$ID_TAREA"
     shift
     "$FFM" -hide_banner -nostdin -y "$@" 2>"$ERRLOG" &
     PID=$!
@@ -795,6 +1139,7 @@ ejecutar_tarea() {
 }
 
 comprobar_destino() {
+    local DESTINO SOBRESCRIBIR
     DESTINO="$1"
     SOBRESCRIBIR="$2"
     if [ -e "$DESTINO" ] && [ "$SOBRESCRIBIR" != "1" ]; then
@@ -903,12 +1248,199 @@ audio_convertir() {
 }
 
 # ---------------------------------------------------------------------------
-# WebP animado (512×512, 15 fps, límite real de WhatsApp)
+# WebP animado (512×512, FPS adaptativo, objetivo 500 KB)
 # ---------------------------------------------------------------------------
 
 MAX_WEBP_BYTES=512000
+# Los sound stickers (WebP + Ogg en un solo mensaje) admiten hasta 950 KB en
+# la implementación de referencia; el sticker animado sin audio se queda en
+# 500 KB. El objetivo sigue siendo 500 KB: solo se supera si la duración lo
+# exige y se informa del tamaño real.
+MAX_WEBP_SOUND_BYTES=950000
+
+# Perfiles de velocidad/calidad solicitados por la interfaz o la CLI:
+#   rapido / rápido         → prioriza terminar cuanto antes (menos intentos)
+#   maxima / alta           → conserva el detalle; solo baja si es imprescindible
+#   equilibrado / media     → perfil predeterminado
+#   compatibilidad / baja   → prioriza que quepa en el límite
+perfil_webp() {
+    case "$1" in
+        rapido|rápido|rapida|rápida|fast) printf 'rapido' ;;
+        maxima|máxima|maxima|alta) printf 'maxima' ;;
+        compatibilidad|compat|baja) printf 'compatibilidad' ;;
+        ''|equilibrado|media) printf 'equilibrado' ;;
+        *) printf 'equilibrado' ;;
+    esac
+}
+
+# Predicción barata de la calidad WebP.
+#
+# Codifica dos ventanas de 1 s (al 60 % y al 80 % del clip) y un fotograma
+# clave por cada calidad base. Con el modelo «clave + delta medio × (n-1)»
+# estima el tamaño del clip completo y devuelve la calidad más alta que
+# debería caber con un margen del 7 %. La escalera normal sigue disponible:
+# si la estimación se queda corta, el candidato real se comprueba y se baja
+# de calidad como siempre. STICKER_SIN_PREDICTOR=1 la desactiva.
+predecir_calidad_webp() {
+    local ENTRADA DURACION TAMANO INICIO LIMITE DIR Q_BASE Q_MED Q_MIN
+    local O1 O2 O3 NFRAMES PROBE Q FILTRO_P S1 S2 S3 KS PRED Q_PRED PRED_BYTES
+    local DUR_REAL DISP ESCALERA
+    ENTRADA="$1"; DURACION="$2"; TAMANO="$3"; INICIO="$4"; LIMITE="$5"
+    DIR="$6"; Q_BASE="$7"; Q_MED="$8"; Q_MIN="$9"
+    ESCALERA="${10:-}"
+    [ -z "${STICKER_SIN_PREDICTOR:-}" ] || return 1
+    [ "$DURACION" -ge 3 ] || return 1
+    [ "$LIMITE" -gt 0 ] || return 1
+    # Si la fuente (o el segmento desde --inicio) dura menos que lo pedido,
+    # la animación real es más corta. El predictor debe usar esa duración:
+    # si no, sobreestima el tamaño y elige una calidad más baja de la necesaria.
+    DUR_REAL="$(duracion_seg "$ENTRADA" 2>/dev/null)"
+    case "$DUR_REAL" in ''|*[!0-9.]*) DUR_REAL=0 ;; esac
+    if [ "$(awk -v d="$DUR_REAL" 'BEGIN{print (d>0)?1:0}')" = "1" ]; then
+        if [ -n "$INICIO" ]; then
+            DISP="$(awk -v a="$DUR_REAL" -v b="$INICIO" \
+                'BEGIN{ d=a-b; if(d<0)d=0; printf "%.3f", d }')"
+        else
+            DISP="$DUR_REAL"
+        fi
+        if awk -v a="$DISP" -v b="$DURACION" 'BEGIN{exit !(a>0 && a<b)}'; then
+            DURACION="$(awk -v a="$DISP" 'BEGIN{ n=int(a); if(n<1)n=1; print n }')"
+        fi
+    fi
+    # Tres ventanas dentro del segmento (25 %, 55 % y 85 %). Así la muestra
+    # no se sesga hacia el principio ni hacia el final del clip.
+    O1=$(( DURACION / 4 ));          [ "$O1" -lt 1 ] && O1=1
+    O2=$(( DURACION * 11 / 20 ));    [ "$O2" -le "$O1" ] && O2=$(( O1 + 1 ))
+    O3=$(( DURACION * 17 / 20 ));    [ "$O3" -le "$O2" ] && O3=$(( O2 + 1 ))
+    [ "$O1" -ge "$DURACION" ] && O1=$(( DURACION - 1 ))
+    [ "$O2" -ge "$DURACION" ] && O2=$(( DURACION - 1 ))
+    [ "$O3" -ge "$DURACION" ] && O3=$(( DURACION - 1 ))
+    NFRAMES=$(( DURACION * 15 ))
+    FILTRO_P="fps=15,scale=$TAMANO:$TAMANO:force_original_aspect_ratio=increase,crop=$TAMANO:$TAMANO"
+    PROBE="$DIR/probe"
+    mkdir -p "$PROBE" 2>/dev/null || return 1
+    : > "$PROBE/predicciones"
+    # Anclas: la calidad base, la mínima del perfil y 9 (el suelo de la
+    # escalera). Así la recta baja 54→9 no se extrapola desde 54/68, que
+    # sobreestimaba el tamaño y hacía que el predictor no eligiera nada.
+    for Q in "$Q_BASE" "$Q_MIN" 9; do
+        [ -n "$Q" ] || continue
+        (
+            for PAR in 1 2 3; do
+                case "$PAR" in
+                    1) OFF="$O1" ;;
+                    2) OFF="$O2" ;;
+                    *) OFF="$O3" ;;
+                esac
+                if [ -n "$INICIO" ]; then
+                    nice -n 19 "$FFM" -hide_banner -nostdin -y -threads 1 -filter_threads 1 \
+                        -ss "$((INICIO + OFF))" -t 1 -i "$ENTRADA" -an -vf "$FILTRO_P" \
+                        -c:v libwebp_anim -quality "$Q" -loop 0 -f webp \
+                        "$PROBE/q$Q.s$PAR.webp" >/dev/null 2>&1
+                else
+                    nice -n 19 "$FFM" -hide_banner -nostdin -y -threads 1 -filter_threads 1 \
+                        -ss "$OFF" -t 1 -i "$ENTRADA" -an -vf "$FILTRO_P" \
+                        -c:v libwebp_anim -quality "$Q" -loop 0 -f webp \
+                        "$PROBE/q$Q.s$PAR.webp" >/dev/null 2>&1
+                fi
+            done
+            if [ -n "$INICIO" ]; then
+                nice -n 19 "$FFM" -hide_banner -nostdin -y -threads 1 -filter_threads 1 \
+                    -ss "$INICIO" -i "$ENTRADA" -frames:v 1 -an -vf "$FILTRO_P" \
+                    -c:v libwebp -quality "$Q" -f webp \
+                    "$PROBE/q$Q.key.webp" >/dev/null 2>&1
+            else
+                nice -n 19 "$FFM" -hide_banner -nostdin -y -threads 1 -filter_threads 1 \
+                    -i "$ENTRADA" -frames:v 1 -an -vf "$FILTRO_P" \
+                    -c:v libwebp -quality "$Q" -f webp \
+                    "$PROBE/q$Q.key.webp" >/dev/null 2>&1
+            fi
+        ) &
+    done
+    wait
+    for Q in "$Q_BASE" "$Q_MIN" 9; do
+        [ -n "$Q" ] || continue
+        S1="$(stat -c %s "$PROBE/q$Q.s1.webp" 2>/dev/null || echo 0)"
+        S2="$(stat -c %s "$PROBE/q$Q.s2.webp" 2>/dev/null || echo 0)"
+        S3="$(stat -c %s "$PROBE/q$Q.s3.webp" 2>/dev/null || echo 0)"
+        KS="$(stat -c %s "$PROBE/q$Q.key.webp" 2>/dev/null || echo 0)"
+        case "$S1$S2$S3$KS" in *[!0-9]*|'') continue ;; esac
+        [ "$S1" -gt 0 ] && [ "$S2" -gt 0 ] && [ "$S3" -gt 0 ] && [ "$KS" -gt 0 ] || continue
+        PRED="$(awk -v s1="$S1" -v s2="$S2" -v s3="$S3" -v k="$KS" -v n="$NFRAMES" \
+            'BEGIN {
+                d1 = (s1 - k) / 14; d2 = (s2 - k) / 14; d3 = (s3 - k) / 14;
+                if (d1 < 0) d1 = 0;
+                if (d2 < 0) d2 = 0;
+                if (d3 < 0) d3 = 0;
+                d = (d1 + d2 + d3) / 3;
+                printf "%d", k + (n - 1) * d
+            }')"
+        case "$PRED" in ''|*[!0-9]*) continue ;; esac
+        [ "$PRED" -gt 0 ] && printf '%s %s\n' "$Q" "$PRED" >> "$PROBE/predicciones"
+        [ -n "${STICKER_PERFIL:-}" ] && printf '%s Q=%s s1=%s s2=%s s3=%s key=%s pred=%s\n' \
+            "$(date +%H:%M:%S)" "$Q" "$S1" "$S2" "$S3" "$KS" "$PRED" \
+            >> "$REGISTROS/predictor.log" 2>/dev/null
+    done
+    # Elige el primer candidato de la escalera (en su orden de preferencia)
+    # cuya estimación cabe. La calidad se interpola entre las anclas y el
+    # tamaño se escala linealmente con los FPS y con el área del lienzo, lo
+    # que permite predecir los escalones de 12/10 fps sin codificarlos.
+    Q_PRED="$(awk -v lim="$LIMITE" -v esc="$ESCALERA" -v tam="$TAMANO" '
+        { Q[++n] = $1; P[++m] = $2 }
+        END {
+            if (n == 0) exit
+            for (i = 2; i <= n; i++) {
+                q = Q[i]; p = P[i]; j = i - 1
+                while (j >= 1 && Q[j] > q) { Q[j+1] = Q[j]; P[j+1] = P[j]; j-- }
+                Q[j+1] = q; P[j+1] = p
+            }
+            target = lim * 1.10
+            k = split(esc, C, " ")
+            for (i = 1; i <= k; i++) {
+                if (C[i] == "") continue
+                split(C[i], D, ":")
+                side = D[1] + 0; fps = D[2] + 0; q = D[3] + 0
+                if (q <= Q[1]) {
+                    q1 = Q[1]; p1 = P[1]
+                    q2 = (n > 1 ? Q[2] : Q[1]); p2 = (n > 1 ? P[2] : P[1])
+                } else if (q >= Q[n]) {
+                    q1 = (n > 1 ? Q[n-1] : Q[n]); p1 = (n > 1 ? P[n-1] : P[n])
+                    q2 = Q[n]; p2 = P[n]
+                } else {
+                    for (j = 1; j < n; j++)
+                        if (q >= Q[j] && q <= Q[j+1]) {
+                            q1 = Q[j]; p1 = P[j]; q2 = Q[j+1]; p2 = P[j+1]; break
+                        }
+                }
+                if (q2 == q1) pr = p1
+                else pr = p1 + (p2 - p1) * (q - q1) / (q2 - q1)
+                if (side > 0 && fps > 0)
+                    pr = pr * (fps / 15) * (side / tam) * (side / tam)
+                if (pr > 0) lastp = pr
+                if (best == "" && pr > 0 && pr <= target) {
+                    best = C[i]; bestp = pr
+                }
+            }
+            if (best != "") printf "%s %d %d", best, bestp, lastp
+            else printf "none 0 %d", lastp
+        }' "$PROBE/predicciones" 2>/dev/null)"
+    [ -n "${STICKER_PERFIL:-}" ] && printf '%s elegido=%s limite=%s objetivo=%s\n' \
+        "$(date +%H:%M:%S)" "${Q_PRED:-ninguno}" "$LIMITE" \
+        "$(awk "BEGIN{printf \"%.0f\", $LIMITE*1.10}")" \
+        >> "$REGISTROS/predictor.log" 2>/dev/null
+    [ -n "$Q_PRED" ] || return 1
+    printf '%s\n' "$Q_PRED"
+    return 0
+}
 
 generar_webp() {
+    local ENTRADA SALIDA DURACION TAMANO CALIDAD SOBRESCRIBIR INICIO
+    local LIMITE PERFIL Q_BASE Q_MIN Q_MED DURACION_N CANDIDATOS
+    local CLAVE_WEBP DIR TOTAL_CAND JOBS I ELEGIDO PRIMERO W PIDS
+    local CAND SIDE RESTO FPS Q FILTRO P FPID J META EST BYTES F T_INICIO
+    local Q_PRED PRED_BYTES PREDICCION NUEVO PRED_FILE PRED_DIR PRED_PID
+    local PRED_USADA PIDS_PRED PID J_PRED NOFIT_PRED LAST_PRED
+    local CAND_PRED PSIDE PFPS PREST EST_PRED BYTES_PRED NUEVA N ENCONTRADO
     ENTRADA="$1"
     SALIDA="$2"
     DURACION="$3"
@@ -917,42 +1449,394 @@ generar_webp() {
     SOBRESCRIBIR="$6"
     INICIO="$7"
 
+    perfil_marca "generar_webp inicio"
     comprobar_destino "$SALIDA" "$SOBRESCRIBIR" || return $?
 
-    case "$CALIDAD" in
-        alta) CALIDADES="82 70 58" ;;
-        baja) CALIDADES="60 48 38" ;;
-        ''|media) CALIDADES="75 62 50" ;;
-    esac
     case "$TAMANO" in
         ''|*[!0-9]*) TAMANO=512 ;;
     esac
-    FILTRO="fps=15,scale=${TAMANO}:${TAMANO}:force_original_aspect_ratio=increase,crop=${TAMANO}:${TAMANO}"
+    LIMITE="${LIMITE_WEBP_BYTES:-$MAX_WEBP_BYTES}"
+    case "$LIMITE" in
+        ''|*[!0-9]*) LIMITE=$MAX_WEBP_BYTES ;;
+    esac
+    PERFIL="$(perfil_webp "$CALIDAD")"
+    case "$PERFIL" in
+        rapido)         Q_BASE=72; Q_MIN=46 ;;
+        maxima)         Q_BASE=88; Q_MIN=64 ;;
+        compatibilidad) Q_BASE=74; Q_MIN=42 ;;
+        *)              Q_BASE=82; Q_MIN=54 ;;
+    esac
+    Q_MED=$(( (Q_BASE + Q_MIN) / 2 ))
 
-    printf 'Generando animación WebP %s×%s a 15 fps...\n' "$TAMANO" "$TAMANO"
-    DIR="$(nueva_tarea "webp $ENTRADA")"
-    for Q in $CALIDADES; do
-        if [ -n "$INICIO" ]; then
-            ejecutar_tarea "$DIR" -ss "$INICIO" -t "$DURACION" -i "$ENTRADA" \
-                -an -vf "$FILTRO" -c:v libwebp_anim -quality "$Q" -loop 0 \
-                -f webp "$SALIDA" || return $?
+    case "$DURACION" in
+        ''|*[!0-9]*) DURACION_N=10 ;;
+        *) DURACION_N="$DURACION" ;;
+    esac
+
+    # Escalera de candidatos. En 1–10 s se mantiene 15 fps y se baja la
+    # calidad; en 20/30 s también se mantiene 15 fps y se baja la calidad
+    # (hasta 9) para enviar el clip completo. Solo si ni así cupiera se
+    # probaría 12/10 fps, con aviso explícito. Nunca se trunca ni se divide.
+    CANDIDATOS=""
+    if [ "$DURACION_N" -le 10 ]; then
+        if [ "$PERFIL" = "rapido" ]; then
+            # Perfil RÁPIDO: pocos intentos, empezando en 12 fps. Si no cabe,
+            # se agota antes y se informa; nunca se trunca el clip.
+            CANDIDATOS=" $TAMANO:12:$Q_BASE $TAMANO:10:$Q_MED"
+            CANDIDATOS="$CANDIDATOS $TAMANO:8:$Q_MIN $TAMANO:6:$Q_MIN"
         else
-            ejecutar_tarea "$DIR" -t "$DURACION" -i "$ENTRADA" -an -vf "$FILTRO" \
-                -c:v libwebp_anim -quality "$Q" -loop 0 -f webp "$SALIDA" || return $?
+            for Q in "$Q_BASE" "$Q_MED" "$Q_MIN"; do
+                CANDIDATOS="$CANDIDATOS $TAMANO:15:$Q"
+            done
+            # Si las tres calidades base no caben, se sigue bajando la calidad
+            # a 15 fps antes de sacrificar fotogramas por segundo. Esto vale
+            # tanto para el sticker animado sin audio (500 KB) como para el
+            # sound sticker (hasta 950 KB): antes, un clip de mucho movimiento
+            # podía fallar aunque una calidad menor a 15 fps sí cupiera.
+            for Q in 44 34 26 20 15 12 9; do
+                [ "$Q" -lt "$Q_MIN" ] && CANDIDATOS="$CANDIDATOS $TAMANO:15:$Q"
+            done
+            # Últimos recursos: menos FPS antes que truncar el clip. A 10 s
+            # y 500 KB un vídeo de mucho movimiento puede necesitar 8 fps;
+            # sin estos escalones el motor se rendía aunque sí cupiera.
+            CANDIDATOS="$CANDIDATOS $TAMANO:12:$Q_MED $TAMANO:12:$Q_MIN"
+            CANDIDATOS="$CANDIDATOS $TAMANO:10:$Q_MIN $TAMANO:10:9 $TAMANO:8:9"
         fi
-        BYTES="$(stat -c %s "$SALIDA" 2>/dev/null || echo 0)"
-        printf '  calidad %s → %s KB\n' "$Q" "$(awk "BEGIN{printf \"%.1f\", $BYTES/1024}")"
-        if [ "$BYTES" -le "$MAX_WEBP_BYTES" ]; then
+        printf 'Generando animación WebP %s×%s · perfil %s · %s s\n' \
+            "$TAMANO" "$TAMANO" "$PERFIL" "$DURACION_N"
+    elif [ "$PERFIL" = "rapido" ]; then
+        if [ "$DURACION_N" -gt 20 ]; then
+            FPS_BASE=6; FPS_ALT=5
+        else
+            FPS_BASE=8; FPS_ALT=6
+        fi
+        CANDIDATOS=" $TAMANO:$FPS_BASE:$Q_BASE $TAMANO:$FPS_ALT:$Q_MED"
+        if [ "$TAMANO" -ge 448 ]; then
+            CANDIDATOS="$CANDIDATOS 448:$FPS_ALT:$Q_MIN"
+        fi
+        if [ "$TAMANO" -ge 384 ]; then
+            CANDIDATOS="$CANDIDATOS 384:$FPS_ALT:$Q_MIN"
+        fi
+        printf 'Generando animación WebP · perfil %s · %s s · límite %.0f KB\n' \
+            "$PERFIL" "$DURACION_N" "$(awk "BEGIN{print $LIMITE/1024}")"
+    else
+        # 20/30 s con el MISMO FPS que el par de 10 s (15 fps). El clip se
+        # envía completo: el límite de tamaño se cumple bajando la calidad,
+        # no los FPS ni la resolución. La escalera llega hasta calidad 9; si
+        # aun así no cupiera, se prueba 12/10 fps con aviso explícito (nunca
+        # se trunca ni se divide el vídeo).
+        case "$PERFIL" in
+            maxima)         CALIDADES="88 76 64 52 40 30 22 16 12 9" ;;
+            compatibilidad) CALIDADES="74 60 46 34 26 20 15 12 9" ;;
+            *)              CALIDADES="82 68 54 44 34 26 20 15 12 9" ;;
+        esac
+        for Q in $CALIDADES; do
+            CANDIDATOS="$CANDIDATOS $TAMANO:15:$Q"
+        done
+        CANDIDATOS="$CANDIDATOS $TAMANO:12:9 $TAMANO:10:9"
+        # Solo para el sticker animado sin audio (500 KB): 30 s completos a
+        # 512×512 pueden exigir 8/6 fps. Se avisa al usuario; nunca se trunca.
+        if [ "$LIMITE" -le "$MAX_WEBP_BYTES" ]; then
+            CANDIDATOS="$CANDIDATOS $TAMANO:8:9 $TAMANO:6:9"
+        fi
+        printf 'Generando animación WebP · perfil %s · %s s · 15 fps · límite %.0f KB\n' \
+            "$PERFIL" "$DURACION_N" "$(awk "BEGIN{print $LIMITE/1024}")"
+    fi
+
+    # Caché de WebP: misma entrada, duración, resolución, perfil, inicio y
+    # límite. Se verifica el SHA-256 antes de reutilizar. STICKER_SIN_CACHE=1
+    # desactiva esta ruta para forzar una generación real.
+    CLAVE_WEBP=""
+    if [ -z "${STICKER_SIN_CACHE:-}" ]; then
+        CLAVE_WEBP="$(clave_cache_webp "$ENTRADA" "$DURACION" "$TAMANO" \
+            "$PERFIL" "${INICIO:-}" "$LIMITE" 2>/dev/null)"
+        if [ -n "$CLAVE_WEBP" ] && cache_webp_recuperar "$CLAVE_WEBP" "$SALIDA"; then
+            printf '  WebP reutilizado de caché (%s).\n' "$CLAVE_WEBP"
             recordar_ultimo "$SALIDA"
+            registrar "webp cache $ENTRADA -> $SALIDA"
             return $SALIDA_OK
         fi
-        aviso "El WebP supera 500 KB con calidad $Q; se reintenta con menos calidad."
+    fi
+
+    perfil_marca "generar_webp antes_tarea"
+    DIR="$TAREAS/$(nueva_tarea "webp $ENTRADA")"
+    printf '%s\n' "$$" > "$DIR/pid"
+    : > "$DIR/pids"
+    printf '%s\n' $CANDIDATOS > "$DIR/candidatos"
+    TOTAL_CAND="$(wc -l < "$DIR/candidatos" 2>/dev/null | tr -d ' ')"
+    case "$TOTAL_CAND" in ''|*[!0-9]*) TOTAL_CAND=0 ;; esac
+    [ "$TOTAL_CAND" -gt 0 ] || {
+        error "No hay candidatos de codificación."
+        return $SALIDA_OPERACION
+    }
+    JOBS="$(trabajos_webp)"
+    [ "$JOBS" -gt "$TOTAL_CAND" ] && JOBS="$TOTAL_CAND"
+    [ "$JOBS" -lt 1 ] && JOBS=1
+    TOTAL_OLEADAS=$(( (TOTAL_CAND + JOBS - 1) / JOBS ))
+    T_INICIO="$(marca_ms)"
+    perfil_marca "generar_webp wave_inicio $TOTAL_CAND/$JOBS"
+    printf '  %s candidato(s) · hasta %s en paralelo\n' "$TOTAL_CAND" "$JOBS"
+
+    # Predictor. Sondea 1 s en tres puntos del clip para estimar el tamaño
+    # del WebP completo y, en segundo plano, codifica el candidato estimado
+    # y el siguiente escalón (respaldo si la estimación se queda corta).
+    # Corre a la vez que la primera oleada:
+    # si esa ya cabe, no cuesta tiempo; si no cabe, la siguiente oleada no
+    # se ejecuta y se usa directamente el candidato que haya cabido.
+    PRED_FILE="$DIR/prediccion.txt"
+    PRED_DIR="$DIR/prediccion"
+    PRED_PID=""
+    PRED_USADA=0
+    : > "$PRED_FILE"
+    : > "$PRED_DIR.lista"
+    if [ "$PERFIL" != "rapido" ] && [ "$DURACION_N" -ge 8 ]; then
+        (
+            PREDICCION="$(predecir_calidad_webp "$ENTRADA" "$DURACION_N" \
+                "$TAMANO" "${INICIO:-}" "$LIMITE" "$DIR" \
+                "$Q_BASE" "$Q_MED" "$Q_MIN" "$CANDIDATOS" 2>/dev/null)"
+            printf '%s\n' "$PREDICCION" > "$PRED_FILE"
+            CAND_PRED="$(printf '%s\n' "$PREDICCION" | awk '{print $1}')"
+            LAST_PRED="$(printf '%s\n' "$PREDICCION" | awk '{print $3}')"
+            case "$LAST_PRED" in ''|*[!0-9]*) LAST_PRED=0 ;; esac
+            # Si ni el candidato más permisivo de la escalera cabe según la
+            # estimación (con un 25 % de holgura), no tiene sentido gastar
+            # una oleada completa: se marca para abortar en la siguiente.
+            if [ "$CAND_PRED" = "none" ] && [ "$LAST_PRED" -gt 0 ] && \
+               [ "$LAST_PRED" -gt "$((LIMITE * 5 / 4))" ]; then
+                printf '%s\n' "$LAST_PRED" > "$DIR/nofit"
+            fi
+            case "$CAND_PRED" in ''|*[!0-9:]*) exit 0 ;; esac
+            # Candidato estimado y el siguiente escalón de la escalera.
+            N=0
+            ENCONTRADO=0
+            for CAND in $CANDIDATOS; do
+                if [ "$CAND" = "$CAND_PRED" ]; then ENCONTRADO=1; fi
+                if [ "$ENCONTRADO" = "1" ] && [ "$N" -lt 2 ]; then
+                    printf '%s\n' "$CAND" >> "$PRED_DIR.lista"
+                    N=$((N + 1))
+                fi
+            done
+            if [ "$ENCONTRADO" = "0" ]; then
+                printf '%s\n' "$CAND_PRED" >> "$PRED_DIR.lista"
+            fi
+            N="$(wc -l < "$PRED_DIR.lista" 2>/dev/null | tr -d ' ')"
+            case "$N" in ''|*[!0-9]*) N=0 ;; esac
+            J=0
+            while IFS= read -r CAND; do
+                [ -n "$CAND" ] || continue
+                PSIDE="${CAND%%:*}"; PREST="${CAND#*:}"
+                PFPS="${PREST%%:*}"; PQ="${PREST#*:}"
+                P_FILTRO="fps=$PFPS,scale=$PSIDE:$PSIDE:force_original_aspect_ratio=increase,crop=$PSIDE:$PSIDE"
+                if [ -n "$INICIO" ]; then
+                    nice -n 19 "$FFM" -hide_banner -nostdin -y -threads 1 -filter_threads 1 \
+                        -ss "$INICIO" -t "$DURACION" -i "$ENTRADA" -an -vf "$P_FILTRO" \
+                        -c:v libwebp_anim -quality "$PQ" -loop 0 -f webp \
+                        "$PRED_DIR.$J.webp" >/dev/null 2>&1 &
+                else
+                    nice -n 19 "$FFM" -hide_banner -nostdin -y -threads 1 -filter_threads 1 \
+                        -t "$DURACION" -i "$ENTRADA" -an -vf "$P_FILTRO" \
+                        -c:v libwebp_anim -quality "$PQ" -loop 0 -f webp \
+                        "$PRED_DIR.$J.webp" >/dev/null 2>&1 &
+                fi
+                echo $! >> "$PRED_DIR.pids"
+                J=$((J + 1))
+            done < "$PRED_DIR.lista"
+            # Espera a las codificaciones previstas y guarda su estado.
+            J=0
+            while [ "$J" -lt "$N" ]; do
+                PID="$(sed -n "$((J + 1))p" "$PRED_DIR.pids" 2>/dev/null)"
+                if [ -n "$PID" ]; then
+                    wait "$PID" 2>/dev/null
+                    echo "$?" > "$PRED_DIR.$J.status"
+                fi
+                J=$((J + 1))
+            done
+            printf 'listo\n' > "$PRED_DIR.fin"
+        ) >/dev/null 2>&1 &
+        PRED_PID=$!
+    fi
+
+    I=0
+    ELEGIDO=""
+    NOFIT_PRED=""
+    while [ "$I" -lt "$TOTAL_CAND" ] && [ -z "$ELEGIDO" ]; do
+        # El predictor puede haber concluido que ni el último escalón cabe.
+        # En ese caso no se gasta otra oleada: se aborta con el motivo.
+        if [ -z "$NOFIT_PRED" ] && [ -f "$DIR/nofit" ]; then
+            NOFIT_PRED="$(cat "$DIR/nofit" 2>/dev/null)"
+            case "$NOFIT_PRED" in ''|*[!0-9]*) NOFIT_PRED=0 ;; esac
+            if [ "$NOFIT_PRED" -gt 0 ]; then
+                break
+            fi
+        fi
+        PRIMERO=$((I + 1))
+        W=0
+        PIDS=""
+        while [ "$W" -lt "$JOBS" ] && [ "$I" -lt "$TOTAL_CAND" ]; do
+            I=$((I + 1))
+            CAND="$(sed -n "${I}p" "$DIR/candidatos")"
+            SIDE="${CAND%%:*}"
+            RESTO="${CAND#*:}"
+            FPS="${RESTO%%:*}"
+            Q="${RESTO#*:}"
+            printf '%s %s %s\n' "$SIDE" "$FPS" "$Q" > "$DIR/cand.$I.meta"
+            FILTRO="fps=$FPS,scale=${SIDE}:${SIDE}:force_original_aspect_ratio=increase,crop=${SIDE}:${SIDE}"
+            (
+                # Libwebp_anim no usa hilos. Se limita el decodificador y el
+                # grafo de filtros para que varios candidatos no se peleen por
+                # los mismos núcleos: el paralelismo real viene de los procesos.
+                if [ -n "$INICIO" ]; then
+                    "$FFM" -hide_banner -nostdin -y -threads 1 -filter_threads 1 \
+                        -ss "$INICIO" -t "$DURACION" -i "$ENTRADA" -an -vf "$FILTRO" \
+                        -c:v libwebp_anim -quality "$Q" -loop 0 -f webp \
+                        "$DIR/cand.$I.webp" 2>"$DIR/cand.$I.err" &
+                else
+                    "$FFM" -hide_banner -nostdin -y -threads 1 -filter_threads 1 \
+                        -t "$DURACION" -i "$ENTRADA" -an -vf "$FILTRO" \
+                        -c:v libwebp_anim -quality "$Q" -loop 0 -f webp \
+                        "$DIR/cand.$I.webp" 2>"$DIR/cand.$I.err" &
+                fi
+                FPID=$!
+                printf '%s\n' "$FPID" >> "$DIR/pids"
+                wait "$FPID"
+                printf '%s\n' "$?" > "$DIR/cand.$I.status"
+            ) &
+            P=$!
+            PIDS="$PIDS $P"
+            W=$((W + 1))
+        done
+
+        for P in $PIDS; do
+            wait "$P"
+        done
+        OLEADA=$(( (PRIMERO + JOBS - 1) / JOBS ))
+        printf '  [%ss] oleada %s/%s completada\n' \
+            "$(( ($(marca_ms) - T_INICIO) / 1000 ))" "$OLEADA" "$TOTAL_OLEADAS"
+        perfil_marca "generar_webp wave_fin"
+        if [ "$(cat "$DIR/estado" 2>/dev/null)" = "cancelada" ]; then
+            for P in $PIDS; do
+                kill -TERM "$P" 2>/dev/null
+            done
+            printf 'cancelada\n' > "$DIR/estado"
+            rm -f "$DIR"/cand.*.webp "$DIR"/cand.*.err 2>/dev/null
+            rm -rf "$DIR/probe" 2>/dev/null
+            printf 'Operación cancelada.\n'
+            registrar "tarea cancelada $(basename "$DIR")"
+            return $SALIDA_CANCELADA
+        fi
+
+        J="$PRIMERO"
+        while [ "$J" -le "$I" ]; do
+            META="$(cat "$DIR/cand.$J.meta" 2>/dev/null)"
+            SIDE="${META%% *}"
+            RESTO="${META#* }"
+            FPS="${RESTO%% *}"
+            Q="${RESTO#* }"
+            EST="$(cat "$DIR/cand.$J.status" 2>/dev/null)"
+            BYTES="$(stat -c %s "$DIR/cand.$J.webp" 2>/dev/null || echo 0)"
+            printf '  [%ss] intento %s/%s: %s×%s · %s fps · calidad %s → %s KB\n' \
+                "$(( ($(marca_ms) - T_INICIO) / 1000 ))" "$J" "$TOTAL_CAND" \
+                "$SIDE" "$SIDE" "$FPS" "$Q" \
+                "$(awk "BEGIN{printf \"%.1f\", $BYTES/1024}")"
+            if [ "$EST" = "0" ] && [ "$BYTES" -gt 0 ] && [ "$BYTES" -le "$LIMITE" ]; then
+                ELEGIDO="$J"
+                break
+            fi
+            if [ "$EST" != "0" ]; then
+                aviso "El intento con calidad $Q falló (código ${EST:-?})."
+                tail -n 3 "$DIR/cand.$J.err" 2>/dev/null | sed 's/^/       /' >&2
+            else
+                aviso "El WebP supera el límite con $SIDE×$SIDE, $FPS fps y calidad $Q."
+            fi
+            J=$((J + 1))
+        done
+
+        # Ninguna calidad de esta oleada cupo: usa el predictor (que llevaba
+        # codificando en paralelo) antes de gastar otra oleada completa.
+        # Solo se intenta una vez y solo si quedan candidatos por probar.
+        if [ -z "$ELEGIDO" ] && [ "$PRED_USADA" = "0" ] && \
+           [ "$I" -lt "$TOTAL_CAND" ] && [ -n "$PRED_PID" ]; then
+            PRED_USADA=1
+            wait "$PRED_PID" 2>/dev/null
+            if [ -f "$PRED_DIR.fin" ]; then
+                PRED_BYTES="$(awk '{print $2}' "$PRED_FILE" 2>/dev/null)"
+                case "$PRED_BYTES" in ''|*[!0-9]*) PRED_BYTES=0 ;; esac
+                J=0
+                while IFS= read -r CAND_PRED; do
+                    [ -n "$CAND_PRED" ] || { J=$((J + 1)); continue; }
+                    EST_PRED="$(cat "$PRED_DIR.$J.status" 2>/dev/null)"
+                    BYTES_PRED="$(stat -c %s "$PRED_DIR.$J.webp" 2>/dev/null || echo 0)"
+                    if [ "$EST_PRED" = "0" ] && [ "$BYTES_PRED" -gt 0 ] && \
+                       [ "$BYTES_PRED" -le "$LIMITE" ]; then
+                        I=$((I + 1))
+                        TOTAL_CAND=$I
+                        mv -f "$PRED_DIR.$J.webp" "$DIR/cand.$I.webp" 2>/dev/null
+                        PSIDE="${CAND_PRED%%:*}"; PREST="${CAND_PRED#*:}"
+                        PFPS="${PREST%%:*}"; Q_PRED="${PREST#*:}"
+                        printf '%s %s %s\n' "$PSIDE" "$PFPS" "$Q_PRED" > "$DIR/cand.$I.meta"
+                        printf '0\n' > "$DIR/cand.$I.status"
+                        ELEGIDO="$I"
+                        printf '  [%ss] predictor: %s×%s · %s fps · calidad %s → %s KB\n' \
+                            "$(( ($(marca_ms) - T_INICIO) / 1000 ))" \
+                            "$PSIDE" "$PSIDE" "$PFPS" "$Q_PRED" \
+                            "$(awk "BEGIN{printf \"%.1f\", $BYTES_PRED/1024}")"
+                        perfil_marca "generar_webp predictor $CAND_PRED pred=$PRED_BYTES real=$BYTES_PRED"
+                        break
+                    fi
+                    aviso "La estimación $CAND_PRED no cupo ($(awk "BEGIN{printf \"%.1f\", $BYTES_PRED/1024}") KB)."
+                    J=$((J + 1))
+                done < "$PRED_DIR.lista"
+            fi
+        fi
     done
 
-    rm -f "$SALIDA"
-    error "No se pudo generar un WebP dentro del límite de 500 KB."
-    printf '       Prueba con menos --duracion o una --resolucion menor.\n' >&2
-    return $SALIDA_OPERACION
+    if [ -z "$ELEGIDO" ]; then
+        rm -f "$SALIDA"
+        printf 'terminada\n' > "$DIR/estado"
+        rm -f "$DIR"/cand.*.webp "$DIR"/cand.*.err "$DIR"/prediccion.*.webp 2>/dev/null
+        rm -rf "$DIR/probe" 2>/dev/null
+        error "No se pudo generar un WebP de ${DURACION_N} s dentro del límite ($(awk "BEGIN{printf \"%.0f\", $LIMITE/1024}") KB)."
+        if [ -n "$NOFIT_PRED" ] && [ "$NOFIT_PRED" -gt 0 ]; then
+            printf '       Estimación: ni el escalón más bajo cabe (%s KB para %s s).\n' \
+                "$(awk "BEGIN{printf \"%.0f\", $NOFIT_PRED/1024}")" "$DURACION_N" >&2
+        fi
+        printf '       Prueba los perfiles «rapido» o «compatibilidad», un clip más corto o menos --duracion.\n' >&2
+        return $SALIDA_OPERACION
+    fi
+
+    META="$(cat "$DIR/cand.$ELEGIDO.meta" 2>/dev/null)"
+    SIDE="${META%% *}"
+    RESTO="${META#* }"
+    FPS="${RESTO%% *}"
+    Q="${RESTO#* }"
+    BYTES="$(stat -c %s "$DIR/cand.$ELEGIDO.webp" 2>/dev/null || echo 0)"
+    mv -f "$DIR/cand.$ELEGIDO.webp" "$SALIDA" 2>/dev/null || {
+        error "No se pudo mover el WebP elegido a su destino."
+        printf '       %s\n' "$SALIDA" >&2
+        return $SALIDA_OPERACION
+    }
+    printf '  elegido: %s×%s · %s fps · calidad %s · %s KB\n' \
+        "$SIDE" "$SIDE" "$FPS" "$Q" "$(awk "BEGIN{printf \"%.1f\", $BYTES/1024}")"
+    if [ "$BYTES" -gt "$MAX_WEBP_BYTES" ]; then
+        aviso "Sound sticker de $(awk "BEGIN{printf \"%.1f\", $BYTES/1024}") KB: supera el objetivo de 500 KB pero cabe en el límite de sound sticker (950 KB)."
+    fi
+    if [ "$DURACION_N" -gt 10 ] && [ "$FPS" != "15" ]; then
+        aviso "No cupo a 15 fps dentro del límite; se usa $FPS fps para enviar los ${DURACION_N} s completos sin truncar."
+    fi
+    if [ "$Q" -lt 30 ]; then
+        aviso "Calidad $Q: ${DURACION_N} s a ${FPS} fps exigen compresión alta para caber en el límite; el movimiento se conserva completo, la nitidez baja."
+    fi
+    recordar_ultimo "$SALIDA"
+    printf 'completada\n' > "$DIR/estado"
+    perfil_marca "generar_webp elegido $BYTES Q$Q $FPS"
+    rm -f "$DIR"/cand.*.webp "$DIR"/cand.*.err "$DIR"/prediccion.*.webp 2>/dev/null
+    rm -rf "$DIR/probe" 2>/dev/null
+    if [ -n "$CLAVE_WEBP" ]; then
+        cache_webp_guardar "$CLAVE_WEBP" "$SALIDA" >/dev/null 2>&1
+        cache_limpiar >/dev/null 2>&1
+    fi
+    registrar "webp $ENTRADA -> $SALIDA ($BYTES bytes, $FPS fps, Q$Q)"
+    return $SALIDA_OK
 }
 
 video_convertir() {
@@ -985,13 +1869,16 @@ validar_duracion() {
     case "$1" in
         ''|*[!0-9]*) error "La duración debe ser un número entero de segundos."; return $SALIDA_USO ;;
     esac
-    if [ "$1" -gt 10 ]; then
-        error "La duración máxima admitida por WhatsApp es 10 segundos."
+    if [ "$1" -gt 30 ]; then
+        error "La duración máxima admitida es 30 segundos."
         return $SALIDA_USO
     fi
     if [ "$1" -lt 1 ]; then
         error "La duración debe ser al menos 1 segundo."
         return $SALIDA_USO
+    fi
+    if [ "$1" -gt 10 ]; then
+        aviso "Duración de $1 s: 20/30 s es un modo EXPERIMENTAL. WhatsApp puede reproducir solo los primeros 10 s o rechazar el sonido; se probará el archivo completo antes de darlo por válido."
     fi
     return 0
 }
@@ -1000,7 +1887,35 @@ validar_duracion() {
 # Creación del par sound sticker (WebP + OGG/Opus)
 # ---------------------------------------------------------------------------
 
+# Codifica el Ogg/Opus del par. La duración puede ser la solicitada (ruta
+# paralela) o la duración real de la animación (reajuste final). Escribe el PID
+# de FFmpeg para que «audio cancelar» pueda terminar también este proceso.
+generar_ogg() {
+    local DESTINO DUR INI FUENTE VID BIN TDIR A
+    DESTINO="$1"; DUR="$2"; INI="$3"; FUENTE="$4"; VID="$5"; BIN="$6"; TDIR="$7"
+    if [ -n "$INI" ] && [ "$FUENTE" = "$VID" ]; then
+        "$BIN" -hide_banner -nostdin -y -threads 1 -filter_threads 1 \
+            -ss "$INI" -i "$FUENTE" -vn -map 0:a:0 -af apad \
+            -t "$DUR" -c:a libopus -b:a 96k -ar 48000 -ac 1 \
+            -f ogg "$DESTINO" 2>"$TDIR/err" &
+    else
+        "$BIN" -hide_banner -nostdin -y -threads 1 -filter_threads 1 \
+            -i "$FUENTE" -vn -map 0:a:0 -af apad \
+            -t "$DUR" -c:a libopus -b:a 96k -ar 48000 -ac 1 \
+            -f ogg "$DESTINO" 2>"$TDIR/err" &
+    fi
+    A=$!
+    printf '%s\n' "$A" > "$TDIR/pids"
+    wait "$A"
+    return $?
+}
+
 audio_crear() {
+    local VIDEO AUDIO DURACION DESTINO_DIR SOBRESCRIBIR CALIDAD TAMANO INICIO BASE_SALIDA
+    local FUENTE_AUDIO TIPOS_VIDEO TIENE_VIDEO TIENE_AUDIO_FUENTE TIPOS_AUDIO
+    local BASE WEBP OGG CLAVE_PAR AUDIO_TAREA AUDIO_PID APID WEBP_OK EST_WEBP
+    local LIMITE_ANTERIOR EST_AUDIO DURACION_AUDIO INFO_OGG CODEC_AUDIO SR_AUDIO
+    local CANALES_AUDIO DURACION_OGG DESFASE TMP_OGG
     VIDEO="$1"
     AUDIO="$2"
     DURACION="$3"
@@ -1010,97 +1925,277 @@ audio_crear() {
     TAMANO="$7"
     INICIO="$8"
     BASE_SALIDA="$9"
+    perfil_marca "audio_crear inicio"
     cargar_ffmpeg || return $?
+    perfil_marca "audio_crear ffmpeg"
     exigir_archivo "$VIDEO" || return $?
     [ -n "$AUDIO" ] && { exigir_archivo "$AUDIO" || return $?; }
     validar_duracion "$DURACION" || return $?
 
     FUENTE_AUDIO="$VIDEO"
     [ -n "$AUDIO" ] && FUENTE_AUDIO="$AUDIO"
-    if ! tiene_audio "$FUENTE_AUDIO"; then
+
+    # Una sola inspección del contenedor: tipos de pista del vídeo y presencia
+    # de audio en la fuente elegida. Antes se lanzaban dos FFprobe separados.
+    TIPOS_VIDEO="$("$FFP" -v error -show_entries stream=codec_type         -of default=nw=1:nk=1 "$VIDEO" 2>/dev/null)"
+    TIENE_VIDEO=0
+    case "$TIPOS_VIDEO" in *video*) TIENE_VIDEO=1 ;; esac
+    TIENE_AUDIO_FUENTE=0
+    if [ "$FUENTE_AUDIO" = "$VIDEO" ]; then
+        case "$TIPOS_VIDEO" in *audio*) TIENE_AUDIO_FUENTE=1 ;; esac
+    else
+        TIPOS_AUDIO="$("$FFP" -v error -show_entries stream=codec_type             -of default=nw=1:nk=1 "$FUENTE_AUDIO" 2>/dev/null)"
+        case "$TIPOS_AUDIO" in *audio*) TIENE_AUDIO_FUENTE=1 ;; esac
+    fi
+    if [ "$TIENE_AUDIO_FUENTE" != "1" ]; then
         error "El archivo no contiene pista de audio."
         printf '       Indica otra fuente con --audio.\n' >&2
         return $SALIDA_OPERACION
     fi
+
+    # Política de duración EXPLÍCITA: el par siempre mide lo mismo que la
+    # animación. Si la fuente de audio es más corta se rellena con SILENCIO
+    # (nunca se repite); si es más larga se RECORTA. La decisión se anuncia
+    # antes de codificar para que nunca sea un ajuste silencioso.
+    DUR_FUENTE_AUDIO="$("$FFP" -v error -show_entries format=duration \
+        -of default=nw=1:nk=1 "$FUENTE_AUDIO" 2>/dev/null)"
+    case "$DUR_FUENTE_AUDIO" in ''|N/A|*[!0-9.]*) DUR_FUENTE_AUDIO="" ;; esac
+    if [ -n "$DUR_FUENTE_AUDIO" ]; then
+        if [ "$FUENTE_AUDIO" = "$VIDEO" ] && [ -n "$INICIO" ]; then
+            DISPONIBLE_AUDIO="$(awk -v t="$DUR_FUENTE_AUDIO" -v i="$INICIO" \
+                'BEGIN { d = t - i; if (d < 0) d = 0; printf "%.3f", d }')"
+        else
+            DISPONIBLE_AUDIO="$DUR_FUENTE_AUDIO"
+        fi
+        if awk -v d="$DISPONIBLE_AUDIO" -v n="$DURACION" \
+            'BEGIN { exit !(d + 0.15 < n) }'; then
+            printf 'Política de audio: la fuente dispone de %s s y la animación dura %s s; se rellena con SILENCIO (sin repetir).\n' \
+                "$DISPONIBLE_AUDIO" "$DURACION"
+        elif awk -v d="$DISPONIBLE_AUDIO" -v n="$DURACION" \
+            'BEGIN { exit !(d > n + 0.15) }'; then
+            printf 'Política de audio: la fuente dispone de %s s y la animación dura %s s; se RECORTA el excedente.\n' \
+                "$DISPONIBLE_AUDIO" "$DURACION"
+        else
+            printf 'Política de audio: duración de origen y animación coinciden (%s s).\n' \
+                "$DURACION"
+        fi
+    else
+        printf 'Política de audio: no se pudo leer la duración de origen; se usa la duración solicitada (%s s).\n' \
+            "$DURACION"
+    fi
+    perfil_marca "audio_crear inspeccion"
 
     [ -n "$DESTINO_DIR" ] || DESTINO_DIR="$(dirname "$VIDEO")"
     mkdir -p "$DESTINO_DIR" 2>/dev/null
     BASE="${BASE_SALIDA:-$(nombre_base "$VIDEO")}"
     WEBP="$DESTINO_DIR/$BASE.webp"
     OGG="$DESTINO_DIR/$BASE.ogg"
+    TAMANO="${TAMANO:-512}"
+
+    perfil_marca "audio_crear tiene_video=$TIENE_VIDEO"
+
+    # Comprobar los dos destinos antes de lanzar trabajo en paralelo: si uno
+    # existe y no se pidió sobrescribir, no se desperdicia CPU.
+    if [ "$TIENE_VIDEO" = "1" ]; then
+        comprobar_destino "$WEBP" "$SOBRESCRIBIR" || return $?
+    fi
+    comprobar_destino "$OGG" "$SOBRESCRIBIR" || return $?
+    LIMPIAR_AL_CANCELAR="$WEBP $OGG"
+
+    # Caché del par completo (WebP + Ogg), verificada por SHA-256. Reutiliza
+    # únicamente pares generados y validados por la misma versión del motor y
+    # el mismo binario de FFmpeg.
+    CLAVE_PAR=""
+    if [ -z "${STICKER_SIN_CACHE:-}" ] && [ "$TIENE_VIDEO" = "1" ]; then
+        CLAVE_PAR="$(clave_cache_par "$VIDEO" "$FUENTE_AUDIO" "$DURACION" \
+            "$CALIDAD" "$TAMANO" "${INICIO:-}" "$MAX_WEBP_SOUND_BYTES" 2>/dev/null)"
+        if [ -n "$CLAVE_PAR" ] && cache_par_recuperar "$CLAVE_PAR" "$WEBP" "$OGG"; then
+            printf 'Caché reutilizada: %s\n' "$CLAVE_PAR"
+            recordar_ultimo "$WEBP"
+            registrar "audio cache $VIDEO -> $WEBP $OGG"
+            return $SALIDA_OK
+        fi
+    fi
+
+    # El audio Opus se prepara mientras se codifican los candidatos WebP.
+    # La duración solicitada coincide con la de la animación; la diferencia
+    # real es de milisegundos y se comprueba después. Si el WebP falla, se
+    # cancela el audio para no dejar un Ogg huérfano.
+    perfil_marca "audio_crear antes_audio"
+    AUDIO_TAREA="$TAREAS/$(nueva_tarea "crear audio $VIDEO")"
+    printf '%s\n' "$$" > "$AUDIO_TAREA/pid"
+    (
+        generar_ogg "$OGG" "$DURACION" "$INICIO" "$FUENTE_AUDIO" \
+            "$VIDEO" "$FFM" "$AUDIO_TAREA"
+        printf '%s\n' "$?" > "$AUDIO_TAREA/status"
+    ) &
+    AUDIO_PID=$!
+    perfil_marca "audio_crear audio_lanzado"
 
     WEBP_OK=0
-    if tiene_video "$VIDEO"; then
-        generar_webp "$VIDEO" "$WEBP" "$DURACION" "${TAMANO:-512}" "$CALIDAD" \
-            "$SOBRESCRIBIR" "$INICIO" || return $?
-        WEBP_OK=1
+    EST_WEBP=0
+    if [ "$TIENE_VIDEO" = "1" ]; then
+        printf 'Generando WebP y audio Opus en paralelo...\n'
+        # El par WebP+Ogg es un sound sticker: admite hasta 950 KB, aunque se
+        # intenta primero el objetivo de 500 KB.
+        LIMITE_ANTERIOR="${LIMITE_WEBP_BYTES:-}"
+        LIMITE_WEBP_BYTES="${LIMITE_WEBP_BYTES:-$MAX_WEBP_SOUND_BYTES}"
+        perfil_marca "audio_crear antes_webp"
+        generar_webp "$VIDEO" "$WEBP" "$DURACION" "$TAMANO" "$CALIDAD" \
+            "$SOBRESCRIBIR" "$INICIO"
+        EST_WEBP=$?
+        if [ -n "$LIMITE_ANTERIOR" ]; then
+            LIMITE_WEBP_BYTES="$LIMITE_ANTERIOR"
+        else
+            unset LIMITE_WEBP_BYTES
+        fi
+        perfil_marca "audio_crear despues_webp=$EST_WEBP"
+        if [ $EST_WEBP -eq 0 ]; then
+            WEBP_OK=1
+        else
+            # El WebP no se pudo crear: no tiene sentido esperar al audio.
+            APID="$(cat "$AUDIO_TAREA/pids" 2>/dev/null)"
+            [ -n "$APID" ] && kill -TERM "$APID" 2>/dev/null
+            wait "$AUDIO_PID" 2>/dev/null
+            rm -f "$OGG"
+            printf 'fallida\n' > "$AUDIO_TAREA/estado"
+            return $EST_WEBP
+        fi
     else
         aviso "La entrada no tiene vídeo: se creará solo el audio Opus."
     fi
 
-    comprobar_destino "$OGG" "$SOBRESCRIBIR" || return $?
-    # Política de duración: el audio se ajusta a la animación real. Si el
-    # audio es más corto, se rellena con silencio; si es más largo, se recorta.
-    # Así el par WebP+OGG dura lo mismo y no queda un final mudo o cortado.
+    wait "$AUDIO_PID" 2>/dev/null
+    perfil_marca "audio_crear audio_terminado"
+    EST_AUDIO="$(cat "$AUDIO_TAREA/status" 2>/dev/null)"
+    case "$EST_AUDIO" in
+        ''|*[!0-9]*) EST_AUDIO=1 ;;
+    esac
+    if [ "$EST_AUDIO" -ne 0 ]; then
+        error "FFmpeg no pudo crear el audio Opus (código $EST_AUDIO)."
+        tail -n 4 "$AUDIO_TAREA/err" 2>/dev/null | sed 's/^/       /' >&2
+        if [ "$WEBP_OK" = "1" ]; then
+            rm -f "$WEBP"
+        fi
+        rm -f "$OGG"
+        [ -n "$CLAVE_PAR" ] && cache_descartar "$CLAVE_PAR"
+        printf 'fallida\n' > "$AUDIO_TAREA/estado"
+        return $SALIDA_OPERACION
+    fi
+    printf 'completada\n' > "$AUDIO_TAREA/estado"
+
+    # Política de duración: el audio se generó con la duración solicitada y
+    # se contrasta con la animación real. La tolerancia estricta es 0.20 s.
+    DURACION_AUDIO="$DURACION"
     if [ "$WEBP_OK" = "1" ]; then
         DURACION_AUDIO="$(duracion_webp_seg "$WEBP" 2>/dev/null)"
+        perfil_marca "audio_crear duracion_webp"
         case "$DURACION_AUDIO" in
             ''|*[!0-9.]*) DURACION_AUDIO="$DURACION" ;;
         esac
-        printf 'Alineando el audio a la animación (%s s)...\n' "$DURACION_AUDIO"
-    else
-        DURACION_AUDIO="$DURACION"
-    fi
-    printf 'Extrayendo audio y convirtiendo a Opus 48 kHz mono...\n'
-    DIR="$(nueva_tarea "crear audio $VIDEO")"
-    if [ -n "$INICIO" ] && [ "$FUENTE_AUDIO" = "$VIDEO" ]; then
-        if [ "$WEBP_OK" = "1" ]; then
-            ejecutar_tarea "$DIR" -ss "$INICIO" -i "$FUENTE_AUDIO" -vn -af apad \
-                -t "$DURACION_AUDIO" -c:a libopus -b:a 96k -ar 48000 -ac 1 \
-                -f ogg "$OGG" || return $?
-        else
-            ejecutar_tarea "$DIR" -ss "$INICIO" -t "$DURACION" -i "$FUENTE_AUDIO" \
-                -vn -c:a libopus -b:a 96k -ar 48000 -ac 1 -f ogg "$OGG" || return $?
-        fi
-    elif [ "$WEBP_OK" = "1" ]; then
-        ejecutar_tarea "$DIR" -i "$FUENTE_AUDIO" -vn -af apad -t "$DURACION_AUDIO" \
-            -c:a libopus -b:a 96k -ar 48000 -ac 1 -f ogg "$OGG" || return $?
-    else
-        ejecutar_tarea "$DIR" -t "$DURACION" -i "$FUENTE_AUDIO" -vn -c:a libopus \
-            -b:a 96k -ar 48000 -ac 1 -f ogg "$OGG" || return $?
+        printf 'Audio en paralelo; animación real: %s s. Comprobando sincronización...\n' \
+            "$DURACION_AUDIO"
     fi
 
+    # El par sólo es válido si el contenedor es Ogg/Opus real y su duración
+    # coincide con la animación. No se declara listo un audio truncado o con
+    # una pista de portada incrustada.
+    # Una sola llamada a FFprobe para códec, frecuencia, canales y duración
+    # del Ogg. Antes se repetían cuatro sondeos para los mismos datos.
+    INFO_OGG="$("$FFP" -v error -select_streams a:0 \
+        -show_entries stream=codec_name,sample_rate,channels \
+        -show_entries format=duration -of default=nw=1 "$OGG" 2>/dev/null)"
+    CODEC_AUDIO="$(printf '%s\n' "$INFO_OGG" | sed -n 's/^codec_name=//p' | head -n 1)"
+    SR_AUDIO="$(printf '%s\n' "$INFO_OGG" | sed -n 's/^sample_rate=//p' | head -n 1)"
+    CANALES_AUDIO="$(printf '%s\n' "$INFO_OGG" | sed -n 's/^channels=//p' | head -n 1)"
+    DURACION_OGG="$(printf '%s\n' "$INFO_OGG" | sed -n 's/^duration=//p' | head -n 1)"
+    perfil_marca "audio_crear info_ogg"
+    if [ "$CODEC_AUDIO" != "opus" ]; then
+        error "El audio generado no es Opus real (codec: ${CODEC_AUDIO:-desconocido})."
+        [ "$WEBP_OK" = "1" ] && rm -f "$WEBP"
+        rm -f "$OGG"
+        [ -n "$CLAVE_PAR" ] && cache_descartar "$CLAVE_PAR"
+        return $SALIDA_OPERACION
+    fi
+    case "$DURACION_OGG" in ''|N/A|*[!0-9.]*) DURACION_OGG=0 ;; esac
+    case "$DURACION_AUDIO" in ''|*[!0-9.]*) DURACION_AUDIO="$DURACION" ;; esac
+    DESFASE="$(awk -v a="$DURACION_AUDIO" -v b="$DURACION_OGG" \
+        'BEGIN { d = a - b; if (d < 0) d = -d; printf "%.3f", d }')"
+    case "$DESFASE" in ''|*[!0-9.]*) DESFASE=0 ;; esac
+    if [ "$WEBP_OK" = "1" ] && awk -v d="$DESFASE" 'BEGIN { exit !(d > 0.20) }'; then
+        # La animación real es más corta que lo solicitado (por ejemplo, un
+        # vídeo de 4 s con --duracion 10). Se reajusta el Ogg a la duración
+        # real para que el par siga sincronizado; la ruta paralela solo se
+        # usa cuando ambas duraciones coinciden.
+        printf 'Alineando el audio a la animación real (%s s)...\n' "$DURACION_AUDIO"
+        TMP_OGG="$OGG.tmp.$$"
+        LIMPIAR_AL_CANCELAR="$WEBP $OGG $TMP_OGG"
+        if generar_ogg "$TMP_OGG" "$DURACION_AUDIO" "$INICIO" "$FUENTE_AUDIO" \
+            "$VIDEO" "$FFM" "$AUDIO_TAREA" && [ -s "$TMP_OGG" ]; then
+            mv -f "$TMP_OGG" "$OGG" 2>/dev/null || rm -f "$TMP_OGG"
+            DURACION_OGG="$(duracion_seg "$OGG")"
+            case "$DURACION_OGG" in ''|N/A|*[!0-9.]*) DURACION_OGG=0 ;; esac
+            DESFASE="$(awk -v a="$DURACION_AUDIO" -v b="$DURACION_OGG" \
+                'BEGIN { d = a - b; if (d < 0) d = -d; printf "%.3f", d }')"
+            case "$DESFASE" in ''|*[!0-9.]*) DESFASE=0 ;; esac
+        else
+            rm -f "$TMP_OGG"
+            aviso "No se pudo reajustar el Ogg; se conserva el archivo anterior."
+        fi
+        if awk -v d="$DESFASE" 'BEGIN { exit !(d > 0.20) }'; then
+            aviso "El Ogg dura $DURACION_OGG s y la animación $DURACION_AUDIO s (desfase ${DESFASE} s)."
+            aviso "Se conserva el archivo real; revisa el par antes de enviarlo si el desfase importa."
+        fi
+    fi
+
+    perfil_marca "audio_crear antes_resumen"
     printf '\nSOUND STICKER GENERADO\n'
     printf '──────────────────────\n'
     if [ "$WEBP_OK" = "1" ]; then
         printf 'WebP: %s\n' "$WEBP"
-        imprimir_resumen_webp "$WEBP"
+        imprimir_resumen_webp "$WEBP" "$DURACION_AUDIO"
     fi
     printf 'Audio: %s\n' "$OGG"
     printf '  Códec: %s · %s Hz · %s canal(es) · %.1f KB\n' \
-        "$(dato_stream a:0 codec_name "$OGG")" \
-        "$(dato_stream a:0 sample_rate "$OGG")" \
-        "$(dato_stream a:0 channels "$OGG")" \
+        "${CODEC_AUDIO:-opus}" "${SR_AUDIO:-48000}" "${CANALES_AUDIO:-1}" \
         "$(awk "BEGIN{printf \"%.1f\", $(stat -c %s "$OGG")/1024}")"
-    printf '\nComprobación: el par WebP + OGG está listo. Para publicarlo como\n'
-    printf 'sound sticker nativo (campo 134) usa:\n'
-    printf '  sticker whatsapp enviar-audio --webp %s --ogg %s --chat <número>\n' "$WEBP" "$OGG"
-    printf 'La recepción y reproducción en otro dispositivo debe verificarse aparte.\n'
+    if [ "$WEBP_OK" = "1" ]; then
+        printf '\nComprobación: el par WebP + OGG está listo. Para publicarlo como\n'
+        printf 'sound sticker nativo (campo 134) usa:\n'
+        printf '  sticker whatsapp enviar-audio --webp %s --ogg %s --chat <número>\n' "$WEBP" "$OGG"
+        printf 'La recepción y reproducción en otro dispositivo debe verificarse aparte.\n'
+    else
+        printf '\nAudio Opus listo: %s\n' "$OGG"
+        printf 'No hay vídeo en la entrada, así que no se generó WebP.\n'
+    fi
     if [ "$WEBP_OK" = "1" ]; then
         recordar_ultimo "$WEBP"
     else
         recordar_ultimo "$OGG"
     fi
+    if [ -n "$CLAVE_PAR" ]; then
+        cache_par_guardar "$CLAVE_PAR" "$WEBP" "$OGG" >/dev/null 2>&1
+        cache_limpiar >/dev/null 2>&1
+    fi
+    perfil_marca "audio_crear fin"
+    LIMPIAR_AL_CANCELAR=""
     registrar "crear sound sticker $VIDEO -> $WEBP $OGG"
     return $SALIDA_OK
 }
 
 imprimir_resumen_webp() {
+    local F D
     F="$1"
-    printf '  Tamaño: %.1f KB (límite 500 KB)\n' \
+    D="${2:-}"
+    printf '  Tamaño: %.1f KB (objetivo 500 KB)\n' \
         "$(awk "BEGIN{printf \"%.1f\", $(stat -c %s "$F")/1024}")"
     printf '  Resolución: %s × %s px\n' "$(dato_stream v:0 width "$F")" "$(dato_stream v:0 height "$F")"
-    printf '  Duración: %s\n' "$(duracion_mostrar "$F")"
+    if [ -n "$D" ]; then
+        printf '  Duración: %s s (%s fps)\n' "$D" \
+            "$(awk -v f="$(dato_stream v:0 avg_frame_rate "$F")" 'BEGIN { split(f,a,"/"); if (a[2]+0>0) printf "%.1f", a[1]/a[2]; else printf "%s", f }')"
+    else
+        printf '  Duración: %s\n' "$(duracion_mostrar "$F")"
+    fi
 }
 
 # ---------------------------------------------------------------------------
@@ -1108,6 +2203,7 @@ imprimir_resumen_webp() {
 # ---------------------------------------------------------------------------
 
 resultado_actual() {
+    local RUTA
     [ -f "$ULTIMO" ] || return 1
     RUTA="$(cat "$ULTIMO" 2>/dev/null)"
     [ -n "$RUTA" ] && [ -f "$RUTA" ] || return 1
@@ -1116,35 +2212,57 @@ resultado_actual() {
 
 audio_validar() {
     cargar_ffmpeg || return $?
-    RUTA="$(resultado_actual)" || {
-        error "No hay ningún sticker generado que validar."
-        printf '       Genera uno con «sticker audio crear».\n' >&2
-        return $SALIDA_OPERACION
-    }
+    if [ -n "${1:-}" ]; then
+        RUTA="$1"
+        if [ ! -f "$RUTA" ]; then
+            error "No existe el archivo: $RUTA"
+            return $SALIDA_ARCHIVO
+        fi
+    else
+        RUTA="$(resultado_actual)" || {
+            error "No hay ningún sticker generado que validar."
+            printf '       Genera uno con «sticker audio crear».\n' >&2
+            return $SALIDA_OPERACION
+        }
+    fi
     printf 'Validando: %s\n\n' "$RUTA"
     FALLOS=0
 
     case "$RUTA" in
         *.webp)
             BYTES="$(stat -c %s "$RUTA")"
+            LIMITE_VALIDACION="$MAX_WEBP_BYTES"
+            [ -f "${RUTA%.webp}.ogg" ] && LIMITE_VALIDACION="$MAX_WEBP_SOUND_BYTES"
             W="$(dato_stream v:0 width "$RUTA")"
             H="$(dato_stream v:0 height "$RUTA")"
-            if [ "$BYTES" -le "$MAX_WEBP_BYTES" ]; then
-                printf 'OK   Tamaño %s KB ≤ 500 KB\n' "$(awk "BEGIN{printf \"%.1f\", $BYTES/1024}")"
+            if [ "$BYTES" -le "$LIMITE_VALIDACION" ]; then
+                printf 'OK   Tamaño %s KB ≤ %s KB\n' \
+                    "$(awk "BEGIN{printf \"%.1f\", $BYTES/1024}")" \
+                    "$(awk "BEGIN{printf \"%.0f\", $LIMITE_VALIDACION/1024}")"
             else
-                printf 'FALLO Tamaño %s KB > 500 KB\n' "$(awk "BEGIN{printf \"%.1f\", $BYTES/1024}")"
+                printf 'FALLO Tamaño %s KB > %s KB\n' \
+                    "$(awk "BEGIN{printf \"%.1f\", $BYTES/1024}")" \
+                    "$(awk "BEGIN{printf \"%.0f\", $LIMITE_VALIDACION/1024}")"
                 FALLOS=$((FALLOS + 1))
             fi
-            if [ "$W" = "512" ] && [ "$H" = "512" ]; then
-                printf 'OK   Resolución 512×512\n'
+            case "$W" in ''|*[!0-9]*) W=0 ;; esac
+            case "$H" in ''|*[!0-9]*) H=0 ;; esac
+            if [ "$W" = "$H" ] && [ "$W" -ge 384 ] && [ "$W" -le 512 ]; then
+                if [ "$W" -eq 512 ]; then
+                    printf 'OK   Resolución 512×512\n'
+                else
+                    printf 'OK   Resolución %s×%s (cuadrada; 448/384 solo para clips experimentales de 20/30 s)\n' "$W" "$H"
+                fi
             else
-                printf 'FALLO Resolución %s×%s (debe ser 512×512)\n' "$W" "$H"
+                printf 'FALLO Resolución %s×%s (cuadrada entre 384×384 y 512×512)\n' "$W" "$H"
                 FALLOS=$((FALLOS + 1))
             fi
-            if [ "$(dato_stream v:0 r_frame_rate "$RUTA")" = "15/1" ]; then
-                printf 'OK   15 fps\n'
+            FPS_RAW="$(dato_stream v:0 avg_frame_rate "$RUTA")"
+            FPS_DEC="$(awk -v f="$FPS_RAW" 'BEGIN { split(f,a,"/"); if (a[2]+0>0) printf "%.3f", a[1]/a[2]; else printf "0" }')"
+            if awk -v f="$FPS_DEC" 'BEGIN { exit !(f >= 4 && f <= 15) }'; then
+                printf 'OK   %.1f fps (4–15 fps adaptativo)\n' "$FPS_DEC"
             else
-                printf 'FALLO %s fps (debe ser 15)\n' "$(dato_stream v:0 r_frame_rate "$RUTA")"
+                printf 'FALLO %s fps (debe estar entre 4 y 15)\n' "${FPS_DEC:-desconocido}"
                 FALLOS=$((FALLOS + 1))
             fi
             # El par sound sticker incluye el OGG junto al WebP.
@@ -1152,6 +2270,19 @@ audio_validar() {
             if [ -f "$HERMANO" ]; then
                 printf '\nPISTA DE AUDIO DEL PAR\n'
                 validar_opus "$HERMANO"
+                DW="$(duracion_webp_seg "$RUTA" 2>/dev/null)"
+                DO="$(duracion_seg "$HERMANO")"
+                case "$DW" in ''|*[!0-9.]*) DW=0 ;; esac
+                case "$DO" in ''|N/A|*[!0-9.]*) DO=0 ;; esac
+                if [ "$DW" != "0" ] && [ "$DO" != "0" ]; then
+                    DESFASE_PAR="$(awk -v a="$DW" -v b="$DO" 'BEGIN { d=a-b; if (d<0) d=-d; printf "%.3f", d }')"
+                    if awk -v d="$DESFASE_PAR" 'BEGIN { exit !(d <= 0.25) }'; then
+                        printf 'OK   Duración sincronizada: WebP %s s · Ogg %s s\n' "$DW" "$DO"
+                    else
+                        printf 'FALLO Desfase WebP/Ogg de %s s (máximo 0.25)\n' "$DESFASE_PAR"
+                        FALLOS=$((FALLOS + 1))
+                    fi
+                fi
             fi
             ;;
         *.ogg|*.opus)
@@ -1307,11 +2438,17 @@ audio_registros() {
 }
 
 audio_cancelar() {
+    local ID DIR PID HPID
     ID="$1"
     if [ -z "$ID" ]; then
         error "Indica el identificador de la tarea: sticker audio cancelar <id>"
         return $SALIDA_USO
     fi
+    # Acepta tanto «t123» como una ruta completa; nunca concatena dos rutas.
+    ID="$(printf '%s' "$ID" | sed 's#.*/##')"
+    case "$ID" in
+        ''|.|..) error "El identificador de tarea no es válido."; return $SALIDA_USO ;;
+    esac
     DIR="$TAREAS/$ID"
     if [ ! -d "$DIR" ]; then
         error "No existe la tarea indicada."
@@ -1328,8 +2465,26 @@ audio_cancelar() {
     fi
     printf 'Cancelando tarea %s (pid %s)...\n' "$ID" "$PID"
     printf 'cancelada\n' > "$DIR/estado"
+    # En generación paralela hay varios FFmpeg hijos. Se terminan todos los
+    # PIDs registrados y, después, el proceso principal que espera por ellos.
+    if [ -s "$DIR/pids" ]; then
+        while IFS= read -r HPID; do
+            case "$HPID" in
+                ''|*[!0-9]*) continue ;;
+            esac
+            kill -TERM "$HPID" 2>/dev/null
+        done < "$DIR/pids"
+    fi
     kill -TERM "$PID" 2>/dev/null
     sleep 1
+    if [ -s "$DIR/pids" ]; then
+        while IFS= read -r HPID; do
+            case "$HPID" in
+                ''|*[!0-9]*) continue ;;
+            esac
+            kill -KILL "$HPID" 2>/dev/null
+        done < "$DIR/pids"
+    fi
     if kill -0 "$PID" 2>/dev/null; then
         kill -KILL "$PID" 2>/dev/null
         printf 'La tarea no respondió a la terminación; se forzó el cierre.\n'
@@ -1399,7 +2554,7 @@ whatsapp_enviar_audio() {
     WEBP=""
     OGG=""
     DURACION="5"
-    CALIDAD="alta"
+    CALIDAD="equilibrado"
     TAMANO="512"
     DESTINO_DIR=""
     SOBRESCRIBIR=0
@@ -1407,6 +2562,10 @@ whatsapp_enviar_audio() {
     DESTINO=""
     JID=""
     RESULTADO=""
+    DESTINO_NOMBRE=""
+    DESTINO_TIPO=""
+    ESPERAR_ENTREGA=""
+    MODO=""
 
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -1414,6 +2573,7 @@ whatsapp_enviar_audio() {
             --audio) AUDIO="$2"; shift 2 ;;
             --webp) WEBP="$2"; shift 2 ;;
             --ogg) OGG="$2"; shift 2 ;;
+            --modo) MODO="$2"; shift 2 ;;
             --duracion) DURACION="$2"; shift 2 ;;
             --calidad) CALIDAD="$2"; shift 2 ;;
             --resolucion) TAMANO="${2%%x*}"; shift 2 ;;
@@ -1421,6 +2581,9 @@ whatsapp_enviar_audio() {
             --chat) MODALIDAD="chat"; DESTINO="$2"; shift 2 ;;
             --grupo) MODALIDAD="grupo"; DESTINO="$2"; shift 2 ;;
             --jid) MODALIDAD="jid"; JID="$2"; shift 2 ;;
+            --destino-nombre) DESTINO_NOMBRE="$2"; shift 2 ;;
+            --destino-tipo) DESTINO_TIPO="$2"; shift 2 ;;
+            --esperar-entrega) ESPERAR_ENTREGA="$2"; shift 2 ;;
             --resultado) RESULTADO="$2"; shift 2 ;;
             --sobrescribir) SOBRESCRIBIR=1; shift ;;
             --forzar) shift ;;
@@ -1436,6 +2599,10 @@ whatsapp_enviar_audio() {
         error "Falta --jid <JID>."
         return $SALIDA_USO
     fi
+    case "$MODO" in
+        ''|separado|nativo) ;;
+        *) error "--modo debe ser separado (garantizado) o nativo (experimental)."; return $SALIDA_USO ;;
+    esac
 
     if [ -n "$WEBP" ] || [ -n "$OGG" ]; then
         [ -n "$WEBP" ] && [ -n "$OGG" ] || {
@@ -1478,13 +2645,24 @@ whatsapp_enviar_audio() {
 
     if [ "$MODALIDAD" = "jid" ]; then
         ejecutar_whatsapp enviar-audio --webp "$WEBP" --ogg "$OGG" \
-            --jid "$JID" ${RESULTADO:+--resultado "$RESULTADO"}
+            --jid "$JID" \
+            ${MODO:+--modo "$MODO"} \
+            ${DESTINO_NOMBRE:+--destino-nombre "$DESTINO_NOMBRE"} \
+            ${DESTINO_TIPO:+--destino-tipo "$DESTINO_TIPO"} \
+            ${ESPERAR_ENTREGA:+--esperar-entrega "$ESPERAR_ENTREGA"} \
+            ${RESULTADO:+--resultado "$RESULTADO"}
     elif [ "$MODALIDAD" = "grupo" ]; then
         ejecutar_whatsapp enviar-audio --webp "$WEBP" --ogg "$OGG" \
-            --grupo "$DESTINO" ${RESULTADO:+--resultado "$RESULTADO"}
+            --grupo "$DESTINO" \
+            ${MODO:+--modo "$MODO"} \
+            ${DESTINO_NOMBRE:+--destino-nombre "$DESTINO_NOMBRE"} \
+            ${DESTINO_TIPO:+--destino-tipo "$DESTINO_TIPO"} \
+            ${ESPERAR_ENTREGA:+--esperar-entrega "$ESPERAR_ENTREGA"} \
+            ${RESULTADO:+--resultado "$RESULTADO"}
     else
         ejecutar_whatsapp enviar-audio --webp "$WEBP" --ogg "$OGG" \
-            --chat "$DESTINO" ${RESULTADO:+--resultado "$RESULTADO"}
+            --chat "$DESTINO" \
+            ${MODO:+--modo "$MODO"} ${RESULTADO:+--resultado "$RESULTADO"}
     fi
     EST=$?
     if [ $EST -eq 0 ]; then
@@ -1501,11 +2679,13 @@ whatsapp_enviar_audio() {
 # ---------------------------------------------------------------------------
 
 audio_lote() {
+    local VIDEO AUDIO_DIR DURACION DESTINO_DIR CALIDAD TAMANO SOBRESCRIBIR CANTIDAD
+    local TOTAL N LISTA N_AUDIOS I INICIO AUDIO_I NUM T_SEG EST
     VIDEO=""
     AUDIO_DIR=""
     DURACION="5"
     DESTINO_DIR=""
-    CALIDAD="alta"
+    CALIDAD="equilibrado"
     TAMANO="512"
     SOBRESCRIBIR=0
     CANTIDAD=""
@@ -1576,7 +2756,7 @@ audio_lote() {
                -o -iname '*.wav' -o -iname '*.flac' -o -iname '*.ogg' \
                -o -iname '*.opus' \) 2>/dev/null | sort > "$LISTA"
     fi
-    N_AUDIOS="$(grep -c . "$LISTA" 2>/dev/null || echo 0)"
+    N_AUDIOS="$(wc -l < "$LISTA" 2>/dev/null | tr -d ' ')"
     case "$N_AUDIOS" in ''|*[!0-9]*) N_AUDIOS=0 ;; esac
 
     if [ "$N_AUDIOS" -eq 0 ] && ! tiene_audio "$VIDEO"; then
@@ -1584,16 +2764,22 @@ audio_lote() {
         return $SALIDA_OPERACION
     fi
     if [ "$N_AUDIOS" -gt 0 ] && [ "$N_AUDIOS" -lt "$N" ]; then
-        aviso "Hay $N_AUDIOS audios para $N stickers: los restantes usan el audio del vídeo."
+        aviso "Hay $N_AUDIOS audios externos para $N stickers: los restantes usan el audio del vídeo."
     fi
     if [ "$N_AUDIOS" -gt "$N" ]; then
-        aviso "Hay $N_AUDIOS audios; se usan los primeros $N para $N stickers."
+        aviso "Hay $N_AUDIOS audios externos; se usan los primeros $N para $N stickers."
     fi
 
     printf 'LOTE DE SOUND STICKERS\n'
     printf '──────────────────────\n'
     printf 'Vídeo: %s (%s s)\n' "$VIDEO" "$TOTAL"
-    printf 'Stickers: %s · duración: %s s · audios: %s\n\n' "$N" "$DURACION" "$N_AUDIOS"
+    printf 'Stickers: %s · duración: %s s · audios externos: %s\n' \
+        "$N" "$DURACION" "$N_AUDIOS"
+    if [ "$N_AUDIOS" -eq 0 ]; then
+        printf 'Fuente de audio: pista del propio vídeo (0 audios externos no significa silencio).\n'
+    fi
+    printf '\n'
+    T_LOTE_INICIO="$(marca_ms)"
 
     I=1
     while [ "$I" -le "$N" ]; do
@@ -1607,6 +2793,7 @@ audio_lote() {
             printf ' · audio del vídeo\n'
         fi
 
+        T_SEG="$(marca_ms)"
         audio_crear "$VIDEO" "$AUDIO_I" "$DURACION" "$DESTINO_DIR" 1 \
             "$CALIDAD" "$TAMANO" "$INICIO" "sticker_$NUM"
         EST=$?
@@ -1614,6 +2801,8 @@ audio_lote() {
             rm -f "$LISTA"
             return $EST
         fi
+        printf '  segmento %s/%s completado en %ss\n' \
+            "$I" "$N" "$(( ($(marca_ms) - T_SEG) / 1000 ))"
         I=$((I + 1))
     done
     rm -f "$LISTA"
@@ -1621,6 +2810,8 @@ audio_lote() {
     printf '\nLOTE GENERADO\n'
     printf 'Directorio: %s\n' "$DESTINO_DIR"
     printf 'Pares: %s WebP + %s OGG/Opus\n' "$N" "$N"
+    printf 'Tiempo total: %ss (%s sticker(s))\n' \
+        "$(( ($(marca_ms) - T_LOTE_INICIO) / 1000 ))" "$N"
     printf 'Para enviarlos a un chat:\n'
     printf '  sticker whatsapp enviar-lote --destino %s --chat <número>\n' "$DESTINO_DIR"
     registrar "audio lote $VIDEO -> $DESTINO_DIR ($N pares)"
@@ -1811,6 +3002,69 @@ whatsapp_segundo_plano() {
 }
 
 # ---------------------------------------------------------------------------
+# Shizuku (diagnóstico con privilegio ADB/root)
+# ---------------------------------------------------------------------------
+
+SHIZUKU_URI="content://com.dujani.soundsticker.shizuku.bridge"
+
+shizuku_puente() {
+    local METODO ARG ARCHIVO I LIMITE
+    METODO="$1"
+    ARG="${2:-}"
+    ARCHIVO="$REGISTROS/shizuku-$METODO.txt"
+    rm -f "$ARCHIVO" 2>/dev/null
+    if ! command -v am >/dev/null 2>&1; then
+        error "No está disponible el comando «am» de Android."
+        return 1
+    fi
+    # La terminal corre con el UID de la app y no puede usar `content` para
+    # proveedores externos (ACCESS_CONTENT_PROVIDERS_EXTERNALLY). El receptor
+    # propio, no exportado, recibe el trabajo y escribe el archivo de salida.
+    if [ -n "$ARG" ]; then
+        am broadcast --user 0 -f 0x20 \
+            -a com.dujani.soundsticker.SHIZUKU_BRIDGE \
+            -n com.dujani.soundsticker/.ShizukuBridgeReceiver \
+            --es metodo "$METODO" --es arg "$ARG" >/dev/null 2>&1
+    else
+        am broadcast --user 0 -f 0x20 \
+            -a com.dujani.soundsticker.SHIZUKU_BRIDGE \
+            -n com.dujani.soundsticker/.ShizukuBridgeReceiver \
+            --es metodo "$METODO" >/dev/null 2>&1
+    fi
+    I=0
+    LIMITE=120
+    while [ ! -f "$ARCHIVO" ] && [ "$I" -lt "$LIMITE" ]; do
+        sleep 1
+        I=$((I + 1))
+    done
+    if [ ! -f "$ARCHIVO" ]; then
+        error "El puente Shizuku no respondió en ${LIMITE}s."
+        printf '       Abre la app y comprueba que Shizuku esté iniciado.\n' >&2
+        return 1
+    fi
+    cat "$ARCHIVO"
+}
+
+shizuku_abrir_panel() {
+    local SOLICITAR
+    SOLICITAR="${1:-false}"
+    # `am start` no puede abrir la actividad desde el UID de la app (el
+    # comando se identifica como com.android.shell y Android lo rechaza).
+    # El puente corre dentro de la app y la abre con su propio UID.
+    shizuku_puente panel "$SOLICITAR"
+}
+
+shizuku_diagnostico() {
+    local DESTINO
+    DESTINO="$REGISTROS/diagnostico-shizuku.txt"
+    shizuku_puente diagnostico
+    if [ -f "$REGISTROS/shizuku-diagnostico.txt" ]; then
+        cp -f "$REGISTROS/shizuku-diagnostico.txt" "$DESTINO" 2>/dev/null
+        printf '\nGuardado en: %s\n' "$DESTINO"
+    fi
+}
+
+# ---------------------------------------------------------------------------
 # Enrutado
 # ---------------------------------------------------------------------------
 
@@ -1831,9 +3085,10 @@ case "$COMANDO" in
             whatsapp) ayuda_whatsapp ;;
             texto) ayuda_texto ;;
             diagnostico) ayuda_diagnostico ;;
+            shizuku) ayuda_shizuku ;;
             *)
                 error "No hay ayuda para «$1»."
-                printf '       Temas: audio, video, enviar, whatsapp, texto, diagnostico.\n' >&2
+                printf '       Temas: audio, video, enviar, whatsapp, texto, diagnostico, shizuku.\n' >&2
                 exit $SALIDA_USO
                 ;;
         esac
@@ -1926,6 +3181,18 @@ case "$COMANDO" in
                 EST=$?
                 [ $EST -eq 0 ] && registrar "whatsapp enviar-lote"
                 exit $EST
+                ;;
+            recibos)
+                ejecutar_whatsapp recibos "$@"
+                exit $?
+                ;;
+            auditar)
+                ejecutar_whatsapp auditar "$@"
+                exit $?
+                ;;
+            respaldo)
+                ejecutar_whatsapp respaldo "$@"
+                exit $?
                 ;;
             '' )
                 error "Falta un subcomando para «whatsapp»."
@@ -2133,7 +3400,7 @@ case "$COMANDO" in
                 exit $?
                 ;;
             previsualizar) audio_previsualizar; exit $? ;;
-            validar) audio_validar; exit $? ;;
+            validar) audio_validar "${1:-}"; exit $? ;;
             informe-calidad) audio_informe_calidad; exit $? ;;
             lote)
                 if [ "$COMANDO" = "video" ]; then
@@ -2168,6 +3435,34 @@ case "$COMANDO" in
             *)
                 error "El subcomando no existe: $COMANDO $SUB"
                 printf '       Ejecuta «sticker ayuda %s».\n' "$COMANDO" >&2
+                exit $SALIDA_USO
+                ;;
+        esac
+        ;;
+    shizuku)
+        SUB="$1"
+        [ $# -gt 0 ] && shift
+        case "$SUB" in
+            estado) shizuku_puente estado; exit $? ;;
+            pedir) shizuku_abrir_panel true; exit $? ;;
+            panel) shizuku_abrir_panel false; exit $? ;;
+            props) shizuku_puente props "$1"; exit $? ;;
+            logcat) shizuku_puente logcat "${1:-500}"; exit $? ;;
+            prefs) shizuku_puente prefs; exit $? ;;
+            diagnostico) shizuku_diagnostico; exit $? ;;
+            shell)
+                if [ $# -eq 0 ]; then
+                    error "Falta el comando de solo lectura."
+                    printf '       Ejemplo: sticker shizuku shell \"getprop ro.product.model\"\n' >&2
+                    exit $SALIDA_USO
+                fi
+                shizuku_puente shell "$*"
+                exit $?
+                ;;
+            ayuda|'') ayuda_shizuku; exit $SALIDA_USO ;;
+            *)
+                error "El subcomando no existe: shizuku $SUB"
+                ayuda_shizuku >&2
                 exit $SALIDA_USO
                 ;;
         esac

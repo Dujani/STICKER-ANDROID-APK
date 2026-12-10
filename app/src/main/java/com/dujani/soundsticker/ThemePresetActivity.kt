@@ -57,10 +57,12 @@ class ThemePresetActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppearanceStore.iniciar(this)
         val activity = this
         val currentLanguage = LocaleManager.current(activity)
         val followSystem = LocaleManager.isSystem(activity)
         setContent {
+            AppTypographyScope {
             var palette by remember { mutableStateOf(ThemeManager.load(activity)) }
             val ajustes by BackgroundStore.estado.collectAsStateWithLifecycle()
             LaunchedEffect(Unit) {
@@ -78,6 +80,7 @@ class ThemePresetActivity : ComponentActivity() {
                 palette = ThemeManager.load(activity)
                 corners = ThemeManager.getCornerPercent(activity)
                 uiStyle = ThemeManager.getUiStyle(activity)
+                AppearanceStore.guardarTema(activity)
                 generation += 1
             }
 
@@ -158,7 +161,10 @@ class ThemePresetActivity : ComponentActivity() {
                     LocaleManager.set(activity, language)
                     activity.recreate()
                 },
-                onBack = { activity.finish() }
+                onBack = {
+                    activity.setResult(RESULT_OK)
+                    activity.finish()
+                }
             )
 
             if (confirmReset) {
@@ -170,8 +176,8 @@ class ThemePresetActivity : ComponentActivity() {
                     Text(
                         activity.getString(R.string.theme_reset_confirm),
                         color = Color(palette.muted),
-                        fontSize = 10.sp,
-                        lineHeight = 15.sp
+                        fontSize = fsp(10f),
+                        lineHeight = fsp(15f)
                     )
                     Spacer(Modifier.height(16.dp))
                     LabActionsRow {
@@ -206,7 +212,14 @@ class ThemePresetActivity : ComponentActivity() {
                     }
                 }
             }
+            }
         }
+    }
+    override fun onPause() {
+        // Cualquier cambio de tipografía o contorno debe reconstruir la
+        // pantalla principal al volver, igual que un cambio de tema.
+        setResult(RESULT_OK)
+        super.onPause()
     }
 }
 
@@ -259,8 +272,8 @@ private fun ThemePresetScreen(
                     Text(
                         stringResource(R.string.theme_global_help),
                         color = Color(palette.muted),
-                        fontSize = 9.5.sp,
-                        lineHeight = 14.sp
+                        fontSize = fsp(9.5f),
+                        lineHeight = fsp(14f)
                     )
                     Spacer(Modifier.height(12.dp))
                     LabAction(
@@ -279,19 +292,14 @@ private fun ThemePresetScreen(
                                         .size(18.dp)
                                         .clip(CircleShape)
                                         .background(Color(color))
-                                        .border(
-                                            1.dp,
-                                            Color(palette.stroke),
-                                            CircleShape
-                                        )
+                                        .then(labBorder(Color(palette.stroke), CircleShape))
                                 )
                             }
                         Spacer(Modifier.width(4.dp))
                         Text(
                             "#${generation.toString().padStart(4, '0')}",
                             color = Color(palette.muted),
-                            fontSize = 8.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontSize = fsp(8f),
                             modifier = Modifier.align(Alignment.CenterVertically)
                         )
                     }
@@ -302,9 +310,8 @@ private fun ThemePresetScreen(
                             uiNames.getOrElse(uiStyle) { "?" } + "\n" +
                             "BG ${hex(palette.bg)} · ACENTO ${hex(palette.accent)}",
                         color = Color(palette.muted),
-                        fontSize = 7.5.sp,
-                        lineHeight = 11.sp,
-                        fontFamily = FontFamily.Monospace,
+                        fontSize = fsp(7.5f),
+                        lineHeight = fsp(11f),
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -320,8 +327,8 @@ private fun ThemePresetScreen(
                     Text(
                         stringResource(R.string.theme_bg_help),
                         color = Color(palette.muted),
-                        fontSize = 9.sp,
-                        lineHeight = 13.sp
+                        fontSize = fsp(9f),
+                        lineHeight = fsp(13f)
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(
@@ -339,8 +346,7 @@ private fun ThemePresetScreen(
                         Text(
                             "EFECTIVO: " + SeasonCalendar.etiquetaEfectivo(ajustes),
                             color = Color(palette.accent),
-                            fontSize = 8.sp,
-                            fontFamily = FontFamily.Monospace
+                            fontSize = fsp(8f),
                         )
                     }
 
@@ -359,7 +365,9 @@ private fun ThemePresetScreen(
                                     palette,
                                     Color(palette.green)
                                 ) {
-                                    onAjustes { it.copy(effect = tema.id) }
+                                    // Elegir un fondo a mano desactiva la temporada
+                                    // automática y conserva la selección manual.
+                                    onAjustes { it.copy(effect = tema.id, autoSeason = false) }
                                 }
                             }
                         }
@@ -530,7 +538,7 @@ private fun ThemePresetScreen(
                         Text(
                             "México usa siempre el hemisferio norte para las estaciones.",
                             color = Color(palette.muted),
-                            fontSize = 8.sp
+                            fontSize = fsp(8f)
                         )
                     }
                     Spacer(Modifier.height(4.dp))
@@ -538,8 +546,8 @@ private fun ThemePresetScreen(
                         "Fechas personalizadas (MM-DD). Si se rellenan, dentro de " +
                             "ese rango se usa el efecto elegido; fuera, el calendario.",
                         color = Color(palette.muted),
-                        fontSize = 8.sp,
-                        lineHeight = 11.sp
+                        fontSize = fsp(8f),
+                        lineHeight = fsp(11f)
                     )
                     Spacer(Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -587,8 +595,8 @@ private fun ThemePresetScreen(
                     Text(
                         stringResource(R.string.language_help),
                         color = Color(palette.muted),
-                        fontSize = 9.sp,
-                        lineHeight = 13.sp
+                        fontSize = fsp(9f),
+                        lineHeight = fsp(13f)
                     )
                     Spacer(Modifier.height(10.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -630,8 +638,8 @@ private fun ThemePresetScreen(
                     Text(
                         stringResource(R.string.theme_archive_help),
                         color = Color(palette.muted),
-                        fontSize = 9.sp,
-                        lineHeight = 13.sp
+                        fontSize = fsp(9f),
+                        lineHeight = fsp(13f)
                     )
                     Spacer(Modifier.height(12.dp))
                     LabAction(
@@ -660,13 +668,16 @@ private fun ThemePresetScreen(
                 }
             }
 
+            item { TypographyCard(palette) }
+
+            item { ContourCard(palette) }
+
             item {
                 Text(
                     stringResource(R.string.theme_footer),
                     color = Color(palette.muted),
-                    fontSize = 8.sp,
-                    fontFamily = FontFamily.Monospace,
-                    lineHeight = 12.sp
+                    fontSize = fsp(8f),
+                    lineHeight = fsp(12f)
                 )
             }
         }

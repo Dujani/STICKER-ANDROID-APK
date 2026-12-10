@@ -1,5 +1,8 @@
 package com.dujani.soundsticker.dashboard;
 
+import com.dujani.soundsticker.OutlineIntensity;
+
+import com.dujani.soundsticker.AppearanceStore;
 import com.dujani.soundsticker.GlobalBackgroundView;
 import com.dujani.soundsticker.LocaleManager;
 import com.dujani.soundsticker.ThemeManager;
@@ -31,7 +34,6 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -67,11 +69,13 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        AppearanceStore.iniciar(this);
         scheme = DashboardTheme.scheme(this);
         themeSignature = scheme.signature;
         animationsEnabled = DashboardTheme.animationsEnabled(this);
         configureWindow();
         buildShell();
+        AppearanceStore.escalar(findViewById(android.R.id.content));
         viewModel = new DashboardViewModel();
         viewModel.setListener(this);
         showLoading();
@@ -80,7 +84,9 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
 
     private void configureWindow() {
         Window window = getWindow();
-        window.setBackgroundDrawable(new ColorDrawable(scheme.bgTop));
+        // La ventana no pinta ningún color fijo: deja ver el fondo animado del
+        // tema activo que se dibuja en GlobalBackgroundView.
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
         try {
@@ -142,16 +148,12 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         loading.setOrientation(LinearLayout.VERTICAL);
         loading.setGravity(Gravity.CENTER_HORIZONTAL);
         loading.setPadding(0, dp(90), 0, dp(40));
-        ProgressBar bar = new ProgressBar(this);
-        bar.setIndeterminate(true);
-        if (Build.VERSION.SDK_INT >= 21) {
-            bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(
-                    scheme.accent));
-        }
-        loading.addView(bar, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        // La única barra de progreso de la app vive bajo «Repetir vídeo corto».
+        // Aquí la lectura del dispositivo se indica solo con texto animado.
         TextView text = text("LEYENDO EL DISPOSITIVO…", 10f, scheme.muted,
                 DashboardTheme.mono());
         text.setPadding(0, dp(12), 0, 0);
+        text.setAlpha(0.7f);
         loading.addView(text);
         content.addView(loading, matchWrap());
     }
@@ -195,6 +197,10 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 content.addView(whatsAppCard(info, index++), matchWrapTop(10));
             }
         }
+
+        content.addView(
+                sectionLabel("DIAGNÓSTICO DEL SISTEMA"), matchWrapTop(22));
+        content.addView(diagnosticoCard(), matchWrapTop(10));
 
         content.addView(sectionLabel("GUÍA RÁPIDA"), matchWrapTop(24));
         GridLayout grid = new GridLayout(this);
@@ -253,6 +259,9 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
 
         content.addView(footer(state), matchWrapTop(22));
         content.addView(backButton(), matchWrapTop(14));
+        // El contenido se reconstruye con cada refresco: la tipografía global
+        // se aplica después de añadirlo para que ninguna tarjeta quede fuera.
+        AppearanceStore.escalar(content);
         if (previousScroll > 0) {
             final int target = previousScroll;
             scroll.post(() -> scroll.scrollTo(0, target));
@@ -271,7 +280,8 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         GradientDrawable closeBg = new GradientDrawable();
         closeBg.setColor(Color.TRANSPARENT);
         closeBg.setCornerRadius(dp(12f * scheme.cornerScale));
-        closeBg.setStroke(dp(1f), DashboardTheme.withAlpha(scheme.accent, 0x88));
+        closeBg.setStroke(dp(OutlineIntensity.ancho(1f)),
+                OutlineIntensity.color(DashboardTheme.withAlpha(scheme.accent, 0x88), 0x88));
         close.setBackground(closeBg);
         close.setOnClickListener(v -> finish());
         bar.addView(close, new LinearLayout.LayoutParams(dp(38), dp(38)));
@@ -317,7 +327,8 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{scheme.accent, scheme.navy, scheme.bgTop});
         iconBg.setCornerRadius(DashboardTheme.cornerPx(this, 18f));
-        iconBg.setStroke(dp(1), DashboardTheme.withAlpha(scheme.accent, 0x77));
+        iconBg.setStroke(dp(OutlineIntensity.ancho(1f)),
+                OutlineIntensity.color(DashboardTheme.withAlpha(scheme.accent, 0x77), 0x77));
         iconBox.setBackground(iconBg);
         iconBox.setElevation(dp(8));
         EqualizerView eq = new EqualizerView(this);
@@ -337,7 +348,7 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 Typeface.create("sans-serif", Typeface.BOLD));
         title.setLetterSpacing(0.04f);
         texts.addView(title);
-        TextView subtitle = text("DE STICKERS", 9f,
+        TextView subtitle = text("de stickers", 9f,
                 scheme.accent, DashboardTheme.mono());
         subtitle.setLetterSpacing(0.12f);
         texts.addView(subtitle);
@@ -476,6 +487,65 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         return card;
     }
 
+    /**
+     * Acceso al panel de diagnóstico real. Cada prueba se ejecuta al abrirlo y
+     * se guarda en DataStore; no se muestra ningún estado simulado.
+     */
+    private View diagnosticoCard() {
+        GlassCardView card = new GlassCardView(this, true);
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.setContentDescription("Abrir el diagnóstico del sistema");
+        applyPressElevation(card);
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView icon = text("DG", 8f, scheme.cyan, DashboardTheme.mono());
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(DashboardTheme.rounded(
+                DashboardTheme.withAlpha(scheme.cyan, 0x1F), 9f, this));
+        icon.setPadding(dp(7), dp(5), dp(7), dp(5));
+        top.addView(icon);
+        TextView label = text("COMPONENTES · EVIDENCIA · RECIBOS", 7.5f,
+                scheme.muted, DashboardTheme.mono());
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        labelLp.leftMargin = dp(8);
+        top.addView(label, labelLp);
+        body.addView(top);
+
+        TextView title = text("DIAGNÓSTICO DEL SISTEMA", 12f, scheme.text,
+                Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setPadding(0, dp(8), 0, 0);
+        body.addView(title);
+
+        TextView sub = text(
+                "Credenciales y claves Signal · Bad MAC · propiedad del socket · "
+                        + "recibos reales · Shizuku · motor Node/FFmpeg. "
+                        + "Toca para ejecutar las pruebas.",
+                8f, scheme.muted, DashboardTheme.mono());
+        sub.setPadding(0, dp(4), 0, 0);
+        body.addView(sub);
+
+        TextView action = text("ABRIR PANEL  →", 8.5f, scheme.cyan,
+                DashboardTheme.medium());
+        action.setPadding(0, dp(10), 0, 0);
+        body.addView(action);
+
+        card.addView(body, matchWrap());
+        card.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(this, com.dujani.soundsticker.DiagnosticoActivity.class));
+            } catch (RuntimeException ignored) {
+                // La actividad no está disponible en esta compilación.
+            }
+        });
+        return card;
+    }
+
     private View infoCard(String title, String body, int accent) {
         GlassCardView card = new GlassCardView(this, false);
         card.setPadding(dp(14), dp(13), dp(14), dp(13));
@@ -537,7 +607,8 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(Color.TRANSPARENT);
         shape.setCornerRadius(dp(14f * scheme.cornerScale));
-        shape.setStroke(dp(1.5f), scheme.accent);
+        shape.setStroke(dp(OutlineIntensity.ancho(1.5f)),
+                OutlineIntensity.color(scheme.accent));
         back.setBackground(shape);
         back.setOnClickListener(v -> finish());
         return back;
@@ -620,6 +691,10 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         scheme = current;
         themeSignature = current.signature;
         registerPackageReceiver();
+        // Al volver de TEMAS → TIPOGRAFÍA se aplica el tamaño y la familia
+        // persistidos sin recrear la pantalla ni perder el estado.
+        AppearanceStore.iniciar(this);
+        AppearanceStore.escalar(findViewById(android.R.id.content));
         if (viewModel != null) viewModel.refresh(this);
     }
 

@@ -110,7 +110,7 @@ data class BackgroundSettings(
     val depth: Float = 1f,
     val colorPrimary: Int = 0,
     val colorSecondary: Int = 0,
-    val autoSeason: Boolean = false,
+    val autoSeason: Boolean = true,
     val hemisphere: String = HEMISFERIO_NORTE,
     val region: String = "MX",
     val customStart: String = "",
@@ -249,7 +249,7 @@ object BackgroundStore {
             depth = (prefs[ClavesFondo.PROFUNDIDAD] ?: 1f).coerceIn(0.2f, 2f),
             colorPrimary = prefs[ClavesFondo.COLOR_PRIMARIO] ?: 0,
             colorSecondary = prefs[ClavesFondo.COLOR_SECUNDARIO] ?: 0,
-            autoSeason = prefs[ClavesFondo.AUTO_TEMPORADA] ?: false,
+            autoSeason = prefs[ClavesFondo.AUTO_TEMPORADA] ?: true,
             hemisphere = prefs[ClavesFondo.HEMISFERIO]
                 ?: BackgroundSettings.HEMISFERIO_NORTE,
             region = prefs[ClavesFondo.REGION] ?: "MX",

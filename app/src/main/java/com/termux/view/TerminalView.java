@@ -501,7 +501,10 @@ public final class TerminalView extends View {
     }
 
     public void setTypeface(Typeface newTypeface) {
-        mRenderer = new TerminalRenderer(mRenderer.mTextSize, newTypeface);
+        // La familia puede fijarse antes que el tamaño: se crea el renderer
+        // con un tamaño base para no dejar la vista sin tipografía.
+        int tamano = mRenderer == null ? 10 : mRenderer.mTextSize;
+        mRenderer = new TerminalRenderer(tamano, newTypeface);
         updateSize();
         invalidate();
     }

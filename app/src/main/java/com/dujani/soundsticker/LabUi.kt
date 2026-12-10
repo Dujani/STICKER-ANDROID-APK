@@ -28,12 +28,14 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
@@ -97,6 +100,10 @@ fun labContrast(color: Color): Color =
 fun rememberLabPalette(): ThemeManager.Palette {
     val context = LocalContext.current
     var palette by remember { mutableStateOf(ThemeManager.load(context)) }
+    // Cambiar cualquier propiedad del tema recompone al instante, sin esperar
+    // a que la pantalla vuelva a primer plano.
+    val version by ThemeManager.cambio.collectAsStateWithLifecycle()
+    LaunchedEffect(version) { palette = ThemeManager.load(context) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -152,15 +159,16 @@ fun LabHeader(
                 Text(
                     "LABORATORIO",
                     color = Color(palette.text),
-                    fontSize = 18.sp,
+                    fontSize = fsp(18f),
+                    fontFamily = appFontFamily(),
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.5.sp
+                    letterSpacing = fsp(0.5f)
                 )
                 Text(
-                    "DE STICKERS",
+                    "de stickers",
                     color = Color(palette.accent),
-                    fontSize = 9.sp,
-                    letterSpacing = 2.sp
+                    fontSize = fsp(9f),
+                    letterSpacing = fsp(2f)
                 )
             }
             if (onBack != null) {
@@ -170,10 +178,11 @@ fun LabHeader(
                         .size(38.dp)
                         .clip(shape)
                         .background(Color(palette.accent).copy(alpha = 0.10f))
-                        .border(
-                            1.dp,
-                            Color(palette.accent).copy(alpha = 0.55f),
-                            shape
+                        .then(
+                            labBorder(
+                                Color(palette.accent).copy(alpha = 0.55f),
+                                shape
+                            )
                         )
                         .clickable { onBack() },
                     contentAlignment = Alignment.Center
@@ -181,7 +190,7 @@ fun LabHeader(
                     Text(
                         "✕",
                         color = Color(palette.accent),
-                        fontSize = 15.sp,
+                        fontSize = fsp(15f),
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -191,16 +200,16 @@ fun LabHeader(
         Text(
             title,
             color = Color(palette.accent),
-            fontSize = 13.sp,
+            fontSize = fsp(13f),
+            fontFamily = appFontFamily(),
             fontWeight = FontWeight.Bold,
-            letterSpacing = 1.4.sp
+            letterSpacing = fsp(1.4f)
         )
         Text(
             subtitle,
             color = Color(palette.muted),
-            fontSize = 8.sp,
-            fontFamily = FontFamily.Monospace,
-            letterSpacing = 1.sp
+            fontSize = fsp(8f),
+            letterSpacing = fsp(1f)
         )
     }
 }
@@ -220,7 +229,7 @@ fun LabCard(
             .fillMaxWidth()
             .clip(shape)
             .background(Color(palette.card))
-            .border(1.dp, Color(palette.stroke), shape)
+            .then(labBorder(Color(palette.stroke), shape))
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -234,17 +243,17 @@ fun LabCard(
                 Text(
                     number,
                     color = sectionColor,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace
+                    fontSize = fsp(11f),
                 )
             }
             Spacer(Modifier.width(12.dp))
             Text(
                 title,
                 color = Color(palette.text),
-                fontSize = 12.sp,
+                fontSize = fsp(12f),
+                fontFamily = appFontFamily(),
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp
+                letterSpacing = fsp(2f)
             )
         }
         Spacer(Modifier.height(12.dp))
@@ -257,9 +266,8 @@ fun LabSectionLabel(text: String, palette: ThemeManager.Palette) {
     Text(
         text,
         color = Color(palette.muted),
-        fontSize = 8.5.sp,
-        fontFamily = FontFamily.Monospace,
-        letterSpacing = 1.2.sp
+        fontSize = fsp(UiText.FUNCTION_SP),
+        letterSpacing = fsp(1.2f)
     )
 }
 
@@ -294,7 +302,7 @@ fun LabAction(
             .background(
                 if (filled) Color(color).copy(alpha = alpha) else Color.Transparent
             )
-            .border(1.5.dp, Color(color).copy(alpha = alpha), shape)
+            .then(labBorder(Color(color).copy(alpha = alpha), shape, 1.5.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(
                 horizontal = if (compact) 8.dp else 14.dp,
@@ -305,11 +313,14 @@ fun LabAction(
         Text(
             label,
             color = content.copy(alpha = alpha),
-            fontSize = if (compact) 9.sp else 11.sp,
+            fontSize = fspFuncion(),
+            fontFamily = appFontFamily(),
             fontWeight = FontWeight.Bold,
-            letterSpacing = if (compact) 0.5.sp else 1.sp,
+            letterSpacing = if (compact) fsp(0.5f) else fsp(1f),
             textAlign = TextAlign.Center,
-            maxLines = 1
+            // Hasta dos líneas: con los tamaños grandes la etiqueta se reparte
+            // en lugar de recortarse.
+            maxLines = 2
         )
     }
 }
@@ -320,27 +331,32 @@ fun LabChip(
     selected: Boolean,
     palette: ThemeManager.Palette,
     color: Color,
+    enabled: Boolean = true,
+    hint: String? = null,
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(10.dp)
     Box(
         Modifier
+            .alpha(if (enabled) 1f else 0.35f)
             .clip(shape)
             .background(if (selected) color.copy(alpha = 0.18f) else Color.Transparent)
-            .border(
-                1.dp,
-                if (selected) color else Color(palette.stroke),
-                shape
+            .then(
+                labBorder(
+                    if (selected) color else Color(palette.stroke),
+                    shape
+                )
             )
-            .clickable { onClick() }
+            .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Text(
-            label,
+            if (!enabled && hint != null) label + " · N/D" else label,
             color = if (selected) color else Color(palette.muted),
-            fontSize = 9.sp,
+            fontSize = fsp(UiText.FUNCTION_SP),
+            fontFamily = appFontFamily(),
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            letterSpacing = 0.6.sp
+            letterSpacing = fsp(0.6f)
         )
     }
 }
@@ -363,15 +379,13 @@ fun LabSlider(
             Text(
                 label,
                 color = Color(palette.muted),
-                fontSize = 8.sp,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 0.8.sp
+                fontSize = fsp(UiText.FUNCTION_SP),
+                letterSpacing = fsp(0.8f)
             )
             Text(
                 formato(value),
                 color = Color(palette.accent),
-                fontSize = 8.sp,
-                fontFamily = FontFamily.Monospace
+                fontSize = fsp(UiText.FUNCTION_SP),
             )
         }
         Slider(
@@ -403,17 +417,24 @@ fun LabTextField(
         modifier
             .fillMaxWidth()
             .background(Color(palette.bg), shape)
-            .border(1.dp, Color(palette.stroke), shape)
+            .then(labBorder(Color(palette.stroke), shape))
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         if (value.isEmpty()) {
-            Text(hint, color = Color(palette.muted), fontSize = 10.sp)
+            Text(hint, color = Color(palette.muted), fontSize = fsp(UiText.FUNCTION_SP))
         }
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = TextStyle(color = Color(palette.text), fontSize = 11.sp),
+            // Hereda familia, peso, estilo y ancho del proveedor global; el
+            // campo de texto no es una excepción tipográfica.
+            textStyle = androidx.compose.material3.LocalTextStyle.current.merge(
+                TextStyle(
+                    color = Color(palette.text),
+                    fontSize = fsp(UiText.FUNCTION_SP)
+                )
+            ),
             cursorBrush = SolidColor(Color(palette.accent)),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             modifier = Modifier.fillMaxWidth()
@@ -434,7 +455,7 @@ fun LabMessage(
             .fillMaxWidth()
             .clip(shape)
             .background(color.copy(alpha = 0.12f))
-            .border(1.dp, color.copy(alpha = 0.55f), shape)
+            .then(labBorder(color.copy(alpha = 0.55f), shape))
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -442,14 +463,14 @@ fun LabMessage(
             text,
             modifier = Modifier.weight(1f),
             color = Color(palette.text),
-            fontSize = 9.sp,
-            fontFamily = FontFamily.Monospace
+            fontSize = fsp(UiText.FUNCTION_SP),
         )
         Spacer(Modifier.width(8.dp))
         Text(
             "OK",
             color = color,
-            fontSize = 9.sp,
+            fontSize = fsp(UiText.FUNCTION_SP),
+            fontFamily = appFontFamily(),
             fontWeight = FontWeight.Bold,
             modifier = Modifier
                 .clickable { onDismiss() }
@@ -495,10 +516,11 @@ fun LabDialog(
                     .fillMaxWidth()
                     .clip(shape)
                     .background(Color(palette.card))
-                    .border(
-                        1.dp,
-                        Color(palette.accent).copy(alpha = 0.45f),
-                        shape
+                    .then(
+                        labBorder(
+                            Color(palette.accent).copy(alpha = 0.45f),
+                            shape
+                        )
                     )
                     .padding(20.dp)
             ) {
@@ -507,14 +529,15 @@ fun LabDialog(
                         title,
                         modifier = Modifier.weight(1f),
                         color = Color(palette.accent),
-                        fontSize = 12.sp,
+                        fontSize = fsp(12f),
+                        fontFamily = appFontFamily(),
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
+                        letterSpacing = fsp(1.2f)
                     )
                     Text(
                         "×",
                         color = Color(palette.muted),
-                        fontSize = 20.sp,
+                        fontSize = fsp(20f),
                         modifier = Modifier
                             .clickable { onDismiss() }
                             .padding(4.dp)

@@ -114,10 +114,15 @@ class WhatsAppSegundoPlanoCliTest {
             Intent(context, WhatsAppFondoService::class.java)
                 .setAction(WhatsAppFondoService.ACCION_DETENER)
         )
-        val limite = System.currentTimeMillis() + 15_000L
+        val limite = System.currentTimeMillis() + 20_000L
         var ajustes = runBlocking { WhatsAppFondoStore.preparar(context) }
+        // Los indicadores persistidos pueden pasar a false antes de que el
+        // servicio termine de verdad (detenerTodo se ejecuta en el hilo
+        // principal y mata el proceso Node). Hay que esperar también a que el
+        // servicio deje de estar activo, sin alargar el límite del producto.
         while (System.currentTimeMillis() < limite &&
-            (ajustes.deseado || ajustes.recuperacion)
+            (ajustes.deseado || ajustes.recuperacion ||
+                WhatsAppFondoManager.servicioActivo(context))
         ) {
             Thread.sleep(150)
             ajustes = runBlocking { WhatsAppFondoStore.preparar(context) }
@@ -155,6 +160,9 @@ class WhatsAppSegundoPlanoCliTest {
 
     @Test
     fun elReinicioNoReactivaSiElUsuarioLoDesactivo() {
+        // El reinicio se simula desde un estado detenido: si otro test dejó el
+        // servicio vivo, esta prueba no debe atribuírselo a la recuperación.
+        runBlocking { WhatsAppFondoManager.detener(context) }
         runBlocking {
             val actual = WhatsAppFondoStore.preparar(context)
             WhatsAppFondoStore.guardar(

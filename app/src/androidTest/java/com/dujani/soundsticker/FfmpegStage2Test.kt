@@ -56,6 +56,9 @@ class FfmpegStage2Test {
             val i = entry.indexOf('=')
             if (i > 0) env[entry.substring(0, i)] = entry.substring(i + 1)
         }
+        // Estas pruebas miden la generación real con FFmpeg; no deben pasar
+        // por la caché de pares/WebP de ejecuciones anteriores.
+        env["STICKER_SIN_CACHE"] = "1"
         val process = pb.start()
         val salida = process.inputStream.bufferedReader().readText().trim()
         return Resultado(process.waitFor(), salida)

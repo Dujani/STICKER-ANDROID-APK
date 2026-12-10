@@ -72,6 +72,8 @@ public class DebugActivity extends Activity {
         root.addView(galeria);
 
         setContentView(root);
+        AppearanceStore.INSTANCE.iniciar(this);
+        AppearanceStore.INSTANCE.escalar(root);
         refresh();
     }
 
@@ -84,7 +86,9 @@ public class DebugActivity extends Activity {
         background.setColor(palette.card);
         background.setCornerRadius(14 * getResources().getDisplayMetrics().density
                 * ThemeManager.cornerScale(this));
-        background.setStroke((int) getResources().getDisplayMetrics().density, palette.stroke);
+        background.setStroke((int) Math.max(1f,
+                        OutlineIntensity.ancho(getResources().getDisplayMetrics().density)),
+                OutlineIntensity.color(palette.stroke));
         button.setBackground(background);
         return button;
     }
@@ -92,6 +96,7 @@ public class DebugActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        AppearanceStore.INSTANCE.escalar(findViewById(android.R.id.content));
         refresh();
     }
 

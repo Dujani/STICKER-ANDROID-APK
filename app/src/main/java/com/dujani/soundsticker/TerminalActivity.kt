@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -88,21 +89,24 @@ class TerminalActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppearanceStore.iniciar(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val comando = intent.getStringExtra(EXTRA_COMANDO)
         val resultado = intent.getStringExtra(EXTRA_RESULTADO)
         val script = intent.getStringExtra(EXTRA_SCRIPT)
         val titulo = intent.getStringExtra(EXTRA_TITULO)
         setContent {
-            val palette = rememberLabPalette()
-            TerminalScreen(
-                palette = palette,
-                onBack = { finish() },
-                comandoAutomatico = comando,
-                resultadoAutomatico = resultado,
-                scriptAutomatico = script,
-                tituloAutomatico = titulo
-            )
+            AppTypographyScope {
+                val palette = rememberLabPalette()
+                TerminalScreen(
+                    palette = palette,
+                    onBack = { finish() },
+                    comandoAutomatico = comando,
+                    resultadoAutomatico = resultado,
+                    scriptAutomatico = script,
+                    tituloAutomatico = titulo
+                )
+            }
         }
     }
 }
@@ -160,10 +164,14 @@ private fun TerminalScreen(
     var letrasSp by remember {
         mutableIntStateOf(prefs.getInt("font_sp", 9).coerceIn(MIN_LETRAS_SP, MAX_LETRAS_SP))
     }
+    // La escala global de TEMAS → TIPOGRAFÍA multiplica también la consola;
+    // el botón propio de la terminal sigue ajustando el valor base.
+    val apariencia by AppearanceStore.estado.collectAsStateWithLifecycle()
+    val factorGlobal = apariencia.typography.sizeSp / UiText.FUNCTION_SP
     fun letrasPx(valorSp: Int): Int =
         TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_SP,
-            valorSp.toFloat(),
+            (valorSp * factorGlobal).coerceIn(MIN_LETRAS_SP.toFloat(), 40f),
             context.resources.displayMetrics
         ).toInt()
     fun cambiarLetras(delta: Int) {
@@ -171,8 +179,10 @@ private fun TerminalScreen(
         prefs.edit().putInt("font_sp", letrasSp).apply()
     }
 
-    LaunchedEffect(letrasSp) {
+    LaunchedEffect(letrasSp, apariencia.typography) {
+        // Primero el tamaño (crea el renderer) y después la familia.
         terminalView?.setTextSize(letrasPx(letrasSp))
+        terminalView?.setTypeface(AppearanceStore.fuenteActual(context))
     }
 
     DisposableEffect(Unit) {
@@ -254,7 +264,10 @@ private fun TerminalScreen(
                         else -> envioAuto?.error
                     }
                     estado = when {
-                        envioAuto?.ok == true -> "Envío completado."
+                        envioAuto?.ok == true -> when (envioAuto?.estado) {
+                            "entregado" -> "Envío entregado."
+                            else -> "Envío aceptado por el servidor."
+                        }
                         errorAuto != null -> "Error de compatibilidad o envío."
                         envioAuto == null -> "Error: no se recibió confirmación."
                         else -> "Error de compatibilidad o envío."
@@ -509,7 +522,7 @@ private fun TerminalScreen(
                         Text(
                             problema ?: "Preparando el entorno de la terminal…",
                             color = Color(if (problema == null) palette.muted else palette.red),
-                            fontSize = 11.sp,
+                            fontSize = fsp(11f),
                             modifier = Modifier.padding(8.dp)
                         )
                     } else {
@@ -520,6 +533,7 @@ private fun TerminalScreen(
                                 val view = TerminalView(ctx, null)
                                 view.setBackgroundColor(palette.bg)
                                 view.setTextSize(letrasPx(letrasSp))
+                                view.setTypeface(AppearanceStore.fuenteActual(ctx))
                                 view.isFocusable = true
                                 view.isFocusableInTouchMode = true
                                 terminalView = view
@@ -576,7 +590,7 @@ private fun TerminalScreen(
                                 "No hay ninguna sesión abierta.\n" +
                                     "Pulsa NUEVA SESIÓN para crear una.",
                                 color = Color(palette.muted),
-                                fontSize = 11.sp,
+                                fontSize = fsp(11f),
                                 modifier = Modifier.padding(10.dp)
                             )
                         }
@@ -597,35 +611,56 @@ private fun TerminalScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        if (envio?.ok == true) "Envío completado."
+                        if (envio?.ok == true) "Envío confirmado." + " " + envio.estadoLegible
                         else "Error de compatibilidad o envío.",
                         color = Color(
                             if (envio?.ok == true) palette.green else palette.red
                         ),
-                        fontSize = 12.sp,
+                        fontSize = fsp(12f),
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                     )
                     if (envio != null) {
                         Spacer(Modifier.height(4.dp))
                         Text(
+                            "Destinatario: " + (envio.destinoNombre ?: "sin nombre") +
+                                " · " + (envio.destinoTipo ?: "?") +
+                                "\nJID: " + (envio.jid ?: "sin JID") +
+                                "\nContenido: " + envio.entregaLegible +
+                                "\nFase: " + envio.faseLegible +
+                                "\nAceptación: " + envio.estadoLegible +
+                                "\nEntrega: " + envio.reciboEntregaLegible +
+                                "\nLectura: " + envio.reciboLecturaLegible +
+                                "\nReproducción: " + envio.reproduccionLegible +
+                                (envio.operacionId?.let { "\nOperación: $it" } ?: ""),
+                            color = Color(palette.text),
+                            fontSize = fsp(9f)
+                        )
+                        Text(
                             "Confirmados por WhatsApp: ${envio.enviados}" +
                                 if (envio.fallidos > 0) " · fallidos: ${envio.fallidos}" else "",
-                            color = Color(palette.text),
-                            fontSize = 9.sp
+                            color = Color(palette.muted),
+                            fontSize = fsp(9f)
                         )
                         envio.messageId?.let {
                             Text(
                                 "Mensaje: $it",
                                 color = Color(palette.muted),
-                                fontSize = 8.sp,
-                                fontFamily = FontFamily.Monospace
+                                fontSize = fsp(8f),
+                            )
+                        }
+                        if (envio.separado) {
+                            Text(
+                                "Sticker: ${envio.stickerMessageId ?: "?"}\n" +
+                                    "Audio: ${envio.audioMessageId ?: "?"}",
+                                color = Color(palette.muted),
+                                fontSize = fsp(8f),
                             )
                         }
                         envio.error?.let {
                             Text(
                                 it,
                                 color = Color(palette.red),
-                                fontSize = 9.sp
+                                fontSize = fsp(9f)
                             )
                         }
                     } else {
@@ -633,7 +668,7 @@ private fun TerminalScreen(
                             errorAuto ?: ("El motor no dejó un resultado verificable. " +
                                 "No se puede afirmar que el envío se completara."),
                             color = Color(palette.muted),
-                            fontSize = 9.sp
+                            fontSize = fsp(9f)
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -792,8 +827,7 @@ private fun TerminalScreen(
             Text(
                 "Los binarios viven en lib/ del APK; los guiones se interpretan con sh.",
                 color = Color(palette.muted),
-                fontSize = 7.5.sp,
-                fontFamily = FontFamily.Monospace
+                fontSize = fsp(7.5f),
             )
         }
 

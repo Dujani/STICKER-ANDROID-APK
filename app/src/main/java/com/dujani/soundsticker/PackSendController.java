@@ -9,7 +9,6 @@ import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -20,7 +19,6 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -89,7 +87,7 @@ public final class PackSendController {
         title.setTextSize(13);
         title.setLetterSpacing(0.1f);
         title.setTextColor(palette.accent);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         panel.addView(title);
 
         TextView name = new TextView(activity);
@@ -193,7 +191,7 @@ public final class PackSendController {
         title.setText(video ? "SELECCIONA STICKERS ANIMADOS" : "SELECCIONA STICKERS");
         title.setTextSize(13);
         title.setTextColor(palette.accent);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         panel.addView(title);
 
         TextView note = new TextView(activity);
@@ -216,7 +214,26 @@ public final class PackSendController {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(8), dp(8), dp(8), dp(8));
-            row.setBackground(optionShape(palette.card, palette.stroke, 1));
+            // Cada fila es una opción con contorno propio y estados normal,
+            // pulsado, seleccionado y deshabilitado, igual que los botones.
+            GradientDrawable rowNormal = optionShape(
+                    withAlpha(palette.accent, 0x10), visibleStroke(palette.accent), 1f);
+            GradientDrawable rowSelectedShape = optionShape(
+                    withAlpha(palette.accent, 0x2E), visibleStroke(palette.accent), 2f);
+            GradientDrawable rowPressedShape = optionShape(
+                    withAlpha(palette.accent, 0x22), visibleStroke(palette.accent), 2f);
+            GradientDrawable rowDisabled = optionShape(
+                    withAlpha(palette.accent, 0x08),
+                    withAlpha(visibleStroke(palette.accent), 0x66), 1f);
+            android.graphics.drawable.StateListDrawable rowStates =
+                    new android.graphics.drawable.StateListDrawable();
+            rowStates.addState(new int[]{-android.R.attr.state_enabled}, rowDisabled);
+            rowStates.addState(new int[]{android.R.attr.state_selected}, rowSelectedShape);
+            rowStates.addState(new int[]{android.R.attr.state_pressed}, rowPressedShape);
+            rowStates.addState(new int[]{}, rowNormal);
+            row.setBackground(new android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(withAlpha(palette.accent, 0x33)),
+                    rowStates, null));
 
             CheckBox check = new CheckBox(activity);
             check.setClickable(false);
@@ -247,10 +264,31 @@ public final class PackSendController {
 
             TextView preview = new TextView(activity);
             preview.setText("VER");
-            preview.setTextSize(9);
+            UiText.INSTANCE.funcional(preview);
             preview.setTextColor(palette.accent);
-            preview.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             preview.setPadding(dp(8), dp(8), dp(4), dp(8));
+            preview.setMinHeight(dp(34));
+            preview.setGravity(Gravity.CENTER);
+            GradientDrawable previewNormal = optionShape(Color.TRANSPARENT,
+                    visibleStroke(palette.accent), 1.5f);
+            GradientDrawable previewSelected = optionShape(
+                    withAlpha(palette.accent, 0x2E),
+                    visibleStroke(palette.accent), 2f);
+            GradientDrawable previewDisabled = optionShape(
+                    withAlpha(palette.accent, 0x08),
+                    withAlpha(visibleStroke(palette.accent), 0x66), 1.5f);
+            android.graphics.drawable.StateListDrawable previewStates =
+                    new android.graphics.drawable.StateListDrawable();
+            previewStates.addState(new int[]{-android.R.attr.state_enabled},
+                    previewDisabled);
+            previewStates.addState(new int[]{android.R.attr.state_selected},
+                    previewSelected);
+            previewStates.addState(new int[]{android.R.attr.state_pressed},
+                    previewSelected);
+            previewStates.addState(new int[]{}, previewNormal);
+            preview.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(withAlpha(palette.accent, 0x33)),
+                    previewStates, null));
             preview.setOnClickListener(v -> {
                 if (!file.isFile() || file.length() == 0) {
                     Toast.makeText(activity, "El sticker no existe o está vacío en disco. "
@@ -275,6 +313,7 @@ public final class PackSendController {
                     selected.add(sticker);
                     check.setChecked(true);
                 }
+                row.setSelected(selected.contains(sticker));
                 if (sendSelected[0] != null) {
                     sendSelected[0].setText("ENVIAR SELECCIÓN A WHATSAPP (" + selected.size() + ")");
                 }
@@ -344,23 +383,27 @@ public final class PackSendController {
         title.setText("PREPARANDO SELECCIÓN");
         title.setTextSize(12);
         title.setTextColor(palette.accent);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         panel.addView(title);
-        ProgressBar bar = new ProgressBar(activity);
-        bar.setIndeterminate(true);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        barLp.topMargin = dp(10);
-        barLp.gravity = Gravity.CENTER_HORIZONTAL;
-        panel.addView(bar, barLp);
         progress.setCancelable(false);
         progress.setCanceledOnTouchOutside(false);
         show(progress, panel);
 
+        final String progressId = StickerProgress.INSTANCE.iniciar(
+                "Preparar selección de pack");
+        StickerProgress.INSTANCE.reportar(progressId, 5,
+                "Selección · " + chosen.size() + " stickers");
         new Thread(() -> {
             try {
                 final StickerPackBuilder.Pack subset = StickerPackBuilder.buildSubset(
                         activity, source, chosen);
+                StickerProgress.INSTANCE.reportar(progressId, 90,
+                        "Guardando la selección");
                 StickerPackBuilder.save(activity, source);
+                boolean valido = subset != null && subset.stickers != null
+                        && !subset.stickers.isEmpty();
+                StickerProgress.INSTANCE.completar(progressId,
+                        "SELECCIÓN VALIDADA", valido);
                 activity.runOnUiThread(() -> {
                     progress.dismiss();
                     showFullOptions(subset);
@@ -368,6 +411,7 @@ public final class PackSendController {
             } catch (Exception e) {
                 final String text = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
+                StickerProgress.INSTANCE.fallar(progressId, text);
                 activity.runOnUiThread(() -> {
                     progress.dismiss();
                     message("NO SE PUDO PREPARAR LA SELECCIÓN", text);
@@ -401,7 +445,7 @@ public final class PackSendController {
         title.setText("VISTA PREVIA DEL STICKER");
         title.setTextSize(13);
         title.setTextColor(palette.accent);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         panel.addView(title);
 
         ImageView preview = new ImageView(activity);
@@ -484,7 +528,7 @@ public final class PackSendController {
         title.setText("PREPARANDO PACK DE 1 STICKER");
         title.setTextSize(12);
         title.setTextColor(palette.accent);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         panel.addView(title);
         TextView hint = new TextView(activity);
         hint.setText("Se crearán 3 copias para cumplir el mínimo de WhatsApp…");
@@ -492,21 +536,24 @@ public final class PackSendController {
         hint.setTextColor(palette.muted);
         hint.setPadding(0, dp(8), 0, dp(4));
         panel.addView(hint);
-        ProgressBar bar = new ProgressBar(activity);
-        bar.setIndeterminate(true);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        barLp.topMargin = dp(10);
-        barLp.gravity = Gravity.CENTER_HORIZONTAL;
-        panel.addView(bar, barLp);
         progress.setCancelable(false);
         progress.setCanceledOnTouchOutside(false);
         show(progress, panel);
 
+        final String progressId = StickerProgress.INSTANCE.iniciar(
+                "Crear pack individual");
+        StickerProgress.INSTANCE.reportar(progressId, 5, "Creando copias del sticker");
         new Thread(() -> {
             try {
                 final StickerPackBuilder.Pack single = StickerPackBuilder.buildSingle(
                         activity, pack, sticker);
+                StickerProgress.INSTANCE.reportar(progressId, 90,
+                        "Guardando el pack individual");
                 StickerPackBuilder.save(activity, pack);
+                boolean valido = single != null && single.stickers != null
+                        && !single.stickers.isEmpty();
+                StickerProgress.INSTANCE.completar(progressId,
+                        "PACK INDIVIDUAL VALIDADO", valido);
                 activity.runOnUiThread(() -> {
                     progress.dismiss();
                     confirmUpload(single, video);
@@ -514,6 +561,7 @@ public final class PackSendController {
             } catch (Exception e) {
                 final String message = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
+                StickerProgress.INSTANCE.fallar(progressId, message);
                 activity.runOnUiThread(() -> {
                     progress.dismiss();
                     message("NO SE PUDO CREAR EL PACK INDIVIDUAL", message);
@@ -531,7 +579,7 @@ public final class PackSendController {
         title.setText("PACK COMPLETO DE IMÁGENES");
         title.setTextSize(13);
         title.setTextColor(palette.accent);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         panel.addView(title);
         panel.addView(PackPreview.summary(activity, pack), lp(dp(6)));
 
@@ -618,7 +666,7 @@ public final class PackSendController {
         title.setText("PACK COMPLETO DE VÍDEOS");
         title.setTextSize(13);
         title.setTextColor(palette.accent);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         panel.addView(title);
         panel.addView(PackPreview.summary(activity, pack), lp(dp(6)));
 
@@ -714,12 +762,12 @@ public final class PackSendController {
         title.setText("ABRIR .STK AUTOMÁTICAMENTE");
         title.setTextSize(13);
         title.setTextColor(palette.accent);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         panel.addView(title);
         TextView body = new TextView(activity);
         body.setText("El archivo .stk es el mismo ZIP universal, pero con un formato que solo "
                 + "abre esta app.\n\nLa primera vez Android puede mostrar «Abrir con». "
-                + "Elige «Laboratorio de Stickers» y pulsa «Siempre»: los próximos .stk y "
+                + "Elige «SoundStickerStudio» y pulsa «Siempre»: los próximos .stk y "
                 + "los ZIP se abrirán directamente con vista previa de los stickers.\n\n"
                 + "El destinatario también debe tener instalada esta app.");
         body.setTextSize(9);
@@ -750,7 +798,7 @@ public final class PackSendController {
         title.setText("CREANDO ARCHIVO DE STICKERS");
         title.setTextSize(12);
         title.setTextColor(palette.amber);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         panel.addView(title);
         TextView hint = new TextView(activity);
         hint.setText(media == null
@@ -761,21 +809,20 @@ public final class PackSendController {
         hint.setTextColor(palette.muted);
         hint.setPadding(0, dp(8), 0, dp(4));
         panel.addView(hint);
-        ProgressBar bar = new ProgressBar(activity);
-        bar.setIndeterminate(true);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        barLp.topMargin = dp(10);
-        barLp.gravity = Gravity.CENTER_HORIZONTAL;
-        panel.addView(bar, barLp);
         progress.setCancelable(false);
         progress.setCanceledOnTouchOutside(false);
         show(progress, panel);
 
+        final String progressId = StickerProgress.INSTANCE.iniciar(
+                stk ? "Crear archivo STK" : "Crear archivo ZIP");
+        StickerProgress.INSTANCE.reportar(progressId, 5, "Preparando el paquete");
         new Thread(() -> {
             File ogg = null;
             try {
                 SoundStickerWriter.SoundSticker sound = null;
                 if (media != null) {
+                    StickerProgress.INSTANCE.reportar(progressId, 20,
+                            "Codificando audio Ogg/Opus");
                     ogg = new File(activity.getCacheDir(),
                             "sound_" + System.currentTimeMillis() + ".ogg");
                     boolean opus = OpusEncoder.encode(media, ogg, 10_000_000L);
@@ -786,6 +833,8 @@ public final class PackSendController {
                                 pack.id, pack.name, pack.publisher);
                     }
                 }
+                StickerProgress.INSTANCE.reportar(progressId, 60,
+                        "Empaquetando stickers y audio");
                 File zip = stk
                         ? UniversalZip.writeStkPackage(activity, pack, media,
                         media == null ? null : media.getName(), sound)
@@ -793,6 +842,9 @@ public final class PackSendController {
                         media == null ? null : media.getName(), sound);
                 final File finalFile = zip;
                 final boolean withSound = sound != null;
+                boolean valido = zip != null && zip.isFile() && zip.length() > 0;
+                StickerProgress.INSTANCE.completar(progressId,
+                        "ARCHIVO VALIDADO", valido);
                 activity.runOnUiThread(() -> {
                     progress.dismiss();
                     showFileResult(finalFile, stk, withSound);
@@ -800,6 +852,7 @@ public final class PackSendController {
             } catch (Exception e) {
                 final String message = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
+                StickerProgress.INSTANCE.fallar(progressId, message);
                 activity.runOnUiThread(() -> {
                     progress.dismiss();
                     message("NO SE PUDO CREAR EL ZIP", message);
@@ -820,7 +873,7 @@ public final class PackSendController {
         title.setText("ARCHIVO LISTO PARA COMPARTIR");
         title.setTextSize(13);
         title.setTextColor(palette.green);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         panel.addView(title);
 
         TextView meta = new TextView(activity);
@@ -880,7 +933,7 @@ public final class PackSendController {
         title.setText("CREAR ENLACE DE PACK");
         title.setTextSize(13);
         title.setTextColor(palette.accent);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         panel.addView(title);
 
         TextView body = new TextView(activity);
@@ -914,14 +967,8 @@ public final class PackSendController {
         title.setText("SUBIENDO PACK…");
         title.setTextSize(12);
         title.setTextColor(palette.accent);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         panel.addView(title);
-        ProgressBar bar = new ProgressBar(activity);
-        bar.setIndeterminate(true);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        barLp.topMargin = dp(12);
-        barLp.gravity = Gravity.CENTER_HORIZONTAL;
-        panel.addView(bar, barLp);
         TextView hint = new TextView(activity);
         hint.setText("Preparando el enlace público del pack…");
         hint.setTextSize(9);
@@ -933,11 +980,18 @@ public final class PackSendController {
         progress.setCancelable(false);
         show(progress, panel);
 
+        final String progressId = StickerProgress.INSTANCE.iniciar("Subir pack y crear enlace");
+        StickerProgress.INSTANCE.reportar(progressId, 5, "Preparando el pack");
         new Thread(() -> {
             try {
                 File file = StickerPackShare.write(activity, pack);
+                StickerProgress.INSTANCE.reportar(progressId, 35, "Subiendo el pack");
                 String publicUrl = PackUploader.upload(file);
+                StickerProgress.INSTANCE.reportar(progressId, 90, "Creando el enlace");
                 String link = PackUploader.appLink(publicUrl);
+                boolean valido = link != null && link.startsWith("http");
+                StickerProgress.INSTANCE.completar(progressId,
+                        "ENLACE VALIDADO", valido);
                 activity.runOnUiThread(() -> {
                     progress.dismiss();
                     showLinkResult(pack, link, video);
@@ -945,6 +999,7 @@ public final class PackSendController {
             } catch (Exception e) {
                 String message = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
+                StickerProgress.INSTANCE.fallar(progressId, message);
                 activity.runOnUiThread(() -> {
                     progress.dismiss();
                     message("NO SE PUDO CREAR EL ENLACE",
@@ -969,7 +1024,7 @@ public final class PackSendController {
         title.setText("ENLACE DE PACK LISTO");
         title.setTextSize(13);
         title.setTextColor(palette.green);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         panel.addView(title);
 
         panel.addView(PackPreview.summary(activity, pack), lp(dp(6)));
@@ -1022,7 +1077,7 @@ public final class PackSendController {
         title.setText(titleText);
         title.setTextSize(13);
         title.setTextColor(palette.accent);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         panel.addView(title);
         TextView text = new TextView(activity);
         text.setText(body);
@@ -1045,7 +1100,12 @@ public final class PackSendController {
         background.setCornerRadius(dp((ThemeManager.getUiStyle(activity)
                 == ThemeManager.STYLE_MIUIX ? 30 : 22)
                 * ThemeManager.cornerScale(activity)));
-        background.setStroke(dp(1), palette.accent);
+        // El contorno del panel obedece a la intensidad global 0–100.
+        float grosor = OutlineIntensity.ancho(1f);
+        if (grosor > 0f) {
+            background.setStroke(dp(grosor),
+                    OutlineIntensity.color(palette.accent, Color.alpha(palette.accent)));
+        }
         panel.setBackground(background);
         return panel;
     }
@@ -1059,6 +1119,8 @@ public final class PackSendController {
             return;
         }
         try {
+            UiText.INSTANCE.aplicar(panel);
+            AppearanceStore.INSTANCE.escalar(panel);
             dialog.setContentView(panel);
             dialog.setCanceledOnTouchOutside(true);
             dialog.show();
@@ -1093,8 +1155,8 @@ public final class PackSendController {
         Button button = new Button(activity);
         button.setText(label);
         button.setAllCaps(false);
-        button.setTextSize(11);
-        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, UiText.FUNCTION_SP);
+        button.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
         button.setMinHeight(dp(46));
         button.setPadding(dp(12), dp(8), dp(12), dp(8));
         button.setStateListAnimator(null);
@@ -1105,31 +1167,54 @@ public final class PackSendController {
         int stroke = style.custom ? style.stroke : color;
         boolean miuix = ThemeManager.getUiStyle(activity) == ThemeManager.STYLE_MIUIX;
         float radius = miuix ? 24 : 14;
-        GradientDrawable shape;
+        GradientDrawable normal;
         int textColor;
         if (style.mode == ThemeManager.OPTION_SOLID) {
-            shape = optionShape(c1, stroke, 1.5f);
+            normal = optionShape(c1, stroke, 1.5f);
             textColor = contrastText(c1);
-            if (!style.outline) shape.setStroke(0, Color.TRANSPARENT);
         } else if (style.mode == ThemeManager.OPTION_GRADIENT) {
-            shape = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{c1, c2});
-            shape.setCornerRadius(dp(radius * ThemeManager.cornerScale(activity)));
-            if (style.outline) shape.setStroke(dp(1.5f), stroke);
+            normal = optionShape(c1, stroke, 1.5f);
+            normal.setColors(new int[]{c1, c2});
+            normal.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
             textColor = contrastText(c1);
         } else if (style.mode == ThemeManager.OPTION_TRANSPARENT) {
-            shape = optionShape(Color.TRANSPARENT, Color.TRANSPARENT, 0f);
+            // Fondo transparente pero contorno visible y redondeado: cada
+            // opción se distingue como elemento propio en todos los temas.
+            normal = optionShape(Color.TRANSPARENT, visibleStroke(c1), 1.5f);
             textColor = c1;
         } else {
-            shape = optionShape(miuix ? withAlpha(c1, 0x18) : Color.TRANSPARENT,
-                    stroke, miuix ? 1f : 1.5f);
+            normal = optionShape(miuix ? withAlpha(c1, 0x18) : Color.TRANSPARENT,
+                    visibleStroke(c1), miuix ? 1f : 1.5f);
             textColor = c1;
         }
+        if (normal.getCornerRadius() <= 0) {
+            normal.setCornerRadius(dp(radius * ThemeManager.cornerScale(activity)));
+        }
+
+        // Estados: normal, pulsado (ripple), seleccionado (más contraste) y
+        // deshabilitado (contorno atenuado). El contorno nunca desaparece.
+        GradientDrawable selected = optionShape(withAlpha(c1, 0x2E),
+                visibleStroke(c1), 2f);
+        GradientDrawable disabled = optionShape(withAlpha(c1, 0x08),
+                withAlpha(visibleStroke(c1), 0x66), 1.5f);
+        android.graphics.drawable.StateListDrawable states =
+                new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{-android.R.attr.state_enabled}, disabled);
+        states.addState(new int[]{android.R.attr.state_selected}, selected);
+        states.addState(new int[]{android.R.attr.state_pressed}, normal);
+        states.addState(new int[]{}, normal);
+
         button.setTextColor(textColor);
         button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(withAlpha(textColor, 0x33)), shape, null));
+                ColorStateList.valueOf(withAlpha(textColor, 0x33)), states, null));
         button.setOnClickListener(v -> action.run());
         return button;
+    }
+
+    /** Un contorno siempre visible, incluso si el color de la opción es oscuro. */
+    private static int visibleStroke(int color) {
+        int alpha = Color.alpha(color);
+        return (Math.max(alpha, 0xAA) << 24) | (color & 0x00FFFFFF);
     }
 
     private static int withAlpha(int color, int alpha) {
@@ -1153,7 +1238,14 @@ public final class PackSendController {
         shape.setCornerRadius(dp((ThemeManager.getUiStyle(activity)
                 == ThemeManager.STYLE_MIUIX ? 24 : 14)
                 * ThemeManager.cornerScale(activity)));
-        if (strokeDp > 0) shape.setStroke(dp(strokeDp), stroke);
+        if (strokeDp > 0) {
+            // Intensidad global 0–100 compartida con toda la app.
+            float ancho = OutlineIntensity.ancho(strokeDp);
+            if (ancho > 0f) {
+                shape.setStroke(dp(ancho),
+                        OutlineIntensity.color(stroke, Color.alpha(stroke)));
+            }
+        }
         return shape;
     }
 

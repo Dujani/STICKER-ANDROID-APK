@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Laboratorio de Stickers</string>
+    <string name="app_name">LABORATORIO</string>
     <string name="finder_title">BUSCADOR .ZIP / .STK</string>
     <string name="finder_subtitle">SAF · MEDIASTORE · IMPORTADOR EXISTENTE</string>
     <string name="finder_card_search">BUSCAR PAQUETES</string>
@@ -72,6 +72,37 @@
     <string name="theme_reset_do">RESETEAR</string>
     <string name="theme_active">● ACTIVO</string>
     <string name="theme_inactive">○</string>
+    <string name="typography_card">TIPOGRAFÍA</string>
+    <string name="typography_help">Tamaño, familia, peso y estilo de toda la app, sin excepciones ni pantallas excluidas.</string>
+    <string name="typography_size">TAMAÑO DE LETRA</string>
+    <string name="typography_size_help">Se aplica en tiempo real a todos los textos de todas las pantallas, incluido el Laboratorio.</string>
+    <string name="typography_reset">RESTABLECER</string>
+    <string name="typography_family">FAMILIA TIPOGRÁFICA</string>
+    <string name="typography_search_hint">BUSCAR TIPOGRAFÍA</string>
+    <string name="typography_category">CATEGORÍA</string>
+    <string name="typography_favorites">FAVORITOS</string>
+    <string name="typography_preview_text">Aa Bb Cc · ÁÉÍÓÚ áéíóú ñ Ñ ¿¡ 0123456789</string>
+    <string name="typography_weight">PESO</string>
+    <string name="typography_style">ESTILO</string>
+    <string name="typography_normal">REGULAR</string>
+    <string name="typography_italic">CURSIVA</string>
+    <string name="typography_bold_italic">NEGRITA CURSIVA</string>
+    <string name="typography_download">DESCARGAR</string>
+    <string name="typography_downloaded">INSTALADA</string>
+    <string name="typography_downloading">DESCARGANDO…</string>
+    <string name="typography_download_ok">Tipografía descargada y aplicada.</string>
+    <string name="typography_download_error">No se pudo descargar: %1$s</string>
+    <string name="typography_applied">Tipografía aplicada: %1$s</string>
+    <string name="typography_total">%1$d tipografías reales disponibles</string>
+    <string name="typography_system_section">FAMILIAS DEL SISTEMA</string>
+    <string name="typography_no_results">Ninguna tipografía coincide con la búsqueda.</string>
+    <string name="typography_weight_unavailable">Peso no disponible en esta familia</string>
+    <string name="typography_italic_unavailable">Esta familia no ofrece cursiva</string>
+    <string name="typography_favorite_add">Añadir a favoritos</string>
+    <string name="typography_favorite_remove">Quitar de favoritos</string>
+    <string name="typography_contour_card">CONTORNOS GLOBALES</string>
+    <string name="typography_contour_help">Una sola intensidad para menús, submenús, opciones, botones, diálogos, avisos y ajustes. 0 los oculta por completo; 100 usa el máximo brillo y grosor.</string>
+    <string name="typography_contour">INTENSIDAD DEL CONTORNO</string>
     <string name="language_card">IDIOMA DE LA APP</string>
     <string name="language_help">Se aplica a toda la interfaz. La pantalla se reinicia al cambiar.</string>
     <string name="language_system">SISTEMA</string>

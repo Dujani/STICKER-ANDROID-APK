@@ -21,20 +21,13 @@ import androidx.compose.ui.platform.LocalContext
 /** Sistema visual compartido por las pantallas Compose nuevas. */
 @Composable
 fun LabTheme(palette: ThemeManager.Palette, content: @Composable () -> Unit) {
-    val scheme = darkColorScheme(
-        primary = Color(palette.accent),
-        onPrimary = Color(palette.bg),
-        secondary = Color(palette.amber),
-        onSecondary = Color(palette.bg),
-        background = Color(palette.bg),
-        onBackground = Color(palette.text),
-        surface = Color(palette.card),
-        onSurface = Color(palette.text),
-        surfaceVariant = Color(palette.card),
-        onSurfaceVariant = Color(palette.muted),
-        error = Color(palette.red)
+    // Conserva la tipografía del proveedor global: un MaterialTheme anidado
+    // sin `typography` volvería a la fuente predeterminada de Material 3.
+    androidx.compose.material3.MaterialTheme(
+        colorScheme = esquemaTema(palette),
+        typography = androidx.compose.material3.MaterialTheme.typography,
+        content = content
     )
-    MaterialTheme(colorScheme = scheme, content = content)
 }
 
 /**

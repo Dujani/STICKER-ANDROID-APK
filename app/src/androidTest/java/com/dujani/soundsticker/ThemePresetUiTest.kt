@@ -68,9 +68,9 @@ class ThemePresetUiTest {
             .assertIsDisplayed()
         rule.onNodeWithText(activity.getString(R.string.theme_card_bg))
             .assertIsDisplayed()
-        rule.onNodeWithText(activity.getString(R.string.language_card))
-            .performScrollTo()
-            .assertIsDisplayed()
+        val idioma = activity.getString(R.string.language_card)
+        rule.onNodeWithTag("theme_list").performScrollToNode(hasText(idioma))
+        rule.onNodeWithText(idioma).assertIsDisplayed()
 
         // No debe quedar ningún tema predefinido de la lista anterior.
         assertEquals(
@@ -139,5 +139,21 @@ class ThemePresetUiTest {
             ThemeManager.getBackgroundStyle(activity) in
                 0 until ThemeManager.BG_NAMES.size
         )
+    }
+    @Test
+    fun tipografiaYContornosEstanEnLaPantallaDeTemas() {
+        val activity = rule.activity
+        val lista = rule.onNodeWithTag("theme_list")
+        val tipografia = activity.getString(R.string.typography_card)
+        lista.performScrollToNode(hasText(tipografia))
+        rule.onNodeWithText(tipografia).assertIsDisplayed()
+        lista.performScrollToNode(hasText("1961 tipografías reales disponibles"))
+        rule.onNodeWithText("1961 tipografías reales disponibles").assertIsDisplayed()
+
+        val contorno = activity.getString(R.string.typography_contour_card)
+        lista.performScrollToNode(hasText(contorno))
+        rule.onNodeWithText(contorno).assertIsDisplayed()
+        rule.onNodeWithText(activity.getString(R.string.typography_contour))
+            .assertIsDisplayed()
     }
 }

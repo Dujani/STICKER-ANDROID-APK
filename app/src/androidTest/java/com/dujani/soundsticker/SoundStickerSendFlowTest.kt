@@ -92,6 +92,28 @@ class SoundStickerSendFlowTest {
     }
 
     @Test
+    fun elLoteDeParesYaValidadosNoRecodificaElVideo() {
+        val carpeta = File(context.cacheDir, "pares-validados")
+        val resultado = File(context.cacheDir, "lote-pares.json")
+        val guion = SoundStickerSendFlow.guionLoteDesdePares(
+            "120363000000000000@g.us", carpeta, resultado, "Equipo", "grupo", "nativo"
+        )
+        assertTrue(guion, guion.contains("enviar-lote"))
+        assertTrue(guion, guion.contains("--destino '${carpeta.absolutePath}'"))
+        assertTrue(guion, guion.contains("--modo 'nativo'"))
+        assertTrue(guion, guion.contains("--destino-nombre 'Equipo'"))
+        assertTrue(guion, guion.contains("--destino-tipo 'grupo'"))
+        assertFalse("No debe recodificar el vídeo", guion.contains("sticker audio lote"))
+        assertFalse("No debe pedir números", guion.contains("--chat"))
+        val archivo = SoundStickerSendFlow.escribirGuion(context, "prueba-lote-pares", guion)
+        val syntax = ProcessBuilder("/system/bin/sh", "-n", archivo.absolutePath)
+            .redirectErrorStream(true)
+            .start()
+        val salida = syntax.inputStream.bufferedReader().readText()
+        assertEquals(salida, 0, syntax.waitFor())
+    }
+
+    @Test
     fun soloHayExitoConMessageIdReal() {
         val ok = File(context.cacheDir, "ok.json")
         ok.writeText(JSONObject()
@@ -146,5 +168,228 @@ class SoundStickerSendFlowTest {
                 .put(JSONObject().put("error", "rechazado")))
             .toString())
         assertFalse(SoundStickerSendFlow.leerEnvio(parcial)!!.ok)
+    }
+
+    @Test
+    fun elSelectorIncluyeContactosIndividualesYNoPreseleccionaElPropio() {
+        val json = JSONObject()
+            .put("ok", true)
+            .put("yo", JSONObject()
+                .put("jid", "5212821325108@s.whatsapp.net")
+                .put("nombre", "Mi propio chat"))
+            .put("individuales", JSONArray()
+                .put(JSONObject()
+                    .put("jid", "5215511112222@s.whatsapp.net")
+                    .put("nombre", "Ana")
+                    .put("telefono", "5215511112222")
+                    .put("tipo", "individual"))
+                .put(JSONObject()
+                    .put("jid", "5215533334444@s.whatsapp.net")
+                    .put("nombre", "Luis")
+                    .put("tipo", "individual")))
+            .put("grupos", JSONArray().put(JSONObject()
+                .put("jid", "120363000000000000@g.us")
+                .put("nombre", "Familia")))
+
+        val lista = SoundStickerSendFlow.listaDestinos(json)
+        assertEquals(4, lista.size)
+        assertEquals("5215511112222@s.whatsapp.net", lista[0].jid)
+        assertTrue(lista[0].nombre == "Ana" && !lista[0].esGrupo)
+        assertEquals("120363000000000000@g.us", lista[3].jid)
+        assertTrue(lista[3].esGrupo)
+        // El chat propio existe como opción, pero jamás queda primero ni
+        // seleccionado: los contactos reales van antes.
+        assertEquals("5212821325108@s.whatsapp.net", lista[2].jid)
+        assertTrue(lista[2].nombre == "Mi propio chat")
+    }
+
+    @Test
+    fun elBuscadorFiltraPorNombreNumeroYTipo() {
+        val lista = listOf(
+            SoundStickerSendFlow.Destino(
+                "5215511112222@s.whatsapp.net", "José Ramírez", false,
+                "individual", "5215511112222"),
+            SoundStickerSendFlow.Destino(
+                "120363000000000000@g.us", "Familia", true, "grupo"),
+            SoundStickerSendFlow.Destino(
+                "5212821325108@s.whatsapp.net", "Mi propio chat", false,
+                "individual", "5212821325108")
+        )
+        assertEquals("José Ramírez",
+            SoundStickerSendFlow.filtrarDestinos(lista, "jose").single().nombre)
+        assertEquals("Familia",
+            SoundStickerSendFlow.filtrarDestinos(lista, "grupo").single().nombre)
+        assertEquals("Mi propio chat",
+            SoundStickerSendFlow.filtrarDestinos(lista, "2821325108").single().nombre)
+        assertEquals(2,
+            SoundStickerSendFlow.filtrarDestinos(lista, "chat").size)
+        assertEquals(0,
+            SoundStickerSendFlow.filtrarDestinos(lista, "inexistente").size)
+    }
+
+    @Test
+    fun elGuionLlevaElDestinoElegidoYSuNombreAlResultado() {
+        val webp = File(context.cacheDir, "sticker-destino.webp")
+        val ogg = File(context.cacheDir, "sticker-destino.ogg")
+        val resultado = File(context.cacheDir, "resultado-destino.json")
+        val guion = SoundStickerSendFlow.guionIndividual(
+            "120363000000000000@g.us", webp, ogg, resultado,
+            "Familia", "grupo"
+        )
+        assertTrue(guion, guion.contains("--jid '120363000000000000@g.us'"))
+        assertTrue(guion, guion.contains("--destino-nombre 'Familia'"))
+        assertTrue(guion, guion.contains("--destino-tipo 'grupo'"))
+        // El mismo JID aparece una sola vez en el comando de envío.
+        assertEquals(1,
+            Regex("--jid '120363000000000000@g\\.us'").findAll(guion).count())
+    }
+
+    @Test
+    fun elGuionDeclaraElModoGarantizadoPorDefecto() {
+        val webp = File(context.cacheDir, "modo.webp")
+        val ogg = File(context.cacheDir, "modo.ogg")
+        val resultado = File(context.cacheDir, "modo.json")
+        val separado = SoundStickerSendFlow.guionIndividual(
+            "120363000000000000@g.us", webp, ogg, resultado
+        )
+        assertTrue(separado, separado.contains("--modo 'separado'"))
+        assertFalse(separado, separado.contains("--modo 'nativo'"))
+
+        val nativo = SoundStickerSendFlow.guionIndividual(
+            "120363000000000000@g.us", webp, ogg, resultado,
+            "", "", "nativo"
+        )
+        assertTrue(nativo, nativo.contains("--modo 'nativo'"))
+    }
+
+    @Test
+    fun modoValidoNuncaInventaUnTercerModo() {
+        assertEquals("separado", SoundStickerSendFlow.modoValido(null))
+        assertEquals("separado", SoundStickerSendFlow.modoValido(""))
+        assertEquals("separado", SoundStickerSendFlow.modoValido("otro"))
+        assertEquals("separado", SoundStickerSendFlow.modoValido("SEPARADO"))
+        assertEquals("nativo", SoundStickerSendFlow.modoValido("nativo"))
+    }
+
+    @Test
+    fun elModoSeparadoExigeLosDosMensajesYNoSePresentaComoIntegrado() {
+        val completo = File(context.cacheDir, "separado-completo.json")
+        completo.writeText(JSONObject()
+            .put("ok", true)
+            .put("modo", "separado")
+            .put("separado", true)
+            .put("audioIntegrado", false)
+            .put("operacionId", "ss_abc_1234")
+            .put("messageId", "STICKER-1")
+            .put("stickerMessageId", "STICKER-1")
+            .put("audioMessageId", "AUDIO-2")
+            .put("estado", "aceptado_por_servidor")
+            .put("contenido", "sticker+audio_separado")
+            .toString())
+        val envio = SoundStickerSendFlow.leerEnvio(completo)!!
+        assertTrue(envio.ok)
+        assertTrue(envio.separado)
+        assertFalse(envio.audioIntegrado)
+        assertEquals("AUDIO-2", envio.audioMessageId)
+        assertTrue(envio.entregaLegible.contains("2 mensajes"))
+        assertFalse(envio.entregaLegible.contains("nativo"))
+
+        val sinAudio = File(context.cacheDir, "separado-sin-audio.json")
+        sinAudio.writeText(JSONObject()
+            .put("ok", true)
+            .put("modo", "separado")
+            .put("separado", true)
+            .put("messageId", "STICKER-1")
+            .put("stickerMessageId", "STICKER-1")
+            .toString())
+        assertFalse("Sin nota de voz no hay entrega",
+            SoundStickerSendFlow.leerEnvio(sinAudio)!!.ok)
+
+        val nativo = File(context.cacheDir, "nativo.json")
+        nativo.writeText(JSONObject()
+            .put("ok", true)
+            .put("modo", "nativo")
+            .put("audioIntegrado", true)
+            .put("messageId", "NATIVO-1")
+            .toString())
+        val envioNativo = SoundStickerSendFlow.leerEnvio(nativo)!!
+        assertTrue(envioNativo.ok)
+        assertTrue(envioNativo.audioIntegrado)
+        assertTrue(envioNativo.entregaLegible.contains("nativo"))
+    }
+
+    @Test
+    fun elLoteSeparadoTomaLosIdsDelPrimerParYExigeAmbos() {
+        val lote = File(context.cacheDir, "lote-separado.json")
+        lote.writeText(JSONObject()
+            .put("ok", true)
+            .put("modo", "separado")
+            .put("separado", true)
+            .put("enviados", 2)
+            .put("fallidos", 0)
+            .put("estado", "aceptado_por_servidor")
+            .put("mensajes", JSONArray()
+                .put(JSONObject()
+                    .put("messageId", "S1")
+                    .put("stickerMessageId", "S1")
+                    .put("audioMessageId", "A1"))
+                .put(JSONObject()
+                    .put("messageId", "S2")
+                    .put("stickerMessageId", "S2")
+                    .put("audioMessageId", "A2")))
+            .toString())
+        val envio = SoundStickerSendFlow.leerEnvio(lote)!!
+        assertTrue(envio.ok)
+        assertTrue(envio.separado)
+        assertEquals("S1", envio.stickerMessageId)
+        assertEquals("A1", envio.audioMessageId)
+        assertEquals(2, envio.enviados)
+
+        val sinPares = File(context.cacheDir, "lote-separado-vacio.json")
+        sinPares.writeText(JSONObject()
+            .put("ok", true)
+            .put("modo", "separado")
+            .put("separado", true)
+            .put("enviados", 1)
+            .put("fallidos", 0)
+            .put("mensajes", JSONArray().put(JSONObject().put("messageId", "S1")))
+            .toString())
+        assertFalse(SoundStickerSendFlow.leerEnvio(sinPares)!!.ok)
+    }
+
+    @Test
+    fun elResultadoDistingueAceptadoDeEntregado() {
+        val aceptado = File(context.cacheDir, "aceptado.json")
+        aceptado.writeText(JSONObject()
+            .put("ok", true)
+            .put("messageId", "M-ACEPTADO")
+            .put("jid", "5215511112222@s.whatsapp.net")
+            .put("destinoNombre", "Ana")
+            .put("destinoTipo", "individual")
+            .put("estado", "aceptado_por_servidor")
+            .put("contenido", "audioStickerMessage")
+            .toString())
+        val envio = SoundStickerSendFlow.leerEnvio(aceptado)!!
+        assertTrue(envio.ok)
+        assertEquals("Ana", envio.destinoNombre)
+        assertEquals("5215511112222@s.whatsapp.net", envio.jid)
+        assertTrue(envio.estadoLegible.contains("Aceptado"))
+
+        val entregado = File(context.cacheDir, "entregado.json")
+        entregado.writeText(JSONObject()
+            .put("ok", true)
+            .put("messageId", "M-ENTREGADO")
+            .put("estado", "entregado")
+            .toString())
+        assertTrue(SoundStickerSendFlow.leerEnvio(entregado)!!.estadoLegible
+            .contains("Entregado"))
+
+        val fallido = File(context.cacheDir, "fallido.json")
+        fallido.writeText(JSONObject()
+            .put("ok", true)
+            .put("messageId", "M-FALLIDO")
+            .put("estado", "fallido")
+            .toString())
+        assertFalse(SoundStickerSendFlow.leerEnvio(fallido)!!.ok)
     }
 }

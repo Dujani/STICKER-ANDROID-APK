@@ -1,6 +1,7 @@
 package com.dujani.soundsticker
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -17,7 +18,14 @@ object SoundStickerSendFlow {
 
     private const val NOMBRE_LOG = "envio-audio.log"
 
-    data class Destino(val jid: String, val nombre: String, val esGrupo: Boolean)
+    data class Destino(
+        val jid: String,
+        val nombre: String,
+        val esGrupo: Boolean,
+        val tipo: String = if (esGrupo) "grupo" else "individual",
+        val telefono: String? = null,
+        val esPropio: Boolean = false
+    )
 
     data class Destinos(
         val ok: Boolean,
@@ -30,8 +38,88 @@ object SoundStickerSendFlow {
         val messageId: String?,
         val enviados: Int,
         val fallidos: Int,
-        val error: String?
-    )
+        val error: String?,
+        val estado: String? = null,
+        val destinoNombre: String? = null,
+        val destinoTipo: String? = null,
+        val jid: String? = null,
+        val contenido: String? = null,
+        val modo: String? = null,
+        val separado: Boolean = false,
+        val audioIntegrado: Boolean = false,
+        val operacionId: String? = null,
+        val stickerMessageId: String? = null,
+        val audioMessageId: String? = null,
+        val estadoEntrega: String? = null,
+        val estadoLectura: String? = null,
+        val reproduccion: String? = null,
+        val estadoOperacion: String? = null,
+        val fase: String? = null
+    ) {
+        /** Fase visible obligatoria, derivada del estado real del envío. */
+        val faseLegible: String
+            get() = fase ?: when (estadoOperacion) {
+                "preparando" -> "PREPARANDO"
+                "validado" -> "VALIDADO"
+                "enviando" -> "ENVIANDO"
+                "aceptado" -> "ACEPTADO_POR_SERVIDOR"
+                "entregado" -> "ENTREGADO"
+                "leido" -> "LEIDO"
+                "error" -> "ERROR"
+                else -> if (ok) "PENDIENTE_DE_RECIBO" else "ERROR"
+            }
+        /** Texto en español para la interfaz; nunca afirma más que el recibo. */
+        val estadoLegible: String
+            get() = when (estado) {
+                "leido" -> "Leído (recibo de WhatsApp)."
+                "entregado" -> "Entregado (recibo de WhatsApp)."
+                "aceptado_por_servidor" -> "Aceptado por el servidor; sin recibo de entrega."
+                "parcial" -> "Envío parcial."
+                null -> if (ok) "Aceptado por el servidor; sin recibo de entrega."
+                else "Sin confirmación."
+                else -> "Sin confirmación."
+            }
+
+        /** Acuse de entrega, separado de la simple aceptación del servidor. */
+        val reciboEntregaLegible: String
+            get() = if (estadoEntrega == "confirmada" || estadoEntrega == "entregado" ||
+                estado == "entregado" || estado == "leido"
+            ) {
+                "Confirmada (recibo de WhatsApp)."
+            } else if (ok) {
+                "Pendiente de recibo."
+            } else {
+                "No confirmada."
+            }
+
+        /** Acuse de lectura, solo si WhatsApp lo entregó. */
+        val reciboLecturaLegible: String
+            get() = if (estadoLectura == "confirmada" || estadoLectura == "leido" ||
+                estado == "leido"
+            ) {
+                "Confirmada (recibo de lectura)."
+            } else {
+                "Pendiente / no disponible."
+            }
+
+        /** WhatsApp no emite un evento de reproducción: nunca se inventa. */
+        val reproduccionLegible: String
+            get() = if (reproduccion == "comprobada") {
+                "Comprobada en el dispositivo receptor."
+            } else {
+                "Pendiente de verificación en el dispositivo receptor."
+            }
+
+        /** Describe honestamente si el audio viaja integrado o como nota aparte. */
+        val entregaLegible: String
+            get() = if (separado || modo == "separado") {
+                "Sticker + nota de voz (2 mensajes). El audio no va incrustado."
+            } else if (modo == "nativo") {
+                "Sound sticker nativo (1 mensaje). Reproducción sujeta al despliegue de Meta."
+            } else {
+                "Entrega no confirmada."
+            }
+    }
 
     @JvmStatic
     fun log(context: Context): File {
@@ -54,10 +142,23 @@ object SoundStickerSendFlow {
     @JvmStatic
     fun destinos(context: Context): Destinos {
         val resultado = archivoResultado(context, "destinos")
-        val codigo = ejecutar(
-            context,
-            listOf("whatsapp", "destinos", "--json", "--resultado", resultado.absolutePath)
+        val contactos = ContactDirectory.leer(context)
+        val archivoContactos = archivoResultado(context, "contactos")
+        if (contactos.isNotEmpty()) {
+            val array = JSONArray()
+            for (c in contactos) {
+                array.put(JSONObject().put("nombre", c.nombre).put("numero", c.numero))
+            }
+            archivoContactos.writeText(array.toString())
+        }
+        val argumentos = mutableListOf(
+            "whatsapp", "destinos", "--json", "--resultado", resultado.absolutePath
         )
+        if (contactos.isNotEmpty()) {
+            argumentos.add("--numeros")
+            argumentos.add(archivoContactos.absolutePath)
+        }
+        val codigo = ejecutar(context, argumentos)
         val json = leerJson(resultado)
         if (codigo != 0 || json == null || !json.optBoolean("ok", false)) {
             val detalle = json?.optString("error", "")
@@ -65,12 +166,67 @@ object SoundStickerSendFlow {
                 ?: "No se pudieron leer los chats y grupos de la sesión vinculada."
             return Destinos(false, emptyList(), detalle)
         }
+        return Destinos(true, listaDestinos(json), null)
+    }
+
+    /**
+     * Filtro del selector: nombre, número o JID, sin distinguir mayúsculas ni
+     * acentos. «grupo» muestra solo grupos y «chat» solo chats individuales.
+     */
+    @JvmStatic
+    fun filtrarDestinos(lista: List<Destino>, consulta: String): List<Destino> {
+        val texto = sinAcentos(consulta.trim())
+        if (texto.isEmpty()) return lista
+        return lista.filter { destino ->
+            val tipo = if (destino.esGrupo) "grupo" else "chat individual"
+            sinAcentos(destino.nombre).contains(texto) ||
+                destino.jid.lowercase().contains(texto) ||
+                (destino.telefono ?: "").contains(texto) ||
+                tipo.contains(texto)
+        }
+    }
+
+
+    /**
+     * Convierte la respuesta real del motor en destinos. Incluye contactos
+     * individuales, conversaciones, el chat propio (como una opción más, nunca
+     * como valor por defecto) y grupos. Descarta duplicados y JID vacíos.
+     */
+    @JvmStatic
+    fun listaDestinos(json: JSONObject): List<Destino> {
         val lista = mutableListOf<Destino>()
+        val vistos = mutableSetOf<String>()
+        val individuales = json.optJSONArray("individuales")
+        if (individuales != null) {
+            for (i in 0 until individuales.length()) {
+                val item = individuales.optJSONObject(i) ?: continue
+                val jid = item.optString("jid", "")
+                if (jid.isBlank() || !vistos.add(jid)) continue
+                lista.add(
+                    Destino(
+                        jid,
+                        item.optString("nombre", jid),
+                        false,
+                        item.optString("tipo", "individual"),
+                        item.optString("telefono", "").takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+        }
         val yo = json.optJSONObject("yo")
         if (yo != null) {
             val jid = yo.optString("jid", "")
-            if (jid.isNotBlank()) {
-                lista.add(Destino(jid, yo.optString("nombre", "Mi propio chat"), false))
+            if (jid.isNotBlank() && vistos.add(jid)) {
+                lista.add(
+                    Destino(
+                        jid,
+                        yo.optString("nombre", "Mi propio chat"),
+                        false,
+                        "individual",
+                        jid.substringBefore('@'),
+                        true
+                    )
+                )
             }
         }
         val grupos = json.optJSONArray("grupos")
@@ -78,12 +234,16 @@ object SoundStickerSendFlow {
             for (i in 0 until grupos.length()) {
                 val item = grupos.optJSONObject(i) ?: continue
                 val jid = item.optString("jid", "")
-                if (jid.isBlank()) continue
-                lista.add(Destino(jid, item.optString("nombre", jid), true))
+                if (jid.isBlank() || !vistos.add(jid)) continue
+                lista.add(Destino(jid, item.optString("nombre", jid), true, "grupo"))
             }
         }
-        return Destinos(true, lista, null)
+        return lista
     }
+
+    private fun sinAcentos(texto: String): String = texto.lowercase()
+        .replace("á", "a").replace("é", "e").replace("í", "i")
+        .replace("ó", "o").replace("ú", "u").replace("ü", "u")
 
     /** Lee el JSON que deja el motor tras un envío. */
     @JvmStatic
@@ -102,12 +262,43 @@ object SoundStickerSendFlow {
         val enviados = if (json.has("enviados")) json.optInt("enviados", 0)
         else if (ok && messageId != null) 1 else 0
         val fallidos = json.optInt("fallidos", if (ok) 0 else 1)
+        val estado = json.optString("estado", "").takeIf { it.isNotBlank() }
+        val modo = json.optString("modo", "").takeIf { it.isNotBlank() }
+        val separado = json.optBoolean("separado", false) || modo == "separado"
+        val primero = mensajes?.optJSONObject(0)
+        val stickerId = json.optString("stickerMessageId", "")
+            .takeIf { it.isNotBlank() }
+            ?: primero?.optString("stickerMessageId", "")
+                ?.takeIf { it.isNotBlank() }
+        val audioId = json.optString("audioMessageId", "")
+            .takeIf { it.isNotBlank() }
+            ?: primero?.optString("audioMessageId", "")
+                ?.takeIf { it.isNotBlank() }
+        // En modo separado se exigen AMBOS mensajes: un sticker sin su nota de
+        // voz no cumple la entrega y no se puede presentar como éxito.
+        val ambos = !separado || (stickerId != null && audioId != null)
         return Envio(
-            ok = ok && messageId != null && fallidos == 0,
+            ok = ok && messageId != null && fallidos == 0 && estado != "fallido" && ambos,
             messageId = messageId,
             enviados = enviados,
             fallidos = fallidos,
-            error = json.optString("error", "").takeIf { it.isNotBlank() }
+            error = json.optString("error", "").takeIf { it.isNotBlank() },
+            estado = estado,
+            destinoNombre = json.optString("destinoNombre", "").takeIf { it.isNotBlank() },
+            destinoTipo = json.optString("destinoTipo", "").takeIf { it.isNotBlank() },
+            jid = json.optString("jid", "").takeIf { it.isNotBlank() },
+            contenido = json.optString("contenido", "").takeIf { it.isNotBlank() },
+            modo = modo,
+            separado = separado,
+            audioIntegrado = json.optBoolean("audioIntegrado", !separado && modo == "nativo"),
+            operacionId = json.optString("operacionId", "").takeIf { it.isNotBlank() },
+            stickerMessageId = stickerId,
+            audioMessageId = audioId,
+            estadoEntrega = json.optString("entrega", "").takeIf { it.isNotBlank() },
+            estadoLectura = json.optString("lectura", "").takeIf { it.isNotBlank() },
+            reproduccion = json.optString("reproduccion", "").takeIf { it.isNotBlank() },
+            estadoOperacion = json.optString("estadoOperacion", "").takeIf { it.isNotBlank() },
+            fase = json.optString("fase", "").takeIf { it.isNotBlank() }
         )
     }
 
@@ -116,31 +307,40 @@ object SoundStickerSendFlow {
      * integrada; no contiene números de teléfono ni pide comandos al usuario.
      */
     @JvmStatic
+    @JvmOverloads
     fun guionIndividual(
         jid: String,
         webp: File,
         ogg: File,
-        resultado: File
-    ): String = buildString {
+        resultado: File,
+        destinoNombre: String = "",
+        destinoTipo: String = "",
+        modo: String = "separado"
+    ): String {
+        val extra = datosDestino(destinoNombre, destinoTipo)
+        return buildString {
         appendLine("#!/system/bin/sh")
         appendLine("sticker() { /system/bin/sh \"\$STICKER_HOME/bin/sticker.sh\" \"\$@\"; }")
         appendLine("printf 'Preparando sticker…\\n'")
         appendLine("printf 'Comprobando conexión con WhatsApp…\\n'")
         appendLine("printf 'Procesando audio y movimiento…\\n'")
         appendLine("printf 'Preparando contenido para compartir…\\n'")
-        appendLine("printf 'Esperando confirmación de envío…\\n'")
+        appendLine("printf 'VALIDANDO_MENSAJE · estructura WebP + Ogg…\\n'")
+        appendLine("printf 'ENVIANDO · Esperando confirmación de envío…\\n'")
         appendLine(
             "sticker whatsapp enviar-audio --jid ${citar(jid)} " +
                 "--webp ${citar(webp.absolutePath)} --ogg ${citar(ogg.absolutePath)} " +
-                "--resultado ${citar(resultado.absolutePath)}"
+                "--modo ${citar(modoValido(modo))} " +
+                "$extra--resultado ${citar(resultado.absolutePath)}"
         )
         appendLine("EST=\$?")
         appendLine("if [ \$EST -eq 0 ]; then")
-        appendLine("  printf 'Operación terminada. Revisa la confirmación.\\n'")
+        appendLine("  printf 'ENVIADO · Operación terminada. Revisa la confirmación.\\n'")
         appendLine("else")
         appendLine("  printf 'Error de compatibilidad o envío.\\n'")
         appendLine("fi")
         appendLine("exit \$EST")
+        }
     }
 
     /**
@@ -148,31 +348,40 @@ object SoundStickerSendFlow {
      * Se usa cuando el pack tiene un solo elemento y no hay par ya generado.
      */
     @JvmStatic
+    @JvmOverloads
     fun guionIndividualDesdeVideo(
         jid: String,
         video: File,
         segundos: Int,
-        resultado: File
-    ): String = buildString {
+        resultado: File,
+        destinoNombre: String = "",
+        destinoTipo: String = "",
+        modo: String = "separado"
+    ): String {
+        val extra = datosDestino(destinoNombre, destinoTipo)
+        return buildString {
         appendLine("#!/system/bin/sh")
         appendLine("sticker() { /system/bin/sh \"\$STICKER_HOME/bin/sticker.sh\" \"\$@\"; }")
         appendLine("printf 'Preparando sticker…\\n'")
         appendLine("printf 'Comprobando conexión con WhatsApp…\\n'")
         appendLine("printf 'Procesando audio y movimiento…\\n'")
         appendLine("printf 'Preparando contenido para compartir…\\n'")
-        appendLine("printf 'Esperando confirmación de envío…\\n'")
+        appendLine("printf 'VALIDANDO_MENSAJE · estructura WebP + Ogg…\\n'")
+        appendLine("printf 'ENVIANDO · Esperando confirmación de envío…\\n'")
         appendLine(
             "sticker whatsapp enviar-audio --video ${citar(video.absolutePath)} " +
                 "--duracion $segundos --jid ${citar(jid)} " +
-                "--resultado ${citar(resultado.absolutePath)}"
+                "--modo ${citar(modoValido(modo))} " +
+                "$extra--resultado ${citar(resultado.absolutePath)}"
         )
         appendLine("EST=\$?")
         appendLine("if [ \$EST -eq 0 ]; then")
-        appendLine("  printf 'Operación terminada. Revisa la confirmación.\\n'")
+        appendLine("  printf 'ENVIADO · Operación terminada. Revisa la confirmación.\\n'")
         appendLine("else")
         appendLine("  printf 'Error de compatibilidad o envío.\\n'")
         appendLine("fi")
         appendLine("exit \$EST")
+        }
     }
 
     /**
@@ -181,14 +390,20 @@ object SoundStickerSendFlow {
      * elegido. No convierte el pack en estático ni descarta el audio.
      */
     @JvmStatic
+    @JvmOverloads
     fun guionLote(
         jid: String,
         video: File,
         segundos: Int,
         cantidad: Int,
         carpetaPares: File,
-        resultado: File
-    ): String = buildString {
+        resultado: File,
+        destinoNombre: String = "",
+        destinoTipo: String = "",
+        modo: String = "separado"
+    ): String {
+        val extra = datosDestino(destinoNombre, destinoTipo)
+        return buildString {
         appendLine("#!/system/bin/sh")
         appendLine("sticker() { /system/bin/sh \"\$STICKER_HOME/bin/sticker.sh\" \"\$@\"; }")
         appendLine("printf 'Preparando pack de $cantidad stickers…\\n'")
@@ -205,19 +420,65 @@ object SoundStickerSendFlow {
         appendLine("  exit \$EST")
         appendLine("fi")
         appendLine("printf 'Preparando contenido para compartir…\\n'")
-        appendLine("printf 'Esperando confirmación de envío…\\n'")
+        appendLine("printf 'VALIDANDO_MENSAJE · estructura del lote…\\n'")
+        appendLine("printf 'ENVIANDO · Esperando confirmación de envío…\\n'")
         appendLine(
             "sticker whatsapp enviar-lote --destino ${citar(carpetaPares.absolutePath)} " +
-                "--jid ${citar(jid)} --resultado ${citar(resultado.absolutePath)}"
+                "--jid ${citar(jid)} --modo ${citar(modoValido(modo))} " +
+                "$extra--resultado ${citar(resultado.absolutePath)}"
         )
         appendLine("EST=\$?")
         appendLine("if [ \$EST -eq 0 ]; then")
-        appendLine("  printf 'Operación terminada. Revisa la confirmación.\\n'")
+        appendLine("  printf 'ENVIADO · Operación terminada. Revisa la confirmación.\\n'")
         appendLine("else")
         appendLine("  printf 'Error de compatibilidad o envío.\\n'")
         appendLine("fi")
         appendLine("exit \$EST")
+        }
     }
+
+    /**
+     * Envía un lote usando una carpeta que ya contiene un WebP + Ogg por
+     * sticker (los pares validados del pack). `enviar-lote` recorre la carpeta
+     * y emite un audioStickerMessage por par; no recodifica el vídeo.
+     */
+    fun guionLoteDesdePares(
+        jid: String,
+        carpetaPares: File,
+        resultado: File,
+        destinoNombre: String = "",
+        destinoTipo: String = "",
+        modo: String = "separado"
+    ): String {
+        val extra = datosDestino(destinoNombre, destinoTipo)
+        return buildString {
+            appendLine("#!/system/bin/sh")
+            appendLine("sticker() { /system/bin/sh \"\$STICKER_HOME/bin/sticker.sh\" \"\$@\"; }")
+            appendLine("printf 'ENVIANDO · pares validados (WebP + Ogg por sticker)…\\n'")
+            appendLine(
+                "sticker whatsapp enviar-lote --destino ${citar(carpetaPares.absolutePath)} " +
+                    "--jid ${citar(jid)} --modo ${citar(modoValido(modo))} " +
+                    "$extra--resultado ${citar(resultado.absolutePath)}"
+            )
+            appendLine("EST=\$?")
+            appendLine("if [ \$EST -eq 0 ]; then")
+            appendLine("  printf 'ENVIADO · Operación terminada. Revisa la confirmación.\\n'")
+            appendLine("else")
+            appendLine("  printf 'Error de compatibilidad o envío.\\n'")
+            appendLine("fi")
+            appendLine("exit \$EST")
+        }
+    }
+
+    private fun datosDestino(nombre: String, tipo: String): String = buildString {
+        if (nombre.isNotBlank()) append("--destino-nombre ${citar(nombre)} ")
+        if (tipo.isNotBlank()) append("--destino-tipo ${citar(tipo)} ")
+    }
+
+    /** Solo dos modos reales; cualquier otro valor cae en el garantizado. */
+    @JvmStatic
+    fun modoValido(modo: String?): String =
+        if (modo == "nativo") "nativo" else "separado"
 
     @JvmStatic
     fun escribirGuion(context: Context, nombre: String, contenido: String): File =

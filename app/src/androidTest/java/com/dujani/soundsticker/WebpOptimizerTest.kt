@@ -1,0 +1,97 @@
+package com.dujani.soundsticker
+
+import android.content.Context
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * Pruebas reales del optimizador 9.3: codifica un vídeo de prueba y verifica
+ * que el WebP resultante respeta el objetivo, es animado y trae métricas.
+ */
+@RunWith(AndroidJUnit4::class)
+class WebpOptimizerTest {
+
+    private lateinit var context: Context
+    private lateinit var video: File
+
+    @Before
+    fun preparar() {
+        context = InstrumentationRegistry.getInstrumentation().targetContext
+        val original = File(context.cacheDir, "optimizador-original.mp4")
+        InstrumentationRegistry.getInstrumentation().context.assets
+            .open("prueba.mp4").use { entrada ->
+            original.outputStream().use { salida -> entrada.copyTo(salida) }
+        }
+        video = File(context.cacheDir, "optimizador-prueba.mp4")
+        StickerTranscoder.transcode(context, android.net.Uri.fromFile(original),
+            video, false, 4_000_000L, null)
+    }
+
+    @Test
+    fun elObjetivoDe499KbProduceUnWebpValidoConMetricas() {
+        val salida = File(context.cacheDir, "optimizado-499.webp")
+        val ajustes = WebpOptimizer.Ajustes().apply {
+            automatico = true
+            objetivoKb = 499
+            calidadMinima = 0.80
+        }
+        val resultado = WebpOptimizer.optimizar(
+            context, video, 0, 4_000_000, salida, ajustes, null
+        )
+
+        assertTrue("El WebP debe existir", salida.isFile)
+        assertTrue("Debe respetar el objetivo", salida.length() <= 499_000)
+        assertEquals(0, salida.length() % 2)
+        val cabecera = ByteArray(12)
+        salida.inputStream().use { it.read(cabecera) }
+        assertEquals("RIFF", String(cabecera, 0, 4))
+        assertEquals("WEBP", String(cabecera, 8, 4))
+
+        assertNotNull(resultado.informe)
+        assertTrue(resultado.intentos.isNotEmpty())
+        assertTrue("SSIM debe medirse de verdad", resultado.ssim > 0.5)
+        assertTrue(resultado.ssim <= 1.0001)
+        assertTrue(resultado.msSsim > 0.5)
+        assertTrue(resultado.vmaf in 0.0..100.0)
+        assertEquals(499_000, resultado.objetivoBytes)
+        assertTrue(resultado.archivo.isFile)
+
+        val informe = resultado.informe!!
+        assertEquals("9.3", informe.getString("version"))
+        assertTrue(informe.getJSONArray("intentos").length() >= 1)
+        val elegido = informe.getJSONObject("elegido")
+        assertTrue(elegido.getInt("bytes") <= 499_000)
+        assertTrue(elegido.getDouble("ssim") > 0.5)
+        assertTrue(WebpOptimizer.ultimoInforme(context) != null)
+    }
+
+    @Test
+    fun unObjetivoPersonalizadoAjustadoActivaVariosNiveles() {
+        val salida = File(context.cacheDir, "optimizado-personalizado.webp")
+        val ajustes = WebpOptimizer.Ajustes().apply {
+            automatico = false
+            objetivoKb = 120
+            calidadMinima = 0.60
+        }
+        val resultado = WebpOptimizer.optimizar(
+            context, video, 0, 4_000_000, salida, ajustes, null
+        )
+
+        assertTrue(salida.isFile)
+        assertTrue("Debe respetar el objetivo personalizado",
+            salida.length() <= 120_000)
+        assertTrue("Debe comparar varios intentos", resultado.intentos.size >= 2)
+        assertEquals("personalizado", resultado.modo)
+        val informe = resultado.informe!!
+        assertEquals(120_000, informe.getInt("objetivoBytes"))
+        assertTrue(informe.getJSONArray("intentos").length() >= 2)
+        assertTrue(resultado.vmaf in 0.0..100.0)
+    }
+}

@@ -1,0 +1,517 @@
+package com.dujani.soundsticker;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Optimizador adaptativo de WebP animado (punto 9.3).
+ *
+ * Estrategia multinivel, de la intervención menos agresiva a la más agresiva:
+ *   1. codificación (bitrate)          · no toca la imagen
+ *   2. paleta de color                 · reduce entropía
+ *   3. FPS                             · menos fotogramas, misma duración
+ *   4. cuadros diferenciales           · omite fotogramas casi idénticos
+ *   5. resolución interna              · 448 → 512 y 384 → 512
+ *
+ * Siempre se parte del nivel 1 y se detiene en cuanto se cumple el objetivo
+ * con la calidad mínima. Así un sticker normal no se degrada sin necesidad.
+ * Para objetivos muy ajustados (modo personalizado) el motor compara las
+ * alternativas y elige la que conserva mejor calidad bajo el límite.
+ *
+ * Las métricas SSIM y MS-SSIM se calculan entre el fotograma original y el
+ * fotograma ya decodificado del WebP; VMAF se estima a partir de MS-SSIM y se
+ * marca como estimación en el informe.
+ */
+public final class WebpOptimizer {
+
+    public static final int[] OBJETIVOS_KB = {499, 450, 400, 350, 300};
+    private static final int BYTES_POR_KB = 1000;
+    private static final double CALIDAD_MINIMA_POR_DEFECTO = 0.90;
+    private static final String PREFS = "webp93";
+
+    private WebpOptimizer() {
+    }
+
+    public static final class Ajustes {
+        public boolean automatico = true;
+        public int objetivoKb = 499;
+        public double calidadMinima = CALIDAD_MINIMA_POR_DEFECTO;
+        /** Sólopara pruebas o usos avanzados: objetivo en bytes. */
+        public int objetivoBytesDirecto = 0;
+
+        public int objetivoBytes() {
+            if (objetivoBytesDirecto > 0) return objetivoBytesDirecto;
+            int kb = objetivoKb <= 0 ? 499 : objetivoKb;
+            return kb * BYTES_POR_KB;
+        }
+
+        public String modoLegible() {
+            return automatico ? "automático" : "personalizado";
+        }
+    }
+
+    public static final class Intento {
+        public int nivel;
+        public String estrategia;
+        public int fps;
+        public int escala;
+        public int paletaBits;
+        public boolean diferencial;
+        public int bitrate;
+        public int bytes;
+        public double ssim;
+        public double msSsim;
+        public double vmaf;
+        public boolean bajoObjetivo;
+        public boolean calidadSuficiente;
+        public String archivoTemporal;
+    }
+
+    public static final class Resultado {
+        public File archivo;
+        public int bytes;
+        public int nivel;
+        public String estrategia;
+        public int fps;
+        public int escala;
+        public int paletaBits;
+        public boolean diferencial;
+        public double ssim;
+        public double msSsim;
+        public double vmaf;
+        public boolean calidadSuficiente;
+        public boolean medicionReal;
+        public int objetivoBytes;
+        public String modo;
+        public JSONObject informe;
+        public final List<Intento> intentos = new ArrayList<>();
+    }
+
+    // ------------------------------------------------------------------
+    // Ajustes persistentes
+    // ------------------------------------------------------------------
+
+    public static Ajustes leerAjustes(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        Ajustes ajustes = new Ajustes();
+        ajustes.automatico = prefs.getBoolean("automatico", true);
+        ajustes.objetivoKb = prefs.getInt("objetivoKb", 499);
+        ajustes.calidadMinima = prefs.getFloat("calidadMinima",
+                (float) CALIDAD_MINIMA_POR_DEFECTO);
+        if (ajustes.objetivoKb < 100) ajustes.objetivoKb = 499;
+        if (ajustes.calidadMinima < 0.5 || ajustes.calidadMinima > 0.99) {
+            ajustes.calidadMinima = CALIDAD_MINIMA_POR_DEFECTO;
+        }
+        return ajustes;
+    }
+
+    public static void guardarAjustes(Context context, Ajustes ajustes) {
+        if (ajustes == null) return;
+        SharedPreferences.Editor editor =
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+        editor.putBoolean("automatico", ajustes.automatico);
+        editor.putInt("objetivoKb", ajustes.objetivoKb);
+        editor.putFloat("calidadMinima", (float) ajustes.calidadMinima);
+        editor.apply();
+    }
+
+    public static JSONObject ultimoInforme(Context context) {
+        File archivo = new File(carpetaInformes(context), "ultimo.json");
+        if (!archivo.isFile()) return null;
+        try {
+            String texto = new String(java.nio.file.Files.readAllBytes(archivo.toPath()),
+                    StandardCharsets.UTF_8);
+            return new JSONObject(texto);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static File carpetaInformes(Context context) {
+        File dir = new File(context.getFilesDir(), "terminal/informes");
+        if (!dir.isDirectory()) dir.mkdirs();
+        return dir;
+    }
+
+    // ------------------------------------------------------------------
+    // Motor
+    // ------------------------------------------------------------------
+
+    private static final class Perfil {
+        int nivel;
+        String nombre;
+        int fps;
+        int escala;
+        int paletaBits;
+        boolean diferencial;
+        double factorBitrate;
+
+        Perfil(int nivel, String nombre, int fps, int escala, int paletaBits,
+               boolean diferencial, double factorBitrate) {
+            this.nivel = nivel;
+            this.nombre = nombre;
+            this.fps = fps;
+            this.escala = escala;
+            this.paletaBits = paletaBits;
+            this.diferencial = diferencial;
+            this.factorBitrate = factorBitrate;
+        }
+    }
+
+    /**
+     * Niveles del optimizador. El nivel 1 usa toda la calidad posible; los
+     * siguientes sólo se prueban si el objetivo no se alcanza con el anterior
+     * por debajo del umbral de calidad.
+     */
+    private static List<Perfil> perfiles() {
+        List<Perfil> lista = new ArrayList<>();
+        lista.add(new Perfil(1, "codificación", 15, 512, 8, false, 1.00));
+        lista.add(new Perfil(2, "paleta de 6 bits", 15, 512, 6, false, 0.96));
+        lista.add(new Perfil(3, "FPS 12", 12, 512, 6, false, 0.96));
+        lista.add(new Perfil(4, "cuadros diferenciales", 12, 512, 5, true, 0.96));
+        lista.add(new Perfil(5, "resolución interna 448", 12, 448, 5, true, 0.94));
+        lista.add(new Perfil(6, "resolución interna 384", 10, 384, 4, true, 0.90));
+        lista.add(new Perfil(7, "modo mínimo 320 / 8 FPS", 8, 320, 4, true, 0.86));
+        return lista;
+    }
+
+    public static Resultado optimizar(Context context, File source, long startUs, long endUs,
+                                      File salida, Ajustes ajustes,
+                                      AnimatedWebpEncoder.Listener listener)
+            throws IOException {
+        if (source == null || !source.isFile()) {
+            throw new IOException("No se encontró el vídeo de origen");
+        }
+        if (ajustes == null) ajustes = leerAjustes(context);
+        int objetivo = Math.max(40 * BYTES_POR_KB, ajustes.objetivoBytes());
+        objetivo = Math.min(objetivo, AnimatedWebpEncoder.MAX_BYTES);
+        double segundos = Math.max(0.3, (endUs - startUs) / 1_000_000.0);
+        Resultado resultado = new Resultado();
+        resultado.objetivoBytes = objetivo;
+        resultado.modo = ajustes.modoLegible();
+
+        File carpeta = salida.getParentFile();
+        if (carpeta != null && !carpeta.isDirectory()) carpeta.mkdirs();
+
+        for (Perfil perfil : perfiles()) {
+            double bps = objetivo * 8.0 * 0.90 / segundos;
+            bps = bps * perfil.factorBitrate;
+            bps = Math.max(30_000, Math.min(1_200_000, bps));
+            boolean perfilConCalidad = false;
+            for (int intento = 0; intento < 4; intento++) {
+                File temporal = new File(carpeta,
+                        salida.getName() + ".n" + perfil.nivel + "." + intento + ".tmp");
+                AnimatedWebpEncoder.EncodeOptions opciones =
+                        new AnimatedWebpEncoder.EncodeOptions();
+                opciones.fps = perfil.fps;
+                opciones.scale = perfil.escala;
+                opciones.paletteBits = perfil.paletaBits;
+                opciones.dropSimilarFrames = perfil.diferencial;
+                opciones.bitrate = (int) Math.round(bps);
+                // El optimizador necesita ver el tamaño real aunque supere el
+                // límite para poder bajar el bitrate y reintentar.
+                opciones.maxBytes = 4_000_000;
+                opciones.sampleFrames = 4;
+                final Metricas metricas = new Metricas();
+                opciones.qualitySink = (indice, referencia, codificada) -> {
+                    metricas.agregar(referencia, codificada);
+                    referencia.recycle();
+                };
+                try {
+                    AnimatedWebpEncoder.encode(context, source, startUs, endUs,
+                            temporal, opciones, listener);
+                } catch (IOException e) {
+                    temporal.delete();
+                    throw e;
+                }
+                Intento registro = new Intento();
+                registro.nivel = perfil.nivel;
+                registro.estrategia = perfil.nombre;
+                registro.fps = perfil.fps;
+                registro.escala = perfil.escala;
+                registro.paletaBits = perfil.paletaBits;
+                registro.diferencial = perfil.diferencial;
+                registro.bitrate = (int) Math.round(bps);
+                registro.bytes = (int) temporal.length();
+                registro.ssim = metricas.ssim();
+                registro.msSsim = metricas.msSsim();
+                registro.vmaf = metricas.vmaf();
+                registro.bajoObjetivo = registro.bytes <= objetivo;
+                registro.calidadSuficiente =
+                        registro.ssim >= ajustes.calidadMinima && metricas.hayMedicion;
+                registro.archivoTemporal = temporal.getAbsolutePath();
+                resultado.intentos.add(registro);
+
+                if (registro.bajoObjetivo) {
+                    if (registro.calidadSuficiente) {
+                        perfilConCalidad = true;
+                        break;
+                    }
+                    // Hay margen de tamaño: se sube la calidad en vez de bajar
+                    // de nivel, para no degradar la imagen sin necesidad.
+                    if (registro.bytes < objetivo * 0.88 && bps < 1_150_000) {
+                        bps = Math.min(1_200_000, bps * 1.18);
+                        continue;
+                    }
+                    break;
+                } else {
+                    if (bps <= 35_000) break;
+                    bps = Math.max(30_000, bps * 0.78);
+                }
+            }
+            if (perfilConCalidad) break;
+        }
+
+        Intento mejor = null;
+        for (Intento intento : resultado.intentos) {
+            if (!intento.bajoObjetivo) continue;
+            if (mejor == null || esMejor(intento, mejor)) mejor = intento;
+        }
+        for (Intento intento : resultado.intentos) {
+            if (mejor == null || !intento.archivoTemporal.equals(mejor.archivoTemporal)) {
+                new File(intento.archivoTemporal).delete();
+            }
+        }
+        if (mejor == null) {
+            throw new IOException("No se pudo generar un WebP animado por debajo de "
+                    + objetivo + " bytes. Prueba un objetivo mayor o un fragmento más corto.");
+        }
+        File temporalFinal = new File(mejor.archivoTemporal);
+        if (salida.exists()) salida.delete();
+        if (!temporalFinal.renameTo(salida)) {
+            copiar(temporalFinal, salida);
+            temporalFinal.delete();
+        }
+        resultado.archivo = salida;
+        resultado.bytes = (int) salida.length();
+        resultado.nivel = mejor.nivel;
+        resultado.estrategia = mejor.estrategia;
+        resultado.fps = mejor.fps;
+        resultado.escala = mejor.escala;
+        resultado.paletaBits = mejor.paletaBits;
+        resultado.diferencial = mejor.diferencial;
+        resultado.ssim = mejor.ssim;
+        resultado.msSsim = mejor.msSsim;
+        resultado.vmaf = mejor.vmaf;
+        resultado.calidadSuficiente = mejor.calidadSuficiente;
+        resultado.medicionReal = mejor.ssim > 0;
+        resultado.informe = construirInforme(resultado);
+        guardarInforme(context, resultado.informe);
+        return resultado;
+    }
+
+    private static boolean esMejor(Intento candidato, Intento actual) {
+        if (candidato.calidadSuficiente != actual.calidadSuficiente) {
+            return candidato.calidadSuficiente;
+        }
+        if (Math.abs(candidato.msSsim - actual.msSsim) > 0.002) {
+            return candidato.msSsim > actual.msSsim;
+        }
+        return candidato.nivel < actual.nivel;
+    }
+
+    private static JSONObject construirInforme(Resultado resultado) throws IOException {
+        try {
+            JSONObject raiz = new JSONObject();
+            raiz.put("version", "9.3");
+            raiz.put("modo", resultado.modo);
+            raiz.put("objetivoBytes", resultado.objetivoBytes);
+            raiz.put("objetivoKb", Math.round(resultado.objetivoBytes / 1000.0));
+            raiz.put("elegido", new JSONObject()
+                    .put("nivel", resultado.nivel)
+                    .put("estrategia", resultado.estrategia)
+                    .put("fps", resultado.fps)
+                    .put("resolucionInterna", resultado.escala)
+                    .put("paletaBits", resultado.paletaBits)
+                    .put("cuadrosDiferenciales", resultado.diferencial)
+                    .put("bytes", resultado.bytes)
+                    .put("ssim", redondear(resultado.ssim))
+                    .put("msSsim", redondear(resultado.msSsim))
+                    .put("vmafEstimado", redondear(resultado.vmaf))
+                    .put("calidadSuficiente", resultado.calidadSuficiente)
+                    .put("medicionReal", resultado.medicionReal));
+            JSONArray intentos = new JSONArray();
+            for (Intento intento : resultado.intentos) {
+                intentos.put(new JSONObject()
+                        .put("nivel", intento.nivel)
+                        .put("estrategia", intento.estrategia)
+                        .put("fps", intento.fps)
+                        .put("resolucionInterna", intento.escala)
+                        .put("paletaBits", intento.paletaBits)
+                        .put("cuadrosDiferenciales", intento.diferencial)
+                        .put("bitrate", intento.bitrate)
+                        .put("bytes", intento.bytes)
+                        .put("bajoObjetivo", intento.bajoObjetivo)
+                        .put("ssim", redondear(intento.ssim))
+                        .put("msSsim", redondear(intento.msSsim))
+                        .put("vmafEstimado", redondear(intento.vmaf))
+                        .put("calidadSuficiente", intento.calidadSuficiente));
+            }
+            raiz.put("intentos", intentos);
+            raiz.put("nota",
+                    "SSIM/MS-SSIM medidos sobre fotogramas decodificados; VMAF es una "
+                            + "estimación a partir de MS-SSIM. Los metadatos del muxer son "
+                            + "mínimos (VP8X/ANIM/ANMF), sin EXIF ni ICC que recortar.");
+            return raiz;
+        } catch (org.json.JSONException e) {
+            throw new IOException("No se pudo construir el informe del optimizador", e);
+        }
+    }
+
+    private static double redondear(double valor) {
+        return Math.round(valor * 10000.0) / 10000.0;
+    }
+
+    private static void guardarInforme(Context context, JSONObject informe) {
+        try {
+            File dir = carpetaInformes(context);
+            String texto = informe.toString(2);
+            File unico = new File(dir, "webp-93-" + System.currentTimeMillis() + ".json");
+            try (FileOutputStream out = new FileOutputStream(unico)) {
+                out.write(texto.getBytes(StandardCharsets.UTF_8));
+            }
+            File ultimo = new File(dir, "ultimo.json");
+            try (FileOutputStream out = new FileOutputStream(ultimo)) {
+                out.write(texto.getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) {
+            // El informe es informativo; nunca debe romper la creación del pack.
+        }
+    }
+
+    private static void copiar(File origen, File destino) throws IOException {
+        try (java.io.InputStream in = new java.io.FileInputStream(origen);
+             FileOutputStream out = new FileOutputStream(destino)) {
+            byte[] buffer = new byte[32 * 1024];
+            int leido;
+            while ((leido = in.read(buffer)) > 0) out.write(buffer, 0, leido);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Métricas de calidad
+    // ------------------------------------------------------------------
+
+    private static final class Metricas {
+        double sumaSsim;
+        double sumaMsSsim;
+        int muestras;
+        boolean hayMedicion;
+
+        void agregar(Bitmap referencia, Bitmap codificada) {
+            if (referencia == null || codificada == null) return;
+            double ssim = Calidad.ssim(referencia, codificada);
+            double ms = Calidad.msSsim(referencia, codificada);
+            sumaSsim += ssim;
+            sumaMsSsim += ms;
+            muestras++;
+            hayMedicion = true;
+        }
+
+        double ssim() {
+            return muestras == 0 ? 0 : sumaSsim / muestras;
+        }
+
+        double msSsim() {
+            return muestras == 0 ? 0 : sumaMsSsim / muestras;
+        }
+
+        double vmaf() {
+            return Calidad.vmafEstimado(msSsim());
+        }
+    }
+
+    static final class Calidad {
+        private static final double C1 = 6.5025;    // (0.01*255)^2
+        private static final double C2 = 58.5225;   // (0.03*255)^2
+        private static final double[] PESOS_MS =
+                {0.0448, 0.2856, 0.3001, 0.2363, 0.1333};
+
+        static double ssim(Bitmap a, Bitmap b) {
+            int ancho = Math.min(a.getWidth(), b.getWidth());
+            int alto = Math.min(a.getHeight(), b.getHeight());
+            if (ancho < 8 || alto < 8) return 0;
+            int[] pa = new int[ancho * alto];
+            int[] pb = new int[ancho * alto];
+            a.getPixels(pa, 0, ancho, 0, 0, ancho, alto);
+            b.getPixels(pb, 0, ancho, 0, 0, ancho, alto);
+            int bloque = 8;
+            double total = 0;
+            int cuenta = 0;
+            for (int y = 0; y + bloque <= alto; y += bloque) {
+                for (int x = 0; x + bloque <= ancho; x += bloque) {
+                    double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+                    for (int j = 0; j < bloque; j++) {
+                        int fila = (y + j) * ancho + x;
+                        for (int i = 0; i < bloque; i++) {
+                            double vx = luma(pa[fila + i]);
+                            double vy = luma(pb[fila + i]);
+                            sx += vx;
+                            sy += vy;
+                            sxx += vx * vx;
+                            syy += vy * vy;
+                            sxy += vx * vy;
+                        }
+                    }
+                    double n = bloque * bloque;
+                    double mx = sx / n;
+                    double my = sy / n;
+                    double vx = sxx / n - mx * mx;
+                    double vy = syy / n - my * my;
+                    double cov = sxy / n - mx * my;
+                    double s = ((2 * mx * my + C1) * (2 * cov + C2))
+                            / ((mx * mx + my * my + C1) * (vx + vy + C2));
+                    total += Math.max(-1, Math.min(1, s));
+                    cuenta++;
+                }
+            }
+            return cuenta == 0 ? 0 : total / cuenta;
+        }
+
+        static double msSsim(Bitmap a, Bitmap b) {
+            double producto = 1;
+            Bitmap x = a;
+            Bitmap y = b;
+            for (int escala = 0; escala < PESOS_MS.length; escala++) {
+                double s = Math.max(0.0001, ssim(x, y));
+                producto *= Math.pow(s, PESOS_MS[escala]);
+                if (escala < PESOS_MS.length - 1) {
+                    int ancho = Math.max(8, x.getWidth() / 2);
+                    int alto = Math.max(8, x.getHeight() / 2);
+                    Bitmap nx = Bitmap.createScaledBitmap(x, ancho, alto, true);
+                    Bitmap ny = Bitmap.createScaledBitmap(y, ancho, alto, true);
+                    if (x != a) x.recycle();
+                    if (y != b) y.recycle();
+                    x = nx;
+                    y = ny;
+                }
+            }
+            if (x != a) x.recycle();
+            if (y != b) y.recycle();
+            return producto;
+        }
+
+        static double vmafEstimado(double msSsim) {
+            double v = Math.max(0, Math.min(1, msSsim));
+            return Math.max(0, Math.min(100, 100.0 * Math.pow(v, 2.5)));
+        }
+
+        private static double luma(int argb) {
+            int r = (argb >> 16) & 0xFF;
+            int g = (argb >> 8) & 0xFF;
+            int b = argb & 0xFF;
+            return 0.299 * r + 0.587 * g + 0.114 * b;
+        }
+    }
+}

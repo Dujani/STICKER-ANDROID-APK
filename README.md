@@ -1,14 +1,284 @@
-# Laboratorio de Stickers
+# SoundStickerStudio
 
-**Laboratorio de Stickers** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
+**SoundStickerStudio** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.61.19** (versionCode 123)
+- Versión actual: **2.64.0** (versionCode 137)
 - APK: `app/build/outputs/apk/debug/app-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
 
 Proyecto Android para RedMagic 10 Pro / Android 16 / ARM64, compatible con
 Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, Kotlin y Jetpack Compose.
+
+## Cierre 2.64.0 · tipografía universal, icono neón y tema total
+
+- **Tipografía universal sin excepciones.** Familia, peso, estilo, ancho
+  (normal/condensada/expandida) y tamaño se publican desde un único proveedor
+  (`AppTypographyScope`): `MaterialTheme`, `LocalTextStyle` y `Typography` en
+  Compose; un solo `escalar` en Views, que también fija `textScaleX`. Se
+  eliminaron los 38 `FontFamily.Monospace` fijos de las pantallas Compose y los
+  `Typeface.MONOSPACE` de la interfaz Java. El «Laboratorio de Sticker» ya no
+  es una excepción: `UiText.LAB` se conserva solo por compatibilidad.
+- **Tamaño que alcanza todo.** Los 84 tamaños/alturas de línea explícitos de
+  Compose pasan por `fsp()` (escala global), los estilos Material 3 se
+  multiplican por la misma escala y la terminal ajusta su `Paint` con
+  `AppearanceStore.fuenteActual` y la escala global. `UniversalMainUiTest`
+  recorre la pantalla principal real en 9/16/24 sp y comprueba familia, tamaño,
+  proporción y ausencia de elipsis en cada `TextView`.
+- **Dos controles independientes.** TEMAS → TIPOGRAFÍA incorpora «Tamaño de
+  funciones principales» (8–24 sp, base 12) y «Tamaño de descripciones»
+  (7–20 sp, base 10), cada uno con valor numérico, deslizador y restablecer.
+  Se guardan en DataStore (`tamano_funciones`, `tamano_descripciones`), se
+  combinan multiplicando por la escala global y se aplican a las etiquetas
+  `UiText.FUNCION`/`UiText.DESCRIPCION` y a `LabAction`/descripciones Compose.
+- **Icono neón multicolor.** `EqualizerView` gana un modo neón usado solo por la
+  cabecera de `MainActivity`: cinco barras y el punto cambian de color de forma
+  aleatoria e independiente dentro de una paleta neón (cian, azul, violeta,
+  morado, magenta, rosa, verde, turquesa, naranja y amarillo fluorescente),
+  con interpolación suave y doble halo. La geometría, el tamaño y el movimiento
+  vertical no cambian; con animaciones reducidas se muestra la paleta estática.
+- **Laboratorio depurado.** Se eliminaron por completo «Portada del sticker»,
+  «Añadir sticker», «Añadir pack», «Añadir pack animado», «Movimiento webp
+  animado sin audio» y «Agregar a whatsapp», junto con sus vistas, campos,
+  listeners y estados exclusivos. «Crear vídeo MP4», «Escuchar audio» y
+  «Reenviar último sticker» quedan consecutivos en ENTREGA, con el MP4 y el
+  audio inmediatamente encima del reenvío e independientes entre sí. La vista
+  previa y su pie desaparecen; la selección múltiple de fotogramas y el envío
+  compartido se conservan.
+- **Tema al 100 %.** `esquemaTema()` deriva un `ColorScheme` Material 3 del
+  `ThemeManager` en cada modo (personalizado, AMOLED, You, claro, oscuro) y
+  `LabTheme` lo conserva al anidarse. `ThemeManager.cambio` invalida la paleta
+  Compose al instante; al volver de TEMAS, `MainActivity` reconstruye su
+  interfaz en vivo (`applyThemeLive`), sin reiniciar. Las barras del sistema,
+  Shizuku, los editores de recorte, los diálogos, la terminal y los controles
+  usan la paleta activa; los textos sobre acento eligen blanco o negro según
+  contraste.
+
+#### Evidencia medida (Android 16 / API 36)
+
+- `AppearanceTest` **11/11**, `UniversalTypographyTest` **2/2**,
+  `UniversalThemeTest` **3/3**, `NeonHeaderIconTest` **2/2**,
+  `UniversalMainUiTest` **2/2** y `LabCleanupUiTest` **5/5** sobre el APK
+  2.64.0.
+- `LabCleanupUiTest` recorre la pantalla principal real: las seis funciones
+  retiradas no existen en la jerarquía visible, «CREAR VÍDEO MP4» y «ESCUCHAR
+  AUDIO» son consecutivos e inmediatamente anteriores a «REENVIAR ÚLTIMO
+  STICKER», cada uno conserva su propio manejador y estado, «INFORMACION» usa
+  el mismo `RippleDrawable`/tipografía que «ENVIAR» y cambia de color en vivo
+  al pasar de tema claro a oscuro sin perder la navegación a `DashboardActivity`.
+- Suite instrumentada completa sobre el APK 2.64.0: **298 pruebas · 0 fallos ·
+  0 omitidas** (1.088 s ≈ 18 min).
+- `UniversalMainUiTest` comprueba la interfaz principal completa en los tres
+  tamaños extremos: ninguna vista visible queda con elipsis, todas usan el
+  mismo `Typeface` y el mismo ancho (`textScaleX`), y las
+  funciones/descripciones conservan su tamaño uniforme e independiente.
+- `UniversalTypographyTest` verifica además que la variante
+  normal/condensada/expandida se publica en `MaterialTheme` y en
+  `LocalTextStyle`, por lo que alcanza también los campos de texto.
+- `NeonHeaderIconTest` dibuja el icono real en un bitmap: las cinco barras
+  tienen colores distintos y brillantes, cada una pinta su halo y el modo
+  normal sigue usando el degradado del tema.
+- `UniversalThemeTest` recorre los cinco modos y verifica que
+  `primary/background/surface/onBackground/onSurfaceVariant/error/tertiary`
+  coinciden con la paleta real y que el texto sobre el acento contrasta.
+- APK **2.64.0 / 137** · SHA-256 `4125b966b1a62e49aa8c9c314eaddab521c8b7cb5bb1699a7155603490272362`.
+
+## Cierre 2.63.11 · audio real por sticker y apariencia global
+
+- **Un par WebP + Ogg por sticker.** El pack animado ya no comparte un único
+  audio: cada segmento toma su propio tramo del vídeo y genera
+  `sound_sticker_N.webp` + `sound_sticker_N.ogg` con su hash en el EXIF
+  `0x5741`. El manifiesto del ZIP declara todos los pares en
+  `sound_stickers`. Se probaron **1, 3, 5 y 10 stickers**, duraciones mixtas
+  (2×10 s + 1×5 s) y un vídeo con audio más corto que la imagen.
+- **Política explícita de desajuste de duración.** El audio se recorta si es
+  más largo y se completa con **silencio** si termina antes que la animación;
+  un segmento que empieza después del final del audio no se declara válido y
+  el estado final es `VALIDACIÓN_INCOMPLETA` (nunca un falso positivo).
+- **Búsqueda correcta con `seekTo`.** El codificador alimenta el decodificador
+  desde el fotograma clave anterior y descarta el PCM previo al corte; antes se
+  descartaban paquetes de entrada y los stickers 2+ podían quedar sin audio.
+- **Hash EXIF parseado como JSON.** `org.json` escapa `/` como `\/`; comparar
+  la cadena cruda marcaba como inválidos los hashes que contenían `/`.
+  `sha256Declarado` ahora lee el objeto JSON real y coincide con el Ogg.
+- **Envío por lote con los pares validados.** Si el pack tiene más de un par,
+  el guion usa `sticker whatsapp enviar-lote --destino <carpeta>` y emite un
+  `audioStickerMessage` por WebP+Ogg, sin recodificar el vídeo ni reutilizar un
+  audio ajeno.
+- **Tipografía global escalada** en `MainActivity`, `DashboardActivity`,
+  `ShizukuActivity`, pantallas Compose y diálogos, con el catálogo de más de
+  1000 familias. El tamaño y la familia persisten en DataStore y se aplican al
+  volver de TEMAS → TIPOGRAFÍA sin reiniciar. No hay excepciones: el
+  «Laboratorio de Sticker» y la terminal también heredan la familia y los
+  tamaños globales.
+- **Contornos 0–100 en todas las pantallas Compose**: los bordes directos de
+  MP4, duración de origen, buscador, temas y terminal usan `labBorder`, de modo
+  que 0 los oculta por completo y 100 aplica el máximo sin cambiar de pantalla.
+- **Fila única del reproductor**: «-5 s», «Reproducir», «Pausar» y «+5 s»
+  comparten ancho, alto, separación y área táctil; el comportamiento no cambió.
+- **Historial sin botones superiores**: solo existen las entradas
+  «Deshacer cambios» y «Rehacer cambios» del menú, con pila completa,
+  invalidación de ramas y estados deshabilitados.
+- **Estados honestos en el flujo real**: `PROCESANDO_MOVIMIENTO`,
+  `PROCESANDO_AUDIO`, `INTEGRANDO_AUDIO`, `VALIDANDO_MULTIMEDIA`,
+  `VALIDANDO_MENSAJE`, `LISTO_PARA_ENVIAR`, `ENVIANDO`, `ENVIADO`, `ERROR` y
+  `VALIDACIÓN_INCOMPLETA`. Un pack solo llega a `LISTO_PARA_ENVIAR` cuando
+  todos sus pares pasaron la validación; si falta uno, se queda en
+  `VALIDACIÓN_INCOMPLETA` y no se afirma un envío correcto.
+- **Reintentos limpios**: antes de regenerar el audio de un pack se borran los
+  pares `sound_sticker_*.webp/.ogg` de la ejecución anterior, de modo que un
+  fallo actual nunca reutiliza ni envía el audio viejo.
+- **Contornos también en diálogos y paneles Java**: `DashboardActivity`,
+  `DashboardTheme`, `DebugActivity`, los diálogos de `MainActivity` y el panel
+  de `PackSendController` usan `OutlineIntensity`, y los diálogos escalan con
+  la tipografía global (`AppearanceStore.escalar`).
+
+#### Evidencia medida (Android 16 / API 36)
+
+- `AudioPairPipelineTest`: **8/8** (plan 1/3/5/10, mixtas, Opus 48 kHz mono,
+  relleno de silencio, segmento sin audio, reintento y hash EXIF con `/`).
+- `AppearanceTest` **9/9**, `ThemePresetUiTest` **5/5**,
+  `EditingDirectivesTest` **14/14**, `CropSettingsTest` **9/9**,
+  `StickerProgressTest` **7/7**, `PlayerControlsTest` **1/1**,
+  `SoundStickerSendFlowTest` **13/13**, `SoundStickerCliTest` **12/12**.
+- Packs reales: **1/1**, **3/3**, **5/5**, **10/10** y mixto **3/3** pares
+  validados con `progress=100`; el pack con audio corto también **3/3** por la
+  política de silencio.
+- ZIP `STK_PK-2026-12-08-WA0043.zip` (build final): 3
+  `sound_sticker_N.webp` + 3 `sound_sticker_N.ogg`; FFprobe confirma
+  **Opus 48 000 Hz, mono, 5,02 s** en cada uno, los tres Ogg tienen SHA-256
+  distintos (no hay reutilización) y el hash declarado en el EXIF de cada WebP
+  coincide en Base64 con su propio Ogg.
+- APK **2.63.11 / 136** · SHA-256
+  `762c90a335337cfe48d054054fd42aaa28049546108bab266b7df12ef050a911`.
+
+#### Limitaciones verificadas
+
+- La recepción y la reproducción en un **segundo dispositivo** siguen sin
+  poder comprobarse desde este entorno: no hay receptor externo. La app no
+  declara «recibido» ni «reproducido» sin recibo real de WhatsApp.
+- El modo nativo (`audioStickerMessage`, campo 134) depende de que Meta lo
+  tenga habilitado en el receptor; el modo separado (sticker + nota de voz)
+  sigue siendo la entrega garantizada.
+- Logcat no es legible en este equipo; la evidencia se obtiene de archivos
+  internos, `dumpsys`, `ApplicationExitInfo`, informes propios y FFprobe.
+
+## Novedades 2.63.9 · interfaz de cinco secciones
+
+- Pantalla principal reorganizada en **CREAR STICKERS**, **AÑADIR A WHATSAPP**,
+  **PREPARAR PACKS**, **ENTREGA** y **ARCHIVOS Y HERRAMIENTAS**.
+- Renombrados solicitados: `CREAR VÍDEO MP4`, `REPETIR VÍDEO CORTO`,
+  `ESCUCHAR AUDIO`, `AÑADIR STICKER`, `AÑADIR PACK`, `AÑADIR PACK ANIMADO`,
+  `STICKERS CON FOTOGRAMAS`, `STICKER SIN AUDIO`, `STICKER CON AUDIO`,
+  `OPTIMIZAR STICKERS`, `REENVIAR ÚLTIMO STICKER`, `ENVIAR`,
+  `BUSCAR PACKS ZIP / STK`, `ARCHIVOS CREADOS` y `TERMINAL`.
+- El reproductor de **ENTREGA** pasa de 300 dp a **180 dp** de alto (40 % menos)
+  y añade pausa/reanudación en el mismo botón.
+- Bordes con color animado continuo, con una fase nueva en cada apertura y
+  pausa automática al salir de primer plano.
+- Toda la tipografía visible en MAYÚSCULAS (diálogos, avisos, progreso y
+  errores), conservando el nombre oficial **SoundStickerStudio**.
+- Fondos automáticos por fecha, hemisferio y región; elegir un fondo a mano
+  desactiva la temporada automática para respetar la selección manual.
+
+### Cierre 2.63.10 · validación final
+
+- El fondo animado respeta «reducir movimiento» aunque el ajuste cambie con la
+  app ya abierta; al desactivarlo se pausa sin reiniciar la pantalla.
+- El runner instrumentado pausa el bucle del fondo durante las pruebas para que
+  Compose alcance el estado inactivo. No modifica ajustes del sistema ni la app
+  instalada.
+- `WhatsAppSegundoPlanoCliTest` parte de un servicio detenido, de modo que el
+  resultado no depende del orden de ejecución de las pruebas.
+- Suite final en el dispositivo: **226 pruebas · 223 ejecutadas · 3 omitidas ·
+  0 fallos**, en dos pasadas consecutivas.
+- APK **2.63.10 / 135** · SHA-256
+  `762450be904dc07f7a82485b736e9021309a1600ec1b375458ce167daf8e6e72`.
+
+### Directivas de edición, progreso y acabado (2026-12-08)
+
+- **Deshacer / rehacer universal** con instantáneas completas
+  (`EditHistory`): vídeo de origen, duración, fragmento, encuadre del vídeo,
+  claves de seguimiento, encuadre de cada fotograma, fotogramas existentes,
+  duraciones de movimiento, duración de segmento y modo activo. Los arrastres
+  del visor se agrupan en una sola entrada (`beginEditDrag`/`commitEditDrag`).
+  No hay botones ni contadores superiores: solo las entradas «Deshacer cambios»
+  y «Rehacer cambios» del menú, que reflejan su disponibilidad real. Las claves
+  manuales viven en `videoTrack` y no se mezclan con ningún seguimiento
+  automático.
+- **«Centrar imagen» único**: el menú del fotograma contiene exactamente una
+  entrada `Centrar imagen`; el editor se abre como `CENTRAR IMAGEN · 512×512` y
+  el vídeo como `CENTRAR VÍDEO · 512×512`.
+- **Recuadro de referencia real de 512×512**: `CropEditorView.stickerRect()`
+  devuelve el mismo cuadrado entero que se dibuja sobre el fotograma completo y
+  que se exporta. Ancho y alto comparten un único lado redondeado, por lo que no
+  hay diferencias de 1 px. Arrastrar mueve el encuadre en vivo, el zoom se
+  conserva y la edición se registra en el historial.
+- **Tipografía funcional centralizada** en `UiText`: tamaño `12 sp`, familia
+  `sans-serif-medium` y peso `BOLD` para botones, opciones, menús, filas
+  pulsables y controles. Los títulos e informes conservan su jerarquía.
+- **Icono de cabecera idéntico al de «Información»**: se reutiliza la misma
+  clase `EqualizerView` (misma animación, colores y punto dorado) dentro del
+  contenedor de 48 dp que ya existía, sin mover ni redimensionar la cabecera.
+- **Una sola barra de progreso**, la horizontal bajo «REPETIR VÍDEO CORTO».
+  `StickerProgress` recibe el avance real de MP4, pack de imágenes, pack
+  animado y pack con audio; el porcentaje es monotónico, ponderado por etapas y
+  solo llega a 100 cuando el archivo o pack ya se validó. Una operación nueva
+  reinicia la barra; un error conserva el último porcentaje real y muestra el
+  motivo. Las barras indeterminadas de creación, envío y «Información» se
+  retiraron para que no exista un segundo indicador.
+- **Contornos propios en «Enviar pack»**: cada opción, submenú y fila de
+  selección usa un contorno redondeado visible con estados normal, pulsado,
+  seleccionado y deshabilitado, adaptado a los colores del tema.
+- **«Sonido de sticker experimental» sin cierres**: la casilla solo lee y
+  escribe un booleano en `SharedPreferences` (`ExperimentalAudio`), sin
+  inicializar FFmpeg, Baileys ni reproductores. Alternarla 20 veces seguidas,
+  persistirla y volver a leerla no lanza; la creación real de un pack animado
+  con audio se validó de extremo a extremo.
+
+#### Evidencia medida en dispositivo (Android 16 / API 36, 1216×2688)
+
+- Clases de aceptación `MotionTrackTest`, `EditHistoryTest`,
+  `StickerProgressTest`, `ExperimentalAudioTest`, `UiTextTest` y
+  `EditingDirectivesTest`: **34/34 correctas** sobre el APK definitivo.
+- Suite instrumentada completa sobre ese mismo APK: **258 pruebas · 0 fallos ·
+  0 omitidas** (1.627 s ≈ 27 min, con el emulador bajo contención térmica).
+- Pack de imágenes real (`static_pack_test`): progreso **100 ·
+  PACK DE IMÁGENES VALIDADO**, 4 WebP de 512×512 entre 30 KB y 57 KB.
+- Pack animado con audio (`audio_pack_test`): progreso **100 · PACK CON AUDIO
+  VALIDADO**, 4 WebP animados de 512×512 entre 410 KB y 426 KB y ZIP
+  `STK_PK-2026-12-07-WA0029.zip` de 4,6 MB con Ogg/Opus.
+- APK de trabajo (debug): `2.64.0 / 137`, SHA-256 `4125b966b1a62e49aa8c9c314eaddab521c8b7cb5bb1699a7155603490272362`.
+
+### Auditoría de WhatsApp y panel real (2026-12-07, runtime 55)
+
+- **Credenciales atómicas**: `wa-auth.mjs` escribe con `fsync` + `rename`,
+  candado entre procesos `.escritura.lock` y conserva los archivos corruptos en
+  `whatsapp/corruptos/`. La auditoría real leyó 16.860 archivos (2,5 MB):
+  1.664 sesiones, 315 claves de emisor, 19 app-state, 0 corruptos, 0 vacíos.
+- **Propiedad exclusiva del socket**: `whatsapp/socket.owner` guarda pid y rol;
+  el fondo lo libera antes de confirmar la pausa y la CLI falla si no lo
+  obtiene. La auditoría ya no retira el propietario (compara `/data/data` y
+  `/data/user/0` correctamente).
+- **Bad MAC**: hay 5.230 eventos en registros heredados
+  (`fondo.anterior.log` 3.684 y `fondo.log` 1.546) sin hora. `cripto.log`
+  registra los nuevos con hora y no contiene ninguno desde que se activó. En la
+  ejecución con el fondo descifrando 2 mensajes, `DESCIFRADO_FUNCIONAL` se
+  reporta CORRECTO; los históricos no se declaran resueltos.
+- **Recibos**: 22 operaciones con identificador, 5 con acuse del servidor
+  (código ≥ 2), 3 entregas históricas (código 3), 0 lecturas y 18 pendientes.
+  `0/18` se muestra como ADVERTENCIA y nunca como entrega. Sin un segundo
+  dispositivo, `RECEPCIÓN_CONFIRMADA` y `REPRODUCCIÓN DE AUDIO` quedan
+  NO_VERIFICABLE; no se simulan.
+- **Panel DIAGNÓSTICO DEL SISTEMA** (Compose + DataStore): ocho indicadores con
+  estado, hora local, evidencia, causa y solución, más Node/FFmpeg, Logcat y
+  Shizuku. Cada tarjeta guarda su resultado y permite repetir la prueba.
+- **Comandos nuevos**: `sticker whatsapp auditar [--json]`,
+  `sticker whatsapp recibos --diagnostico [--operacion ID]` y
+  `sticker whatsapp respaldo [--completo]`.
+- **Pruebas**: 224 instrumentadas · 221 ejecutadas · 3 omitidas · **0 fallos**
+  (21 min). Se corrigió una carrera del test del botón DETENER y el servicio
+  ahora escala a `SIGKILL` si el proceso Node no termina con `SIGTERM`.
 
 ## Qué hace la app
 
@@ -33,8 +303,9 @@ Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, K
    2.26.47.10.
 9. **Pack de vídeo (movimiento)**: WebP animados reales (VP8 + RIFF/WebP).
    El selector de ENTREGA ofrece 5, 10, 20 y 30 s: 5 s → 6 stickers, 10 s → 3,
-   y 20/30 s se dividen en segmentos de 10 s (mínimo 3) porque WhatsApp no
-   acepta stickers animados de más de 10 s ni 500 KB.
+   y 20/30 s se dividen en segmentos de hasta 10 s (mínimo 3) porque WhatsApp
+   garantiza stickers animados de hasta 10 s y 500 KB. El envío individual sí
+   admite 20/30 s (experimental): el par WebP + Ogg puede llegar a 950 KB.
 10. **Fotogramas seleccionables**: toca una imagen o mantén pulsado para abrir un menú con Elegir imagen, Elegir varias imágenes, Eliminar imagen y Eliminar varias imágenes.
 11. **AÑADIR STICKER**: añade a WhatsApp solo los fotogramas seleccionados. Si eliges 1 o 2, WhatsApp exige un mínimo de 3 y se completan con stickers transparentes.
 12. **Duración persistente**: la opción elegida en `DURACIÓN DE CADA STICKER` (5, 10, 20 o 30 s) se guarda en preferencias y se restaura al cerrar o reiniciar la app.
@@ -49,8 +320,9 @@ Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, K
 16. Botón para abrir WhatsApp y elegir el chat (WhatsApp bloquea
    `SEND_STICKER` a apps externas sin firma autorizada). La app recuerda el
    último pack creado para indicarte cuál enviar desde la bandeja.
-8. Panel de diagnóstico (mantén pulsado el título) con archivos, permisos y
-   últimas entradas de MediaStore.
+8. Panel de diagnóstico del título y tarjeta **DIAGNÓSTICO DEL SISTEMA** en el
+   dashboard: archivos, permisos, últimas entradas de MediaStore, credenciales
+   Signal, Bad MAC, socket, recibos, Logcat, Node/FFmpeg y Shizuku.
 
 ### Pack directo vs. sticker con sonido
 
@@ -111,6 +383,174 @@ Límite real: WhatsApp no ofrece un Intent público para sound stickers nativos
 vinculada; no se simula que compartir un vídeo o un archivo sea un sticker
 nativo. Abrir WhatsApp después del envío es solo para revisar el chat.
 
+### Selector de destinatarios y verificación real (2.62.0)
+
+El selector ya no usa ningún JID fijo ni preselecciona el número propio.
+`sticker whatsapp destinos` devuelve tres listas reales: el chat propio
+(`yo`), los contactos individuales (`@s.whatsapp.net`) y los grupos
+(`@g.us`). La app cruza esos datos con la agenda del teléfono (`READ_CONTACTS`),
+valida cada número con `onWhatsApp` y permite:
+
+- buscar por nombre o por número;
+- distinguir **CHAT** de **GRUPO** en cada fila;
+- ver el nombre y el JID exactos antes de enviar;
+- cambiar de destinatario y reenviar sin volver a codificar el sticker.
+
+El envío registra nombre, tipo de conversación, JID pedido, JID realmente
+usado, `messageId`, tipo de contenido y estado. Se distinguen tres niveles:
+**generado** (el motor preparó el mensaje), **aceptado por el servidor**
+(`relayMessage` devolvió `messageId`) y **entregado** (llega `messages.update`
+con estado ≥ 3). El `messageId` por sí solo no se presenta como entrega. Si
+WhatsApp devuelve un JID distinto al elegido, el envío se considera fallido.
+
+### Dos modos de entrega con audio (2.63.6)
+
+El envío con Baileys acepta `--modo separado|nativo`. La app lo elige con una
+casilla en el selector de destinatario; **desmarcada = garantizado**.
+
+- **separado (predeterminado, garantizado).** Envía **dos mensajes**: primero
+  el sticker animado y después una **nota de voz Ogg/Opus** (`ptt: true`) que
+  cita al sticker (`contextInfo.quotedMessage`). El audio suena con los
+  controles normales de WhatsApp aunque el receptor no tenga habilitados los
+  sound stickers. Antes de enviar se quita `sound-sha256` del EXIF 0x5741 para
+  no simular un sound sticker que el receptor no puede reproducir. El
+  resultado declara `separado: true`, `audioIntegrado: false`, ambos
+  `messageId` y un `operacionId` interno; el par queda registrado en
+  `whatsapp/operaciones.jsonl`.
+- **nativo (experimental).** Envía **un** `audioStickerMessage` (campo 134) con
+  el WebP animado y el Ogg/Opus incrustados. Incluye `seconds` y `waveform`
+  (64 barras 0–100) como el emisor oficial. El WebP marca el bit EXIF (`0x08`)
+  en `VP8X`, escribe el EXIF al final y declara su tamaño real; sin eso un
+  lector estricto puede ignorar `sound-sha256` y mostrar el sticker mudo. En
+  las pruebas reales se confirmó **entrega (código 3)** de un solo mensaje en
+  chat individual y en grupo; en el dispositivo emisor el sticker mostró el
+  icono de sonido y pidió foco de audio. La reproducción en el receptor sigue
+  dependiendo del despliegue de Meta (`sound_stickers_consumption_enabled`),
+  que no se puede leer sin root ni verificar sin un segundo dispositivo.
+  Duraciones de 20/30 s son experimentales y se generan completas al mismo
+  FPS que el par de 10 s (15 fps), bajando la calidad para caber en el límite
+  real de 950 KB por par; el WebP enviado cubre 29.999/30 s y el audio 30 s.
+
+### Motor rápido y caché (2.63.7)
+
+El motor de la terminal genera la animación y el audio **a la vez** y prueba
+hasta 3 calidades **en paralelo** (`STICKER_WEBP_JOBS`, 1–8). La selección
+conserva el orden de la escalera, así que el WebP final es **byte a byte el
+mismo** que el de la ruta secuencial: no se cambia resolución (512×512), FPS
+(15), duración ni calidad para acelerar. Si el vídeo es más corto que la
+duración pedida, el Ogg se reajusta a la animación real.
+
+Medido en el dispositivo con el equipo caliente (78–81 °C), alternando
+referencia y versión nueva: **2.32×** en 10 s, **2.46×** en 20 s, **2.48×** en
+30 s, **2.11×** en un pack de 3 sound stickers de 10 s y **2.22×** en un
+pack variado con audios de 3/5/7 s. La repetición exacta
+de un par ya generado baja de ~13.8 s a **132 ms** gracias a la caché SHA-256
+(`cache/webp` y `cache/pares`). `STICKER_SIN_CACHE=1` desactiva la caché para
+forzar una generación real. El Ogg/Opus es el mismo códec y bitrate; su
+contenedor dura 1 ms más, sin cambiar la señal.
+
+En stickers **animados sin audio** el límite es 500 KB (no 950 KB). 2.63.7
+amplía la escalera solo para ese límite: 10 s puede bajar calidad a 15 fps y
+30 s puede llegar a 8/6 fps con aviso, siempre sin truncar ni cambiar la
+resolución. Los sound stickers de 10/20/30 s mantienen 15 fps.
+
+### Predictor de calidad (motor 2026-12-07)
+
+Probar la escalera a ciegas gastaba oleadas completas en calidades que nunca
+iban a caber (82/68/54 en un clip de 20 s ocupan 2–4 MB). El motor ahora
+**estima el tamaño antes de codificar el clip entero**:
+
+1. Codifica tres ventanas de 1 s (25 %, 55 % y 85 % del segmento) y un
+   fotograma clave en tres calidades ancla: la base del perfil, la mínima y 9.
+2. Con el modelo `clave + (n-1) · delta medio` estima el tamaño del WebP
+   completo y lo escala por FPS y por área del lienzo, así también predice los
+   escalones de 12 y 10 fps sin codificarlos.
+3. Elige el primer candidato de la escalera cuya estimación quepa (margen
+   +10 %) y, en segundo plano, codifica ese candidato **y el siguiente
+   escalón** mientras corre la primera oleada. Si el estimado no cabe, el
+   respaldo ya está listo; si cabe, no se gasta ninguna oleada extra.
+4. Si ni el último escalón cabe según la estimación (con 25 % de holgura),
+   aborta en segundos e informa el tamaño estimado, en vez de encadenar
+   oleadas condenadas a fallar.
+
+`STICKER_SIN_PREDICTOR=1` lo desactiva y vuelve a la escalera pura. Solo se
+aplica a los perfiles EQUILIBRADO, MÁXIMA y COMPATIBILIDAD, y a clips de 8 s
+o más; RÁPIDO y los clips cortos conservan su ruta.
+
+Medición real en el RedMagic 10 Pro (mismo clip de 30 s, sound sticker con
+límite 950 KB, 3 ejecuciones, mediana, caché desactivada):
+
+| Caso | Antes (2.63.10) | Ahora | Salida |
+| --- | --- | --- | --- |
+| 5 s | 4,29 s | 2,8–4,6 s (sin cambio claro) | Q82 · 733,2 KB, idéntica |
+| 10 s | falla a los 14,6 s | **5,03 s** | Q15 · 868,3 KB (antes no había archivo) |
+| 20 s | 54,8 s | **7,60 s** (7,2×) | 10 fps · Q9 · 914,3 KB, idéntica |
+| 30 s | 78,2 s hasta fallar | **9,1 s** hasta fallar, con estimación | — |
+| 10 s animado 500 KB | falla (la escalera saltaba a 12 fps con Q54) | **≈6 s** | 8 fps · Q9 · 415,4 KB |
+
+El WebP elegido es byte a byte el mismo que producía la escalera: el predictor
+no cambia resolución, FPS ni calidad cuando esos ya cabían. Las cifras de
+tiempo varían con el uso del equipo; las de tamaño, no. La validación completa
+(224 pruebas instrumentadas) pasa tras el cambio.
+
+### Shizuku: diagnóstico sin root (2.63.8)
+
+La app detecta **Shizuku** (`moe.shizuku.privileged.api`), comprueba si el
+servicio está activo, muestra el privilegio real (**ADB UID 2000** o **root
+UID 0**) y solicita el permiso con la API oficial. Con el permiso concedido:
+
+```
+sticker shizuku estado       # servicio, privilegio y permiso
+sticker shizuku pedir        # abre el diálogo de permiso de Shizuku
+sticker shizuku panel        # pantalla con botones de diagnóstico
+sticker shizuku props        # propiedades del sistema y A/B
+sticker shizuku logcat 500   # logcat real de WhatsApp
+sticker shizuku prefs        # ajustes y metadatos; claves sensibles ocultas
+sticker shizuku diagnostico  # informe completo en registros/
+sticker shizuku shell "getprop ro.product.model"  # solo lectura
+```
+
+En este equipo, Shizuku corre como ADB (UID 2000): se leen props, `logcat`,
+`dumpsys`, `settings` y `appops`. Las **preferencias internas** de WhatsApp en
+`/data/data/com.whatsapp/shared_prefs` **no** son accesibles con ADB; solo se
+muestran si Shizuku se inicia con root. La app indica ese límite en lugar de
+inventar datos. La terminal usa un receptor propio no exportado porque el UID
+de la app no puede usar `content` para proveedores externos, y la pantalla de
+Shizuku se abre desde el propio proceso (el comando `am` no puede hacerlo con
+el UID de la app).
+
+Ningún modo usa ZIP ni apps externas. En modo separado el resultado nunca se
+presenta como «audio integrado»: la UI muestra explícitamente «2 mensajes».
+`whatsapp recibos` conserva los acuses ya conocidos: una consulta posterior no
+degrada una operación de entregada a aceptada.
+
+Perfiles de generación (`--calidad`): **RÁPIDO** (2 intentos, prioriza
+terminar), **EQUILIBRADO** (predeterminado), **MÁXIMA CALIDAD** y
+**COMPATIBILIDAD**. Medición real con un par de 10 s: RÁPIDO 12 s / 701 KB a
+10 fps; EQUILIBRADO 22 s / 868 KB a 15 fps. Ambos válidos, con Opus 48 kHz
+mono y desfase ≤ 0.01 s.
+
+### Optimizador WebP animado 9.3 (2.62.0)
+
+El codificador animado ya no prueba solo bitrates. `WebpOptimizer` aplica
+niveles en este orden y se detiene en el primero que alcanza la calidad mínima:
+
+1. codificación (bitrate VBR);
+2. paleta de color (8 → 7 → 6 bits);
+3. FPS (15 → 12 → 10);
+4. cuadros diferenciales;
+5. resolución interna (512 → 448 → 384).
+
+Objetivos en bytes decimales: **499, 450, 400, 350 y 300 KB** (siempre por
+debajo de `MAX_BYTES = 500 000`), además de un modo personalizado con KB y
+calidad mínima libres. La calidad se mide sobre los fotogramas ya decodificados
+del WebP: **SSIM**, **MS-SSIM** y un **VMAF estimado** a partir de MS-SSIM. Se
+conservan todos los candidatos que caben en el objetivo y se elige el de mayor
+calidad, sin borrar el archivo antes de decidir. Cada ejecución deja un informe
+comparativo en `files/terminal/informes/` (`webp-93-*.json` y `ultimo.json`),
+visible desde **OPTIMIZADOR WEBP 9.3 · CALIDAD Y TAMAÑO** en la pantalla
+principal.
+
 ## Qué NO puede hacer (y por qué)
 
 - **No inserta el sticker *con sonido* directamente en la bandeja de WhatsApp.**
@@ -122,6 +562,8 @@ nativo. Abrir WhatsApp después del envío es solo para revisar el chat.
   - El pack directo (WebP) **sí** se añade a la bandeja, pero es silencioso.
   - El MP4 con audio **sí** conserva el sonido, pero debe importarse desde el
     creador nativo de WhatsApp.
+  - La vía garantizada sin ZIP es el **modo separado**: sticker animado + nota
+    de voz que cita al sticker (dos mensajes) desde el selector de destinatario.
 - **No puede activar los stickers con sonido.** Meta los despliega por cuenta
   desde el servidor (`StickerSoundCreationGating`). Si tu cuenta aún no los
   tiene, WhatsApp creará el sticker sin sonido aunque el MP4 sí lleve audio.

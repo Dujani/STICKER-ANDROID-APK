@@ -12,9 +12,9 @@ android {
         applicationId = "com.dujani.soundsticker"
         minSdk = 31
         targetSdk = 36
-        versionCode = 123
-        versionName = "2.61.19"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        versionCode = 137
+        versionName = "2.64.0"
+        testInstrumentationRunner = "com.dujani.soundsticker.SoundStickerTestRunner"
     }
 
     buildFeatures {
@@ -68,6 +68,12 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.datastore:datastore-preferences:1.1.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
+
+    // Shizuku: privilegio ADB/root sin pedir root a la app. La API y el
+    // proveedor entregan el binder; el puente de la terminal está en
+    // ShizukuBridgeProvider.
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
 
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.compose.ui:ui")

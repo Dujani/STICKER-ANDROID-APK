@@ -20,7 +20,6 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
-import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -46,6 +45,7 @@ import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -60,6 +60,7 @@ import android.widget.Toast;
 import android.widget.VideoView;
 
 import com.dujani.soundsticker.dashboard.DashboardActivity;
+import com.dujani.soundsticker.dashboard.EqualizerView;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -88,6 +89,10 @@ public class MainActivity extends Activity {
     private static final int PICK_VIDEO = 1001;
     private static final int REQUEST_LEGACY_WRITE = 1002;
     private static final int REQUEST_NOTIFICACIONES = 1003;
+    private static final int REQUEST_CONTACTOS = 1004;
+
+    /** Acción que espera el permiso de contactos (selector de destinatarios). */
+    private Runnable pendienteContactos;
     private static final int REQUEST_ADD_PACK = 2001;
     private static final int REQUEST_THEME_PRESET = 2002;
     private static final int PICK_STICKER_FILE = 1003;
@@ -117,6 +122,10 @@ public class MainActivity extends Activity {
 
     private Uri selectedVideo;
     private File exportedFile;
+    /** Último par sound sticker enviado: permite reenviarlo sin regenerar. */
+    private StickerPackBuilder.Pack ultimoPackEnvio;
+    private SoundStickerWriter.SoundSticker ultimoSoundEnvio;
+    private File ultimoMediaEnvio;
     private Uri publishedUri;
     private final List<File> lastExportedMp4s = new ArrayList<>();
     private File pendingSaveFile;
@@ -156,34 +165,44 @@ public class MainActivity extends Activity {
     private TextView entregFrameLabel;
     private final Map<Long, CropSettings> frameCrops = new HashMap<>();
     private CropSettings videoCrop = CropSettings.center();
+    /** Seguimiento manual por fotogramas clave para todo el vídeo. */
+    private MotionTrack videoTrack = new MotionTrack();
+    /** Historial universal de deshacer/rehacer. */
+    private final EditHistory editHistory = new EditHistory();
+    /** Estado capturado al empezar un arrastre continuo (se agrupa en uno). */
+    private EditHistory.State pendingEdit;
+    private View frameMenuUndo;
+    private View frameMenuRedo;
+    /** Evita registrar el historial mientras se restaura una instantánea. */
+    private boolean restoringEditState;
+    private TextView progressPercent;
+    private AutoCloseable progressSubscription;
+    private String currentProgressId;
     private ImageView entregPoster;
     private int entregVideoWidth;
     private int entregVideoHeight;
     private Uri entregVideoUri;
     private String entregPosterKey;
     private Runnable entregLoop;
+    private Button entregPlayButton;
+    private boolean entregPlaying;
     private HorizontalScrollView framesScroll;
     private Runnable fragmentLoop;
     private static final int MOTION_TOTAL_SECONDS = 30;
     private static final int[] MOTION_SEGMENTS = {5, 10, 20, 30};
-    private ImageView preview;
-    private TextView previewCaption;
 
     private Button exportButton;
     private Button playButton;
-    private Button addPackButton;
     private Button createImageShareButton;
     private Button createMotionShareButton;
     private Button createMotionAudioShareButton;
     private Button sendChatButton;
-    private Button animatedButton;
     private LinearLayout framesRow;
     private TextView framesHint;
     private TextView modeFrameChip;
     private TextView modeVideoChip;
     private LinearLayout framesActionBar;
     private Button framesActionButton;
-    private Button addStickerButton;
     private boolean stickerModeVideo;
     private final java.util.LinkedHashSet<Integer> selectedFrames = new java.util.LinkedHashSet<>();
     private boolean multiSelectMode;
@@ -195,7 +214,6 @@ public class MainActivity extends Activity {
     private boolean testMode;
     private boolean autoPack;
     private boolean autoAnimated;
-    private String previewPath;
     private int probeToken;
     private final java.util.List<FrameExtractor.Frame> frames = new java.util.ArrayList<>();
     private int selectedFrameIndex = -1;
@@ -207,14 +225,24 @@ public class MainActivity extends Activity {
     private boolean pendingMotionAudio;
     private boolean pendingSendChat;
 
+    /** Firma de la configuración visual para reaccionar al cambiar de tema. */
+    private int themeSignature;
+
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        // Tipografía y contornos persistentes antes de construir la interfaz:
+        // el primer fotograma ya usa la configuración guardada en DataStore.
+        AppearanceStore.cargarBloqueante(this);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         applyPalette(ThemeManager.load(this));
+        themeSignature = themeSignature();
         configureWindow();
         restoreState();
+        // Nueva variación de color para los bordes animados en cada apertura.
+        AnimatedBorders.INSTANCE.nuevaSesion();
         buildUi();
+        bindProgress();
         updateUi();
         if (selectedVideo != null) {
             probeSource(selectedVideo);
@@ -309,7 +337,7 @@ public class MainActivity extends Activity {
         if (appLink || custom) {
             String url = data.getQueryParameter("url");
             if (url == null || url.isEmpty()) {
-                Toast.makeText(this, "El enlace no contiene un pack", Toast.LENGTH_LONG).show();
+                uiToast( "El enlace no contiene un pack", Toast.LENGTH_LONG).show();
                 return;
             }
             importPackFromLink(url);
@@ -469,20 +497,15 @@ public class MainActivity extends Activity {
         title.setText("PACK RECIBIDO");
         title.setTextSize(14);
         title.setTextColor(ACCENT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView body = new TextView(this);
         body.setText(text);
-        body.setTextSize(10);
+        body.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
+        body.setTag(UiText.DESCRIPCION);
         body.setTextColor(TEXT);
         body.setPadding(0, dp(10), 0, dp(4));
         panel.addView(body);
-        ProgressBar bar = new ProgressBar(this);
-        bar.setIndeterminate(true);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        barLp.topMargin = dp(8);
-        barLp.gravity = Gravity.CENTER_HORIZONTAL;
-        panel.addView(bar, barLp);
         dialog.setCancelable(false);
         dialog.setCanceledOnTouchOutside(false);
         showDialogWindow(dialog, panel);
@@ -501,7 +524,7 @@ public class MainActivity extends Activity {
         title.setText("PACK RECIBIDO");
         title.setTextSize(14);
         title.setTextColor(ACCENT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         panel.addView(PackPreview.summary(this, pack), lpMatchWrapTop(dp(6)));
         PackValidator.Result validation = PackValidator.validate(this, pack);
@@ -545,12 +568,13 @@ public class MainActivity extends Activity {
         title.setText("NO SE PUDO IMPORTAR EL PACK");
         title.setTextSize(14);
         title.setTextColor(RED);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView body = new TextView(this);
         body.setText(message + "\n\nComprueba que el enlace sea público y que el archivo "
                 + ".wastickers tenga portada y stickers WebP 512×512.");
-        body.setTextSize(10);
+        body.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
+        body.setTag(UiText.DESCRIPCION);
         body.setTextColor(TEXT);
         body.setPadding(0, dp(8), 0, dp(8));
         panel.addView(body);
@@ -568,7 +592,7 @@ public class MainActivity extends Activity {
         title.setText("ZIP DE STICKERS RECIBIDO");
         title.setTextSize(14);
         title.setTextColor(ACCENT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
 
         if (content.pack != null) {
@@ -646,7 +670,7 @@ public class MainActivity extends Activity {
             addSelectedButton.setEnabled(validation.ok);
             addSelectedButton.setOnClickListener(v -> {
                 if (selected.isEmpty()) {
-                    Toast.makeText(this, "Selecciona al menos un sticker",
+                    uiToast( "Selecciona al menos un sticker",
                             Toast.LENGTH_SHORT).show();
                     return;
                 }
@@ -722,7 +746,7 @@ public class MainActivity extends Activity {
                 + "WhatsApp no permite audio dentro de un pack nativo: el MP4 con audio "
                 + "se abre aquí para guardarlo, enviarlo como vídeo o abrir el creador de "
                 + "stickers de WhatsApp.\n\nSi Android muestra «Abrir con», elige "
-                + "«Laboratorio de Stickers» y «Siempre»: los próximos ZIP y .stk se abrirán "
+                + "«SoundStickerStudio» y «Siempre»: los próximos ZIP y .stk se abrirán "
                 + "directamente en la app.");
         note.setTextSize(8);
         note.setTextColor(MUTED);
@@ -753,7 +777,7 @@ public class MainActivity extends Activity {
                 : (item.hasAudio ? "STICKER CON VÍDEO Y AUDIO" : "VÍDEO IMPORTADO"));
         title.setTextSize(14);
         title.setTextColor(sound ? ACCENT : AMBER);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
 
         ImageView preview = new ImageView(this);
@@ -828,7 +852,7 @@ public class MainActivity extends Activity {
                 player[0] = mp;
                 play.setText("DETENER");
             } catch (Exception e) {
-                Toast.makeText(this, "No se pudo reproducir: " + e.getMessage(),
+                uiToast( "No se pudo reproducir: " + e.getMessage(),
                         Toast.LENGTH_LONG).show();
             }
         });
@@ -845,7 +869,7 @@ public class MainActivity extends Activity {
                     pendingPackAnimated = true;
                     launchAddPack(pack, whatsAppPackage());
                 } catch (Exception e) {
-                    Toast.makeText(this, "No se pudo preparar el sticker: "
+                    uiToast( "No se pudo preparar el sticker: "
                             + e.getMessage(), Toast.LENGTH_LONG).show();
                 }
             });
@@ -882,10 +906,10 @@ public class MainActivity extends Activity {
             save.setOnClickListener(v -> {
                 try {
                     MediaImporter.saveToGallery(this, item);
-                    Toast.makeText(this, "Vídeo guardado en Movies/SoundStickerStudio",
+                    uiToast( "Vídeo guardado en Movies/SoundStickerStudio",
                             Toast.LENGTH_LONG).show();
                 } catch (Exception e) {
-                    Toast.makeText(this, "No se pudo guardar: " + e.getMessage(),
+                    uiToast( "No se pudo guardar: " + e.getMessage(),
                             Toast.LENGTH_LONG).show();
                 }
             });
@@ -934,7 +958,7 @@ public class MainActivity extends Activity {
         line.setLetterSpacing(0.08f);
         line.setTextColor(MUTED);
         line.setGravity(Gravity.START);
-        line.setTypeface(Typeface.MONOSPACE);
+        line.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         line.setAllCaps(true);
         line.setMaxLines(1);
         line.setPadding(0, dp(1), 0, dp(1));
@@ -956,6 +980,24 @@ public class MainActivity extends Activity {
         window.getDecorView().setSystemUiVisibility(flags);
     }
 
+    /** Resume en un entero todo lo que cambia la apariencia de esta pantalla. */
+    private int themeSignature() {
+        ThemeManager.Palette p = ThemeManager.load(this);
+        int firma = 17;
+        int[] colores = {p.bg, p.card, p.stroke, p.text, p.muted, p.accent,
+                p.green, p.amber, p.red, p.section[0], p.section[1],
+                p.section[2], p.section[3]};
+        for (int color : colores) firma = firma * 31 + color;
+        firma = firma * 31 + ThemeManager.getUiStyle(this);
+        firma = firma * 31 + ThemeManager.getCornerPercent(this);
+        firma = firma * 31 + ThemeManager.getCardOpacity(this);
+        firma = firma * 31 + ThemeManager.getGlassBlur(this);
+        firma = firma * 31 + ThemeManager.getBackgroundStyle(this);
+        firma = firma * 31 + ThemeManager.getBottomStyle(this);
+        firma = firma * 31 + ThemeManager.getMode(this);
+        return firma;
+    }
+
     private void applyPalette(ThemeManager.Palette palette) {
         BG = palette.bg;
         CARD = palette.card;
@@ -975,6 +1017,23 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // Si el tema cambió mientras otra pantalla estaba delante, se rehace
+        // la interfaz completa: colores, tarjetas, bordes, textos e iconos.
+        // No se espera a reiniciar la app ni se deja ninguna vista con el tema
+        // anterior.
+        int firmaActual = themeSignature();
+        if (firmaActual != themeSignature) {
+            themeSignature = firmaActual;
+            // Reconstrucción viva: conserva la actividad, el vídeo y la
+            // selección; no reinicia la app ni deja colores del tema anterior.
+            applyThemeLive();
+        }
+        // Los bordes animados solo consumen CPU mientras la app está visible.
+        AnimatedBorders.INSTANCE.iniciar();
+        // Si se cambió TEMAS → TIPOGRAFÍA mientras esta pantalla estaba en
+        // segundo plano, se aplica el valor persistido al volver.
+        AppearanceStore.INSTANCE.iniciar(this);
+        AppearanceStore.INSTANCE.escalar(findViewById(android.R.id.content));
         // La sesión de WhatsApp ya vinculada sigue activa en segundo plano.
         WhatsAppFondo.autoIniciar(this);
         // La notificación fija del servicio necesita permiso en Android 13+.
@@ -1055,11 +1114,18 @@ public class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         root.addView(header, lpMatchWrap());
 
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.mipmap.ic_launcher);
-        logo.setClipToOutline(true);
-        logo.setBackground(outlined(CARD, 14));
-        header.addView(logo, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        // Icono animado: reutiliza exactamente el EqualizerView de la pantalla
+        // «Información» para que el movimiento, los efectos, la velocidad y la
+        // continuidad sean idénticos. El contenedor conserva tamaño y posición.
+        FrameLayout logoBox = new FrameLayout(this);
+        logoBox.setBackground(outlined(CARD, 14));
+        logoBox.setClipToOutline(true);
+        EqualizerView logo = new EqualizerView(this, true);
+        logo.setContentDescription("Icono de ecualizador StickerTech");
+        FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(
+                dp(40), dp(40), Gravity.CENTER);
+        logoBox.addView(logo, logoLp);
+        header.addView(logoBox, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
@@ -1073,7 +1139,7 @@ public class MainActivity extends Activity {
         title.setMaxLines(1);
         title.setLetterSpacing(0.1f);
         title.setTextColor(TEXT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         title.setOnLongClickListener(v -> {
             startActivity(new Intent(this, DebugActivity.class));
             return true;
@@ -1081,7 +1147,8 @@ public class MainActivity extends Activity {
         titles.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("DE STICKERS");
+        subtitle.setText("de stickers");
+        subtitle.setTag(UiText.LITERAL);
         subtitle.setTextSize(10);
         subtitle.setLetterSpacing(0.22f);
         subtitle.setTextColor(ACCENT);
@@ -1100,30 +1167,17 @@ public class MainActivity extends Activity {
         themeEntry.setTextSize(10);
         themeEntry.setGravity(Gravity.CENTER);
         themeEntry.setLetterSpacing(0.10f);
-        themeEntry.setTypeface(Typeface.MONOSPACE);
+        themeEntry.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         themeEntry.setTextColor(ACCENT);
         themeEntry.setPadding(dp(12), dp(7), dp(12), dp(7));
         themeEntry.setBackground(panelStroke(12));
         themeEntry.setOnClickListener(v -> showThemeDialog());
         themeColumn.addView(themeEntry);
 
-        TextView techButton = new TextView(this);
-        techButton.setText("INFORMACION");
-        techButton.setTextSize(10);
-        techButton.setLetterSpacing(0.10f);
-        techButton.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        techButton.setTextColor(0xFFE6F7F5);
-        techButton.setGravity(Gravity.CENTER);
-        techButton.setPadding(dp(12), dp(12), dp(12), dp(12));
-        GradientDrawable techBg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF0F766E, 0xFF0F2A44, 0xFF071214});
-        float techRadius = ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX
-                ? 24f : 14f;
-        techBg.setCornerRadius(dp(techRadius * ThemeManager.cornerScale(this)));
-        techBg.setStroke(dp(1), withAlpha(blend(ACCENT, TEXT, 0.30f), 0x88));
-        techButton.setBackground(techBg);
-        techButton.setElevation(dp(5));
+        // Mismo constructor que el resto de funciones principales: sin fondo
+        // propio, con el contorno animado, el ripple, la tipografía y los
+        // colores del tema activo (incluidos los personalizados).
+        Button techButton = action("INFORMACION", false, 0, ACCENT);
         techButton.setOnClickListener(v -> startActivity(
                 new Intent(this, DashboardActivity.class)));
         themeColumn.addView(techButton, lpMatchWrapTop(dp(12)));
@@ -1139,11 +1193,14 @@ public class MainActivity extends Activity {
                         + "El vídeo se procesa en el teléfono: se recorta el centro en cuadrado. "
                         + "La fuente puede durar cualquier tiempo; el MP4 del sticker usa hasta "
                         + "30 s desde el fotograma elegido. Para movimiento se generan hasta "
-                        + "30 s repartidos en stickers de 5 o 10 s, porque WhatsApp limita cada "
-                        + "sticker animado a 10 s y 500 KB.");
+                        + "30 s repartidos en stickers de 5, 10, 20 o 30 s. WhatsApp garantiza "
+                        + "los stickers animados de hasta 10 s y 500 KB; un sound sticker de "
+                        + "20/30 s puede llegar a 950 KB y sigue siendo experimental: se "
+                        + "prueba en el receptor.");
         sourceInfo = new TextView(this);
-        sourceInfo.setTextSize(11);
-        sourceInfo.setTypeface(Typeface.MONOSPACE);
+        sourceInfo.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
+        sourceInfo.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+        sourceInfo.setTag(UiText.DESCRIPCION);
         sourceInfo.setTextColor(MUTED);
         sourceInfo.setLineSpacing(dp(2), 1f);
         sourceInfo.setText("SIN ARCHIVO\n—");
@@ -1157,11 +1214,14 @@ public class MainActivity extends Activity {
                         + "audio AAC/Opus/MP3. El vídeo se recorta al centro en cuadrado. "
                         + "La fuente no tiene límite de duración: el MP4 usa hasta 30 s desde "
                         + "el fotograma elegido y el movimiento puede generar hasta 30 s "
-                        + "repartidos en 3 stickers de 10 s o 6 de 5 s.", dp(12));
-        root.addView(card1, lpMatchWrapTop(dp(14)));
+                        + "repartidos en stickers de 5, 10, 20 o 30 s (20/30 experimentales).", dp(12));
+        root.addView(sectionHeader("CREAR STICKERS",
+                "Elige el vídeo, ajusta el recorte y crea el MP4 con audio."),
+                lpMatchWrapTop(dp(20)));
+        root.addView(card1, lpMatchWrapTop(dp(10)));
 
         // Tarjeta 2: proceso
-        LinearLayout framesCard = card("02", "FOTOGRAMAS",
+        LinearLayout framesCard = card("01", "FOTOGRAMAS",
                 "Extrae 8 imágenes del vídeo y elige la que quieres como sticker.",
                 "Al elegir un vídeo se extraen 8 imágenes equidistantes con "
                         + "MediaMetadataRetriever. Cada imagen se recorta al centro a 512×512 y "
@@ -1170,10 +1230,12 @@ public class MainActivity extends Activity {
                         + "del pack. Debajo puedes cambiar el modo: FOTOGRAMA usa la imagen "
                         + "elegida; VÍDEO usa el vídeo completo como sticker animado "
                         + "(sin audio). La duración del modo VÍDEO se elige en ENTREGA: "
-                        + "5 s (6 stickers), 10 s (3) o 20/30 s (3 segmentos de 10 s).");
+                        + "5 s, 10 s, 20 s o 30 s; 10 s o menos es el límite garantizado por "
+                        + "WhatsApp y 20/30 s son experimentales.");
         framesHint = new TextView(this);
-        framesHint.setTextSize(11);
-        framesHint.setTypeface(Typeface.MONOSPACE);
+        framesHint.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
+        framesHint.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+        framesHint.setTag(UiText.DESCRIPCION);
         framesHint.setTextColor(MUTED);
         framesHint.setText("Selecciona un vídeo para extraer los fotogramas.");
         framesCard.addView(framesHint, lpMatchWrapTop(dp(10)));
@@ -1238,6 +1300,7 @@ public class MainActivity extends Activity {
                     case android.view.MotionEvent.ACTION_DOWN:
                         downX = event.getX();
                         moved = false;
+                        beginEditDrag();
                         float startX = fragmentStartMarker.getX() + dp(4);
                         float endX = fragmentEndMarker.getX() + dp(4);
                         float ds = Math.abs(downX - startX);
@@ -1272,9 +1335,11 @@ public class MainActivity extends Activity {
                         } else {
                             showVideoMenu();
                         }
+                        commitEditDrag();
                         dragMode = 0;
                         return true;
                     case android.view.MotionEvent.ACTION_CANCEL:
+                        commitEditDrag();
                         dragMode = 0;
                         return true;
                 }
@@ -1290,7 +1355,7 @@ public class MainActivity extends Activity {
         startLabel.setText("INICIO");
         startLabel.setTextSize(8);
         startLabel.setTextColor(RED);
-        startLabel.setTypeface(Typeface.MONOSPACE);
+        startLabel.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         fragmentBox.addView(startLabel, lpMatchWrapTop(dp(4)));
         fragmentStartBar = new android.widget.SeekBar(this);
         fragmentStartBar.setMax(1000);
@@ -1310,10 +1375,12 @@ public class MainActivity extends Activity {
 
             @Override
             public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
+                beginEditDrag();
             }
 
             @Override
             public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+                commitEditDrag();
                 if (fragmentVideoView != null && stickerModeVideo) {
                     fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
                     fragmentVideoView.start();
@@ -1326,7 +1393,7 @@ public class MainActivity extends Activity {
         endLabel.setText("FIN");
         endLabel.setTextSize(8);
         endLabel.setTextColor(RED);
-        endLabel.setTypeface(Typeface.MONOSPACE);
+        endLabel.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         fragmentBox.addView(endLabel, lpMatchWrapTop(dp(2)));
         fragmentEndBar = new android.widget.SeekBar(this);
         fragmentEndBar.setMax(1000);
@@ -1347,10 +1414,12 @@ public class MainActivity extends Activity {
 
             @Override
             public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
+                beginEditDrag();
             }
 
             @Override
             public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+                commitEditDrag();
                 if (fragmentVideoView != null && stickerModeVideo) {
                     fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
                     fragmentVideoView.start();
@@ -1362,7 +1431,7 @@ public class MainActivity extends Activity {
         fragmentInfo = new TextView(this);
         fragmentInfo.setTextSize(9);
         fragmentInfo.setTextColor(MUTED);
-        fragmentInfo.setTypeface(Typeface.MONOSPACE);
+        fragmentInfo.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         fragmentBox.addView(fragmentInfo, lpMatchWrapTop(dp(2)));
         fragmentBox.setOnLongClickListener(v -> {
             showVideoMenu();
@@ -1374,7 +1443,7 @@ public class MainActivity extends Activity {
         framesActionBar.setOrientation(LinearLayout.HORIZONTAL);
         framesActionBar.setGravity(Gravity.CENTER_VERTICAL);
         framesActionBar.setVisibility(View.GONE);
-        framesActionButton = action("AÑADIR STICKERS SELECCIONADOS", true, ACCENT, 0xFF021018);
+        framesActionButton = action("AÑADIR STICKERS SELECCIONADOS", true, ACCENT, contrastText(ACCENT));
         framesActionButton.setOnClickListener(v -> {
             if (deleteFrameMode) {
                 removeSelectedFrames();
@@ -1410,12 +1479,11 @@ public class MainActivity extends Activity {
                 selectSingleFrame(frames.size() / 2);
                 showCropEditor(false, selectedFrameIndex);
             } else {
-                Toast.makeText(this, "Elige un fotograma primero",
+                uiToast( "Elige un fotograma primero",
                         Toast.LENGTH_SHORT).show();
             }
         });
         framesCard.addView(centerFrame, lpMatchWrapTop(dp(8)));
-        root.addView(framesCard, lpMatchWrapTop(dp(14)));
 
         LinearLayout card2 = card("03", "PROCESO",
                 "Conversión en el dispositivo, sin recodificar a ciegas.",
@@ -1424,18 +1492,18 @@ public class MainActivity extends Activity {
                         + "vuelve a codificar y MediaMuxer empaqueta.\n\n"
                         + "El interruptor «Repetir» hace bucle si el vídeo dura menos de 30 s. "
                         + "El resultado se guarda en la galería (Movies/SoundStickerStudio) y se "
-                        + "verifica que tenga pistas de vídeo y muestras de audio. PROBAR AUDIO "
+                        + "verifica que tenga pistas de vídeo y muestras de audio. ESCUCHAR AUDIO "
                         + "lo reproduce dentro de la app.");
         specs = new TextView(this);
         specs.setTextSize(10);
-        specs.setTypeface(Typeface.MONOSPACE);
+        specs.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         specs.setTextColor(MUTED);
         specs.setLineSpacing(dp(3), 1f);
         specs.setText("SALIDA    MP4 · 512×512\nVÍDEO     H.264 · 30 fps\nAUDIO     AAC · 48 kHz · mono\nDURACIÓN  hasta 30 s");
         card2.addView(specs, lpMatchWrapTop(dp(12)));
 
         loopSwitch = new Switch(this);
-        loopSwitch.setText("Repetir si el vídeo es más corto que el sticker");
+        loopSwitch.setText("REPETIR VÍDEO CORTO");
         loopSwitch.setTextSize(12);
         loopSwitch.setTextColor(MUTED);
         loopSwitch.setChecked(true);
@@ -1449,27 +1517,39 @@ public class MainActivity extends Activity {
                         + "El MP4 final conserva el audio y se puede usar en el creador "
                         + "nativo. Si lo desactivas, el sticker dura lo que dure el vídeo.", dp(10));
 
-        exportButton = action("GENERAR MP4 CON AUDIO", true, ACCENT, 0xFF021018);
+        exportButton = action("CREAR VÍDEO MP4", true, ACCENT, contrastText(ACCENT));
         exportButton.setOnClickListener(v -> {
             testMode = false;
             exportSticker();
         });
-        addHelpRow(card2, exportButton, "GENERAR MP4 CON AUDIO",
+        addHelpRow(card2, exportButton, "CREAR VÍDEO MP4",
                 "Convierte el vídeo a un MP4 de sticker: 512×512, H.264 y AAC 48 kHz mono.\n\n"
                         + "MediaCodec decodifica, OpenGL ES recorta y escala en la GPU, "
                         + "MediaCodec vuelve a codificar y MediaMuxer empaqueta. Al terminar "
                         + "se comprueba que el MP4 tenga pista de vídeo, muestras de audio y "
                         + "se guarda una copia en la galería (Movies/SoundStickerStudio).\n\n"
-                        + "Puedes comprobar el resultado con PROBAR AUDIO.", dp(14));
+                        + "Puedes comprobar el resultado con ESCUCHAR AUDIO.", dp(14));
 
         progressBox = new LinearLayout(this);
         progressBox.setOrientation(LinearLayout.VERTICAL);
         progressBox.setVisibility(View.GONE);
+        LinearLayout progressHeader = new LinearLayout(this);
+        progressHeader.setOrientation(LinearLayout.HORIZONTAL);
+        progressHeader.setGravity(Gravity.CENTER_VERTICAL);
         stage = new TextView(this);
         stage.setTextSize(11);
-        stage.setTypeface(Typeface.MONOSPACE);
+        stage.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         stage.setTextColor(ACCENT);
-        progressBox.addView(stage);
+        progressHeader.addView(stage, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        progressPercent = new TextView(this);
+        progressPercent.setTextSize(11);
+        progressPercent.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
+        progressPercent.setTextColor(ACCENT);
+        progressPercent.setGravity(Gravity.END);
+        progressPercent.setText("0%");
+        progressHeader.addView(progressPercent);
+        progressBox.addView(progressHeader);
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
         progress.setProgressTintList(ColorStateList.valueOf(ACCENT));
@@ -1487,7 +1567,7 @@ public class MainActivity extends Activity {
         // El vídeo se carga automáticamente al elegirlo; estos controles
         // pertenecen a la generación del MP4 y se muestran en STICKERS.
 
-        LinearLayout playerCard = card("03", "ENTREGA", "", "");
+        LinearLayout playerCard = card("04", "ENTREGA", "", "");
         entregVideoView = new NativeVideoPlayer(this);
         entregVideoView.setBackground(panelStroke(14));
 
@@ -1507,7 +1587,7 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
         playerCard.addView(playerFrame, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(300)));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(180)));
 
         entregVideoView.setListener(new NativeVideoPlayer.Listener() {
             @Override
@@ -1528,12 +1608,21 @@ public class MainActivity extends Activity {
             @Override
             public void onCompletion() {
                 if (entregLoop != null) entregVideoView.removeCallbacks(entregLoop);
+                entregPlaying = false;
+                if (entregPlayButton != null) {
+                    entregPlayButton.setText("▶ REPRODUCIR");
+                }
                 entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
                 if (entregPoster != null) entregPoster.setVisibility(View.VISIBLE);
+                if (entregCropGuide != null) entregCropGuide.setVisibility(View.VISIBLE);
             }
 
             @Override
             public void onError(String message) {
+                entregPlaying = false;
+                if (entregPlayButton != null) {
+                    entregPlayButton.setText("▶ REPRODUCIR");
+                }
                 if (entregPoster != null) entregPoster.setVisibility(View.VISIBLE);
                 setStatus("No se pudo reproducir este vídeo\n" + message
                         + "\nPrueba otro formato o vuelve a cargarlo.");
@@ -1542,8 +1631,10 @@ public class MainActivity extends Activity {
 
         LinearLayout playerControls = new LinearLayout(this);
         playerControls.setOrientation(LinearLayout.HORIZONTAL);
+        playerControls.setGravity(Gravity.CENTER_VERTICAL);
+        playerControls.setBaselineAligned(false);
         playerCard.addView(playerControls, lpMatchWrapTop(dp(8)));
-        Button back = action("⏪ -5 s", false, STROKE, TEXT);
+        Button back = action("« -5 S", false, STROKE, TEXT);
         back.setTextSize(9);
         back.setOnClickListener(v -> {
             if (entregVideoView != null) {
@@ -1552,11 +1643,21 @@ public class MainActivity extends Activity {
                         entregVideoView.getCurrentPosition() - 5000));
             }
         });
-        Button play = action("▶ PLAY", true, GREEN, contrastText(GREEN));
+        Button play = action("▶ REPRODUCIR", false, GREEN, GREEN);
         play.setTextSize(9);
+        entregPlayButton = play;
         play.setOnClickListener(v -> {
             if (selectedVideo == null || entregVideoView == null) return;
             if (entregVideoUri == null) updateEntregPlayer();
+            // Pausa y reanudación en el mismo botón, sin reiniciar el vídeo.
+            if (entregVideoView.isPlaying()) {
+                entregVideoView.pause();
+                if (entregLoop != null) entregVideoView.removeCallbacks(entregLoop);
+                entregPlaying = false;
+                play.setText("▶ REANUDAR");
+                if (entregCropGuide != null) entregCropGuide.setVisibility(View.VISIBLE);
+                return;
+            }
             int start = (int) Math.max(0, fragmentStartMs);
             int end = fragmentEndMs > fragmentStartMs
                     ? (int) fragmentEndMs
@@ -1567,23 +1668,33 @@ public class MainActivity extends Activity {
                 entregVideoView.seekTo(start);
             }
             if (entregPoster != null) entregPoster.setVisibility(View.GONE);
+            if (entregCropGuide != null) entregCropGuide.setVisibility(View.GONE);
             entregVideoView.start();
+            entregPlaying = true;
+            play.setText("⏸ PAUSA");
             if (entregLoop != null) {
                 entregVideoView.removeCallbacks(entregLoop);
                 entregVideoView.postDelayed(entregLoop, 100);
             }
         });
-        Button stop = action("■ STOP", false, RED, RED);
+        Button stop = action("⏸ PAUSAR", false, AMBER, AMBER);
         stop.setTextSize(9);
         stop.setOnClickListener(v -> {
             if (entregVideoView != null) {
                 if (entregLoop != null) entregVideoView.removeCallbacks(entregLoop);
                 entregVideoView.pause();
-                entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
-                if (entregPoster != null) entregPoster.setVisibility(View.VISIBLE);
+                entregPlaying = false;
+                play.setText("▶ REANUDAR");
+                // Si se pausa en el primer fotograma, vuelve la portada; si no,
+                // se queda el fotograma actual para poder reanudar sin saltos.
+                if (entregPoster != null && entregVideoView.getCurrentPosition()
+                        <= Math.max(1, (int) fragmentStartMs)) {
+                    entregPoster.setVisibility(View.VISIBLE);
+                    if (entregCropGuide != null) entregCropGuide.setVisibility(View.VISIBLE);
+                }
             }
         });
-        Button forward = action("+5 s ⏩", false, STROKE, TEXT);
+        Button forward = action("+5 S »", false, STROKE, TEXT);
         forward.setTextSize(9);
         forward.setOnClickListener(v -> {
             if (entregVideoView != null) {
@@ -1593,21 +1704,22 @@ public class MainActivity extends Activity {
                         entregVideoView.getCurrentPosition() + 5000));
             }
         });
-        LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        playerControls.addView(back, pcLp);
-        LinearLayout.LayoutParams pc2 = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        pc2.leftMargin = dp(4);
-        playerControls.addView(play, pc2);
-        LinearLayout.LayoutParams pc3 = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        pc3.leftMargin = dp(4);
-        playerControls.addView(stop, pc3);
-        LinearLayout.LayoutParams pc4 = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        pc4.leftMargin = dp(4);
-        playerControls.addView(forward, pc4);
+        // Fila única y equidistante: mismo ancho, alto y área táctil para
+        // «-5 s», «Reproducir», «Pausar» y «+5 s», con separación simétrica.
+        Button[] controles = new Button[]{back, play, stop, forward};
+        for (int i = 0; i < controles.length; i++) {
+            Button boton = controles[i];
+            boton.setSingleLine(true);
+            boton.setGravity(Gravity.CENTER);
+            boton.setIncludeFontPadding(false);
+            boton.setMinWidth(0);
+            boton.setMinimumWidth(0);
+            boton.setPadding(dp(2), 0, dp(2), 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, dp(46), 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            playerControls.addView(boton, lp);
+        }
 
         LinearLayout frameRow = new LinearLayout(this);
         frameRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1637,107 +1749,40 @@ public class MainActivity extends Activity {
                 selectSingleFrame(frames.size() / 2);
                 showCropEditor(false, selectedFrameIndex);
             } else {
-                Toast.makeText(this, "Elige un fotograma primero", Toast.LENGTH_SHORT).show();
+                uiToast( "Elige un fotograma primero", Toast.LENGTH_SHORT).show();
             }
         });
         frameRow.addView(center);
         playerCard.addView(frameRow, lpMatchWrapTop(dp(8)));
-        root.addView(playerCard, lpMatchWrapTop(dp(14)));
+        // La sección 4 (ENTREGA) se monta al final para respetar el orden
+        // CREAR STICKERS → FOTOGRAMAS → PREPARAR PACKS → ENTREGA.
 
-        // Tarjeta 3: entrega
-        LinearLayout card3 = card("04", "STICKERS",
-                "Crea packs WebP y envíalos desde WhatsApp.",
-                "Hay tres salidas:\n\n"
-                        + "1) MP4 con audio: se puede importar manualmente con el creador de "
-                        + "WhatsApp (stickers → Crear +). Es la única forma de conservar el "
-                        + "sonido; depende de que tu cuenta tenga activados los sound "
-                        + "stickers.\n\n"
-                        + "2) AÑADIR PACK A STICKERS: crea 3 WebP de 512×512 (el fotograma "
-                        + "elegido + 2) y los instala en la bandeja mediante "
-                        + "ENABLE_STICKER_PACK. Es silencioso porque el contrato de packs de "
-                        + "WhatsApp no tiene audio.\n\n"
-                        + "3) MODO VÍDEO / AÑADIR PACK DE MOVIMIENTO: genera WebP animados de "
-                        + "hasta 10 s cada uno y los instala en la bandeja. La duración se "
-                        + "elige entre 5, 10, 20 o 30 s; 20/30 s se dividen en segmentos de "
-                        + "10 s. WhatsApp limita a 10 s y 500 KB por sticker. También es "
-                        + "silencioso.\n\n"
-                        + "ENVIAR PACK A UN CHAT O GRUPO: WhatsApp solo permite SEND_STICKER "
-                        + "a apps con firma autorizada; por eso se abre WhatsApp para que "
-                        + "elijas el chat o grupo y envíes el sticker desde la bandeja.");
-        previewCaption = new TextView(this);
-        previewCaption.setText("PORTADA DEL STICKER");
-        previewCaption.setTextSize(9);
-        previewCaption.setLetterSpacing(0.16f);
-        previewCaption.setTextColor(MUTED);
-        card3.addView(previewCaption, lpMatchWrapTop(dp(10)));
-
-        preview = new ImageView(this);
-        preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        preview.setBackground(panelStroke(14));
-        preview.setClipToOutline(true);
-        card3.addView(preview, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(150)));
-
-        playButton = action("PROBAR AUDIO", false, 0, GREEN);
+        // Sección 1: controles de creación del vídeo MP4. Se montan más
+        // abajo, en ENTREGA, justo antes de «REENVIAR ÚLTIMO STICKER».
+        playButton = action("ESCUCHAR AUDIO", false, 0, GREEN);
         playButton.setOnClickListener(v -> playSticker());
-        addHelpRow(card3, playButton, "PROBAR AUDIO",
-                "Reproduce dentro de la app el MP4 que acabas de generar para comprobar "
-                        + "que se ve el vídeo y se oye el audio.\n\n"
-                        + "El audio va dentro del MP4 (AAC 48 kHz mono) y se verificó al "
-                        + "crearlo; el registro muestra el pico de audio en dB.", dp(12));
 
-        card3.removeView(previewCaption);
-        card3.removeView(preview);
-        card3.removeView(playButton);
+        // Sección 3: preparar packs para compartir.
+        LinearLayout prepareCard = card("03", "PREPARAR PACKS",
+                "Genera packs para abrirlos o compartirlos sin instalarlos.",
+                "Crea el pack y déjalo preparado para enviarlo. No lo añade a tu "
+                        + "bandeja; solo lo genera para compartirlo. Después usa ENVIAR "
+                        + "en la sección ENTREGA.");
 
-        TextView mp4Label = new TextView(this);
-        mp4Label.setText("MP4 CON AUDIO PARA EL CREADOR DE WHATSAPP");
-        mp4Label.setTextSize(9);
-        mp4Label.setLetterSpacing(0.12f);
-        mp4Label.setTextColor(MUTED);
-        mp4Label.setPadding(0, dp(12), 0, 0);
-        card3.addView(mp4Label);
+        TextView shareLabel = new TextView(this);
+        shareLabel.setText("PREPARAR PARA COMPARTIR");
+        shareLabel.setTextSize(9);
+        shareLabel.setLetterSpacing(0.12f);
+        shareLabel.setTextColor(MUTED);
+        shareLabel.setPadding(0, dp(4), 0, 0);
+        prepareCard.addView(shareLabel, lpMatchWrap());
 
-        card3.addView(exportButton, lpMatchWrapTop(dp(8)));
-        card3.addView(loopSwitch, lpMatchWrapTop(dp(8)));
-        card3.addView(progressBox, lpMatchWrapTop(dp(8)));
-        card3.addView(playButton, lpMatchWrapTop(dp(8)));
-
-        addStickerButton = action("AÑADIR STICKER", true, ACCENT, 0xFF021018);
-        addStickerButton.setOnClickListener(v -> addStickerFromCurrentMode(false));
-        addHelpRow(card3, addStickerButton, "AÑADIR STICKER SELECCIONADO",
-                "Añade a WhatsApp SOLO los fotogramas seleccionados en FOTOGRAMAS.\n\n"
-                        + "Toca un fotograma para elegirlo, o mantén pulsado para elegir "
-                        + "varios. Si eliges 3 o más, el pack tendrá exactamente esos "
-                        + "stickers. WhatsApp exige un mínimo de 3 por pack, así que con 1 o "
-                        + "2 seleccionados se añaden stickers transparentes de relleno para "
-                        + "completar el mínimo.\n\n"
-                        + "El pack se instala en la bandeja con ENABLE_STICKER_PACK. Es un "
-                        + "pack de imágenes (sin sonido).", dp(8));
-
-        TextView directLabel = new TextView(this);
-        directLabel.setText("PACK WEBP SIN CREADOR NATIVO");
-        directLabel.setTextSize(9);
-        directLabel.setLetterSpacing(0.12f);
-        directLabel.setTextColor(MUTED);
-        directLabel.setPadding(0, dp(16), 0, 0);
-        card3.addView(directLabel, lpMatchWrap());
-
-        addPackButton = action("AÑADIR PACK DE STICKERS", true, ACCENT, 0xFF021018);
-        addPackButton.setOnClickListener(v -> addStickerFromCurrentMode(true));
-        addHelpRow(card3, addPackButton, "AÑADIR PACK DE STICKERS",
-                "Crea un pack de imágenes con los fotogramas seleccionados en FOTOGRAMAS. "
-                        + "Los stickers se añaden como WebP de imagen, no como vídeo. "
-                        + "WhatsApp exige entre 3 y 30 stickers; si eliges menos de 3 se "
-                        + "completa con relleno transparente.", dp(8));
-
-        TextView animatedLabel = new TextView(this);
-        animatedLabel.setText("MOVIMIENTO · WEBP ANIMADO (SIN AUDIO)");
-        animatedLabel.setTextSize(9);
-        animatedLabel.setLetterSpacing(0.12f);
-        animatedLabel.setTextColor(MUTED);
-        animatedLabel.setPadding(0, dp(16), 0, 0);
-        card3.addView(animatedLabel, lpMatchWrap());
+        createImageShareButton = action("STICKERS CON FOTOGRAMAS", false, 0, ACCENT);
+        createImageShareButton.setOnClickListener(v -> preparePack(false));
+        addHelpRow(prepareCard, createImageShareButton, "STICKERS CON FOTOGRAMAS",
+                "Crea el pack WebP de imágenes (el fotograma elegido + 2) y lo deja preparado "
+                        + "para enviarlo. No lo añade a tu bandeja; solo lo genera para "
+                        + "compartirlo. Después pulsa ENVIAR.", dp(8));
 
         LinearLayout durationHeader = new LinearLayout(this);
         durationHeader.setOrientation(LinearLayout.HORIZONTAL);
@@ -1749,11 +1794,11 @@ public class MainActivity extends Activity {
         durationTitle.setTextColor(MUTED);
         durationHeader.addView(durationTitle, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        card3.addView(durationHeader, lpMatchWrapTop(dp(8)));
+        prepareCard.addView(durationHeader, lpMatchWrapTop(dp(12)));
 
         LinearLayout durationRow = new LinearLayout(this);
         durationRow.setOrientation(LinearLayout.HORIZONTAL);
-        card3.addView(durationRow, lpMatchWrapTop(dp(8)));
+        prepareCard.addView(durationRow, lpMatchWrapTop(dp(8)));
         for (int i = 0; i < MOTION_SEGMENTS.length; i++) {
             final int seconds = MOTION_SEGMENTS[i];
             final int count = rawMotionStickerCount(seconds);
@@ -1764,7 +1809,7 @@ public class MainActivity extends Activity {
             TextView big = new TextView(this);
             big.setText(seconds + " s");
             big.setTextSize(18);
-            big.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            big.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
             big.setGravity(Gravity.CENTER);
             card.addView(big);
             TextView small = new TextView(this);
@@ -1775,12 +1820,14 @@ public class MainActivity extends Activity {
             card.setOnClickListener(v -> {
                 if (motionSelectedDurations.contains(seconds)) {
                     if (motionSelectedDurations.size() == 1) {
-                        Toast.makeText(this, "Selecciona al menos una duración",
+                        uiToast( "Selecciona al menos una duración",
                                 Toast.LENGTH_SHORT).show();
                         return;
                     }
+                    recordEdit();
                     motionSelectedDurations.remove(seconds);
                 } else {
+                    recordEdit();
                     motionSelectedDurations.add(seconds);
                 }
                 motionSegmentSeconds = Collections.max(motionSelectedDurations);
@@ -1804,63 +1851,36 @@ public class MainActivity extends Activity {
         planTitle.setLetterSpacing(0.14f);
         planTitle.setTextColor(ACCENT);
         planTitle.setPadding(0, dp(12), 0, 0);
-        card3.addView(planTitle);
+        prepareCard.addView(planTitle);
 
         planPreview = new TextView(this);
         planPreview.setTextSize(8.5f);
-        planPreview.setTypeface(Typeface.MONOSPACE);
+        planPreview.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         planPreview.setTextColor(MUTED);
         planPreview.setPadding(dp(10), dp(10), dp(10), dp(10));
         planPreview.setBackground(panelStroke(12));
         planPreview.setLineSpacing(dp(2), 1f);
-        card3.addView(planPreview, lpMatchWrapTop(dp(6)));
+        prepareCard.addView(planPreview, lpMatchWrapTop(dp(6)));
         updateMotionCards();
 
-        animatedButton = action("AÑADIR PACK DE MOVIMIENTO", true, GREEN, 0xFF052014);
-        animatedButton.setOnClickListener(v -> createAnimatedPack(true));
-        addHelpRow(card3, animatedButton, "AÑADIR PACK DE MOVIMIENTO",
-                "Convierte el vídeo en WebP animados reales (VP8 dentro de un contenedor "
-                        + "RIFF/WebP): no son fotogramas sueltos ni imágenes.\n\n"
-                        + "Se crean 6 stickers de 5 s o 3 de 10 s según la duración elegida, "
-                        + "se validan (512×512, ≤500 KB, decodificación real) y se instalan "
-                        + "en la bandeja con ENABLE_STICKER_PACK.\n\n"
-                        + "Es un pack silencioso: los packs de WhatsApp no tienen campo de "
-                        + "audio. La vista previa de WhatsApp los muestra como stickers "
-                        + "animados, no como fotos.", dp(8));
-
-        TextView shareLabel = new TextView(this);
-        shareLabel.setText("PREPARAR PARA COMPARTIR");
-        shareLabel.setTextSize(9);
-        shareLabel.setLetterSpacing(0.12f);
-        shareLabel.setTextColor(MUTED);
-        shareLabel.setPadding(0, dp(16), 0, 0);
-        card3.addView(shareLabel, lpMatchWrap());
-
-        createImageShareButton = action("CREAR PACK IMAGEN PARA COMPARTIR", false, 0, ACCENT);
-        createImageShareButton.setOnClickListener(v -> preparePack(false));
-        addHelpRow(card3, createImageShareButton, "CREAR PACK IMAGEN PARA COMPARTIR",
-                "Crea el pack WebP de imágenes (el fotograma elegido + 2) y lo deja preparado "
-                        + "para enviarlo. No lo añade a tu bandeja; solo lo genera para "
-                        + "compartirlo. Después pulsa ENVIAR PACK A UN CHAT O GRUPO.", dp(8));
-
-        createMotionShareButton = action("CREAR PACK MOVIMIENTO SIN AUDIO PARA COMPARTIR",
+        createMotionShareButton = action("STICKER SIN AUDIO",
                 false, 0, GREEN);
         createMotionShareButton.setSingleLine(false);
         createMotionShareButton.setMaxLines(2);
         createMotionShareButton.setOnClickListener(v -> createAnimatedPack(false));
-        addHelpRow(card3, createMotionShareButton,
-                "CREAR PACK MOVIMIENTO SIN AUDIO PARA COMPARTIR",
+        addHelpRow(prepareCard, createMotionShareButton,
+                "STICKER SIN AUDIO",
                 "Crea el pack WebP animado con la duración elegida y lo deja preparado para "
                         + "compartirlo (no lo añade a tu bandeja). Después pulsa ENVIAR PACK A "
                         + "UN CHAT O GRUPO.", dp(8));
 
         createMotionAudioShareButton = action(
-                "CREAR PACK MOVIMIENTO CON AUDIO PARA COMPARTIR…", false, 0, AMBER);
+                "STICKER CON AUDIO", false, 0, AMBER);
         createMotionAudioShareButton.setSingleLine(false);
         createMotionAudioShareButton.setMaxLines(2);
         createMotionAudioShareButton.setOnClickListener(v -> createMotionAudioPack());
-        addHelpRow(card3, createMotionAudioShareButton,
-                "CREAR PACK MOVIMIENTO CON AUDIO PARA COMPARTIR…",
+        addHelpRow(prepareCard, createMotionAudioShareButton,
+                "STICKER CON AUDIO",
                 "Crea el pack WebP animado y un ZIP universal que incluye, además del pack, "
                         + "el MP4 con audio y el par sound sticker (WebP con EXIF 0x5741 + "
                         + "Ogg/Opus 48 kHz).\n\n"
@@ -1869,49 +1889,120 @@ public class MainActivity extends Activity {
                         + "enviar. Para publicarlo como sound sticker nativo hay que usar el "
                         + "creador de WhatsApp o una sesión de WhatsApp (Baileys).", dp(8));
 
+        Button optimizerButton = action("OPTIMIZAR STICKERS",
+                false, 0, AMBER);
+        optimizerButton.setSingleLine(false);
+        optimizerButton.setMaxLines(2);
+        optimizerButton.setOnClickListener(v -> showWebpOptimizerDialog());
+        addHelpRow(prepareCard, optimizerButton, "OPTIMIZAR STICKERS",
+                "Elige el objetivo de tamaño del WebP animado: 499, 450, 400, 350 o "
+                        + "300 KB, o un valor personalizado. El motor prueba primero la "
+                        + "codificación; solo si no alcanza la calidad mínima baja a paleta, "
+                        + "FPS, cuadros diferenciales y resolución interna. Mide SSIM, "
+                        + "MS-SSIM y estima VMAF sobre los fotogramas ya decodificados. "
+                        + "El informe comparativo queda en la carpeta de informes y se "
+                        + "puede ver aquí.", dp(8));
+
         TextView sendLabel = new TextView(this);
-        sendLabel.setText("ENVIAR · ELIGE EL CHAT");
+        sendLabel.setText("ENVIAR · ELIGE CUALQUIER CHAT O GRUPO");
         sendLabel.setTextSize(9);
         sendLabel.setLetterSpacing(0.12f);
         sendLabel.setTextColor(MUTED);
         sendLabel.setPadding(0, dp(16), 0, 0);
-        card3.addView(sendLabel, lpMatchWrap());
+        playerCard.addView(sendLabel, lpMatchWrap());
 
-        sendChatButton = action("ENVIAR PACK A UN CHAT O GRUPO", false, 0, ACCENT);
+        sendChatButton = action("ENVIAR", false, 0, ACCENT);
         sendChatButton.setOnClickListener(v -> sharePackToChat());
 
+        Button resendButton = action("REENVIAR ÚLTIMO STICKER",
+                false, 0, GREEN);
+        resendButton.setSingleLine(false);
+        resendButton.setMaxLines(2);
+        resendButton.setOnClickListener(v -> {
+            if (ultimoPackEnvio == null || ultimoSoundEnvio == null
+                    || !ultimoSoundEnvio.webp.isFile()
+                    || !ultimoSoundEnvio.ogg.isFile()) {
+                uiToast(
+                        "Todavía no has enviado un sound sticker. Crea uno con "
+                                + "«AÑADIR CON AUDIO (BAILEYS)» y elige un chat o grupo.",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            uiToast(
+                    "Reutilizando el mismo WebP y Ogg; solo cambia el destinatario.",
+                    Toast.LENGTH_LONG).show();
+            iniciarEnvioSoundSticker(ultimoPackEnvio, ultimoSoundEnvio,
+                    ultimoMediaEnvio);
+        });
+        addHelpRow(playerCard, sendChatButton, "ENVIAR",
+                "Detecta automáticamente el último pack creado.\n\n"
+                        + "Si es de imágenes: enviar un sticker individual o el pack completo "
+                        + "(añadir a tu WhatsApp o compartir el .wastickers con portada, "
+                        + "nombre, autor y todos los stickers).\n\n"
+                        + "Si es de movimiento/vídeos: enviar un WebP animado individual o "
+                        + "todos los vídeos del pack. Los WebP animados no llevan audio; para "
+                        + "audio usa el MP4 con el creador nativo.", dp(8));
+
+        // Controles de creación del MP4 y de escucha, inmediatamente encima
+        // de «REENVIAR ÚLTIMO STICKER» y en el orden solicitado.
+        TextView mp4Label = new TextView(this);
+        mp4Label.setText("VÍDEO MP4 CON AUDIO");
+        mp4Label.setTextSize(9);
+        mp4Label.setLetterSpacing(0.12f);
+        mp4Label.setTextColor(MUTED);
+        mp4Label.setPadding(0, dp(12), 0, 0);
+        playerCard.addView(mp4Label);
+
+        playerCard.addView(loopSwitch, lpMatchWrapTop(dp(8)));
+        playerCard.addView(progressBox, lpMatchWrapTop(dp(8)));
+        playerCard.addView(exportButton, lpMatchWrapTop(dp(8)));
+        playerCard.addView(playButton, lpMatchWrapTop(dp(8)));
+
+        addHelpRow(playerCard, resendButton, "REENVIAR ÚLTIMO STICKER",
+                "Vuelve a abrir el selector con el mismo WebP animado y el mismo "
+                        + "Ogg/Opus del último envío. No se codifica nada de nuevo: "
+                        + "solo eliges otro chat o grupo y pulsas ENVIAR. Sirve para "
+                        + "comparar la recepción en un chat individual y en un grupo.",
+                dp(8));
+
+        // Sección 5: archivos y herramientas.
+        LinearLayout toolsCard = card("05", "ARCHIVOS Y HERRAMIENTAS",
+                "Busca packs, abre los archivos creados y usa la terminal.",
+                "Buscador de ZIP/.STK, centro de archivos generados y terminal "
+                        + "integrada. Ninguna de estas herramientas modifica el motor de "
+                        + "creación ni los archivos ya generados.");
         TextView externalLabel = new TextView(this);
         externalLabel.setText("COMPARTIR CON OTRAS APLICACIONES");
         externalLabel.setTextSize(9);
         externalLabel.setLetterSpacing(0.12f);
         externalLabel.setTextColor(MUTED);
         externalLabel.setPadding(0, dp(16), 0, 0);
-        card3.addView(externalLabel, lpMatchWrap());
+        toolsCard.addView(externalLabel, lpMatchWrap());
 
-        Button stickerFinder = action("BUSCAR ARCHIVOS ZIP / .STK", false, 0, AMBER);
+        Button stickerFinder = action("BUSCAR PACKS ZIP / STK", false, 0, AMBER);
         stickerFinder.setOnClickListener(v -> startActivity(
                 new android.content.Intent(this, StickerFinderActivity.class)));
-        addHelpRow(card3, stickerFinder, "BUSCAR ARCHIVOS ZIP / .STK",
+        addHelpRow(toolsCard, stickerFinder, "BUSCAR PACKS ZIP / STK",
                 "Abre el buscador en Kotlin + Jetpack Compose. Permite elegir una "
                         + "carpeta con SAF, buscar en Descargas, filtrar por ZIP o .STK, "
                         + "ordenar, detectar duplicados, seleccionar varios paquetes e "
                         + "importarlos con el mismo motor UniversalZip/PackImporter.",
                 dp(8));
 
-        Button shareCenter = action("ABRIR CENTRO DE ARCHIVOS", false, 0, AMBER);
+        Button shareCenter = action("ARCHIVOS CREADOS", false, 0, AMBER);
         shareCenter.setOnClickListener(v -> startActivity(
                 new android.content.Intent(this, FileCenterActivity.class)));
-        addHelpRow(card3, shareCenter, "COMPARTIR CON OTRAS APLICACIONES",
+        addHelpRow(toolsCard, shareCenter, "COMPARTIR CON OTRAS APLICACIONES",
                 "Muestra los archivos generados (ZIP, .STK, WebP, MP4, OGG). "
                         + "Desde ahí puedes COMPARTIR con cualquier app, GUARDAR en la "
                         + "carpeta que elijas con el selector de Android (SAF) o ABRIR "
                         + "con un explorador externo. Se usan URI content:// de "
                         + "FileProvider con permiso temporal de lectura.", dp(8));
 
-        Button terminalButton = action("ABRIR TERMINAL INTEGRADA", false, 0, GREEN);
+        Button terminalButton = action("TERMINAL", false, 0, GREEN);
         terminalButton.setOnClickListener(v -> startActivity(
                 new android.content.Intent(this, TerminalActivity.class)));
-        addHelpRow(card3, terminalButton, "ABRIR TERMINAL INTEGRADA",
+        addHelpRow(toolsCard, terminalButton, "TERMINAL",
                 "Consola local con PTY real basada en las bibliotecas de Termux "
                         + "(terminal-emulator y terminal-view, Apache 2.0), adaptadas a "
                         + "Compose mediante AndroidView. No requiere Termux instalado ni "
@@ -1922,15 +2013,24 @@ public class MainActivity extends Activity {
                         + "dependen de FFmpeg/FFprobe informan de su estado y no simulan "
                         + "resultados.", dp(8));
 
-        addHelpRow(card3, sendChatButton, "ENVIAR PACK A UN CHAT O GRUPO",
-                "Detecta automáticamente el último pack creado.\n\n"
-                        + "Si es de imágenes: enviar un sticker individual o el pack completo "
-                        + "(añadir a tu WhatsApp o compartir el .wastickers con portada, "
-                        + "nombre, autor y todos los stickers).\n\n"
-                        + "Si es de movimiento/vídeos: enviar un WebP animado individual o "
-                        + "todos los vídeos del pack. Los WebP animados no llevan audio; para "
-                        + "audio usa el MP4 con el creador nativo.", dp(8));
-        root.addView(card3, lpMatchWrapTop(dp(14)));
+        // ENTREGA (reproductor) queda por encima de FOTOGRAMAS, que ahora es
+        // un apartado exterior con el mismo tratamiento que el resto.
+        root.addView(sectionHeader("ENTREGA",
+                "Revisa, reenvía y envía el último sticker."),
+                lpMatchWrapTop(dp(20)));
+        root.addView(playerCard, lpMatchWrapTop(dp(10)));
+        root.addView(sectionHeader("FOTOGRAMAS",
+                "Extrae 8 imágenes del vídeo y elige la que quieres como sticker."),
+                lpMatchWrapTop(dp(20)));
+        root.addView(framesCard, lpMatchWrapTop(dp(10)));
+        root.addView(sectionHeader("PREPARAR PACKS",
+                "Genera packs para compartir sin instalarlos."),
+                lpMatchWrapTop(dp(20)));
+        root.addView(prepareCard, lpMatchWrapTop(dp(10)));
+        root.addView(sectionHeader("ARCHIVOS Y HERRAMIENTAS",
+                "Buscador de packs, archivos creados y terminal."),
+                lpMatchWrapTop(dp(20)));
+        root.addView(toolsCard, lpMatchWrapTop(dp(10)));
 
         // Registro
         LinearLayout logCard = new LinearLayout(this);
@@ -1942,12 +2042,12 @@ public class MainActivity extends Activity {
         logLabel.setTextSize(9);
         logLabel.setLetterSpacing(0.22f);
         logLabel.setTextColor(ACCENT);
-        logLabel.setTypeface(Typeface.MONOSPACE);
+        logLabel.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         logCard.addView(logLabel);
 
         status = new TextView(this);
         status.setTextSize(11);
-        status.setTypeface(Typeface.MONOSPACE);
+        status.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         status.setTextColor(TEXT);
         status.setLineSpacing(dp(2), 1f);
         status.setTextIsSelectable(true);
@@ -1957,11 +2057,13 @@ public class MainActivity extends Activity {
 
         // Nota
         TextView note = new TextView(this);
-        note.setText("El audio va dentro del MP4 y puedes comprobarlo con PROBAR AUDIO. "
-                + "Si WhatsApp crea el sticker sin sonido, tu cuenta aún no tiene activados "
-                + "los sound stickers: Meta los habilita desde el servidor y ninguna app "
-                + "externa puede insertarlos directamente en la bandeja de WhatsApp.");
-        note.setTextSize(11);
+        note.setText("El audio va dentro del MP4 y puedes comprobarlo con ESCUCHAR AUDIO. "
+                + "Si WhatsApp crea el sticker sin sonido, usa «AÑADIR CON AUDIO (BAILEYS)»: "
+                + "el modo garantizado envía el sticker animado y una nota de voz aparte "
+                + "que sí se reproduce; el modo nativo depende de que Meta haya habilitado "
+                + "los sound stickers en el receptor.");
+        note.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
+        note.setTag(UiText.DESCRIPCION);
         note.setTextColor(MUTED);
         note.setLineSpacing(dp(2), 1f);
         note.setPadding(0, dp(18), 0, 0);
@@ -1990,8 +2092,13 @@ public class MainActivity extends Activity {
         shell.addView(mainScroll, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(shell);
-
-        updatePreview();
+        // Toda la tipografía visible en MAYÚSCULAS, respetando el nombre oficial
+        // SoundStickerStudio. Los datos internos (rutas, comandos, campos de
+        // entrada) no se transforman.
+        UiText.INSTANCE.aplicar(shell);
+        // El tamaño y la familia elegidos en TEMAS → TIPOGRAFÍA escalan toda la
+        // pantalla manteniendo la jerarquía, sin exclusiones.
+        AppearanceStore.INSTANCE.escalar(shell);
     }
 
     /**
@@ -2022,8 +2129,10 @@ public class MainActivity extends Activity {
         }
 
         applyPalette(ThemeManager.load(this));
+        AppearanceStore.guardarTema(this);
         configureWindow();
         buildUi();
+        bindProgress();
         updateUi();
         setStickerMode(wasVideo);
 
@@ -2034,7 +2143,7 @@ public class MainActivity extends Activity {
                 selectedFrameMs = previousFrameMs;
                 framesHint.setTextColor(ACCENT);
                 framesHint.setText("Fotograma elegido: " + formatTime(previousFrameMs)
-                        + " · AÑADIR STICKER lo añadirá solo.");
+                        + " · mantén pulsada la miniatura para seleccionar y añadir.");
             }
         }
 
@@ -2045,6 +2154,8 @@ public class MainActivity extends Activity {
             final int target = scrollY;
             mainScroll.post(() -> mainScroll.scrollTo(0, target));
         }
+        // La firma queda sincronizada para no reconstruir dos veces al volver.
+        themeSignature = themeSignature();
     }
 
     private Bitmap makeBackdrop() {
@@ -2075,7 +2186,7 @@ public class MainActivity extends Activity {
         TextView chip = new TextView(this);
         chip.setText(label);
         chip.setTextSize(12);
-        chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        chip.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         chip.setLetterSpacing(0.08f);
         chip.setGravity(Gravity.CENTER);
         chip.setPadding(dp(12), dp(11), dp(12), dp(11));
@@ -2085,6 +2196,7 @@ public class MainActivity extends Activity {
     }
 
     private void setStickerMode(boolean video) {
+        if (stickerModeVideo != video) recordEdit();
         stickerModeVideo = video;
         if (modeFrameChip != null) {
             modeFrameChip.setTextColor(video ? ACCENT : contrastText(ACCENT));
@@ -2121,15 +2233,25 @@ public class MainActivity extends Activity {
             int maxW = entregVideoFrame.getWidth();
             if (maxW <= 0) return;
             float aspect = entregVideoWidth / (float) entregVideoHeight;
+            // El reproductor de ENTREGA ocupa un 40 % menos que antes: 180 dp
+            // frente a los 300 dp originales, conservando la proporción.
+            int maxH = dp(180);
             int targetW;
             int targetH;
             if (aspect >= 1f) {
                 targetW = maxW;
                 targetH = Math.max(1, Math.round(maxW / aspect));
+                if (targetH > maxH) {
+                    targetH = maxH;
+                    targetW = Math.max(1, Math.round(maxH * aspect));
+                }
             } else {
-                targetH = Math.min(dp(420),
-                        Math.round(getResources().getDisplayMetrics().heightPixels * 0.52f));
+                targetH = maxH;
                 targetW = Math.max(1, Math.round(targetH * aspect));
+                if (targetW > maxW) {
+                    targetW = maxW;
+                    targetH = Math.max(1, Math.round(maxW / aspect));
+                }
             }
             android.view.ViewGroup.LayoutParams frameLp = entregVideoFrame.getLayoutParams();
             frameLp.height = targetH;
@@ -2309,6 +2431,257 @@ public class MainActivity extends Activity {
         updateMotionCards();
     }
 
+    // ------------------------------------------------- historial universal
+
+    /** Instantánea completa del proyecto de edición. */
+    private EditHistory.State captureEditState() {
+        List<Long> times = new ArrayList<>();
+        for (FrameExtractor.Frame frame : frames) times.add(frame.timeMs);
+        return new EditHistory.State(selectedVideo, sourceDurationMs,
+                fragmentStartMs, fragmentEndMs, videoCrop, videoTrack,
+                frameCrops, times, new ArrayList<>(motionSelectedDurations),
+                motionSegmentSeconds, stickerModeVideo);
+    }
+
+    /** Registra el estado anterior a una operación puntual. */
+    private void recordEdit() {
+        if (restoringEditState) return;
+        editHistory.record(captureEditState());
+        updateHistoryButtons();
+    }
+
+    /** Captura el estado al iniciar un arrastre continuo. */
+    private void beginEditDrag() {
+        if (restoringEditState || pendingEdit != null) return;
+        pendingEdit = captureEditState();
+    }
+
+    /** Cierra el arrastre y guarda una sola entrada si algo cambió. */
+    private void commitEditDrag() {
+        if (restoringEditState || pendingEdit == null) return;
+        EditHistory.State before = pendingEdit;
+        pendingEdit = null;
+        if (!before.sameAs(captureEditState())) editHistory.commit(before);
+        updateHistoryButtons();
+    }
+
+    private void cancelEditDrag() {
+        pendingEdit = null;
+    }
+
+    private void undoEdit() {
+        EditHistory.State previous = editHistory.undo(captureEditState());
+        if (previous == null) {
+            uiToast("No hay más cambios que deshacer", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        applyEditState(previous, "CAMBIOS DESHECHOS");
+    }
+
+    private void redoEdit() {
+        EditHistory.State next = editHistory.redo(captureEditState());
+        if (next == null) {
+            uiToast("No hay cambios que rehacer", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        applyEditState(next, "CAMBIOS REHECHOS");
+    }
+
+    /**
+     * El historial no tiene botones propios en la cabecera: sus dos únicas
+     * entradas oficiales son «Deshacer cambios» y «Rehacer cambios» del menú
+     * de edición. Aquí solo se refresca el estado del menú si está abierto.
+     */
+    private void updateHistoryButtons() {
+        if (frameMenuUndo != null) {
+            boolean enabled = editHistory.canUndo();
+            frameMenuUndo.setEnabled(enabled);
+            frameMenuUndo.setAlpha(enabled ? 1f : 0.35f);
+        }
+        if (frameMenuRedo != null) {
+            boolean enabled = editHistory.canRedo();
+            frameMenuRedo.setEnabled(enabled);
+            frameMenuRedo.setAlpha(enabled ? 1f : 0.35f);
+        }
+    }
+
+    /** Restaura una instantánea y reconstruye la vista previa. */
+    private void applyEditState(EditHistory.State state, String label) {
+        if (state == null) return;
+        restoringEditState = true;
+        try {
+            boolean videoChanged = selectedVideo == null
+                    ? state.video != null : !selectedVideo.equals(state.video);
+            selectedVideo = state.video;
+            sourceDurationMs = state.sourceDurationMs;
+            fragmentStartMs = state.fragmentStartMs;
+            fragmentEndMs = state.fragmentEndMs;
+            videoCrop = state.videoCrop.copy();
+            videoTrack = new MotionTrack(state.videoTrack);
+            frameCrops.clear();
+            for (Map.Entry<Long, CropSettings> entry : state.frameCrops.entrySet()) {
+                frameCrops.put(entry.getKey(), entry.getValue().copy());
+            }
+            motionSelectedDurations.clear();
+            motionSelectedDurations.addAll(state.motionDurations);
+            motionSegmentSeconds = state.motionSegmentSeconds;
+            stickerModeVideo = state.stickerModeVideo;
+            if (videoChanged) {
+                fragmentVideoUri = null;
+                entregVideoUri = null;
+                pendingEdit = null;
+            }
+            if (selectedVideo == null) {
+                prefs.edit().remove(PREF_VIDEO).remove(PREF_EXPORTED)
+                        .remove(PREF_PUBLISHED).apply();
+            } else {
+                prefs.edit().putString(PREF_VIDEO, selectedVideo.toString()).apply();
+            }
+            if (modeFrameChip != null) {
+                modeFrameChip.setTextColor(stickerModeVideo ? ACCENT : contrastText(ACCENT));
+                modeFrameChip.setBackground(stickerModeVideo
+                        ? roundStroke(CARD, 14, STROKE) : selectedOption(14));
+            }
+            if (modeVideoChip != null) {
+                modeVideoChip.setTextColor(stickerModeVideo ? contrastText(ACCENT) : ACCENT);
+                modeVideoChip.setBackground(stickerModeVideo
+                        ? selectedOption(14) : roundStroke(CARD, 14, STROKE));
+            }
+            if (framesScroll != null) {
+                framesScroll.setVisibility(stickerModeVideo ? View.GONE : View.VISIBLE);
+            }
+            if (framesHint != null) {
+                framesHint.setVisibility(stickerModeVideo ? View.GONE : View.VISIBLE);
+            }
+            if (fragmentBox != null) {
+                fragmentBox.setVisibility(
+                        stickerModeVideo && selectedVideo != null ? View.VISIBLE : View.GONE);
+            }
+            updateMotionCards();
+            updateFragmentUi();
+            updateEntregPlayer();
+            updateUi();
+            restoreFramesFor(state);
+            setStatus(label + "\n" + editHistory.summary());
+        } finally {
+            restoringEditState = false;
+        }
+    }
+
+    /**
+     * Los fotogramas se guardan como tiempos, no como píxeles: al deshacer una
+     * eliminación se vuelven a extraer del vídeo original. Si la lista coincide
+     * no se recalcula nada.
+     */
+    private void restoreFramesFor(EditHistory.State state) {
+        if (state.video == null) {
+            clearFrames();
+            framesHint.setTextColor(MUTED);
+            framesHint.setText("Selecciona un vídeo para extraer los fotogramas.");
+            return;
+        }
+        List<Long> current = new ArrayList<>();
+        for (FrameExtractor.Frame frame : frames) current.add(frame.timeMs);
+        if (current.equals(state.frameTimes)) {
+            populateFrames();
+            updateFragmentStrip();
+            if (selectedFrameIndex >= 0 && selectedFrameIndex < frames.size()) {
+                loadFramePreview(selectedFrameIndex);
+            }
+            updateEntregFramePreview();
+            return;
+        }
+        final Uri uri = state.video;
+        final List<Long> expected = new ArrayList<>(state.frameTimes);
+        clearFrames();
+        framesHint.setTextColor(MUTED);
+        framesHint.setText("Restaurando fotogramas…");
+        new Thread(() -> {
+            List<FrameExtractor.Frame> rebuilt = new ArrayList<>();
+            String error = null;
+            try {
+                for (long time : expected) {
+                    Bitmap bitmap = FrameExtractor.frameAt(
+                            this, uri, time, 160, frameCrops.get(time));
+                    rebuilt.add(new FrameExtractor.Frame(time, bitmap));
+                }
+            } catch (Exception e) {
+                error = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+            }
+            final String failure = error;
+            runOnUiThread(() -> {
+                if (!uri.equals(selectedVideo)) {
+                    for (FrameExtractor.Frame frame : rebuilt) {
+                        if (frame.bitmap != null) frame.bitmap.recycle();
+                    }
+                    return;
+                }
+                for (FrameExtractor.Frame frame : frames) {
+                    if (frame.bitmap != null) frame.bitmap.recycle();
+                }
+                frames.clear();
+                frames.addAll(rebuilt);
+                selectedFrames.clear();
+                populateFrames();
+                updateFragmentStrip();
+                if (frames.isEmpty()) {
+                    selectedFrameIndex = -1;
+                    framesHint.setTextColor(AMBER);
+                    framesHint.setText(failure == null
+                            ? "No quedan fotogramas."
+                            : "No se pudieron restaurar: " + failure);
+                } else {
+                    int index = Math.max(0, Math.min(frames.size() / 2, frames.size() - 1));
+                    selectSingleFrame(index);
+                    framesHint.setTextColor(MUTED);
+                    framesHint.setText("Fotogramas restaurados · toca uno o mantén pulsado.");
+                }
+                updateEntregFramePreview();
+                updateUi();
+            });
+        }, "restore-frames").start();
+    }
+
+    /**
+     * Restablece el encuadre centrado y el vídeo completo como una operación
+     * más del historial (se puede deshacer).
+     */
+    private void deshacerCambiosVideo(Dialog dialog) {
+        if (dialog != null) dialog.dismiss();
+        if (selectedVideo == null) return;
+        recordEdit();
+        fragmentStartMs = 0;
+        fragmentEndMs = sourceDurationMs > 0 ? sourceDurationMs : 0;
+        videoCrop = CropSettings.center();
+        videoTrack.clear();
+        frameCrops.clear();
+        if (entregVideoView != null) {
+            if (entregLoop != null) entregVideoView.removeCallbacks(entregLoop);
+            entregVideoView.pause();
+            entregVideoView.seekTo(0);
+        }
+        entregPlaying = false;
+        if (entregPlayButton != null) entregPlayButton.setText("▶ REPRODUCIR");
+        if (fragmentVideoView != null) {
+            if (fragmentLoop != null) fragmentVideoView.removeCallbacks(fragmentLoop);
+            fragmentVideoView.pause();
+            fragmentVideoView.seekTo(0);
+        }
+        updateFragmentUi();
+        updateEntregPlayer();
+        if (entregPoster != null) entregPoster.setVisibility(View.VISIBLE);
+        if (entregCropGuide != null) {
+            entregCropGuide.setCrop(videoCrop);
+            entregCropGuide.setVisibility(View.VISIBLE);
+        }
+        refreshFrameThumbnails();
+        if (selectedFrameIndex >= 0 && selectedFrameIndex < frames.size()) {
+            loadFramePreview(selectedFrameIndex);
+        }
+        setStatus("CAMBIOS DESHECHOS\nEncuadre centrado y vídeo completo restaurados.");
+    }
+
     private void showVideoMenu() {
         if (selectedVideo == null) return;
         if (fragmentVideoView != null) fragmentVideoView.pause();
@@ -2346,7 +2719,7 @@ public class MainActivity extends Activity {
         title.setTextSize(13);
         title.setLetterSpacing(0.1f);
         title.setTextColor(ACCENT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         titles.addView(title);
         TextView hint = new TextView(this);
         hint.setText("Elige una acción");
@@ -2374,9 +2747,15 @@ public class MainActivity extends Activity {
         addFrameMenuRow(panel, "◉", "Seleccionar fragmento",
                 "Elegir inicio y final del vídeo", ACCENT, dialog,
                 this::showFragmentDialog);
-        addFrameMenuRow(panel, "⛶", "Centrar vídeo",
-                "Elegir el encuadre 512×512 del fragmento", GREEN, dialog,
-                () -> showCropEditor(true, -1));
+        frameMenuUndo = addFrameMenuRow(panel, "⤺", "Deshacer cambios",
+                "Revertir la última edición de cualquier herramienta", GREEN, dialog,
+                this::undoEdit, editHistory.canUndo());
+        frameMenuRedo = addFrameMenuRow(panel, "⤻", "Rehacer cambios",
+                "Recuperar la edición deshecha", GREEN, dialog,
+                this::redoEdit, editHistory.canRedo());
+        addFrameMenuRow(panel, "◎", "Restablecer encuadre",
+                "Volver al encuadre centrado y al vídeo completo", MUTED, dialog,
+                () -> deshacerCambiosVideo(dialog));
         addFrameMenuRow(panel, "✂", "Cortar vídeo",
                 "Guardar solo el fragmento elegido", AMBER, dialog,
                 this::cutVideoFragment);
@@ -2406,7 +2785,7 @@ public class MainActivity extends Activity {
         title.setText("SELECCIONAR FRAGMENTO");
         title.setTextSize(13);
         title.setTextColor(ACCENT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
 
         final long[] values = {fragmentStartMs, fragmentEndMs};
@@ -2415,7 +2794,7 @@ public class MainActivity extends Activity {
         final TextView info = new TextView(this);
         info.setTextSize(9);
         info.setTextColor(MUTED);
-        info.setTypeface(Typeface.MONOSPACE);
+        info.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         final Runnable refresh = () -> {
             if (values[0] > values[1] - 300) values[0] = Math.max(0, values[1] - 300);
             info.setText("INICIO " + formatTime(values[0]) + " · FIN "
@@ -2475,6 +2854,7 @@ public class MainActivity extends Activity {
 
         Button apply = action("APLICAR FRAGMENTO", true, ACCENT, contrastText(ACCENT));
         apply.setOnClickListener(v -> {
+            recordEdit();
             fragmentStartMs = values[0];
             fragmentEndMs = values[1];
             updateFragmentUi();
@@ -2516,7 +2896,7 @@ public class MainActivity extends Activity {
         final long start = Math.max(0, fragmentStartMs);
         final long end = Math.min(sourceDurationMs, fragmentEndMs);
         if (end - start < 300) {
-            Toast.makeText(this, "Selecciona un fragmento válido", Toast.LENGTH_LONG).show();
+            uiToast( "Selecciona un fragmento válido", Toast.LENGTH_LONG).show();
             return;
         }
         final Dialog progress = importProgress("Cortando vídeo…");
@@ -2563,7 +2943,7 @@ public class MainActivity extends Activity {
                         ? e.getClass().getSimpleName() : e.getMessage();
                 runOnUiThread(() -> {
                     progress.dismiss();
-                    Toast.makeText(this, "No se pudo cortar: " + text,
+                    uiToast( "No se pudo cortar: " + text,
                             Toast.LENGTH_LONG).show();
                 });
             }
@@ -2571,6 +2951,7 @@ public class MainActivity extends Activity {
     }
 
     private void removeSelectedVideo() {
+        recordEdit();
         if (fragmentVideoView != null) {
             if (fragmentLoop != null) fragmentVideoView.removeCallbacks(fragmentLoop);
             try {
@@ -2588,6 +2969,7 @@ public class MainActivity extends Activity {
         selectedFrameMs = 0;
         frameCrops.clear();
         videoCrop = CropSettings.center();
+        videoTrack.clear();
         lastExportedMp4s.clear();
         entregVideoUri = null;
         if (entregVideoView != null) {
@@ -2614,68 +2996,60 @@ public class MainActivity extends Activity {
     }
 
     private GradientDrawable panelStroke(float radiusDp) {
-        return roundStroke(panelColor(), radiusDp,
-                glassStyle ? withAlpha(blend(ACCENT, TEXT, 0.35f), 0x55) : STROKE);
+        return animatedRound(panelColor(), radiusDp,
+                glassStyle ? withAlpha(blend(ACCENT, TEXT, 0.35f), 0x55) : STROKE, 1f);
     }
 
     private GradientDrawable surface() {
         int uiStyle = ThemeManager.getUiStyle(this);
         if (uiStyle == ThemeManager.STYLE_MIUIX) {
-            GradientDrawable miuix = new GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    new int[]{blend(CARD, 0xFFFFFFFF, 0.04f),
-                            blend(CARD, BG, 0.10f)});
-            miuix.setCornerRadius(dp(30 * ThemeManager.cornerScale(this)));
-            miuix.setStroke(dp(1), withAlpha(blend(ACCENT, TEXT, 0.30f), 0x55));
-            return miuix;
+            return animatedGradient(new int[]{blend(CARD, 0xFFFFFFFF, 0.04f),
+                            blend(CARD, BG, 0.10f)}, 30,
+                    withAlpha(blend(ACCENT, TEXT, 0.30f), 0x55), 1f);
         }
-        if (!glassStyle) return roundStroke(CARD, 20, STROKE);
-        GradientDrawable glass = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{withAlpha(CARD, cardOpacity),
-                        withAlpha(blend(CARD, BG, 0.35f), cardOpacity)});
-        glass.setCornerRadius(dp(22 * ThemeManager.cornerScale(this)));
-        glass.setStroke(dp(1), withAlpha(blend(ACCENT, TEXT, 0.30f), 0x66));
-        return glass;
+        if (!glassStyle) return animatedRound(CARD, 20, STROKE, 1f);
+        return animatedGradient(new int[]{withAlpha(CARD, cardOpacity),
+                        withAlpha(blend(CARD, BG, 0.35f), cardOpacity)}, 22,
+                withAlpha(blend(ACCENT, TEXT, 0.30f), 0x66), 1f);
+    }
+
+    /** Encabezado exterior de un apartado de la pantalla principal. */
+    private LinearLayout sectionHeader(String title, String hint) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(4), 0, dp(4), 0);
+        TextView label = new TextView(this);
+        label.setText(title);
+        // Los títulos de sección no son funciones: escalan con el tamaño global
+        // y conservan su jerarquía respecto a los botones.
+        label.setTextSize(13);
+        label.setLetterSpacing(0.18f);
+        label.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+        label.setTextColor(ACCENT);
+        row.addView(label);
+        if (hint != null && !hint.isEmpty()) {
+            TextView sub = new TextView(this);
+            sub.setText(hint);
+            sub.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
+            sub.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+            sub.setTag(UiText.DESCRIPCION);
+            sub.setTextColor(MUTED);
+            sub.setPadding(0, dp(2), 0, 0);
+            row.addView(sub);
+        }
+        return row;
     }
 
     private LinearLayout card(String number, String title, String description, String help) {
+        // Las tarjetas ya no llevan cabecera interna con número y título: el
+        // título de cada apartado se muestra fuera del contorno, con el mismo
+        // tratamiento que las secciones. Así se evita la duplicidad visual
+        // («01 FUENTE» dentro y «01 · CREAR STICKERS» fuera).
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
         card.setBackground(surface());
         card.setElevation(dp(ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX ? 6 : 2));
-
-        LinearLayout heading = new LinearLayout(this);
-        heading.setOrientation(LinearLayout.HORIZONTAL);
-        heading.setGravity(Gravity.CENTER_VERTICAL);
-        card.addView(heading, lpMatchWrap());
-
-        TextView badge = new TextView(this);
-        int section = SECTION[Math.max(0, Math.min(3, number.charAt(1) - '1'))];
-        badge.setText(number);
-        badge.setTextSize(11);
-        badge.setTypeface(Typeface.MONOSPACE);
-        badge.setTextColor(section);
-        badge.setGravity(Gravity.CENTER);
-        badge.setBackground(round(withAlpha(section, 0x26), 10));
-        heading.addView(badge, new LinearLayout.LayoutParams(dp(32), dp(24)));
-
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        textsLp.leftMargin = dp(12);
-        heading.addView(texts, textsLp);
-
-        TextView label = new TextView(this);
-        label.setText(title);
-        label.setTextSize(12);
-        label.setLetterSpacing(0.18f);
-        label.setTextColor(TEXT);
-        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        texts.addView(label);
-
         return card;
     }
 
@@ -2694,12 +3068,14 @@ public class MainActivity extends Activity {
                     GradientDrawable.Orientation.TL_BR,
                     new int[]{withAlpha(CARD, Math.min(245, cardOpacity + 20)),
                             withAlpha(BG, Math.min(245, cardOpacity + 10))});
-            background.setStroke(dp(1), withAlpha(blend(ACCENT, TEXT, 0.35f), 0x77));
+            background.setStroke(dp(OutlineIntensity.ancho(1f)),
+                    OutlineIntensity.color(withAlpha(blend(ACCENT, TEXT, 0.35f), 0x77), 0x77));
         } else {
             background = new GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
                     new int[]{CARD, BG});
-            background.setStroke(dp(1), withAlpha(ACCENT, 0x55));
+            background.setStroke(dp(OutlineIntensity.ancho(1f)),
+                    OutlineIntensity.color(withAlpha(ACCENT, 0x55), 0x55));
         }
         background.setCornerRadius(dp((ThemeManager.getUiStyle(this)
                 == ThemeManager.STYLE_MIUIX ? 30 : 22)
@@ -2717,6 +3093,8 @@ public class MainActivity extends Activity {
             return;
         }
         try {
+            UiText.INSTANCE.aplicar(content);
+            AppearanceStore.INSTANCE.escalar(content);
             dialog.setContentView(content);
             dialog.setCanceledOnTouchOutside(true);
             dialog.show();
@@ -2767,7 +3145,7 @@ public class MainActivity extends Activity {
         title.setText("TEMA");
         title.setTextSize(16);
         title.setLetterSpacing(0.16f);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         title.setTextColor(ACCENT);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -2966,7 +3344,7 @@ public class MainActivity extends Activity {
         title.setTextSize(12);
         title.setLetterSpacing(0.08f);
         title.setTextColor(selected ? ACCENT : TEXT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         row.addView(title);
         TextView desc = new TextView(this);
         desc.setText(description);
@@ -3015,7 +3393,7 @@ public class MainActivity extends Activity {
         title.setTextSize(13);
         title.setLetterSpacing(0.1f);
         title.setTextColor(ACCENT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
 
         View preview = new View(this);
@@ -3028,7 +3406,7 @@ public class MainActivity extends Activity {
 
         TextView hex = new TextView(this);
         hex.setTextSize(11);
-        hex.setTypeface(Typeface.MONOSPACE);
+        hex.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         hex.setTextColor(MUTED);
         hex.setPadding(0, dp(6), 0, 0);
         panel.addView(hex);
@@ -3049,7 +3427,7 @@ public class MainActivity extends Activity {
             TextView label = new TextView(this);
             label.setText(labels[i]);
             label.setTextSize(11);
-            label.setTypeface(Typeface.MONOSPACE);
+            label.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
             label.setTextColor(MUTED);
             sliderRow.addView(label, new LinearLayout.LayoutParams(dp(22),
                     LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -3143,7 +3521,7 @@ public class MainActivity extends Activity {
         title.setTextSize(14);
         title.setLetterSpacing(0.12f);
         title.setTextColor(ACCENT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         header.addView(title, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView close = new TextView(this);
@@ -3337,7 +3715,7 @@ public class MainActivity extends Activity {
         title.setText((selected ? "● " : "○ ") + name);
         title.setTextSize(12);
         title.setTextColor(selected ? ACCENT : TEXT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         row.addView(title);
         TextView desc = new TextView(this);
         desc.setText(description);
@@ -3379,7 +3757,7 @@ public class MainActivity extends Activity {
         title.setTextSize(13);
         title.setLetterSpacing(0.1f);
         title.setTextColor(ACCENT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         header.addView(title, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView close = new TextView(this);
@@ -3491,7 +3869,7 @@ public class MainActivity extends Activity {
         title.setTextSize(13);
         title.setLetterSpacing(0.1f);
         title.setTextColor(ACCENT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
 
         ThemeManager.OptionStyle style = ThemeManager.optionStyle(this, key);
@@ -3615,7 +3993,7 @@ public class MainActivity extends Activity {
         TextView badge = new TextView(this);
         badge.setText("i");
         badge.setTextSize(16);
-        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         badge.setTextColor(contrastText(ACCENT));
         badge.setGravity(Gravity.CENTER);
         badge.setBackground(outlined(ACCENT, 20));
@@ -3625,7 +4003,7 @@ public class MainActivity extends Activity {
         heading.setText(title);
         heading.setTextSize(14);
         heading.setLetterSpacing(0.1f);
-        heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        heading.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         heading.setTextColor(ACCENT);
         LinearLayout.LayoutParams headingLp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -3686,7 +4064,7 @@ public class MainActivity extends Activity {
         if (text.contains("REPETIR")) return "loop";
         if (text.contains("GENERAR MP4")) return "export";
         if (text.contains("GENERAR STICKER")) return "export";
-        if (text.contains("PROBAR AUDIO")) return "play";
+        if (text.contains("ESCUCHAR AUDIO")) return "play";
         if (text.contains("VIDEO CON AUDIO")) return "videoaudio";
         if (text.contains("AÑADIR STICKER")) return "addsticker";
         if (text.contains("PACK DE IMÁGENES")) return "addimage";
@@ -3711,39 +4089,52 @@ public class MainActivity extends Activity {
         Button button = new Button(this);
         button.setText(label);
         button.setAllCaps(false);
-        button.setTextSize(12);
+        // Etiquetas largas se reparten en dos líneas en lugar de cortarse.
+        button.setSingleLine(false);
+        button.setMaxLines(2);
+        button.setEllipsize(null);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setTextSize(AppearanceStore.INSTANCE.funcionesSp());
         button.setLetterSpacing(0.1f);
-        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        button.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+        // Tamaño uniforme de todas las funciones principales, independiente
+        // del tamaño de las descripciones (TEMAS → TIPOGRAFÍA).
+        button.setTag(UiText.FUNCION);
         int callerColor = filled ? fillColor : textColor;
         ThemeManager.OptionStyle style = ThemeManager.optionStyle(this, optionKey);
         int mode = style.mode;
         int c1 = style.custom ? style.color1 : callerColor;
         int c2 = style.custom ? style.color2 : blend(callerColor, BG, 0.35f);
         int stroke = style.custom ? style.stroke : callerColor;
-        GradientDrawable shape = null;
+        GradientDrawable shape;
         boolean miuix = ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX;
         float radius = miuix ? 24 : 14;
         int textColorFinal;
         int contour = style.outline ? stroke
                 : withAlpha(blend(c1, TEXT, 0.35f), 0x66);
         if (mode == ThemeManager.OPTION_SOLID) {
-            shape = round(c1, radius);
+            shape = animatedRound(c1, radius, contour, 1.5f);
             textColorFinal = contrastText(c1);
-            shape.setStroke(dp(1.5f), contour);
         } else if (mode == ThemeManager.OPTION_GRADIENT) {
-            shape = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{c1, c2});
-            shape.setCornerRadius(dp(radius * ThemeManager.cornerScale(this)));
+            GlowingBorderDrawable gradient = new GlowingBorderDrawable();
+            gradient.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
+            gradient.setColors(new int[]{c1, c2});
+            float radio = dp(radius * ThemeManager.cornerScale(this));
+            gradient.setCornerRadius(radio);
+            int contornoVisible = OutlineIntensity.color(contour,
+                    (contour >>> 24) & 0xFF);
+            gradient.setStroke(dp(OutlineIntensity.ancho(1.5f)), contornoVisible);
+            gradient.configurar(dp(OutlineIntensity.ancho(1.5f)), radio,
+                    contornoVisible, true, AnimatedBorders.INSTANCE.semilla());
+            shape = gradient;
             textColorFinal = contrastText(c1);
-            shape.setStroke(dp(1.5f), contour);
         } else if (mode == ThemeManager.OPTION_TRANSPARENT) {
-            shape = round(0x00000000, radius);
-            shape.setStroke(dp(1.5f), contour);
+            shape = animatedRound(0x00000000, radius, contour, 1.5f);
             textColorFinal = c1;
         } else {
-            shape = miuix ? round(withAlpha(c1, 0x18), radius)
-                    : round(0x00000000, radius);
-            shape.setStroke(dp(miuix ? 1f : 1.5f), stroke);
+            shape = animatedRound(miuix ? withAlpha(c1, 0x18) : 0x00000000,
+                    radius, stroke, miuix ? 1f : 1.5f);
             textColorFinal = c1;
         }
         button.setTextColor(textColorFinal);
@@ -3755,6 +4146,11 @@ public class MainActivity extends Activity {
                 shape, null);
         button.setBackground(ripple);
         return button;
+    }
+
+    /** Aviso breve con la tipografía visible en mayúsculas. */
+    private Toast uiToast(CharSequence text, int duration) {
+        return Toast.makeText(this, UiText.INSTANCE.mayusculas(text), duration);
     }
 
     private int dp(float value) {
@@ -3769,8 +4165,44 @@ public class MainActivity extends Activity {
     }
 
     private GradientDrawable roundStroke(int color, float radiusDp, int strokeColor) {
-        GradientDrawable drawable = round(color, radiusDp);
-        drawable.setStroke(dp(1), strokeColor);
+        return animatedRound(color, radiusDp, strokeColor, 1f);
+    }
+
+    /**
+     * Superficie con relleno sólido y borde de color animado. Conserva el
+     * contrato de `GradientDrawable`, de modo que el resto de la interfaz no
+     * cambia; solo el trazo recibe color dinámico.
+     */
+    private GlowingBorderDrawable animatedRound(int color, float radiusDp, int strokeColor,
+                                                float widthDp) {
+        GlowingBorderDrawable drawable = new GlowingBorderDrawable();
+        drawable.setColor(color);
+        float radio = dp(radiusDp * ThemeManager.cornerScale(this));
+        drawable.setCornerRadius(radio);
+        // La intensidad global 0–100 se aplica aquí, en el único constructor
+        // de contornos animados de la pantalla principal. A 0 el trazo
+        // desaparece por completo; a 100 usa el máximo grosor y brillo.
+        float ancho = OutlineIntensity.ancho(widthDp);
+        int trazo = OutlineIntensity.color(strokeColor, android.graphics.Color.alpha(strokeColor));
+        drawable.setStroke(dp(ancho), trazo);
+        drawable.configurar(dp(ancho), radio, trazo, true,
+                AnimatedBorders.INSTANCE.semilla());
+        return drawable;
+    }
+
+    /** Superficie con degradado y borde de color animado. */
+    private GlowingBorderDrawable animatedGradient(int[] colors, float radiusDp,
+                                                   int strokeColor, float widthDp) {
+        GlowingBorderDrawable drawable = new GlowingBorderDrawable();
+        drawable.setOrientation(GradientDrawable.Orientation.TL_BR);
+        drawable.setColors(colors);
+        float radio = dp(radiusDp * ThemeManager.cornerScale(this));
+        drawable.setCornerRadius(radio);
+        float ancho = OutlineIntensity.ancho(widthDp);
+        int trazo = OutlineIntensity.color(strokeColor, android.graphics.Color.alpha(strokeColor));
+        drawable.setStroke(dp(ancho), trazo);
+        drawable.configurar(dp(ancho), radio, trazo, true,
+                AnimatedBorders.INSTANCE.semilla());
         return drawable;
     }
 
@@ -3803,7 +4235,9 @@ public class MainActivity extends Activity {
     private GradientDrawable roundStroke(int color, float radiusDp, int strokeColor,
                                          float widthDp) {
         GradientDrawable drawable = round(color, radiusDp);
-        drawable.setStroke(dp(widthDp), strokeColor);
+        float ancho = OutlineIntensity.ancho(widthDp);
+        int trazo = OutlineIntensity.color(strokeColor, android.graphics.Color.alpha(strokeColor));
+        drawable.setStroke(dp(ancho), trazo);
         return drawable;
     }
 
@@ -3841,7 +4275,6 @@ public class MainActivity extends Activity {
         }
         exportButton.setEnabled(selectedVideo != null && !exporting);
         playButton.setEnabled(ready && !exporting);
-        addPackButton.setEnabled(hasFrames && !exporting);
         if (createImageShareButton != null) {
             createImageShareButton.setEnabled(hasFrames && !exporting);
         }
@@ -3852,13 +4285,8 @@ public class MainActivity extends Activity {
             createMotionAudioShareButton.setEnabled(hasVideo && !exporting);
         }
         sendChatButton.setEnabled((hasVideo || ready) && !exporting);
-        animatedButton.setEnabled(hasVideo && !exporting);
-        if (addStickerButton != null) {
-            addStickerButton.setEnabled(selectedVideo != null && !frames.isEmpty() && !exporting);
-        }
         exportButton.setAlpha(exportButton.isEnabled() ? 1f : 0.3f);
         playButton.setAlpha(playButton.isEnabled() ? 1f : 0.3f);
-        addPackButton.setAlpha(addPackButton.isEnabled() ? 1f : 0.3f);
         if (createImageShareButton != null) {
             createImageShareButton.setAlpha(createImageShareButton.isEnabled() ? 1f : 0.3f);
         }
@@ -3870,13 +4298,7 @@ public class MainActivity extends Activity {
                     createMotionAudioShareButton.isEnabled() ? 1f : 0.3f);
         }
         sendChatButton.setAlpha(sendChatButton.isEnabled() ? 1f : 0.3f);
-        animatedButton.setAlpha(animatedButton.isEnabled() ? 1f : 0.3f);
-        if (addStickerButton != null) {
-            addStickerButton.setAlpha(addStickerButton.isEnabled() ? 1f : 0.3f);
-        }
-        previewCaption.setText(ready ? "PORTADA DEL STICKER · " + formatSize(exportedFile.length())
-                : "PORTADA DEL STICKER");
-        if (ready) updatePreview();
+        updateHistoryButtons();
     }
 
     private String whatsAppPackage() {
@@ -3894,43 +4316,6 @@ public class MainActivity extends Activity {
             packages.add("com.whatsapp.w4b");
         }
         return packages;
-    }
-
-    private void updatePreview() {
-        if (exportedFile == null || !exportedFile.isFile()) {
-            preview.setScaleType(ImageView.ScaleType.CENTER);
-            preview.setImageResource(android.R.drawable.ic_menu_gallery);
-            preview.setColorFilter(withAlpha(MUTED, 0x88));
-            previewPath = null;
-            return;
-        }
-        final String path = exportedFile.getAbsolutePath();
-        if (path.equals(previewPath)) return;
-        previewPath = path;
-        new Thread(() -> {
-            Bitmap bitmap = null;
-            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
-            try {
-                retriever.setDataSource(path);
-                bitmap = retriever.getFrameAtTime(400_000,
-                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-            } catch (Exception e) {
-                Log.w(TAG, "no se pudo extraer la portada", e);
-            } finally {
-                try {
-                    retriever.release();
-                } catch (Exception ignored) {
-                }
-            }
-            final Bitmap result = bitmap;
-            runOnUiThread(() -> {
-                if (result != null) {
-                    preview.clearColorFilter();
-                    preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    preview.setImageBitmap(result);
-                }
-            });
-        }, "preview").start();
     }
 
     // -------------------------------------------------------------- acciones
@@ -3957,11 +4342,11 @@ public class MainActivity extends Activity {
             final File source = pendingSaveFile;
             pendingSaveFile = null;
             if (resultCode != RESULT_OK || data == null || data.getData() == null) {
-                Toast.makeText(this, "Guardado cancelado", Toast.LENGTH_SHORT).show();
+                uiToast( "Guardado cancelado", Toast.LENGTH_SHORT).show();
                 return;
             }
             if (source == null || !source.isFile() || source.length() <= 0) {
-                Toast.makeText(this, "El archivo original ya no existe",
+                uiToast( "El archivo original ya no existe",
                         Toast.LENGTH_LONG).show();
                 return;
             }
@@ -4044,6 +4429,7 @@ public class MainActivity extends Activity {
 
     private void useVideoAsSource(Uri uri) {
         if (uri == null) return;
+        if (!uri.equals(selectedVideo)) recordEdit();
         testMode = false;
         autoPack = false;
         autoAnimated = false;
@@ -4056,9 +4442,8 @@ public class MainActivity extends Activity {
         fragmentEndMs = 0;
         frameCrops.clear();
         videoCrop = CropSettings.center();
+        videoTrack.clear();
         entregVideoUri = null;
-        previewPath = null;
-        preview.setImageDrawable(null);
         clearFrames();
         updateMotionCards();
         updateEntregPlayer();
@@ -4077,7 +4462,7 @@ public class MainActivity extends Activity {
 
     private void openOriginalVideo() {
         if (selectedVideo == null) {
-            Toast.makeText(this, "Elige primero un vídeo", Toast.LENGTH_LONG).show();
+            uiToast( "Elige primero un vídeo", Toast.LENGTH_LONG).show();
             return;
         }
         Intent view = new Intent(Intent.ACTION_VIEW);
@@ -4088,7 +4473,7 @@ public class MainActivity extends Activity {
             chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(chooser);
         } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "No hay reproductor de vídeo instalado",
+            uiToast( "No hay reproductor de vídeo instalado",
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -4240,9 +4625,7 @@ public class MainActivity extends Activity {
 
         final Uri input = selectedVideo;
         exporting = true;
-        progress.setProgress(0);
-        stage.setText("PREPARANDO…");
-        progressBox.setVisibility(View.VISIBLE);
+        final String progressId = beginProgress("Crear MP4");
         updateUi();
         setStatus("PROCESANDO\nGenerando MP4 512×512 con audio…");
         trace("export solicitado: " + input);
@@ -4273,25 +4656,20 @@ public class MainActivity extends Activity {
                     File out = new File(dir, "sound_sticker_"
                             + segment.durationSeconds + "s_" + (i + 1) + "_"
                             + stamp + ".mp4");
-                    final int basePercent = index * 100 / total;
-                    final int spanPercent = Math.max(1, 100 / total);
+                    final int basePercent = 5 + index * 80 / total;
+                    final int spanPercent = Math.max(1, 80 / total);
                     StickerTranscoder.Result result = StickerTranscoder.transcode(
                             this, input, out, false,
                             segment.durationSeconds * 1_000_000L,
-                            segment.startMs * 1000L, videoCrop,
+                            segment.startMs * 1000L, videoTrack, videoCrop,
                             new StickerTranscoder.Listener() {
                                 @Override
                                 public void onProgress(int percent, String message) {
                                     if (percent == 25) trace("origen: " + message);
-                                    runOnUiThread(() -> {
-                                        if (!exporting) return;
-                                        int value = Math.min(99,
-                                                basePercent + percent * spanPercent / 100);
-                                        progress.setProgress(value);
-                                        stage.setText("MP4 " + (index + 1) + "/" + total
-                                                + " · " + segment.durationSeconds + " s · "
-                                                + percent + "%");
-                                    });
+                                    StickerProgress.INSTANCE.etapa(progressId,
+                                            basePercent, spanPercent, percent / 100f,
+                                            "MP4 " + (index + 1) + "/" + total
+                                                    + " · " + segment.durationSeconds + " s");
                                 }
 
                                 @Override
@@ -4307,10 +4685,16 @@ public class MainActivity extends Activity {
                             + " bytes=" + out.length());
                 }
                 if (!testMode) {
+                    int publishedCount = 0;
                     for (File file : generated) {
                         published.add(publishCopyToGallery(file));
+                        publishedCount++;
+                        StickerProgress.INSTANCE.etapa(progressId, 85, 13,
+                                publishedCount / (float) Math.max(1, generated.size()),
+                                "Guardando en la galería");
                     }
                 }
+                StickerProgress.INSTANCE.reportar(progressId, 98, "Validando la salida");
                 final java.util.List<File> finalFiles = new ArrayList<>(generated);
                 final java.util.List<Uri> finalUris = new ArrayList<>(published);
                 final StickerTranscoder.Result finalResult = lastResult;
@@ -4328,8 +4712,17 @@ public class MainActivity extends Activity {
                                         publishedUri == null ? "" : publishedUri.toString())
                                 .apply();
                     }
-                    progress.setProgress(100);
-                    stage.setText("COMPLETADO · " + finalFiles.size() + " MP4");
+                    boolean valido = finalResult != null && !finalFiles.isEmpty();
+                    for (File file : finalFiles) {
+                        if (!file.isFile() || file.length() <= 0) valido = false;
+                    }
+                    if (valido) {
+                        StickerProgress.INSTANCE.completar(progressId,
+                                "COMPLETADO · " + finalFiles.size() + " MP4", true);
+                    } else {
+                        StickerProgress.INSTANCE.fallar(progressId,
+                                "El MP4 generado no superó la validación");
+                    }
                     updateUi();
                     StringBuilder names = new StringBuilder();
                     for (File file : finalFiles) {
@@ -4342,7 +4735,7 @@ public class MainActivity extends Activity {
                             + plan.summary() + "\n" + names
                             + "\nGuardados en Movies/SoundStickerStudio"
                             + (peakDb < -55 ? "\n⚠ Pico de audio muy bajo: " + peakDb + " dB" : ""));
-                    Toast.makeText(this, finalFiles.size() + " MP4 con audio listos",
+                    uiToast( finalFiles.size() + " MP4 con audio listos",
                             Toast.LENGTH_LONG).show();
                     if (!testMode) showMp4ListDialog(finalFiles);
                     if (autoPack) {
@@ -4364,7 +4757,7 @@ public class MainActivity extends Activity {
                         ? e.getClass().getSimpleName() : e.getMessage();
                 runOnUiThread(() -> {
                     exporting = false;
-                    progressBox.setVisibility(View.GONE);
+                    StickerProgress.INSTANCE.fallar(progressId, message);
                     updateUi();
                     setStatus("ERROR\n" + message);
                 });
@@ -4396,7 +4789,7 @@ public class MainActivity extends Activity {
 
     private void playSticker() {
         if (exportedFile == null || !exportedFile.isFile()) {
-            Toast.makeText(this, "Crea primero el sticker MP4", Toast.LENGTH_LONG).show();
+            uiToast( "Crea primero el sticker MP4", Toast.LENGTH_LONG).show();
             return;
         }
         releasePlayer();
@@ -4412,15 +4805,15 @@ public class MainActivity extends Activity {
                 setStatus("REPRODUCCIÓN TERMINADA\nEl MP4 contiene el vídeo y su audio.");
             });
             player.setOnErrorListener((mp, what, extra) -> {
-                Toast.makeText(this, "No se pudo reproducir el MP4", Toast.LENGTH_LONG).show();
+                uiToast( "No se pudo reproducir el MP4", Toast.LENGTH_LONG).show();
                 releasePlayer();
                 return true;
             });
             player.prepareAsync();
-            Toast.makeText(this, "Comprobando el audio del sticker…", Toast.LENGTH_SHORT).show();
+            uiToast( "Comprobando el audio del sticker…", Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
             releasePlayer();
-            Toast.makeText(this, "Error al reproducir: " + e.getMessage(),
+            uiToast( "Error al reproducir: " + e.getMessage(),
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -4438,20 +4831,67 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        AnimatedBorders.INSTANCE.detener();
         releasePlayer();
         if (fragmentVideoView != null) {
             fragmentVideoView.pause();
             if (fragmentLoop != null) fragmentVideoView.removeCallbacks(fragmentLoop);
         }
         if (entregVideoView != null) entregVideoView.pause();
+        entregPlaying = false;
+        if (entregPlayButton != null) entregPlayButton.setText("▶ REPRODUCIR");
+        if (entregCropGuide != null) entregCropGuide.setVisibility(View.VISIBLE);
     }
 
     @Override
     protected void onDestroy() {
+        if (progressSubscription != null) {
+            try {
+                progressSubscription.close();
+            } catch (Exception ignored) {
+            }
+            progressSubscription = null;
+        }
         if (entregVideoView != null) {
             entregVideoView.release();
         }
         super.onDestroy();
+    }
+
+    /**
+     * La única barra de progreso observa el estado compartido. Todos los
+     * módulos reportan en StickerProgress; aquí solo se refleja el valor real.
+     */
+    private void bindProgress() {
+        if (progressSubscription != null) return;
+        progressSubscription = StickerProgress.INSTANCE.observar(state -> {
+            if (state == null || state.getNombre() == null
+                    || state.getNombre().isEmpty()) return;
+            runOnUiThread(() -> {
+                if (progressBox == null || progress == null || stage == null) return;
+                progressBox.setVisibility(View.VISIBLE);
+                progress.setProgress(state.getPorcentaje());
+                if (progressPercent != null) {
+                    progressPercent.setText(state.getPorcentaje() + "%");
+                }
+                String etapa = state.getEtapa() == null || state.getEtapa().isEmpty()
+                        ? "PREPARANDO…" : state.getEtapa();
+                if (state.getError() != null && !state.getError().isEmpty()) {
+                    etapa = "ERROR · " + state.getError();
+                }
+                stage.setText(etapa.toUpperCase(Locale.US));
+            });
+        });
+    }
+
+    /** Inicia una operación real: solo aquí se reinicia la barra. */
+    private String beginProgress(String nombre) {
+        currentProgressId = StickerProgress.INSTANCE.iniciar(nombre);
+        if (progressBox != null) progressBox.setVisibility(View.VISIBLE);
+        if (progress != null) progress.setProgress(0);
+        if (progressPercent != null) progressPercent.setText("0%");
+        if (stage != null) stage.setText("PREPARANDO…");
+        return currentProgressId;
     }
 
     private void installPack() {
@@ -4468,23 +4908,26 @@ public class MainActivity extends Activity {
 
     private void preparePack(boolean addToTray) {
         if (selectedVideo == null) {
-            Toast.makeText(this, "Elige un vídeo primero", Toast.LENGTH_LONG).show();
+            uiToast( "Elige un vídeo primero", Toast.LENGTH_LONG).show();
             return;
         }
         final java.util.List<Long> times = imagePackTimes();
         if (times.isEmpty()) {
-            Toast.makeText(this, "El plan no genera imágenes: ajusta el recorte o "
+            uiToast( "El plan no genera imágenes: ajusta el recorte o "
                     + "selecciona duraciones que quepan en el vídeo.", Toast.LENGTH_LONG).show();
             return;
         }
         final String pkg = whatsAppPackage();
         if (addToTray && pkg == null) {
-            Toast.makeText(this, "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
+            uiToast( "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
             return;
         }
         final String name = displayName(selectedVideo);
         final int count = times.size();
         disablePackButtons(true);
+        final String progressId = beginProgress("Crear pack de imágenes");
+        StickerProgress.INSTANCE.reportar(progressId, 2,
+                "Imágenes · " + count + " fotograma" + (count == 1 ? "" : "s"));
         setStatus("GENERANDO PACK DE IMAGEN\n"
                 + count + " fotograma" + (count == 1 ? "" : "s")
                 + " del fragmento seleccionado…");
@@ -4492,10 +4935,31 @@ public class MainActivity extends Activity {
             try {
                 final StickerPackBuilder.Pack pack =
                         StickerPackBuilder.buildFromFrames(this, selectedVideo, times, name,
-                                frameCrops);
+                                frameCrops, (done, total) ->
+                                        StickerProgress.INSTANCE.etapa(progressId, 5, 85,
+                                                done / (float) Math.max(1, total),
+                                                "Fotograma " + done + "/" + total));
+                StickerProgress.INSTANCE.reportar(progressId, 94, "Validando el pack");
+                boolean valido = pack != null && pack.stickers != null
+                        && !pack.stickers.isEmpty();
+                if (valido) {
+                    File packed = StickerPackBuilder.dir(this, pack.id);
+                    for (StickerPackBuilder.StickerFile sticker : pack.stickers) {
+                        File file = new File(packed, sticker.fileName);
+                        if (!file.isFile() || file.length() <= 0) valido = false;
+                    }
+                }
+                final boolean packValido = valido;
                 runOnUiThread(() -> {
                     disablePackButtons(false);
                     pendingPackAnimated = false;
+                    if (packValido) {
+                        StickerProgress.INSTANCE.completar(progressId,
+                                "PACK DE IMÁGENES VALIDADO", true);
+                    } else {
+                        StickerProgress.INSTANCE.fallar(progressId,
+                                "El pack no superó la validación");
+                    }
                     if (addToTray) {
                         launchAddPack(pack, pkg);
                     } else if (pendingSendChat) {
@@ -4503,15 +4967,17 @@ public class MainActivity extends Activity {
                         new PackSendController(this).show(pack);
                     } else {
                         setStatus("PACK DE IMÁGENES LISTO PARA COMPARTIR\n«" + pack.name
-                                + "»\nAhora pulsa ENVIAR PACK A UN CHAT O GRUPO.");
+                                + "»\nAhora pulsa ENVIAR.");
                     }
                 });
             } catch (Exception e) {
                 pendingSendChat = false;
                 final String message = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
+                trace("static pack error: " + message);
                 runOnUiThread(() -> {
                     disablePackButtons(false);
+                    StickerProgress.INSTANCE.fallar(progressId, message);
                     setStatus("ERROR AL CREAR EL PACK\n" + message);
                 });
             }
@@ -4599,14 +5065,14 @@ public class MainActivity extends Activity {
     private void createAnimatedPack(boolean addToTray) {
         if (selectedVideo == null || sourceDurationMs <= 0) {
             pendingMotionAudio = false;
-            Toast.makeText(this, "Espera a que el vídeo termine de cargar o elige uno",
+            uiToast( "Espera a que el vídeo termine de cargar o elige uno",
                     Toast.LENGTH_LONG).show();
             return;
         }
         final String pkg = addToTray ? whatsAppPackage() : null;
         if (addToTray && pkg == null) {
             pendingMotionAudio = false;
-            Toast.makeText(this, "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
+            uiToast( "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
             return;
         }
         final Uri original = selectedVideo;
@@ -4616,23 +5082,22 @@ public class MainActivity extends Activity {
         final StickerPlan plan = currentPlan;
         if (plan == null || plan.isEmpty()) {
             pendingMotionAudio = false;
-            Toast.makeText(this, "El plan no genera stickers: ajusta el recorte o "
+            uiToast( "El plan no genera stickers: ajusta el recorte o "
                     + "selecciona duraciones que quepan en el vídeo.", Toast.LENGTH_LONG).show();
             return;
         }
         final int stickers = plan.segments.size();
         if (addToTray && stickers < 3) {
             pendingMotionAudio = false;
-            Toast.makeText(this, "WhatsApp exige mínimo 3 stickers; el plan genera "
+            uiToast( "WhatsApp exige mínimo 3 stickers; el plan genera "
                     + stickers + ". Ajusta la duración o el recorte.", Toast.LENGTH_LONG).show();
             return;
         }
         final long usedMs = plan.usedMs;
         disablePackButtons(true);
-        progress.setProgress(0);
-        progressBox.setVisibility(View.VISIBLE);
-        stage.setText("PREPARANDO MOVIMIENTO · " + stickers + " stickers · "
-                + StickerPlan.format(usedMs) + "…");
+        final String progressId = beginProgress("Crear pack animado");
+        StickerProgress.INSTANCE.reportar(progressId, 1,
+                "PROCESANDO_MOVIMIENTO · " + stickers + " stickers");
         setStatus("CREANDO MOVIMIENTO\n"
                 + stickers + " stickers: " + plan.summary() + "\n"
                 + "Usado " + StickerPlan.format(plan.usedMs)
@@ -4651,14 +5116,12 @@ public class MainActivity extends Activity {
                     StickerTranscoder.transcode(this, original, temp, false,
                             Math.max(500_000L, usedMs * 1000L),
                             Math.max(0, plan.trimStartMs * 1000L),
-                            videoCrop,
+                            videoTrack, videoCrop,
                             new StickerTranscoder.Listener() {
                                 @Override
                                 public void onProgress(int percent, String stageText) {
-                                    runOnUiThread(() -> {
-                                        progress.setProgress(percent * 55 / 100);
-                                        stage.setText("VÍDEO 30 s · " + percent + "%");
-                                    });
+                                    StickerProgress.INSTANCE.etapa(progressId, 2, 53,
+                                            percent / 100f, "VÍDEO 30 s");
                                 }
                             });
                     source = intermediate;
@@ -4667,22 +5130,39 @@ public class MainActivity extends Activity {
                 final File cleanup = intermediate;
                 StickerPackBuilder.Pack pack = StickerPackBuilder.buildAnimatedSegments(
                         this, motionSource, name, plan.segments, plan.trimStartMs,
-                        (percent, message) -> runOnUiThread(() -> {
-                            int value = 55 + percent * 45 / 100;
-                            progress.setProgress(value);
-                            stage.setText(message.toUpperCase(Locale.US)
-                                    + " · " + value + "%");
-                        }));
+                        (percent, message) -> StickerProgress.INSTANCE.etapa(
+                                progressId, 55, 30, percent / 100f, message));
                 final boolean audioRequested = pendingMotionAudio;
                 if (!audioRequested && cleanup != null) cleanup.delete();
+                StickerProgress.INSTANCE.reportar(progressId,
+                        audioRequested ? 86 : 97,
+                        audioRequested ? "Preparando audio del pack" : "Validando el pack");
+                boolean valido = pack != null && !pack.stickers.isEmpty();
+                if (valido) {
+                    File packed = StickerPackBuilder.dir(this, pack.id);
+                    for (StickerPackBuilder.StickerFile sticker : pack.stickers) {
+                        File file = new File(packed, sticker.fileName);
+                        if (!file.isFile() || file.length() <= 0) valido = false;
+                    }
+                }
+                final boolean packValido = valido;
                 runOnUiThread(() -> {
                     disablePackButtons(false);
                     pendingPackAnimated = true;
-                    progress.setProgress(100);
-                    stage.setText("MOVIMIENTO LISTO · 100%");
+                    if (packValido) {
+                        if (audioRequested) {
+                            pendingMotionAudio = false;
+                            prepareMotionAudioZip(pack, cleanup, progressId);
+                            return;
+                        }
+                        StickerProgress.INSTANCE.completar(progressId,
+                                "MOVIMIENTO LISTO", true);
+                    } else {
+                        StickerProgress.INSTANCE.fallar(progressId,
+                                "El pack no superó la validación");
+                    }
                     if (audioRequested) {
                         pendingMotionAudio = false;
-                        prepareMotionAudioZip(pack, cleanup);
                     } else if (pendingSendChat) {
                         pendingSendChat = false;
                         new PackSendController(MainActivity.this).show(pack);
@@ -4690,7 +5170,7 @@ public class MainActivity extends Activity {
                         launchAddPack(pack, pkg);
                     } else {
                         setStatus("PACK DE MOVIMIENTO LISTO PARA COMPARTIR\n«" + pack.name
-                                + "»\nAhora pulsa ENVIAR PACK A UN CHAT O GRUPO.");
+                                + "»\nAhora pulsa ENVIAR.");
                     }
                 });
             } catch (Exception e) {
@@ -4699,9 +5179,10 @@ public class MainActivity extends Activity {
                         ? e.getClass().getSimpleName() : e.getMessage();
                 pendingMotionAudio = false;
                 pendingSendChat = false;
+                trace("animated error: " + message);
                 runOnUiThread(() -> {
                     disablePackButtons(false);
-                    progressBox.setVisibility(View.GONE);
+                    StickerProgress.INSTANCE.fallar(progressId, message);
                     setStatus("ERROR AL CREAR MOVIMIENTO\n" + message);
                 });
             }
@@ -4758,16 +5239,8 @@ public class MainActivity extends Activity {
             updateUi();
             return;
         }
-        addPackButton.setEnabled(false);
         sendChatButton.setEnabled(false);
-        animatedButton.setEnabled(false);
-        addPackButton.setAlpha(0.3f);
         sendChatButton.setAlpha(0.3f);
-        animatedButton.setAlpha(0.3f);
-        if (addStickerButton != null) {
-            addStickerButton.setEnabled(false);
-            addStickerButton.setAlpha(0.3f);
-        }
         if (createImageShareButton != null) {
             createImageShareButton.setEnabled(false);
             createImageShareButton.setAlpha(0.3f);
@@ -4797,7 +5270,7 @@ public class MainActivity extends Activity {
         try {
             startActivityForResult(intent, PICK_STICKER_FILE);
         } catch (Exception e) {
-            Toast.makeText(this, "No hay explorador de archivos disponible",
+            uiToast( "No hay explorador de archivos disponible",
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -4809,7 +5282,7 @@ public class MainActivity extends Activity {
     void createMotionAudioPack() {
         if (selectedVideo == null || sourceDurationMs <= 0) {
             pendingMotionAudio = false;
-            Toast.makeText(this, "Elige un vídeo y espera a que cargue",
+            uiToast( "Elige un vídeo y espera a que cargue",
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -4817,89 +5290,201 @@ public class MainActivity extends Activity {
         createAnimatedPack(false);
     }
 
+    /**
+     * Genera un par WebP + Ogg/Opus por CADA sticker del pack.
+     *
+     * Cada segmento toma su propio tramo del vídeo fusionado (inicio y
+     * duración reales guardados en el pack), se valida con el decodificador
+     * de Android y se inyecta su hash en el EXIF 0x5741 de su propio WebP.
+     * Un sticker cuyo audio no cubra su animación no se declara válido: el
+     * estado final es VALIDACIÓN INCOMPLETA, nunca un falso positivo.
+     */
     private void prepareMotionAudioZip(final StickerPackBuilder.Pack pack,
-                                       final File motionMedia) {
-        Dialog progress = new Dialog(this);
-        progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("CREANDO PACK MOVIMIENTO CON AUDIO");
-        title.setTextSize(13);
-        title.setTextColor(AMBER);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        panel.addView(title);
-        TextView hint = new TextView(this);
-        hint.setText("Empaquetando WebP animados, MP4 con audio y Ogg/Opus…");
-        hint.setTextSize(9);
-        hint.setTextColor(MUTED);
-        hint.setPadding(0, dp(8), 0, dp(4));
-        panel.addView(hint);
-        ProgressBar bar = new ProgressBar(this);
-        bar.setIndeterminate(true);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        barLp.topMargin = dp(10);
-        barLp.gravity = Gravity.CENTER_HORIZONTAL;
-        panel.addView(bar, barLp);
-        progress.setCancelable(false);
-        progress.setCanceledOnTouchOutside(false);
-        showDialogWindow(progress, panel);
-
+                                       final File motionMedia, final String progressId) {
+        StickerProgress.INSTANCE.reportar(progressId, 87, "PROCESANDO_AUDIO · Ogg/Opus por sticker");
         new Thread(() -> {
-            File ogg = null;
+            final java.util.List<File> temporales = new java.util.ArrayList<>();
             try {
                 File media = motionMedia != null && motionMedia.isFile()
                         ? motionMedia : exportedFile;
-                SoundStickerWriter.SoundSticker sound = null;
-                if (media != null && media.isFile()) {
-                    ogg = new File(getCacheDir(),
-                            "motion_audio_" + System.currentTimeMillis() + ".ogg");
-                    int segment = pack.segmentSeconds > 0
-                            ? pack.segmentSeconds : motionSegmentSeconds;
-                    segment = Math.max(1, Math.min(10, segment));
-                    long maxUs = segment * 1_000_000L;
-                    if (OpusEncoder.encode(media, ogg, maxUs)
-                            && pack.stickers != null && !pack.stickers.isEmpty()) {
-                        File webp = new File(StickerPackBuilder.dir(this, pack.id),
-                                pack.stickers.get(0).fileName);
-                        sound = SoundStickerWriter.create(this, webp, ogg,
-                                pack.id, pack.name, pack.publisher);
+                final java.util.List<SoundStickerWriter.SoundSticker> sonidos =
+                        new java.util.ArrayList<>();
+                final java.util.List<String> detalle = new java.util.ArrayList<>();
+                final int total = pack.stickers == null ? 0 : pack.stickers.size();
+                if (media != null && media.isFile() && total > 0) {
+                    File dir = StickerPackBuilder.dir(this, pack.id);
+                    // Un reintento no puede reutilizar pares de una ejecución
+                    // anterior: si un segmento falla ahora, no debe enviarse el
+                    // audio viejo como si fuera el actual.
+                    File[] previos = dir.listFiles();
+                    if (previos != null) {
+                        for (File previo : previos) {
+                            String n = previo.getName();
+                            if (n.startsWith("sound_sticker_")
+                                    && (n.endsWith(".webp") || n.endsWith(".ogg"))) {
+                                previo.delete();
+                            }
+                        }
+                    }
+                    int segmento = pack.segmentSeconds > 0
+                            ? pack.segmentSeconds : Math.max(1, motionSegmentSeconds);
+                    for (int i = 0; i < total; i++) {
+                        StickerProgress.INSTANCE.etapa(progressId, 87, 5,
+                                (i + 1f) / total,
+                                "PROCESANDO_AUDIO · sticker " + (i + 1) + "/" + total);
+                        File webp = new File(dir, pack.stickers.get(i).fileName);
+                        long inicioMs = i * segmento * 1000L;
+                        long duracionMs = segmento * 1000L;
+                        if (pack.segmentStartsMs.size() == total
+                                && pack.segmentDurationsMs.size() == total) {
+                            inicioMs = pack.segmentStartsMs.get(i);
+                            duracionMs = pack.segmentDurationsMs.get(i);
+                        }
+                        long duracionWebp = SoundStickerWriter.duracionMs(webp);
+                        if (duracionWebp > 0L) duracionMs = duracionWebp;
+                        File ogg = new File(getCacheDir(),
+                                "motion_audio_" + pack.id + "_" + (i + 1)
+                                        + "_" + System.currentTimeMillis() + ".ogg");
+                        temporales.add(ogg);
+                        boolean codificado = OpusEncoder.encode(media, ogg,
+                                Math.max(0L, inicioMs) * 1000L,
+                                Math.max(300_000L, duracionMs * 1000L));
+                        AudioProbe.Info info = AudioProbe.inspeccionar(ogg);
+                        boolean audioOk = codificado && info.tieneAudio
+                                && "audio/opus".equals(info.codec)
+                                && info.sampleRate == 48_000
+                                && info.channels == 1
+                                && AudioProbe.recorreCompleto(ogg, duracionMs);
+                        if (!audioOk) {
+                            detalle.add("sticker " + (i + 1) + ": audio inválido o incompleto");
+                            continue;
+                        }
+                        SoundStickerWriter.SoundSticker sound = SoundStickerWriter.create(
+                                this, webp, ogg, pack.id, pack.name, pack.publisher,
+                                "sound_sticker_" + (i + 1));
+                        String declarado = SoundStickerWriter.sha256Declarado(sound.webp);
+                        if (sound.sha256 == null || !sound.sha256.equals(declarado)) {
+                            detalle.add("sticker " + (i + 1)
+                                    + ": el EXIF no declara el hash del audio");
+                            continue;
+                        }
+                        if (!SoundStickerWriter.esAnimado(sound.webp)) {
+                            detalle.add("sticker " + (i + 1) + ": el WebP no es animado");
+                            continue;
+                        }
+                        sonidos.add(sound);
+                        // El par validado también queda junto al pack para que
+                        // el envío por lote use exactamente este WebP y este
+                        // Ogg (uno por sticker), sin recodificar ni reutilizar
+                        // el audio de otro segmento.
+                        try {
+                            java.nio.file.Files.copy(sound.webp.toPath(),
+                                    new File(dir, sound.webp.getName()).toPath(),
+                                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                            java.nio.file.Files.copy(sound.ogg.toPath(),
+                                    new File(dir, sound.ogg.getName()).toPath(),
+                                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        } catch (Exception e) {
+                            detalle.add("sticker " + (i + 1)
+                                    + ": no se pudo guardar el par junto al pack");
+                        }
                     }
                 }
+                StickerProgress.INSTANCE.reportar(progressId, 92,
+                        "INTEGRANDO_AUDIO · " + sonidos.size() + "/"
+                                + Math.max(1, total) + " pares");
                 final File zip = UniversalZip.write(this, pack, media,
-                        media == null ? null : media.getName(), sound);
-                final SoundStickerWriter.SoundSticker finalSound = sound;
+                        media == null ? null : media.getName(), sonidos);
+                StickerProgress.INSTANCE.reportar(progressId, 98,
+                        "VALIDANDO_MULTIMEDIA · estructura del ZIP");
+                final boolean zipValido = zip != null && zip.isFile() && zip.length() > 0;
+                boolean estructuraOk = zipValido;
+                if (zipValido) {
+                    java.util.List<String> requeridos = new java.util.ArrayList<>();
+                    for (SoundStickerWriter.SoundSticker sound : sonidos) {
+                        requeridos.add(sound.webp.getName());
+                        requeridos.add(sound.ogg.getName());
+                    }
+                    estructuraOk = zipContiene(zip, requeridos);
+                }
+                final boolean completo = estructuraOk && total > 0
+                        && sonidos.size() == total;
+                final boolean estructuraFinal = estructuraOk;
+                final java.util.List<String> fallos = new java.util.ArrayList<>(detalle);
+                final SoundStickerWriter.SoundSticker primero =
+                        sonidos.isEmpty() ? null : sonidos.get(0);
                 runOnUiThread(() -> {
-                    progress.dismiss();
-                    showMotionAudioResult(pack, zip, finalSound, motionMedia);
+                    if (completo) {
+                        StickerProgress.INSTANCE.completar(progressId,
+                                "LISTO_PARA_ENVIAR · PACK CON AUDIO VALIDADO · "
+                                        + sonidos.size() + " pares WebP+Ogg", true);
+                        showMotionAudioResult(pack, zip, primero, motionMedia,
+                                sonidos.size(), total);
+                    } else if (estructuraFinal) {
+                        // El ZIP se generó, pero no todos los stickers tienen
+                        // audio verificado: no se declara completado.
+                        StickerProgress.INSTANCE.completar(progressId,
+                                "VALIDACIÓN_INCOMPLETA · " + sonidos.size()
+                                        + "/" + total + " pares", false);
+                        uiToast("Validación incompleta: " + sonidos.size() + " de "
+                                + total + " stickers con audio verificado",
+                                Toast.LENGTH_LONG).show();
+                        showMotionAudioResult(pack, zip, primero, motionMedia,
+                                sonidos.size(), total);
+                    } else {
+                        StickerProgress.INSTANCE.fallar(progressId,
+                                "El ZIP con audio no superó la validación");
+                        uiToast("No se pudo validar el ZIP con audio",
+                                Toast.LENGTH_LONG).show();
+                    }
                 });
             } catch (Exception e) {
                 final String text = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
+                trace("audio zip error: " + text);
                 runOnUiThread(() -> {
-                    progress.dismiss();
-                    Toast.makeText(this, "No se pudo crear el ZIP: " + text,
+                    StickerProgress.INSTANCE.fallar(progressId, text);
+                    uiToast("No se pudo crear el ZIP: " + text,
                             Toast.LENGTH_LONG).show();
                 });
             } finally {
-                if (ogg != null) ogg.delete();
+                for (File temporal : temporales) temporal.delete();
                 // El MP4 fusionado se conserva como máster para compartir,
                 // previsualizar y volver a exportar.
             }
         }, "motion-audio-zip").start();
     }
 
+    /** Comprueba que el ZIP contiene todos los nombres esperados. */
+    private static boolean zipContiene(File zip, java.util.List<String> nombres) {
+        if (zip == null || !zip.isFile()) return false;
+        try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(zip)) {
+            for (String nombre : nombres) {
+                java.util.zip.ZipEntry entry = zf.getEntry(nombre);
+                if (entry == null || entry.getSize() <= 0) return false;
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private void showMotionAudioResult(final StickerPackBuilder.Pack pack,
                                        final File zip,
                                        final SoundStickerWriter.SoundSticker sound,
-                                       final File motionMedia) {
+                                       final File motionMedia,
+                                       final int pares,
+                                       final int total) {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = dialogPanel();
         TextView title = new TextView(this);
-        title.setText("PACK MOVIMIENTO CON AUDIO LISTO");
+        title.setText(pares == total && total > 0
+                ? "PACK ANIMADO · AUDIO VERIFICADO EN " + total + " STICKERS"
+                : "PACK ANIMADO · VALIDACIÓN INCOMPLETA (" + pares + "/" + total + ")");
         title.setTextSize(13);
         title.setTextColor(AMBER);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
 
         final boolean withSound = sound != null;
@@ -4924,9 +5509,11 @@ public class MainActivity extends Activity {
         final MediaPlayer[] player = new MediaPlayer[1];
         TextView info = new TextView(this);
         info.setText((withSound
-                ? "Vista previa: WebP animado + Ogg/Opus. Así se ve el sound sticker; "
-                + "el pack que se añade con ENABLE_STICKER_PACK es silencioso."
-                : "Vista previa del pack animado. No se pudo generar el Ogg/Opus; "
+                ? "Pares verificados: " + pares + "/" + total
+                + ". Cada sticker lleva su propio WebP animado y su propio Ogg/Opus "
+                + "con el hash en EXIF. Vista previa del primero; el pack que se "
+                + "añade con ENABLE_STICKER_PACK es silencioso."
+                : "Vista previa del pack animado. No se pudo verificar el Ogg/Opus; "
                 + "el MP4 con audio sigue incluido en el ZIP.")
                 + "\nArchivo: " + zip.getName()
                 + (withSound ? "\nAudio: " + (sound.audioBytes / 1024) + " KB · sha256 "
@@ -4940,7 +5527,7 @@ public class MainActivity extends Activity {
                 true, AMBER, contrastText(AMBER));
         play.setOnClickListener(v -> {
             if (!withSound) {
-                Toast.makeText(this, "Este ZIP no tiene Ogg/Opus; usa el MP4 incluido",
+                uiToast( "Este ZIP no tiene Ogg/Opus; usa el MP4 incluido",
                         Toast.LENGTH_LONG).show();
                 return;
             }
@@ -4970,7 +5557,7 @@ public class MainActivity extends Activity {
                 player[0] = mp;
                 play.setText("DETENER AUDIO");
             } catch (Exception e) {
-                Toast.makeText(this, "No se pudo reproducir el Ogg: " + e.getMessage(),
+                uiToast( "No se pudo reproducir el Ogg: " + e.getMessage(),
                         Toast.LENGTH_LONG).show();
             }
         });
@@ -5065,10 +5652,10 @@ public class MainActivity extends Activity {
         saveDownloads.setOnClickListener(v -> {
             try {
                 MediaImporter.saveFileToDownloads(this, zip, "application/zip");
-                Toast.makeText(this, "Guardado en Download/StickerWhatsApp/"
+                uiToast( "Guardado en Download/StickerWhatsApp/"
                         + zip.getName(), Toast.LENGTH_LONG).show();
             } catch (Exception e) {
-                Toast.makeText(this, "No se pudo guardar: " + e.getMessage(),
+                uiToast( "No se pudo guardar: " + e.getMessage(),
                         Toast.LENGTH_LONG).show();
             }
         });
@@ -5120,7 +5707,16 @@ public class MainActivity extends Activity {
                                   final SoundStickerWriter.SoundSticker sound,
                                   final File media) {
         if (pack == null || pack.stickers == null || pack.stickers.isEmpty()) {
-            Toast.makeText(this, "No hay stickers para enviar", Toast.LENGTH_LONG).show();
+            uiToast( "No hay stickers para enviar", Toast.LENGTH_LONG).show();
+            return;
+        }
+        // Sin agenda no se pueden ofrecer contactos individuales; se pide una
+        // vez y, si se deniega, el selector sigue mostrando grupos y el chat
+        // propio (nunca un destinatario fijo).
+        if (!ContactDirectory.tienePermiso(this)) {
+            pendienteContactos = () -> iniciarEnvioSoundSticker(pack, sound, media);
+            requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},
+                    REQUEST_CONTACTOS);
             return;
         }
         if (!WhatsAppFondo.vinculado(this)) {
@@ -5131,7 +5727,7 @@ public class MainActivity extends Activity {
             title.setText("VINCULA WHATSAPP PRIMERO");
             title.setTextSize(13);
             title.setTextColor(AMBER);
-            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
             panel.addView(title);
             TextView body = new TextView(this);
             body.setText("Para enviar el sound sticker con audio y movimiento hace falta "
@@ -5168,7 +5764,7 @@ public class MainActivity extends Activity {
         title.setText("PREPARANDO ENVÍO CON AUDIO");
         title.setTextSize(13);
         title.setTextColor(AMBER);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView hint = new TextView(this);
         hint.setText("Comprobando conexión con WhatsApp…\n"
@@ -5178,12 +5774,6 @@ public class MainActivity extends Activity {
         hint.setTextColor(MUTED);
         hint.setPadding(0, dp(8), 0, dp(6));
         panel.addView(hint);
-        ProgressBar bar = new ProgressBar(this);
-        bar.setIndeterminate(true);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        barLp.topMargin = dp(10);
-        barLp.gravity = Gravity.CENTER_HORIZONTAL;
-        panel.addView(bar, barLp);
         progress.setCancelable(true);
         showDialogWindow(progress, panel);
 
@@ -5204,6 +5794,269 @@ public class MainActivity extends Activity {
         }, "destinos-whatsapp").start();
     }
 
+    /** Ajustes e informe del optimizador adaptativo de WebP animado (9.3). */
+    private void showWebpOptimizerDialog() {
+        final WebpOptimizer.Ajustes ajustes = WebpOptimizer.leerAjustes(this);
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("OPTIMIZADOR WEBP 9.3");
+        title.setTextSize(13);
+        title.setTextColor(AMBER);
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
+        panel.addView(title);
+
+        TextView estado = new TextView(this);
+        StringBuilder texto = new StringBuilder();
+        texto.append("Modo: ").append(ajustes.modoLegible())
+                .append(" · objetivo: ").append(ajustes.objetivoKb).append(" KB")
+                .append(" · calidad mínima SSIM: ")
+                .append(String.format(java.util.Locale.US, "%.2f", ajustes.calidadMinima))
+                .append("\n\nNiveles: codificación → paleta → FPS → cuadros "
+                        + "diferenciales → resolución interna. Se detiene en el primero "
+                        + "que cumple sin degradar de más.");
+        org.json.JSONObject ultimo = WebpOptimizer.ultimoInforme(this);
+        if (ultimo != null) {
+            try {
+                org.json.JSONObject elegido = ultimo.optJSONObject("elegido");
+                if (elegido != null) {
+                    texto.append("\n\nÚLTIMO INFORME\n")
+                            .append("Nivel ").append(elegido.optInt("nivel"))
+                            .append(" · ").append(elegido.optString("estrategia"))
+                            .append("\n").append(elegido.optInt("bytes")).append(" bytes")
+                            .append(" · SSIM ")
+                            .append(String.format(java.util.Locale.US, "%.4f",
+                                    elegido.optDouble("ssim")))
+                            .append(" · MS-SSIM ")
+                            .append(String.format(java.util.Locale.US, "%.4f",
+                                    elegido.optDouble("msSsim")))
+                            .append("\nVMAF estimado ")
+                            .append(String.format(java.util.Locale.US, "%.1f",
+                                    elegido.optDouble("vmafEstimado")))
+                            .append(" · ").append(elegido.optInt("fps")).append(" FPS")
+                            .append(" · resolución interna ")
+                            .append(elegido.optInt("resolucionInterna")).append(" px");
+                }
+            } catch (RuntimeException ignored) {
+            }
+        } else {
+            texto.append("\n\nTodavía no hay informes. Crea un pack animado para "
+                    + "generar el primero.");
+        }
+        estado.setText(texto.toString());
+        estado.setTextSize(9);
+        estado.setTextColor(TEXT);
+        estado.setPadding(0, dp(8), 0, dp(8));
+        panel.addView(estado);
+
+        TextView etiqueta = new TextView(this);
+        etiqueta.setText("OBJETIVO AUTOMÁTICO");
+        etiqueta.setTextSize(9);
+        etiqueta.setTextColor(MUTED);
+        panel.addView(etiqueta);
+
+        for (final int kb : WebpOptimizer.OBJETIVOS_KB) {
+            Button objetivo = action(kb + " KB · máxima calidad bajo el límite",
+                    false, kb == ajustes.objetivoKb ? ACCENT : STROKE,
+                    kb == ajustes.objetivoKb ? ACCENT : TEXT);
+            objetivo.setTextSize(9);
+            objetivo.setOnClickListener(v -> {
+                ajustes.automatico = true;
+                ajustes.objetivoKb = kb;
+                WebpOptimizer.guardarAjustes(this, ajustes);
+                dialog.dismiss();
+                uiToast( "Objetivo " + kb + " KB guardado",
+                        Toast.LENGTH_SHORT).show();
+            });
+            panel.addView(objetivo, lpMatchWrapTop(dp(4)));
+        }
+
+        Button personalizado = action("PERSONALIZADO · INDICAR KB Y CALIDAD",
+                false, AMBER, AMBER);
+        personalizado.setOnClickListener(v -> {
+            dialog.dismiss();
+            showWebpOptimizerCustom();
+        });
+        panel.addView(personalizado, lpMatchWrapTop(dp(8)));
+
+        Button verInforme = action("VER INFORME COMPARATIVO COMPLETO", false,
+                GREEN, GREEN);
+        verInforme.setOnClickListener(v -> {
+            dialog.dismiss();
+            showWebpOptimizerReport();
+        });
+        panel.addView(verInforme, lpMatchWrapTop(dp(6)));
+
+        Button cerrar = action("CERRAR", false, STROKE, TEXT);
+        cerrar.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cerrar, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void showWebpOptimizerCustom() {
+        final WebpOptimizer.Ajustes actual = WebpOptimizer.leerAjustes(this);
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("OBJETIVO PERSONALIZADO");
+        title.setTextSize(13);
+        title.setTextColor(AMBER);
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
+        panel.addView(title);
+
+        TextView ayuda = new TextView(this);
+        ayuda.setText("Tamaño máximo en KB (entre 100 y 499) y calidad mínima SSIM "
+                + "(entre 0.50 y 0.99). Un objetivo más bajo activa más niveles del "
+                + "optimizador; el informe dirá cuál se usó.");
+        ayuda.setTextSize(9);
+        ayuda.setTextColor(MUTED);
+        ayuda.setPadding(0, dp(6), 0, dp(8));
+        panel.addView(ayuda);
+
+        final EditText kb = new EditText(this);
+        kb.setHint("KB (por ejemplo 280)");
+        kb.setText(String.valueOf(actual.objetivoKb));
+        kb.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        panel.addView(kb, lpMatchWrapTop(dp(4)));
+
+        final EditText calidad = new EditText(this);
+        calidad.setHint("Calidad mínima SSIM (por ejemplo 0.90)");
+        calidad.setText(String.format(java.util.Locale.US, "%.2f", actual.calidadMinima));
+        calidad.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        panel.addView(calidad, lpMatchWrapTop(dp(4)));
+
+        Button guardar = action("GUARDAR MODO PERSONALIZADO", true, AMBER,
+                contrastText(AMBER));
+        guardar.setOnClickListener(v -> {
+            int valorKb;
+            double valorCalidad;
+            try {
+                valorKb = Integer.parseInt(kb.getText().toString().trim());
+                valorCalidad = Double.parseDouble(calidad.getText().toString().trim());
+            } catch (RuntimeException e) {
+                uiToast( "Escribe un número y una calidad válidos",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (valorKb < 100 || valorKb > 499) {
+                uiToast( "El objetivo debe estar entre 100 y 499 KB",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (valorCalidad < 0.50 || valorCalidad > 0.99) {
+                uiToast( "La calidad debe estar entre 0.50 y 0.99",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            WebpOptimizer.Ajustes nuevos = new WebpOptimizer.Ajustes();
+            nuevos.automatico = false;
+            nuevos.objetivoKb = valorKb;
+            nuevos.calidadMinima = valorCalidad;
+            WebpOptimizer.guardarAjustes(this, nuevos);
+            dialog.dismiss();
+            uiToast( "Optimizador personalizado: " + valorKb + " KB · SSIM "
+                    + String.format(java.util.Locale.US, "%.2f", valorCalidad),
+                    Toast.LENGTH_LONG).show();
+        });
+        panel.addView(guardar, lpMatchWrapTop(dp(8)));
+
+        Button volver = action("VOLVER", false, STROKE, TEXT);
+        volver.setOnClickListener(v -> {
+            dialog.dismiss();
+            showWebpOptimizerDialog();
+        });
+        panel.addView(volver, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
+    private void showWebpOptimizerReport() {
+        org.json.JSONObject informe = WebpOptimizer.ultimoInforme(this);
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("INFORME COMPARATIVO 9.3");
+        title.setTextSize(13);
+        title.setTextColor(GREEN);
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
+        panel.addView(title);
+        TextView cuerpo = new TextView(this);
+        cuerpo.setTextSize(8);
+        cuerpo.setTextColor(TEXT);
+        cuerpo.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
+        String textoInforme;
+        try {
+            textoInforme = informe == null
+                    ? "Todavía no hay ningún informe. Crea un pack animado con el "
+                    + "optimizador activo y vuelve a abrir esta pantalla."
+                    : informe.toString(2);
+        } catch (Exception e) {
+            textoInforme = "El informe guardado no se pudo leer.";
+        }
+        cuerpo.setText(textoInforme);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(cuerpo);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(360)));
+        Button cerrar = action("CERRAR", false, STROKE, TEXT);
+        cerrar.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cerrar, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
+    /**
+     * Selector de destinatarios real. Nunca preselecciona el chat propio ni
+     * envía sin una elección explícita: muestra contactos individuales,
+     * conversaciones y grupos, permite buscar y exige pulsar ENVIAR.
+     */
+    private void pintarDestinos(final LinearLayout list,
+                                final java.util.List<SoundStickerSendFlow.Destino> lista,
+                                final EditText buscar,
+                                final SoundStickerSendFlow.Destino[] elegido,
+                                final TextView elegidoTexto) {
+        list.removeAllViews();
+        java.util.List<SoundStickerSendFlow.Destino> visibles =
+                SoundStickerSendFlow.filtrarDestinos(lista, buscar.getText().toString());
+        if (visibles.isEmpty()) {
+            TextView none = new TextView(this);
+            none.setText("No hay chats ni grupos que coincidan.");
+            none.setTextSize(9);
+            none.setTextColor(RED);
+            none.setPadding(0, dp(8), 0, dp(8));
+            list.addView(none);
+            return;
+        }
+        for (final SoundStickerSendFlow.Destino destino : visibles) {
+            String etiqueta = (destino.getEsGrupo() ? "GRUPO · " : "CHAT · ")
+                    + destino.getNombre()
+                    + "\n" + destino.getJid();
+            Button row = action(etiqueta, false,
+                    destino.getEsGrupo() ? STROKE : ACCENT,
+                    destino.getEsGrupo() ? TEXT : ACCENT);
+            row.setTextSize(9);
+            row.setAllCaps(false);
+            row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            boolean activo = elegido[0] != null
+                    && elegido[0].getJid().equals(destino.getJid());
+            row.setAlpha(activo ? 1f : 0.82f);
+            row.setOnClickListener(v -> {
+                elegido[0] = destino;
+                elegidoTexto.setText("Destinatario: "
+                        + (destino.getEsGrupo() ? "GRUPO · " : "CHAT · ")
+                        + destino.getNombre()
+                        + "\n" + destino.getJid()
+                        + (destino.getEsPropio()
+                        ? "\nADVERTENCIA: es tu propio chat; el mensaje no saldrá a otra persona."
+                        : ""));
+                pintarDestinos(list, lista, buscar, elegido, elegidoTexto);
+            });
+            list.addView(row, lpMatchWrapTop(dp(5)));
+        }
+    }
+
     private void showDestinosWhatsApp(final StickerPackBuilder.Pack pack,
                                       final SoundStickerWriter.SoundSticker sound,
                                       final File media,
@@ -5215,76 +6068,217 @@ public class MainActivity extends Activity {
         title.setText("ELEGIR CHAT O GRUPO");
         title.setTextSize(13);
         title.setTextColor(ACCENT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView note = new TextView(this);
-        note.setText("Sesión vinculada · no hay que escribir números ni comandos.\n\n"
-                + "Elige el chat o grupo. El envío se hará automáticamente en la "
-                + "terminal integrada y solo se dará por completado cuando WhatsApp "
-                + "confirme el mensaje.");
+        note.setText("Ningún destinatario viene elegido. Busca por nombre o número, "
+                + "selecciona un chat o un grupo y pulsa ENVIAR.\n\n"
+                + "ENTREGA GARANTIZADA: sticker animado + nota de voz Ogg/Opus que cita "
+                + "al sticker. Son DOS mensajes y el audio suena con los controles normales "
+                + "de WhatsApp, sin ZIP ni apps externas.\n\n"
+                + "NATIVO EXPERIMENTAL: un solo audioStickerMessage (campo 134). Meta "
+                + "habilita esa función desde el servidor; si el receptor no la tiene, el "
+                + "sticker puede verse sin sonido.");
         note.setTextSize(9);
         note.setTextColor(MUTED);
-        note.setPadding(0, dp(6), 0, dp(8));
+        note.setPadding(0, dp(6), 0, dp(6));
         panel.addView(note);
 
-        if (lista.isEmpty()) {
-            TextView none = new TextView(this);
-            none.setText("No hay chats ni grupos disponibles en esta sesión.");
-            none.setTextSize(9);
-            none.setTextColor(RED);
-            panel.addView(none);
-        } else {
-            LinearLayout list = new LinearLayout(this);
-            list.setOrientation(LinearLayout.VERTICAL);
-            for (final SoundStickerSendFlow.Destino destino : lista) {
-                Button row = action((destino.getEsGrupo() ? "GRUPO · " : "CHAT · ")
-                                + destino.getNombre(),
-                        false, destino.getEsGrupo() ? STROKE : ACCENT,
-                        destino.getEsGrupo() ? TEXT : ACCENT);
-                row.setOnClickListener(v -> {
-                    dialog.dismiss();
-                    lanzarEnvioAutomatico(pack, sound, media, destino);
-                });
-                list.addView(row, lpMatchWrapTop(dp(5)));
+        final CheckBox modoNativo = new CheckBox(this);
+        modoNativo.setText("Sonido de sticker experimental (nativo)\n"
+                + "Desmarcado = garantizado: sticker + nota de voz.");
+        modoNativo.setTextSize(9);
+        modoNativo.setTextColor(TEXT);
+        // Solo se lee/escribe una preferencia booleana: no inicializa FFmpeg,
+        // Baileys ni reproductores, así que marcar/desmarcar no puede tumbar la
+        // pantalla ni interrumpir la sesión de WhatsApp.
+        modoNativo.setChecked(ExperimentalAudio.INSTANCE.activo(this));
+        modoNativo.setOnCheckedChangeListener((button, checked) -> {
+            try {
+                boolean saved = ExperimentalAudio.INSTANCE.guardar(this, checked);
+                if (!saved) {
+                    uiToast("No se pudo guardar la preferencia experimental",
+                            Toast.LENGTH_SHORT).show();
+                }
+            } catch (RuntimeException e) {
+                uiToast("La preferencia experimental no está disponible: "
+                        + e.getClass().getSimpleName(), Toast.LENGTH_SHORT).show();
             }
-            ScrollView scroll = new ScrollView(this);
-            scroll.addView(list);
-            LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(360));
-            scrollLp.topMargin = dp(4);
-            panel.addView(scroll, scrollLp);
-        }
+        });
+        panel.addView(modoNativo, lpMatchWrapTop(dp(4)));
+
+        final EditText buscar = new EditText(this);
+        buscar.setHint("Buscar nombre, número, chat o grupo");
+        buscar.setTextSize(10);
+        buscar.setSingleLine(true);
+        panel.addView(buscar, lpMatchWrapTop(dp(2)));
+
+        final TextView elegidoTexto = new TextView(this);
+        elegidoTexto.setText("Destinatario: ninguno");
+        elegidoTexto.setTextSize(10);
+        elegidoTexto.setTextColor(AMBER);
+        elegidoTexto.setPadding(0, dp(6), 0, dp(4));
+        panel.addView(elegidoTexto);
+
+        final SoundStickerSendFlow.Destino[] elegido = new SoundStickerSendFlow.Destino[1];
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        final ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(300));
+        scrollLp.topMargin = dp(2);
+        panel.addView(scroll, scrollLp);
+
+        pintarDestinos(list, lista, buscar, elegido, elegidoTexto);
+
+        buscar.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                pintarDestinos(list, lista, buscar, elegido, elegidoTexto);
+            }
+        });
+
+        Button enviar = action("ENVIAR AL DESTINATARIO (BAILEYS)", true,
+                GREEN, contrastText(GREEN));
+        enviar.setOnClickListener(v -> {
+            if (elegido[0] == null) {
+                uiToast( "Elige primero un chat o un grupo.",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            dialog.dismiss();
+            boolean nativo = false;
+            try {
+                nativo = modoNativo.isChecked();
+            } catch (RuntimeException ignored) {
+            }
+            lanzarEnvioAutomatico(pack, sound, media, elegido[0],
+                    nativo ? "nativo" : "separado");
+        });
+        panel.addView(enviar, lpMatchWrapTop(dp(8)));
+
+        Button compartir = action("COMPARTIR CON EL SELECTOR DE WHATSAPP (SIN AUDIO)",
+                false, STROKE, TEXT);
+        compartir.setOnClickListener(v -> {
+            dialog.dismiss();
+            // El WebP del sound sticker lleva su EXIF y es el archivo que el
+            // selector de WhatsApp puede compartir. El audio integrado sólo
+            // viaja por Baileys, así que este botón lo advierte en su título.
+            if (sound != null && sound.webp != null && sound.webp.isFile()) {
+                try {
+                    Intent intent = WhatsAppIntegrationManager.buildSingleFileIntent(
+                            MainActivity.this, sound.webp, "image/webp");
+                    WhatsAppIntegrationManager.share(MainActivity.this, intent,
+                            "Compartir sticker con WhatsApp");
+                } catch (RuntimeException e) {
+                    showEnvioError("No se pudo preparar el archivo para WhatsApp: "
+                            + e.getMessage());
+                }
+            } else if (pack != null && pack.stickers != null && !pack.stickers.isEmpty()) {
+                WhatsAppIntegrationManager.shareWebps(
+                        MainActivity.this, pack, new java.util.ArrayList<>(pack.stickers));
+            } else {
+                showEnvioError("No hay un WebP preparado para compartir.");
+            }
+        });
+        panel.addView(compartir, lpMatchWrapTop(dp(5)));
 
         Button cancel = action("CANCELAR", false, STROKE, TEXT);
         cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(8)));
+        panel.addView(cancel, lpMatchWrapTop(dp(5)));
         showDialogWindow(dialog, panel);
+    }
+
+    /**
+     * Pares WebP+Ogg validados que quedaron guardados junto al pack, en orden
+     * numérico. El envío por lote usa esta lista para mandar exactamente un
+     * `audioStickerMessage` por par, sin volver a cortar el vídeo.
+     */
+    private java.util.List<File> paresSoundDelPack(StickerPackBuilder.Pack pack) {
+        java.util.List<File> webps = new java.util.ArrayList<>();
+        if (pack == null) return webps;
+        File dir = StickerPackBuilder.dir(this, pack.id);
+        File[] archivos = dir.listFiles();
+        if (archivos == null) return webps;
+        for (File archivo : archivos) {
+            String nombre = archivo.getName();
+            if (!nombre.startsWith("sound_sticker_") || !nombre.endsWith(".webp")) continue;
+            File ogg = new File(dir, nombre.substring(0, nombre.length() - 5) + ".ogg");
+            if (archivo.isFile() && archivo.length() > 0 && ogg.isFile() && ogg.length() > 0) {
+                webps.add(archivo);
+            }
+        }
+        webps.sort((a, b) -> {
+            int na = numeroDePar(a.getName());
+            int nb = numeroDePar(b.getName());
+            if (na != nb) return Integer.compare(na, nb);
+            return a.getName().compareTo(b.getName());
+        });
+        return webps;
+    }
+
+    private static int numeroDePar(String nombre) {
+        int inicio = nombre.indexOf("sound_sticker_");
+        if (inicio < 0) return Integer.MAX_VALUE;
+        inicio += "sound_sticker_".length();
+        int fin = nombre.indexOf('.', inicio);
+        if (fin <= inicio) return Integer.MAX_VALUE;
+        try {
+            return Integer.parseInt(nombre.substring(inicio, fin));
+        } catch (NumberFormatException e) {
+            return Integer.MAX_VALUE;
+        }
     }
 
     private void lanzarEnvioAutomatico(final StickerPackBuilder.Pack pack,
                                        final SoundStickerWriter.SoundSticker sound,
                                        final File media,
-                                       final SoundStickerSendFlow.Destino destino) {
+                                       final SoundStickerSendFlow.Destino destino,
+                                       final String modo) {
+        // Se conserva el par exacto para poder reenviarlo a otro chat sin
+        // volver a codificar el WebP ni el audio.
+        ultimoPackEnvio = pack;
+        ultimoSoundEnvio = sound;
+        ultimoMediaEnvio = media;
         final int cantidad = pack.stickers.size();
         final File video = resolverMedioConAudio(pack, media);
         final File resultado = SoundStickerSendFlow.archivoResultado(this, "envio");
-        final int segundos = Math.max(1, Math.min(10,
+        final int segundos = Math.max(1, Math.min(30,
                 pack.segmentSeconds > 0 ? pack.segmentSeconds : motionSegmentSeconds));
 
         String guion;
+        java.util.List<File> paresValidados = paresSoundDelPack(pack);
         if (cantidad <= 1 && sound != null && sound.webp != null && sound.ogg != null
                 && sound.webp.isFile() && sound.ogg.isFile()) {
             guion = SoundStickerSendFlow.INSTANCE.guionIndividual(
-                    destino.getJid(), sound.webp, sound.ogg, resultado);
+                    destino.getJid(), sound.webp, sound.ogg, resultado,
+                    destino.getNombre(), destino.getTipo(), modo);
+        } else if (paresValidados.size() > 1) {
+            // Cada par ya validado viaja con su propio audio. No se recorta de
+            // nuevo el vídeo ni se comparte un único Ogg entre stickers.
+            if (paresValidados.size() < cantidad) {
+                uiToast("Se enviarán " + paresValidados.size() + " de " + cantidad
+                        + " stickers: el resto no superó la validación de audio.",
+                        Toast.LENGTH_LONG).show();
+            }
+            guion = SoundStickerSendFlow.INSTANCE.guionLoteDesdePares(
+                    destino.getJid(), StickerPackBuilder.dir(this, pack.id),
+                    resultado, destino.getNombre(), destino.getTipo(), modo);
         } else if (video != null) {
             if (cantidad <= 1) {
                 guion = SoundStickerSendFlow.INSTANCE.guionIndividualDesdeVideo(
-                        destino.getJid(), video, segundos, resultado);
+                        destino.getJid(), video, segundos, resultado,
+                        destino.getNombre(), destino.getTipo(), modo);
             } else {
                 File pares = new File(getCacheDir(),
                         "envio_pares_" + System.currentTimeMillis());
+                // En un lote cada sticker sigue limitado a 10 s; solo el envío
+                // individual puede usar 20/30 s experimentales.
                 guion = SoundStickerSendFlow.INSTANCE.guionLote(
-                        destino.getJid(), video, segundos, cantidad, pares, resultado);
+                        destino.getJid(), video, Math.min(10, segundos), cantidad, pares, resultado,
+                        destino.getNombre(), destino.getTipo(), modo);
             }
         } else {
             showEnvioError("No se encontró el vídeo original con audio de este pack. "
@@ -5309,7 +6303,7 @@ public class MainActivity extends Activity {
         intent.putExtra(TerminalActivity.EXTRA_RESULTADO, resultado.getAbsolutePath());
         intent.putExtra(TerminalActivity.EXTRA_TITULO,
                 "envío automático · audio y movimiento");
-        Toast.makeText(this, "Iniciando terminal integrada…", Toast.LENGTH_SHORT).show();
+        uiToast( "Iniciando terminal integrada…", Toast.LENGTH_SHORT).show();
         startActivity(intent);
     }
 
@@ -5331,7 +6325,7 @@ public class MainActivity extends Activity {
         title.setText("ERROR DE COMPATIBILIDAD O ENVÍO");
         title.setTextSize(13);
         title.setTextColor(RED);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView body = new TextView(this);
         body.setText(mensaje);
@@ -5362,10 +6356,10 @@ public class MainActivity extends Activity {
             try {
                 MediaImporter.saveFileToDownloads(this, file,
                         mime == null ? StickerPackShare.mimeFor(file) : mime);
-                Toast.makeText(this, "No hay selector de carpetas; guardado en Download/"
+                uiToast( "No hay selector de carpetas; guardado en Download/"
                         + "StickerWhatsApp/" + safeName, Toast.LENGTH_LONG).show();
             } catch (Exception fallback) {
-                Toast.makeText(this, "No se pudo guardar: " + fallback.getMessage(),
+                uiToast( "No se pudo guardar: " + fallback.getMessage(),
                         Toast.LENGTH_LONG).show();
             }
         }
@@ -5425,11 +6419,11 @@ public class MainActivity extends Activity {
                 if (failure == null) {
                     setStatus("COPIA GUARDADA\n" + source.getName()
                             + "\n" + formatSize(copied));
-                    Toast.makeText(this, "Guardado correctamente: " + source.getName()
+                    uiToast( "Guardado correctamente: " + source.getName()
                             + " (" + formatSize(copied) + ")", Toast.LENGTH_LONG).show();
                 } else {
                     setStatus("ERROR AL GUARDAR\n" + failure);
-                    Toast.makeText(this, "No se pudo guardar: " + failure,
+                    uiToast( "No se pudo guardar: " + failure,
                             Toast.LENGTH_LONG).show();
                 }
             });
@@ -5864,7 +6858,8 @@ public class MainActivity extends Activity {
                 if (pack.stickers.isEmpty()) throw new IOException("Pack sin stickers");
                 StickerPackBuilder.StickerFile first = pack.stickers.get(0);
                 File zip = UniversalZip.writeZip(this, pack, pack.stickers,
-                        null, null, null);
+                        null, null,
+                        new java.util.ArrayList<SoundStickerWriter.SoundSticker>());
                 File stkPackage = UniversalZip.writeStkPackage(this, pack,
                         null, null, null);
                 File stkSingle = UniversalZip.writeStkSingle(this, pack, first,
@@ -6384,7 +7379,8 @@ public class MainActivity extends Activity {
                         this, bitmap, "buscador-test");
                 bitmap.recycle();
                 File zip = UniversalZip.writeZip(this, pack, pack.stickers,
-                        null, null, null);
+                        null, null,
+                        new java.util.ArrayList<SoundStickerWriter.SoundSticker>());
                 File stk = UniversalZip.writeStkPackage(this, pack, null, null, null);
                 writeTestReport("test_zip.txt", zip.getAbsolutePath() + "\n"
                         + stk.getAbsolutePath());
@@ -6458,6 +7454,87 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Espera el fin real de la creación (sin depender de un retardo fijo) y
+     * escribe el informe de pares WebP+Ogg validados. Solo se usa en pruebas.
+     */
+    private void runAudioPackTestReport(final String durationsRequested) {
+        new Thread(() -> {
+            long deadline = System.currentTimeMillis() + 900_000L;
+            ProgresoSticker progress = null;
+            while (System.currentTimeMillis() < deadline) {
+                progress = StickerProgress.INSTANCE.getActual();
+                boolean done = progress != null
+                        && (progress.getCompletado() || progress.getError() != null);
+                if (done) break;
+                try {
+                    Thread.sleep(1500L);
+                } catch (InterruptedException ignored) {
+                    break;
+                }
+            }
+            StickerPackBuilder.Pack newest = null;
+            for (StickerPackBuilder.Pack p : StickerPackBuilder.all(this)) {
+                if (newest == null || p.createdAt > newest.createdAt) newest = p;
+            }
+            StringBuilder report = new StringBuilder("AUDIO PACK TEST\n")
+                    .append("durations=").append(durationsRequested)
+                    .append(" source_ms=").append(sourceDurationMs)
+                    .append(" progress=")
+                    .append(progress == null ? "null" : progress.getPorcentaje())
+                    .append(" etapa=")
+                    .append(progress == null ? "null" : progress.getEtapa())
+                    .append(" completado=")
+                    .append(progress != null && progress.getCompletado())
+                    .append(" error=")
+                    .append(progress == null ? "null" : progress.getError())
+                    .append("\n");
+            if (newest != null) {
+                report.append("pack=").append(newest.name)
+                        .append(" animated=").append(newest.animated)
+                        .append(" stickers=").append(newest.stickers.size())
+                        .append("\n");
+                File dir = StickerPackBuilder.dir(this, newest.id);
+                for (StickerPackBuilder.StickerFile sticker : newest.stickers) {
+                    File file = new File(dir, sticker.fileName);
+                    report.append(sticker.fileName).append(" exists=")
+                            .append(file.isFile()).append(" bytes=")
+                            .append(file.length()).append("\n");
+                }
+                // Verificación individual de cada par: audio opus 48 kHz
+                // mono, duración alineada y hash EXIF.
+                File shared = new File(getFilesDir(), "shared");
+                for (int i = 1; i <= newest.stickers.size(); i++) {
+                    File webp = new File(shared, "sound_sticker_" + i + ".webp");
+                    File ogg = new File(shared, "sound_sticker_" + i + ".ogg");
+                    AudioProbe.Info info = AudioProbe.inspeccionar(ogg);
+                    long durWebp = SoundStickerWriter.duracionMs(webp);
+                    String declarado = SoundStickerWriter.sha256Declarado(webp);
+                    String real = null;
+                    if (ogg.isFile()) {
+                        try {
+                            real = SoundStickerWriter.sha256Base64(ogg);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    report.append("par_").append(i)
+                            .append(" webp=").append(webp.isFile())
+                            .append(" ogg=").append(ogg.isFile())
+                            .append(" codec=").append(info.codec)
+                            .append(" sr=").append(info.sampleRate)
+                            .append(" canales=").append(info.channels)
+                            .append(" dur_audio_ms=").append(info.durationMs)
+                            .append(" dur_webp_ms=").append(durWebp)
+                            .append(" recorre=").append(AudioProbe.recorreCompleto(ogg, durWebp))
+                            .append(" sha_ok=").append(real != null
+                                    && real.equals(declarado))
+                            .append("\n");
+                }
+            }
+            writeTestReport("audio_pack_test.txt", report.toString());
+        }, "audio-pack-report").start();
+    }
+
     private void runProviderTest() {
         new Thread(() -> {
             List<File> files = collectShareableFiles();
@@ -6507,7 +7584,7 @@ public class MainActivity extends Activity {
         title.setText("CENTRO DE ARCHIVOS");
         title.setTextSize(13);
         title.setTextColor(AMBER);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
 
         final List<File> files = collectShareableFiles();
@@ -6529,7 +7606,7 @@ public class MainActivity extends Activity {
             dialog.dismiss();
             StickerPackBuilder.Pack pack = StickerPackBuilder.lastPack(this);
             if (pack == null || pack.stickers.isEmpty()) {
-                Toast.makeText(this, "Crea un pack primero", Toast.LENGTH_LONG).show();
+                uiToast( "Crea un pack primero", Toast.LENGTH_LONG).show();
                 return;
             }
             showExportFormatDialog(pack, new ArrayList<>(pack.stickers),
@@ -6543,7 +7620,7 @@ public class MainActivity extends Activity {
         addLast.setOnClickListener(v -> {
             StickerPackBuilder.Pack last = StickerPackBuilder.lastPack(this);
             if (last == null || last.stickers.isEmpty()) {
-                Toast.makeText(this, "Crea un pack primero", Toast.LENGTH_LONG).show();
+                uiToast( "Crea un pack primero", Toast.LENGTH_LONG).show();
                 return;
             }
             dialog.dismiss();
@@ -6596,7 +7673,7 @@ public class MainActivity extends Activity {
                                         final File media, final String mediaName,
                                         final SoundStickerWriter.SoundSticker sound) {
         if (pack == null || stickers == null || stickers.isEmpty()) {
-            Toast.makeText(this, "No hay stickers para exportar", Toast.LENGTH_LONG).show();
+            uiToast( "No hay stickers para exportar", Toast.LENGTH_LONG).show();
             return;
         }
         final boolean single = stickers.size() == 1;
@@ -6607,7 +7684,7 @@ public class MainActivity extends Activity {
         title.setText("ELEGIR FORMATO DE EXPORTACIÓN");
         title.setTextSize(13);
         title.setTextColor(GREEN);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView hint = new TextView(this);
         hint.setText(stickers.size() + " sticker" + (single ? "" : "s")
@@ -6684,7 +7761,7 @@ public class MainActivity extends Activity {
         title.setText("EXPORTANDO " + format.name().replace('_', ' '));
         title.setTextSize(12);
         title.setTextColor(GREEN);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView hint = new TextView(this);
         hint.setText("Generando el archivo con fecha actual y contador propio…");
@@ -6692,12 +7769,6 @@ public class MainActivity extends Activity {
         hint.setTextColor(MUTED);
         hint.setPadding(0, dp(8), 0, dp(6));
         panel.addView(hint);
-        ProgressBar bar = new ProgressBar(this);
-        bar.setIndeterminate(true);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        barLp.topMargin = dp(8);
-        barLp.gravity = Gravity.CENTER_HORIZONTAL;
-        panel.addView(bar, barLp);
         progress.setCancelable(false);
         progress.setCanceledOnTouchOutside(false);
         showDialogWindow(progress, panel);
@@ -6709,7 +7780,9 @@ public class MainActivity extends Activity {
                 switch (format) {
                     case ZIP:
                         file = UniversalZip.writeZip(this, pack, stickers,
-                                media, mediaName, sound);
+                                media, mediaName, sound == null
+                                        ? new java.util.ArrayList<SoundStickerWriter.SoundSticker>()
+                                        : java.util.Collections.singletonList(sound));
                         break;
                     case STK_PACKAGE:
                         file = UniversalZip.writeStkPackage(this, pack, stickers,
@@ -6740,7 +7813,7 @@ public class MainActivity extends Activity {
                 if (exported != null) {
                     showExportedFileResult(exported);
                 } else {
-                    Toast.makeText(this, "No se pudo exportar: " + failure,
+                    uiToast( "No se pudo exportar: " + failure,
                             Toast.LENGTH_LONG).show();
                 }
             });
@@ -6755,7 +7828,7 @@ public class MainActivity extends Activity {
         title.setText("ARCHIVO EXPORTADO");
         title.setTextSize(13);
         title.setTextColor(GREEN);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView meta = new TextView(this);
         meta.setText(file.getName() + "\n" + formatSize(file.length()) + " · "
@@ -6801,7 +7874,7 @@ public class MainActivity extends Activity {
     private void showCleanupDialog() {
         final List<File> files = collectShareableFiles();
         if (files.isEmpty()) {
-            Toast.makeText(this, "No hay archivos en el Centro de archivos",
+            uiToast( "No hay archivos en el Centro de archivos",
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -6813,7 +7886,7 @@ public class MainActivity extends Activity {
         title.setText("LIMPIAR CENTRO DE ARCHIVOS");
         title.setTextSize(13);
         title.setTextColor(RED);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
 
         final TextView count = new TextView(this);
@@ -6869,7 +7942,7 @@ public class MainActivity extends Activity {
         delete.setTextSize(9);
         delete.setOnClickListener(v -> {
             if (selected.isEmpty()) {
-                Toast.makeText(this, "Selecciona al menos un archivo",
+                uiToast( "Selecciona al menos un archivo",
                         Toast.LENGTH_SHORT).show();
                 return;
             }
@@ -6925,7 +7998,7 @@ public class MainActivity extends Activity {
         name.setText(file.getName());
         name.setTextSize(10);
         name.setTextColor(TEXT);
-        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        name.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         name.setMaxLines(2);
         texts.addView(name);
 
@@ -6980,7 +8053,7 @@ public class MainActivity extends Activity {
         title.setText("MOVER A LA PAPELERA");
         title.setTextSize(13);
         title.setTextColor(RED);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView body = new TextView(this);
         body.setText("Se moverán " + files.size() + " archivo"
@@ -7029,7 +8102,7 @@ public class MainActivity extends Activity {
                         + " movido" + (moved == 1 ? "" : "s") + " a la papelera";
                 if (errors > 0) text += " · " + errors + " con error"
                         + (error == null ? "" : ": " + error);
-                Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+                uiToast( text, Toast.LENGTH_LONG).show();
                 showShareCenter();
             });
         }, "trash-move").start();
@@ -7045,7 +8118,7 @@ public class MainActivity extends Activity {
             title.setText("PAPELERA DE RECICLAJE");
             title.setTextSize(13);
             title.setTextColor(AMBER);
-            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
             panel.addView(title);
             TextView body = new TextView(this);
             body.setText("La papelera está vacía.\n\nLos archivos que envíes desde "
@@ -7074,7 +8147,7 @@ public class MainActivity extends Activity {
         title.setText("PAPELERA DE RECICLAJE");
         title.setTextSize(13);
         title.setTextColor(AMBER);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
 
         final TextView count = new TextView(this);
@@ -7107,7 +8180,7 @@ public class MainActivity extends Activity {
         restore.setTextSize(9);
         restore.setOnClickListener(v -> {
             if (selected.isEmpty()) {
-                Toast.makeText(this, "Selecciona al menos un archivo",
+                uiToast( "Selecciona al menos un archivo",
                         Toast.LENGTH_SHORT).show();
                 return;
             }
@@ -7132,7 +8205,7 @@ public class MainActivity extends Activity {
         delete.setTextSize(9);
         delete.setOnClickListener(v -> {
             if (selected.isEmpty()) {
-                Toast.makeText(this, "Selecciona al menos un archivo",
+                uiToast( "Selecciona al menos un archivo",
                         Toast.LENGTH_SHORT).show();
                 return;
             }
@@ -7191,7 +8264,7 @@ public class MainActivity extends Activity {
         name.setText(entry.displayName);
         name.setTextSize(10);
         name.setTextColor(TEXT);
-        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        name.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         name.setMaxLines(2);
         texts.addView(name);
 
@@ -7249,7 +8322,7 @@ public class MainActivity extends Activity {
         title.setText("RESTAURAR ARCHIVOS");
         title.setTextSize(13);
         title.setTextColor(GREEN);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView body = new TextView(this);
         body.setText("Se restaurarán " + entries.size() + " archivo"
@@ -7292,7 +8365,7 @@ public class MainActivity extends Activity {
         title.setText("CONFLICTO DE NOMBRES");
         title.setTextSize(13);
         title.setTextColor(AMBER);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView body = new TextView(this);
         body.setText("Ya existe al menos un archivo con el mismo nombre en su "
@@ -7325,7 +8398,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             final TrashManager.Result result = TrashManager.restore(this, entries, policy);
             runOnUiThread(() -> {
-                Toast.makeText(this, "Restauración: " + result.summary(),
+                uiToast( "Restauración: " + result.summary(),
                         Toast.LENGTH_LONG).show();
                 if (TrashManager.list(this).isEmpty()) showShareCenter();
                 else showTrashDialog();
@@ -7342,7 +8415,7 @@ public class MainActivity extends Activity {
         title.setText("ELIMINAR PERMANENTEMENTE");
         title.setTextSize(13);
         title.setTextColor(RED);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView body = new TextView(this);
         body.setText("Se eliminarán definitivamente " + entries.size() + " archivo"
@@ -7369,7 +8442,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             final TrashManager.Result result = TrashManager.deletePermanently(this, entries);
             runOnUiThread(() -> {
-                Toast.makeText(this, "Eliminación: " + result.summary(),
+                uiToast( "Eliminación: " + result.summary(),
                         Toast.LENGTH_LONG).show();
                 if (TrashManager.list(this).isEmpty()) showShareCenter();
                 else showTrashDialog();
@@ -7386,7 +8459,7 @@ public class MainActivity extends Activity {
         title.setText("VACIAR PAPELERA");
         title.setTextSize(13);
         title.setTextColor(RED);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView body = new TextView(this);
         body.setText("Se eliminarán definitivamente los " + entries.size()
@@ -7402,7 +8475,7 @@ public class MainActivity extends Activity {
             new Thread(() -> {
                 final TrashManager.Result result = TrashManager.empty(this);
                 runOnUiThread(() -> {
-                    Toast.makeText(this, "Papelera vaciada: " + result.summary(),
+                    uiToast( "Papelera vaciada: " + result.summary(),
                             Toast.LENGTH_LONG).show();
                     showShareCenter();
                 });
@@ -7433,7 +8506,7 @@ public class MainActivity extends Activity {
         name.setText(file.getName());
         name.setTextSize(10);
         name.setTextColor(TEXT);
-        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        name.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         name.setMaxLines(2);
         row.addView(name);
 
@@ -7515,7 +8588,7 @@ public class MainActivity extends Activity {
         title.setText("CREANDO STK REAL");
         title.setTextSize(12);
         title.setTextColor(AMBER);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView hint = new TextView(this);
         hint.setText("Incluye stk.json, manifest.json, stickers y audio…");
@@ -7523,12 +8596,6 @@ public class MainActivity extends Activity {
         hint.setTextColor(MUTED);
         hint.setPadding(0, dp(8), 0, dp(6));
         panel.addView(hint);
-        ProgressBar bar = new ProgressBar(this);
-        bar.setIndeterminate(true);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        barLp.topMargin = dp(8);
-        barLp.gravity = Gravity.CENTER_HORIZONTAL;
-        panel.addView(bar, barLp);
         progress.setCancelable(false);
         progress.setCanceledOnTouchOutside(false);
         showDialogWindow(progress, panel);
@@ -7556,7 +8623,7 @@ public class MainActivity extends Activity {
                     }
                 } else {
                     setStatus("ERROR AL CREAR STK\n" + failure);
-                    Toast.makeText(this, "No se pudo crear STK: " + failure,
+                    uiToast( "No se pudo crear STK: " + failure,
                             Toast.LENGTH_LONG).show();
                 }
             });
@@ -7596,13 +8663,13 @@ public class MainActivity extends Activity {
                 + " media=" + mediaSource
                 + " exported=" + (exportedFile == null ? "null" : exportedFile));
         if (pack == null || !pack.animated) {
-            Toast.makeText(this, "No hay un pack animado para añadir",
+            uiToast( "No hay un pack animado para añadir",
                     Toast.LENGTH_LONG).show();
             return;
         }
         final java.util.List<String> packages = whatsAppPackages();
         if (packages.isEmpty()) {
-            Toast.makeText(this, "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
+            uiToast( "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
             return;
         }
         final PackValidator.Result validation = PackValidator.validate(this, pack);
@@ -7621,7 +8688,7 @@ public class MainActivity extends Activity {
         title.setText("AÑADIR PACK ANIMADO CON AUDIO");
         title.setTextSize(13);
         title.setTextColor(GREEN);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView body = new TextView(this);
         String explanation = validation.ok
@@ -7693,12 +8760,12 @@ public class MainActivity extends Activity {
                     final String failure = error;
                     runOnUiThread(() -> {
                         if (failure == null) {
-                            Toast.makeText(this, "MP4 en Movies/SoundStickerStudio. "
+                            uiToast( "MP4 en Movies/SoundStickerStudio. "
                                     + "Abre WhatsApp → stickers → Crear y elige el vídeo.",
                                     Toast.LENGTH_LONG).show();
                             WhatsAppIntegrationManager.openWhatsApp(this);
                         } else {
-                            Toast.makeText(this, "No se pudo guardar el MP4: " + failure,
+                            uiToast( "No se pudo guardar el MP4: " + failure,
                                     Toast.LENGTH_LONG).show();
                         }
                     });
@@ -7745,7 +8812,7 @@ public class MainActivity extends Activity {
         title.setText("AÑADIR PACK A WHATSAPP");
         title.setTextSize(13);
         title.setTextColor(AMBER);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView body = new TextView(this);
         body.setText("El contrato público de packs de WhatsApp solo admite WebP: este pack "
@@ -7778,7 +8845,7 @@ public class MainActivity extends Activity {
         title.setText("CREAR ENLACE DEL PACK CON AUDIO");
         title.setTextSize(13);
         title.setTextColor(ACCENT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView body = new TextView(this);
         body.setText("El ZIP con el pack animado, el MP4 y el sound sticker se subirá a un "
@@ -7817,7 +8884,7 @@ public class MainActivity extends Activity {
                         ? e.getClass().getSimpleName() : e.getMessage();
                 runOnUiThread(() -> {
                     progress.dismiss();
-                    Toast.makeText(this, "No se pudo crear el enlace: " + text,
+                    uiToast( "No se pudo crear el enlace: " + text,
                             Toast.LENGTH_LONG).show();
                 });
             }
@@ -7836,7 +8903,7 @@ public class MainActivity extends Activity {
         title.setText("ENLACE DEL PACK CON AUDIO");
         title.setTextSize(13);
         title.setTextColor(GREEN);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView body = new TextView(this);
         body.setText("Copia guardada en el portapapeles. Comparte este enlace: al abrirlo, "
@@ -7873,7 +8940,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (selectedVideo == null) {
-            Toast.makeText(this, "Elige un vídeo o crea un pack primero",
+            uiToast( "Elige un vídeo o crea un pack primero",
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -7897,12 +8964,12 @@ public class MainActivity extends Activity {
         if (!validation.ok) {
             String text = "PACK NO COMPATIBLE CON WHATSAPP\n" + validation.message;
             setStatus(text);
-            Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+            uiToast( text, Toast.LENGTH_LONG).show();
             return;
         }
         int already = WhatsAppStickerApi.queryWhitelist(this, pkg, pack.id);
         if (already == WhatsAppStickerApi.WHITELIST_ADDED) {
-            Toast.makeText(this, "Este pack ya está verificado en "
+            uiToast( "Este pack ya está verificado en "
                     + (pkg.endsWith(".w4b") ? "WhatsApp Business" : "WhatsApp"),
                     Toast.LENGTH_LONG).show();
         }
@@ -7939,7 +9006,7 @@ public class MainActivity extends Activity {
         title.setText("AÑADIR PACK A WHATSAPP");
         title.setTextSize(13);
         title.setTextColor(GREEN);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
 
         TextView body = new TextView(this);
@@ -7969,7 +9036,7 @@ public class MainActivity extends Activity {
                 report.append(target.label).append(": ")
                         .append(WhatsAppStickerApi.statusLabel(state));
             }
-            Toast.makeText(this, report.length() == 0
+            uiToast( report.length() == 0
                     ? "WhatsApp no está instalado" : report.toString(),
                     Toast.LENGTH_LONG).show();
         });
@@ -8016,7 +9083,7 @@ public class MainActivity extends Activity {
             update.setOnClickListener(v -> {
                 dialog.dismiss();
                 int version = StickerPackBuilder.bumpImageDataVersion(this, pack);
-                Toast.makeText(this, "image_data_version=" + version
+                uiToast( "image_data_version=" + version
                         + ". WhatsApp releerá el pack.", Toast.LENGTH_LONG).show();
                 launchAddPack(pack, target.packageName);
             });
@@ -8038,7 +9105,7 @@ public class MainActivity extends Activity {
 
         Button nativeAudio = action("C · STICKER SONORO NATIVO (NO DISPONIBLE)",
                 false, STROKE, MUTED);
-        nativeAudio.setOnClickListener(v -> Toast.makeText(this,
+        nativeAudio.setOnClickListener(v -> uiToast(
                 adapter.unavailableReason(this), Toast.LENGTH_LONG).show());
         panel.addView(nativeAudio, lpMatchWrapTop(dp(6)));
 
@@ -8168,7 +9235,7 @@ public class MainActivity extends Activity {
         populateFrames();
         framesHint.setTextColor(ACCENT);
         framesHint.setText("Fotograma elegido: " + formatTime(selectedFrameMs)
-                + " · AÑADIR STICKER lo añadirá solo.");
+                + " · mantén pulsada la miniatura para seleccionar y añadir.");
         loadFramePreview(index);
     }
 
@@ -8224,7 +9291,7 @@ public class MainActivity extends Activity {
 
     private void showCropEditor(final boolean forVideo, final int frameIndex) {
         if (selectedVideo == null) {
-            Toast.makeText(this, "Elige un vídeo primero", Toast.LENGTH_SHORT).show();
+            uiToast( "Elige un vídeo primero", Toast.LENGTH_SHORT).show();
             return;
         }
         final long time;
@@ -8234,13 +9301,13 @@ public class MainActivity extends Activity {
                     selectedFrameMs > 0 ? selectedFrameMs : fragmentStartMs));
         } else {
             if (frameIndex < 0 || frameIndex >= frames.size()) {
-                Toast.makeText(this, "Elige un fotograma primero", Toast.LENGTH_SHORT).show();
+                uiToast( "Elige un fotograma primero", Toast.LENGTH_SHORT).show();
                 return;
             }
             time = frames.get(frameIndex).timeMs;
         }
         final CropSettings initial = (forVideo
-                ? videoCrop
+                ? (videoTrack.isEmpty() ? videoCrop : videoTrack.cropAt(time))
                 : (frameCrops.get(time) != null ? frameCrops.get(time)
                 : CropSettings.center())).copy();
         final Dialog progress = new Dialog(this);
@@ -8250,14 +9317,8 @@ public class MainActivity extends Activity {
         loadingTitle.setText("PREPARANDO ENCUADRE");
         loadingTitle.setTextSize(12);
         loadingTitle.setTextColor(GREEN);
-        loadingTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        loadingTitle.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         loading.addView(loadingTitle);
-        ProgressBar bar = new ProgressBar(this);
-        bar.setIndeterminate(true);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(38), dp(38));
-        barLp.topMargin = dp(8);
-        barLp.gravity = Gravity.CENTER_HORIZONTAL;
-        loading.addView(bar, barLp);
         progress.setCancelable(false);
         progress.setCanceledOnTouchOutside(false);
         showDialogWindow(progress, loading);
@@ -8274,7 +9335,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 progress.dismiss();
                 if (bitmap == null) {
-                    Toast.makeText(this, "No se pudo leer el fotograma: " + failure,
+                    uiToast( "No se pudo leer el fotograma: " + failure,
                             Toast.LENGTH_LONG).show();
                     return;
                 }
@@ -8290,20 +9351,25 @@ public class MainActivity extends Activity {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = dialogPanel();
         TextView title = new TextView(this);
-        title.setText(forVideo ? "CENTRAR VÍDEO" : "CENTRAR FOTOGRAMA");
+        title.setText(forVideo ? "CENTRAR VÍDEO · 512×512" : "CENTRAR IMAGEN · 512×512");
         title.setTextSize(13);
         title.setTextColor(GREEN);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView hint = new TextView(this);
-        hint.setText("Arrastra la imagen para centrarla. El cuadrado es el sticker 512×512."
-                + (forVideo ? "\nSe aplicará al fragmento de vídeo." : ""));
+        hint.setText("El cuadrado brillante marca el sticker 512×512 sobre el vídeo completo. "
+                + "Arrastra para centrar y ajusta el zoom."
+                + (forVideo ? "\nMueve la línea de tiempo y añade claves para seguir "
+                + "el movimiento durante todo el vídeo." : ""));
         hint.setTextSize(9);
         hint.setTextColor(MUTED);
         hint.setPadding(0, dp(6), 0, dp(8));
         panel.addView(hint);
 
+        final Bitmap[] current = {bitmap};
+        final long[] currentTime = {Math.max(0, time)};
         final CropEditorView editor = new CropEditorView(this);
+        editor.setFullFramePreview(true);
         editor.setBitmap(bitmap);
         editor.setCrop(initial.copy());
         LinearLayout.LayoutParams editorLp = new LinearLayout.LayoutParams(
@@ -8343,6 +9409,120 @@ public class MainActivity extends Activity {
                 initial.zoom));
         panel.addView(zoom, lpMatchWrapTop(dp(2)));
 
+        // ---- Línea de tiempo y claves (solo vídeo) ----
+        final TextView trackLabel = new TextView(this);
+        trackLabel.setTextSize(9);
+        trackLabel.setTextColor(ACCENT);
+        trackLabel.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
+        final android.widget.SeekBar timeline;
+        final Runnable loadFrame;
+        if (forVideo) {
+            timeline = new android.widget.SeekBar(this);
+            long duration = Math.max(1, sourceDurationMs);
+            timeline.setMax(1000);
+            timeline.setProgressTintList(ColorStateList.valueOf(AMBER));
+            timeline.setThumbTintList(ColorStateList.valueOf(AMBER));
+
+            loadFrame = () -> {
+                final long target = currentTime[0];
+                timeline.setEnabled(false);
+                trackLabel.setText("CARGANDO " + formatTime(target) + "…");
+                new Thread(() -> {
+                    Bitmap next = null;
+                    String failure = null;
+                    try {
+                        next = FrameExtractor.rawFrameAt(
+                                MainActivity.this, selectedVideo, target, 1024);
+                    } catch (Exception e) {
+                        failure = e.getMessage() == null
+                                ? e.getClass().getSimpleName() : e.getMessage();
+                    }
+                    final Bitmap loaded = next;
+                    final String error = failure;
+                    runOnUiThread(() -> {
+                        timeline.setEnabled(true);
+                        if (!dialog.isShowing()) {
+                            if (loaded != null) loaded.recycle();
+                            return;
+                        }
+                        if (loaded == null) {
+                            trackLabel.setTextColor(AMBER);
+                            trackLabel.setText("No se pudo leer el fotograma: " + error);
+                            return;
+                        }
+                        CropSettings at = videoTrack.isEmpty()
+                                ? videoCrop : videoTrack.cropAt(currentTime[0]);
+                        editor.setCrop(at);
+                        zoom.setProgress(Math.round((at.zoom - 1f) * 100f));
+                        Bitmap old = current[0];
+                        current[0] = loaded;
+                        editor.setBitmap(loaded);
+                        if (old != null && old != bitmap && !old.isRecycled()) {
+                            old.recycle();
+                        }
+                        updateTrackLabel(trackLabel, currentTime[0]);
+                    });
+                }, "crop-timeline-frame").start();
+            };
+
+            timeline.setOnSeekBarChangeListener(
+                    new android.widget.SeekBar.OnSeekBarChangeListener() {
+                        @Override
+                        public void onProgressChanged(android.widget.SeekBar seekBar,
+                                                      int progress, boolean fromUser) {
+                            if (!fromUser) return;
+                            currentTime[0] = Math.max(0,
+                                    sourceDurationMs * progress / 1000L);
+                            trackLabel.setText("POSICIÓN " + formatTime(currentTime[0]));
+                        }
+
+                        @Override
+                        public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
+                        }
+
+                        @Override
+                        public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+                            loadFrame.run();
+                        }
+                    });
+            timeline.setProgress((int) Math.max(0, Math.min(1000,
+                    currentTime[0] * 1000L / duration)));
+            panel.addView(trackLabel, lpMatchWrapTop(dp(6)));
+            panel.addView(timeline, lpMatchWrapTop(dp(2)));
+            updateTrackLabel(trackLabel, currentTime[0]);
+
+            LinearLayout keyRow = new LinearLayout(this);
+            keyRow.setOrientation(LinearLayout.HORIZONTAL);
+            Button addKey = action("+ CLAVE", false, AMBER, contrastText(AMBER));
+            addKey.setOnClickListener(v -> {
+                recordEdit();
+                videoTrack.put(currentTime[0], editor.getCrop());
+                updateTrackLabel(trackLabel, currentTime[0]);
+                uiToast("Clave guardada en " + formatTime(currentTime[0]),
+                        Toast.LENGTH_SHORT).show();
+            });
+            keyRow.addView(addKey, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            Button removeKey = action("− CLAVE", false, STROKE, TEXT);
+            removeKey.setOnClickListener(v -> {
+                if (videoTrack.remove(currentTime[0])) {
+                    recordEdit();
+                    updateTrackLabel(trackLabel, currentTime[0]);
+                } else {
+                    uiToast("No hay clave en " + formatTime(currentTime[0]),
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
+            LinearLayout.LayoutParams removeLp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            removeLp.leftMargin = dp(6);
+            keyRow.addView(removeKey, removeLp);
+            panel.addView(keyRow, lpMatchWrapTop(dp(6)));
+        } else {
+            timeline = null;
+            loadFrame = null;
+        }
+
         Button center = action("CENTRAR (AUTO)", false, GREEN, GREEN);
         center.setOnClickListener(v -> {
             editor.setCrop(CropSettings.center());
@@ -8354,8 +9534,17 @@ public class MainActivity extends Activity {
         Button apply = action(forVideo ? "APLICAR AL VÍDEO" : "APLICAR A ESTA IMAGEN",
                 true, GREEN, contrastText(GREEN));
         apply.setOnClickListener(v -> {
+            CropSettings value = editor.getCrop();
             dialog.dismiss();
-            applyCrop(forVideo, time, editor.getCrop(), false);
+            if (forVideo && !videoTrack.isEmpty()) {
+                recordEdit();
+                videoTrack.put(currentTime[0], value);
+                videoCrop = value.copy();
+                refreshAfterTracking();
+                setStatus("SEGUIMIENTO APLICADO\n" + videoTrack.summary());
+            } else {
+                applyCrop(forVideo, time, value, false);
+            }
         });
         panel.addView(apply, lpMatchWrapTop(dp(6)));
 
@@ -8371,20 +9560,48 @@ public class MainActivity extends Activity {
         cancel.setOnClickListener(v -> dialog.dismiss());
         panel.addView(cancel, lpMatchWrapTop(dp(8)));
         dialog.setOnDismissListener(d -> {
-            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+            if (current[0] != null && !current[0].isRecycled()) current[0].recycle();
+            if (bitmap != null && bitmap != current[0] && !bitmap.isRecycled()) {
+                bitmap.recycle();
+            }
         });
         showDialogWindow(dialog, panel);
     }
 
+    private void updateTrackLabel(TextView label, long timeMs) {
+        if (label == null) return;
+        label.setTextColor(ACCENT);
+        label.setText("POSICIÓN " + formatTime(timeMs) + " · " + videoTrack.summary());
+    }
+
+    /** Refresca las vistas después de cambiar el seguimiento. */
+    private void refreshAfterTracking() {
+        if (entregCropGuide != null) {
+            entregCropGuide.setCrop(videoTrack.isEmpty()
+                    ? videoCrop : videoTrack.cropAt(fragmentStartMs));
+        }
+        updateEntregFramePreview();
+        if (selectedFrameIndex >= 0 && selectedFrameIndex < frames.size()) {
+            loadFramePreview(selectedFrameIndex);
+        }
+        refreshFrameThumbnails();
+        updateUi();
+    }
+
     private void applyCrop(boolean forVideo, long time, CropSettings crop, boolean all) {
+        recordEdit();
         CropSettings value = crop.copy();
         if (all) {
             videoCrop = value.copy();
+            videoTrack.clear();
             for (FrameExtractor.Frame frame : frames) {
                 frameCrops.put(frame.timeMs, value.copy());
             }
         } else if (forVideo) {
             videoCrop = value.copy();
+            // Un encuadre uniforme sustituye el seguimiento anterior: el vídeo
+            // completo queda en ese centro/zoom.
+            videoTrack.clear();
         } else {
             frameCrops.put(time, value.copy());
         }
@@ -8479,7 +9696,7 @@ public class MainActivity extends Activity {
         title.setTextSize(13);
         title.setLetterSpacing(0.1f);
         title.setTextColor(ACCENT);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         titles.addView(title);
         TextView hint = new TextView(this);
         hint.setText("Elige una acción");
@@ -8528,6 +9745,12 @@ public class MainActivity extends Activity {
     private void addFrameMenuRow(LinearLayout parent, String glyph, String label,
                                  String description, int color, Dialog dialog,
                                  Runnable action) {
+        addFrameMenuRow(parent, glyph, label, description, color, dialog, action, true);
+    }
+
+    private View addFrameMenuRow(LinearLayout parent, String glyph, String label,
+                                 String description, int color, Dialog dialog,
+                                 Runnable action, boolean enabled) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -8553,7 +9776,7 @@ public class MainActivity extends Activity {
         text.setText(label);
         text.setTextSize(12);
         text.setTextColor(TEXT);
-        text.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        text.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         texts.addView(text);
         TextView desc = new TextView(this);
         desc.setText(description);
@@ -8568,14 +9791,19 @@ public class MainActivity extends Activity {
         chevron.setGravity(Gravity.CENTER);
         row.addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
 
+        row.setEnabled(enabled);
+        row.setAlpha(enabled ? 1f : 0.35f);
         row.setOnClickListener(v -> {
+            if (!enabled) return;
             dialog.dismiss();
             action.run();
         });
+        return row;
     }
 
     private void removeFrame(int index) {
         if (index < 0 || index >= frames.size()) return;
+        recordEdit();
         FrameExtractor.Frame removed = frames.remove(index);
         if (removed.bitmap != null) removed.bitmap.recycle();
         selectedFrames.clear();
@@ -8593,11 +9821,12 @@ public class MainActivity extends Activity {
 
     private void removeSelectedFrames() {
         if (selectedFrames.isEmpty()) {
-            Toast.makeText(this, "No hay imágenes seleccionadas", Toast.LENGTH_SHORT).show();
+            uiToast( "No hay imágenes seleccionadas", Toast.LENGTH_SHORT).show();
             return;
         }
         java.util.List<Integer> indices = new java.util.ArrayList<>(selectedFrames);
         indices.sort(java.util.Collections.reverseOrder());
+        recordEdit();
         for (int index : indices) {
             if (index >= 0 && index < frames.size()) {
                 FrameExtractor.Frame removed = frames.remove(index);
@@ -8616,7 +9845,7 @@ public class MainActivity extends Activity {
         } else {
             selectSingleFrame(0);
             updateUi();
-            Toast.makeText(this, "Imágenes eliminadas", Toast.LENGTH_SHORT).show();
+            uiToast( "Imágenes eliminadas", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -8636,10 +9865,6 @@ public class MainActivity extends Activity {
                     }
                     if (selectedFrame512 != null) selectedFrame512.recycle();
                     selectedFrame512 = bitmap;
-                    previewPath = null;
-                    preview.clearColorFilter();
-                    preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    preview.setImageBitmap(bitmap);
                     updateEntregFramePreview();
                 });
             } catch (Exception ignored) {
@@ -8721,39 +9946,23 @@ public class MainActivity extends Activity {
         return times;
     }
 
-    /** AÑADIR STICKER/PACK usa el apartado activo: fotogramas o vídeo. */
-    private void addStickerFromCurrentMode(boolean pack) {
-        if (stickerModeVideo) {
-            if (selectedVideo == null || sourceDurationMs <= 0) {
-                Toast.makeText(this, "Elige un vídeo y espera a que cargue",
-                        Toast.LENGTH_LONG).show();
-                return;
-            }
-            pendingMotionAudio = false;
-            pendingSendChat = false;
-            createAnimatedPack(true);
-        } else {
-            addSelectedStickers(pack);
-        }
-    }
-
     private void addSelectedStickers() {
         addSelectedStickers(false);
     }
 
     private void addSelectedStickers(boolean usePlan) {
         if (selectedVideo == null) {
-            Toast.makeText(this, "Elige un vídeo primero", Toast.LENGTH_LONG).show();
+            uiToast( "Elige un vídeo primero", Toast.LENGTH_LONG).show();
             return;
         }
         if (frames.isEmpty()) {
-            Toast.makeText(this, "Extrae y selecciona fotogramas primero",
+            uiToast( "Extrae y selecciona fotogramas primero",
                     Toast.LENGTH_LONG).show();
             return;
         }
         final java.util.List<Long> times = usePlan ? imagePackTimes() : selectedFrameTimes();
         if (times.isEmpty()) {
-            Toast.makeText(this, usePlan
+            uiToast( usePlan
                             ? "El plan no genera imágenes: ajusta el recorte o las duraciones."
                             : "Selecciona un fotograma del fragmento",
                     Toast.LENGTH_LONG).show();
@@ -8761,7 +9970,7 @@ public class MainActivity extends Activity {
         }
         final String pkg = whatsAppPackage();
         if (pkg == null) {
-            Toast.makeText(this, "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
+            uiToast( "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
             return;
         }
         final String name = displayName(selectedVideo);
@@ -8784,7 +9993,7 @@ public class MainActivity extends Activity {
                         ? e.getClass().getSimpleName() : e.getMessage();
                 runOnUiThread(() -> {
                     disablePackButtons(false);
-                    setStatus("ERROR AL AÑADIR STICKER\n" + message);
+                    setStatus("ERROR AL AÑADIR STICKERS\n" + message);
                 });
             }
         }, "selected-pack").start();
@@ -8854,10 +10063,25 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions,
                                            int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_CONTACTOS) {
+            Runnable accion = pendienteContactos;
+            pendienteContactos = null;
+            if (grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                if (accion != null) accion.run();
+            } else {
+                uiToast(
+                        "Sin permiso de contactos solo se muestran grupos. "
+                                + "Puedes concederlo en Ajustes de la app.",
+                        Toast.LENGTH_LONG).show();
+                if (accion != null) accion.run();
+            }
+            return;
+        }
         if (requestCode == REQUEST_NOTIFICACIONES) {
             if (grantResults.length == 0
                     || grantResults[0] != PackageManager.PERMISSION_GRANTED) {
-                Toast.makeText(this,
+                uiToast(
                         "Sin notificaciones, Android puede cerrar la sesión en segundo plano",
                         Toast.LENGTH_LONG).show();
             }
@@ -8867,7 +10091,7 @@ public class MainActivity extends Activity {
         if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             setStatus("PERMISO CONCEDIDO\nVuelve a elegir el vídeo con ELEGIR VÍDEO");
         } else {
-            Toast.makeText(this, "Se necesita permiso de almacenamiento para guardar el sticker",
+            uiToast( "Se necesita permiso de almacenamiento para guardar el sticker",
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -8995,6 +10219,150 @@ public class MainActivity extends Activity {
                         createAnimatedPack(false);
                         break;
                     }
+                    case "export_keyframe_test": {
+                        String testPath = intent.getStringExtra("test_path");
+                        if (testPath == null || testPath.isEmpty()) {
+                            setStatus("Falta test_path para export_keyframe_test");
+                            break;
+                        }
+                        Uri test = Uri.parse(testPath.startsWith("file:") ? testPath
+                                : "file://" + testPath);
+                        selectedVideo = test;
+                        sourceDurationMs = FrameExtractor.durationMs(this, test);
+                        fragmentStartMs = 0;
+                        fragmentEndMs = sourceDurationMs;
+                        motionSelectedDurations.clear();
+                        motionSelectedDurations.add(5);
+                        videoCrop = CropSettings.center();
+                        videoTrack.clear();
+                        videoTrack.put(0, new CropSettings(0.5f, 0.5f, 1f));
+                        if (sourceDurationMs > 2_000) {
+                            videoTrack.put(sourceDurationMs / 2,
+                                    new CropSettings(0.25f, 0.5f, 1.5f));
+                            videoTrack.put(Math.max(0, sourceDurationMs - 700),
+                                    new CropSettings(0.75f, 0.5f, 1.5f));
+                        }
+                        recordEdit();
+                        updateMotionCards();
+                        testMode = false;
+                        autoPack = false;
+                        autoAnimated = false;
+                        exportSticker();
+                        new android.os.Handler(Looper.getMainLooper()).postDelayed(() -> {
+                            ProgresoSticker progress = StickerProgress.INSTANCE.getActual();
+                            StringBuilder report = new StringBuilder("KEYFRAME EXPORT TEST\n")
+                                    .append("track=").append(videoTrack.summary()).append("\n")
+                                    .append("progress=")
+                                    .append(progress == null ? "null" : progress.getPorcentaje())
+                                    .append(" etapa=")
+                                    .append(progress == null ? "null" : progress.getEtapa())
+                                    .append(" completado=")
+                                    .append(progress != null && progress.getCompletado())
+                                    .append(" error=")
+                                    .append(progress == null ? "null" : progress.getError())
+                                    .append("\n")
+                                    .append("files=").append(lastExportedMp4s.size())
+                                    .append("\n");
+                            for (File file : lastExportedMp4s) {
+                                report.append(file.getAbsolutePath()).append("\n")
+                                        .append(sampleStats(file));
+                            }
+                            writeTestReport("export_keyframe_test.txt", report.toString());
+                        }, 45000);
+                        break;
+                    }
+                    case "static_pack_test": {
+                        String testPath = intent.getStringExtra("test_path");
+                        if (testPath == null || testPath.isEmpty()) {
+                            setStatus("Falta test_path para static_pack_test");
+                            break;
+                        }
+                        Uri test = Uri.parse(testPath.startsWith("file:") ? testPath
+                                : "file://" + testPath);
+                        selectedVideo = test;
+                        sourceDurationMs = FrameExtractor.durationMs(this, test);
+                        fragmentStartMs = 0;
+                        fragmentEndMs = sourceDurationMs;
+                        motionSelectedDurations.clear();
+                        motionSelectedDurations.add(5);
+                        selectedFrames.clear();
+                        selectedFrameIndex = -1;
+                        frames.clear();
+                        frameCrops.clear();
+                        videoCrop = CropSettings.center();
+                        videoTrack.clear();
+                        updateMotionCards();
+                        preparePack(false);
+                        new android.os.Handler(Looper.getMainLooper()).postDelayed(() -> {
+                            ProgresoSticker progress = StickerProgress.INSTANCE.getActual();
+                            StickerPackBuilder.Pack newest = null;
+                            for (StickerPackBuilder.Pack p : StickerPackBuilder.all(this)) {
+                                if (newest == null || p.createdAt > newest.createdAt) newest = p;
+                            }
+                            StringBuilder report = new StringBuilder("STATIC PACK TEST\n")
+                                    .append("progress=")
+                                    .append(progress == null ? "null" : progress.getPorcentaje())
+                                    .append(" etapa=")
+                                    .append(progress == null ? "null" : progress.getEtapa())
+                                    .append(" completado=")
+                                    .append(progress != null && progress.getCompletado())
+                                    .append(" error=")
+                                    .append(progress == null ? "null" : progress.getError())
+                                    .append("\n");
+                            if (newest != null) {
+                                report.append("pack=").append(newest.name)
+                                        .append(" animated=").append(newest.animated)
+                                        .append(" stickers=").append(newest.stickers.size())
+                                        .append(" createdAt=").append(newest.createdAt)
+                                        .append("\n");
+                                File dir = StickerPackBuilder.dir(this, newest.id);
+                                for (StickerPackBuilder.StickerFile sticker : newest.stickers) {
+                                    File file = new File(dir, sticker.fileName);
+                                    report.append(sticker.fileName).append(" exists=")
+                                            .append(file.isFile()).append(" bytes=")
+                                            .append(file.length()).append("\n");
+                                }
+                            }
+                            writeTestReport("static_pack_test.txt", report.toString());
+                        }, 30000);
+                        break;
+                    }
+                    case "audio_pack_test": {
+                        String testPath = intent.getStringExtra("test_path");
+                        if (testPath == null || testPath.isEmpty()) {
+                            setStatus("Falta test_path para audio_pack_test");
+                            break;
+                        }
+                        Uri test = Uri.parse(testPath.startsWith("file:") ? testPath
+                                : "file://" + testPath);
+                        selectedVideo = test;
+                        sourceDurationMs = FrameExtractor.durationMs(this, test);
+                        fragmentStartMs = 0;
+                        fragmentEndMs = sourceDurationMs;
+                        motionSelectedDurations.clear();
+                        String extraDurations = intent.getStringExtra("test_durations");
+                        boolean parsedDuration = false;
+                        if (extraDurations != null) {
+                            for (String part : extraDurations.split(",")) {
+                                try {
+                                    int value = Integer.parseInt(part.trim());
+                                    if (isValidMotionSegment(value)) {
+                                        motionSelectedDurations.add(value);
+                                        parsedDuration = true;
+                                    }
+                                } catch (NumberFormatException ignored) {
+                                }
+                            }
+                        }
+                        if (!parsedDuration) motionSelectedDurations.add(5);
+                        videoCrop = CropSettings.center();
+                        videoTrack.clear();
+                        updateMotionCards();
+                        createMotionAudioPack();
+                        runAudioPackTestReport(extraDurations == null ? "5"
+                                : extraDurations);
+                        break;
+                    }
                     case "duration_plan_test":
                         runDurationPlanTest();
                         break;
@@ -9105,7 +10473,7 @@ public class MainActivity extends Activity {
                             }
                         }
                         if (found != null) addAnimatedPackWithAudio(found, null);
-                        else Toast.makeText(this, "No hay pack animado válido",
+                        else uiToast( "No hay pack animado válido",
                                 Toast.LENGTH_LONG).show();
                         break;
                     }
@@ -9180,16 +10548,10 @@ public class MainActivity extends Activity {
                                     + "selectedFrame=" + selectedFrameIndex + "\n"
                                     + "export=" + (exportButton != null
                                     && exportButton.isEnabled()) + "\n"
-                                    + "addPack=" + (addPackButton != null
-                                    && addPackButton.isEnabled()) + "\n"
-                                    + "addSticker=" + (addStickerButton != null
-                                    && addStickerButton.isEnabled()) + "\n"
                                     + "motionShare=" + (createMotionShareButton != null
                                     && createMotionShareButton.isEnabled()) + "\n"
                                     + "motionAudio=" + (createMotionAudioShareButton != null
-                                    && createMotionAudioShareButton.isEnabled()) + "\n"
-                                    + "animated=" + (animatedButton != null
-                                    && animatedButton.isEnabled());
+                                    && createMotionAudioShareButton.isEnabled());
                             writeTestReport("auto_load_test.txt", report);
                         }, 9000);
                         break;
@@ -9218,6 +10580,10 @@ public class MainActivity extends Activity {
                         break;
                     case "open_dashboard":
                         startActivity(new Intent(this, DashboardActivity.class));
+                        break;
+                    case "open_diagnostico":
+                        startActivity(new Intent(
+                                this, com.dujani.soundsticker.DiagnosticoActivity.class));
                         break;
                     case "crop_test":
                         runCropTest();
@@ -9330,7 +10696,7 @@ public class MainActivity extends Activity {
                     .putString(PREF_MOTION_DURATIONS,
                             joinDurations(motionSelectedDurations)).apply();
             updateMotionCards();
-            Toast.makeText(this, "Duración guardada: " + setSegment + " s",
+            uiToast( "Duración guardada: " + setSegment + " s",
                     Toast.LENGTH_SHORT).show();
             return;
         }
@@ -9350,12 +10716,12 @@ public class MainActivity extends Activity {
                     .putString(PREF_MOTION_DURATIONS,
                             joinDurations(motionSelectedDurations)).apply();
             updateMotionCards();
-            Toast.makeText(this, "Duraciones: " + joinDurations(motionSelectedDurations),
+            uiToast( "Duraciones: " + joinDurations(motionSelectedDurations),
                     Toast.LENGTH_SHORT).show();
             return;
         }
         if (intent.getBooleanExtra("report_segment", false)) {
-            Toast.makeText(this, "Duraciones: " + joinDurations(motionSelectedDurations),
+            uiToast( "Duraciones: " + joinDurations(motionSelectedDurations),
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -9395,7 +10761,7 @@ public class MainActivity extends Activity {
                         }
                     } catch (Exception ignored) {
                     }
-                    runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
+                    runOnUiThread(() -> uiToast( text, Toast.LENGTH_LONG).show());
                 } catch (Exception e) {
                     final String text = "CORTE ERROR " + e.getClass().getSimpleName()
                             + ": " + e.getMessage();
@@ -9406,7 +10772,7 @@ public class MainActivity extends Activity {
                         }
                     } catch (Exception ignored) {
                     }
-                    runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
+                    runOnUiThread(() -> uiToast( text, Toast.LENGTH_LONG).show());
                 }
             }, "test-cut").start();
             return;
@@ -9500,7 +10866,7 @@ public class MainActivity extends Activity {
             if (zip.isFile()) {
                 importUniversalZip(Uri.fromFile(zip));
             } else {
-                Toast.makeText(this, "ZIP de prueba no existe", Toast.LENGTH_LONG).show();
+                uiToast( "ZIP de prueba no existe", Toast.LENGTH_LONG).show();
             }
             return;
         }

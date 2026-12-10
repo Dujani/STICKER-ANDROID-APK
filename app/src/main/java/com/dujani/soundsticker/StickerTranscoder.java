@@ -98,12 +98,25 @@ public final class StickerTranscoder {
     public static Result transcode(Context context, Uri input, File output, boolean loopToFill,
                                    long maxDurationUs, long startUs, CropSettings crop,
                                    Listener listener) throws IOException {
+        return transcode(context, input, output, loopToFill, maxDurationUs, startUs,
+                null, crop, listener);
+    }
+
+    /**
+     * @param track seguimiento por fotogramas clave; si es null se usa [crop]
+     *              para todo el clip. El tiempo de cada clave está en
+     *              milisegundos del vídeo original.
+     */
+    public static Result transcode(Context context, Uri input, File output, boolean loopToFill,
+                                   long maxDurationUs, long startUs, MotionTrack track,
+                                   CropSettings crop, Listener listener) throws IOException {
         final String operation = MediaTrace.newOperation("TX");
         MediaTrace.log(context, operation, "start input=" + input + " output=" + output
                 + " loop=" + loopToFill + " startUs=" + startUs
                 + " maxUs=" + maxDurationUs + " crop="
                 + (crop == null ? "center" : crop.centerX + "," + crop.centerY
-                + "," + crop.zoom));
+                + "," + crop.zoom)
+                + " track=" + (track == null ? "sin claves" : track.summary()));
         MediaExtractor videoExtractor = new MediaExtractor();
         MediaExtractor audioExtractor = new MediaExtractor();
         try {
@@ -120,19 +133,20 @@ public final class StickerTranscoder {
                         + "necesita una pista de audio.");
             }
             if (startUs > 0) {
-                videoExtractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
-                audioExtractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+                // El seek debe repetirse después de selectTrack dentro de cada
+                // codificador: selectTrack reposiciona el extractor al inicio.
+                MediaTrace.log(context, operation, "seek solicitado startUs=" + startUs);
             }
 
             progress(listener, 2, "Preparando audio…");
             AudioData audio = encodeAudio(audioExtractor, audioTrack, loopToFill,
-                    maxDurationUs, listener);
+                    maxDurationUs, startUs, listener);
             MediaTrace.log(context, operation, "audio samples=" + audio.samples.size()
                     + " format=" + audio.format + " peak=" + audio.peak);
 
             progress(listener, 25, "Procesando vídeo…");
             VideoData video = encodeVideo(videoExtractor, videoTrack, loopToFill,
-                    maxDurationUs, crop, listener);
+                    maxDurationUs, startUs, track, crop, listener);
             MediaTrace.log(context, operation, "video samples=" + video.samples.size()
                     + " lastPtsUs=" + video.lastPtsUs + " format=" + video.format);
 
@@ -185,7 +199,8 @@ public final class StickerTranscoder {
     }
 
     private static AudioData encodeAudio(MediaExtractor extractor, int track, boolean loopToFill,
-                                         long maxUs, Listener listener) throws IOException {
+                                         long maxUs, long startUs, Listener listener)
+            throws IOException {
         MediaFormat inputFormat = extractor.getTrackFormat(track);
         String mime = inputFormat.getString(MediaFormat.KEY_MIME);
         int srcRate = inputFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)
@@ -196,6 +211,13 @@ public final class StickerTranscoder {
         if (srcChannels <= 0) srcChannels = 1;
 
         extractor.selectTrack(track);
+        if (startUs > 0) {
+            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+        }
+        if (listener != null) {
+            listener.onDebug("audio seek startUs=" + startUs
+                    + " sampleTime=" + extractor.getSampleTime());
+        }
 
         MediaCodec decoder = null;
         try {
@@ -272,8 +294,8 @@ public final class StickerTranscoder {
             int outFrames = Math.min((int) (maxUs * AUDIO_RATE / 1_000_000L),
                     (int) ((long) pcm.size() * AUDIO_RATE / srcRate));
             short[] mono = resampleTo48kMono(pcm.toArray(), srcRate, outFrames);
+            int target = (int) (maxUs * AUDIO_RATE / 1_000_000L);
             if (loopToFill) {
-                int target = (int) (maxUs * AUDIO_RATE / 1_000_000L);
                 if (mono.length > 0 && mono.length < target) {
                     short[] looped = new short[target];
                     for (int i = 0; i < target; i++) {
@@ -281,6 +303,13 @@ public final class StickerTranscoder {
                     }
                     mono = looped;
                 }
+            } else if (mono.length < target) {
+                // Si la pista de audio del origen termina antes que el vídeo,
+                // el sticker conserva la duración pedida con silencio al final
+                // en lugar de un audio truncado.
+                short[] padded = new short[target];
+                System.arraycopy(mono, 0, padded, 0, mono.length);
+                mono = padded;
             }
 
             AudioData encoded = encodePcmToAac(mono, listener);
@@ -494,7 +523,8 @@ public final class StickerTranscoder {
     }
 
     private static VideoData encodeVideo(MediaExtractor extractor, int track, boolean loopToFill,
-                                         long maxUs, CropSettings crop, Listener listener)
+                                         long maxUs, long startUs, MotionTrack motionTrack,
+                                         CropSettings crop, Listener listener)
             throws IOException {
         MediaFormat inputFormat = extractor.getTrackFormat(track);
         String mime = inputFormat.getString(MediaFormat.KEY_MIME);
@@ -508,6 +538,13 @@ public final class StickerTranscoder {
             }
         }
         extractor.selectTrack(track);
+        if (startUs > 0) {
+            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+        }
+        if (listener != null) {
+            listener.onDebug("video seek startUs=" + startUs
+                    + " sampleTime=" + extractor.getSampleTime());
+        }
         progress(listener, 25, "Vídeo " + srcWidth + "x" + srcHeight
                 + " · giro " + rotation + "°");
 
@@ -532,7 +569,8 @@ public final class StickerTranscoder {
             inputSurface = encoder.createInputSurface();
             encoder.start();
 
-            gl = new GlRenderer(inputSurface, srcWidth, srcHeight, rotation, crop, listener);
+            gl = new GlRenderer(inputSurface, srcWidth, srcHeight, rotation,
+                    motionTrack == null ? crop : motionTrack.cropAt(0), listener);
 
             waiterThread = new HandlerThread("sticker-frame-waiter");
             waiterThread.start();
@@ -626,6 +664,14 @@ public final class StickerTranscoder {
                     decoder.releaseOutputBuffer(outIndex, render);
                     if (render) {
                         waiter.await();
+                        if (motionTrack != null) {
+                            // Tiempo absoluto dentro del vídeo original (sin el
+                            // desplazamiento de los bucles) para interpolar las
+                            // claves de seguimiento.
+                            long sourceUs = Math.max(0,
+                                    info.presentationTimeUs - loopOffsetUs);
+                            gl.setCrop(motionTrack.cropAt(sourceUs / 1000L));
+                        }
                         gl.drawFrame();
                         // El timestamp de la superficie debe empezar en 0 para que
                         // el MP4 no empiece en el segundo del recorte y el audio
@@ -790,7 +836,9 @@ public final class StickerTranscoder {
         private final float[] rotationMatrix = new float[16];
         private final Listener listener;
         private final int rotationDegrees;
-        private final CropSettings crop;
+        private final int visibleWidth;
+        private final int visibleHeight;
+        private CropSettings crop;
         private boolean loggedFirstFrame;
         private boolean rotationDecided;
 
@@ -873,25 +921,37 @@ public final class StickerTranscoder {
 
             // El viewport conserva la relación de aspecto y aplica centro/zoom.
             boolean swapped = rotation == 90 || rotation == 270;
-            int visibleWidth = swapped ? srcHeight : srcWidth;
-            int visibleHeight = swapped ? srcWidth : srcHeight;
-            float zoom = Math.max(1f, Math.min(3f, this.crop.zoom));
-            float scale = SIZE * zoom / (float) Math.min(visibleWidth, visibleHeight);
-            int viewWidth = Math.round(visibleWidth * scale);
-            int viewHeight = Math.round(visibleHeight * scale);
-            int viewX = Math.round(SIZE / 2f - this.crop.centerX * viewWidth);
-            int viewY = Math.round(SIZE / 2f - this.crop.centerY * viewHeight);
-            viewX = Math.min(0, Math.max(SIZE - viewWidth, viewX));
-            viewY = Math.min(0, Math.max(SIZE - viewHeight, viewY));
-            GLES20.glViewport(viewX, viewY, viewWidth, viewHeight);
+            visibleWidth = swapped ? srcHeight : srcWidth;
+            visibleHeight = swapped ? srcWidth : srcHeight;
+            applyViewport();
             GLES20.glClearColor(0f, 0f, 0f, 1f);
 
             if (listener != null) {
                 listener.onDebug("GL src=" + srcWidth + "x" + srcHeight + " rot=" + rotation
                         + " crop=" + this.crop.centerX + "," + this.crop.centerY
-                        + " zoom=" + zoom
-                        + " viewport=" + viewX + "," + viewY + "," + viewWidth + "x" + viewHeight);
+                        + " zoom=" + this.crop.zoom);
             }
+        }
+
+        /**
+         * Cambia el encuadre de un fotograma concreto. El viewport se recalcula
+         * para cada muestra; el coste es un glViewport, no una recodificación.
+         */
+        void setCrop(CropSettings value) {
+            this.crop = value == null ? CropSettings.center() : value.copy();
+            applyViewport();
+        }
+
+        private void applyViewport() {
+            float zoom = Math.max(1f, Math.min(3f, crop.zoom));
+            float scale = SIZE * zoom / (float) Math.min(visibleWidth, visibleHeight);
+            int viewWidth = Math.round(visibleWidth * scale);
+            int viewHeight = Math.round(visibleHeight * scale);
+            int viewX = Math.round(SIZE / 2f - crop.centerX * viewWidth);
+            int viewY = Math.round(SIZE / 2f - crop.centerY * viewHeight);
+            viewX = Math.min(0, Math.max(SIZE - viewWidth, viewX));
+            viewY = Math.min(0, Math.max(SIZE - viewHeight, viewY));
+            GLES20.glViewport(viewX, viewY, viewWidth, viewHeight);
         }
 
         Surface createDecoderSurface() {

@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.zip.Deflater;
@@ -76,18 +77,31 @@ public final class UniversalZip {
     public static File write(Context context, StickerPackBuilder.Pack pack, File media,
                              String mediaName,
                              SoundStickerWriter.SoundSticker sound) throws IOException {
+        return write(context, pack, media, mediaName,
+                sound == null ? new ArrayList<>() : Collections.singletonList(sound));
+    }
+
+    /**
+     * ZIP con un par WebP+Ogg por sticker. Cada par conserva su propio hash
+     * EXIF y su propio audio; el manifiesto declara todos en `sound_stickers`.
+     */
+    public static File write(Context context, StickerPackBuilder.Pack pack, File media,
+                             String mediaName,
+                             List<SoundStickerWriter.SoundSticker> sounds) throws IOException {
         return writeZip(context, pack, pack == null ? null : pack.stickers,
-                media, mediaName, sound);
+                media, mediaName, sounds);
     }
 
     public static File writeZip(Context context, StickerPackBuilder.Pack pack,
                                 List<StickerPackBuilder.StickerFile> stickers,
                                 File media, String mediaName,
-                                SoundStickerWriter.SoundSticker sound) throws IOException {
+                                List<SoundStickerWriter.SoundSticker> sounds)
+            throws IOException {
         File dir = sharedDir(context);
         FileNaming.Reservation reservation = FileNaming.reserve(
                 context, FileNaming.Category.ZIP, dir);
-        return writeArchive(context, pack, stickers, media, mediaName, sound,
+        return writeArchive(context, pack, stickers, media, mediaName,
+                sounds == null ? new ArrayList<>() : sounds,
                 reservation, null, Deflater.DEFAULT_COMPRESSION);
     }
 
@@ -110,8 +124,9 @@ public final class UniversalZip {
         FileNaming.Reservation reservation = FileNaming.reserve(
                 context, FileNaming.Category.STK_PACKAGE, dir);
         return writeArchive(context, pack, stickers,
-                media, mediaName, sound, reservation, "package",
-                Deflater.DEFAULT_COMPRESSION);
+                media, mediaName,
+                sound == null ? new ArrayList<>() : Collections.singletonList(sound),
+                reservation, "package", Deflater.DEFAULT_COMPRESSION);
     }
 
     /** .stk con un único sticker, sin agruparlo con el resto del pack. */
@@ -126,7 +141,8 @@ public final class UniversalZip {
         File dir = sharedDir(context);
         FileNaming.Reservation reservation = FileNaming.reserve(
                 context, FileNaming.Category.STK_SINGLE, dir);
-        return writeArchive(context, pack, one, media, mediaName, sound,
+        return writeArchive(context, pack, one, media, mediaName,
+                sound == null ? new ArrayList<>() : Collections.singletonList(sound),
                 reservation, "single", Deflater.DEFAULT_COMPRESSION);
     }
 
@@ -170,7 +186,7 @@ public final class UniversalZip {
     private static File writeArchive(Context context, StickerPackBuilder.Pack pack,
                                      List<StickerPackBuilder.StickerFile> stickers,
                                      File media, String mediaName,
-                                     SoundStickerWriter.SoundSticker sound,
+                                     List<SoundStickerWriter.SoundSticker> sounds,
                                      FileNaming.Reservation reservation,
                                      String stkType, int compression) throws IOException {
         File trayTemp = null;
@@ -180,9 +196,10 @@ public final class UniversalZip {
             if (entries.isEmpty()) throw new IOException("No hay stickers para exportar");
             trayTemp = ensureTray(context, pack, entries.get(0).source);
             File tray = trayTemp;
-            JSONObject manifest = buildManifest(pack, entries, stkType);
+            JSONObject manifest = buildManifest(pack, entries, stkType, sounds);
             JSONObject stk = stkType == null ? null
-                    : buildStkJson(pack, entries, media, sound, stkType);
+                    : buildStkJson(pack, entries, media,
+                    sounds.isEmpty() ? null : sounds.get(0), stkType);
 
             try (ZipOutputStream zip = new ZipOutputStream(
                     new FileOutputStream(reservation.file))) {
@@ -202,11 +219,13 @@ public final class UniversalZip {
                     addFile(zip, entry.source, entry.name);
                 }
                 if (media != null && media.isFile()) addFile(zip, media, "video_1.mp4");
-                if (sound != null) {
-                    addFile(zip, sound.webp, "sound_sticker.webp");
-                    addFile(zip, sound.ogg, "sound_sticker.ogg");
+                if (!sounds.isEmpty()) {
+                    for (SoundStickerWriter.SoundSticker sound : sounds) {
+                        addFile(zip, sound.webp, sound.webp.getName());
+                        addFile(zip, sound.ogg, sound.ogg.getName());
+                    }
                     zip.putNextEntry(new ZipEntry("sound_sticker.json"));
-                    zip.write(soundJson(sound).getBytes(StandardCharsets.UTF_8));
+                    zip.write(soundJson(sounds.get(0)).getBytes(StandardCharsets.UTF_8));
                     zip.closeEntry();
                     zip.putNextEntry(new ZipEntry("sound_sticker.proto"));
                     zip.write(SOUND_PROTO.getBytes(StandardCharsets.UTF_8));
@@ -271,7 +290,9 @@ public final class UniversalZip {
 
     private static JSONObject buildManifest(StickerPackBuilder.Pack pack,
                                             List<ExportSticker> entries,
-                                            String stkType) throws IOException {
+                                            String stkType,
+                                            List<SoundStickerWriter.SoundSticker> sounds)
+            throws IOException {
         JSONObject manifest = new JSONObject();
         try {
             if (pack != null) {
@@ -292,7 +313,7 @@ public final class UniversalZip {
                 manifest.put("identifier",
                         "com.dujani.soundsticker.export." + System.currentTimeMillis());
                 manifest.put("name", "Stickers exportados");
-                manifest.put("publisher", "Laboratorio de Stickers");
+                manifest.put("publisher", "SoundStickerStudio");
                 manifest.put("tray_image_file", "tray.png");
                 manifest.put("image_data_version", "1");
                 manifest.put("avoid_cache", false);
@@ -307,6 +328,18 @@ public final class UniversalZip {
                 stickers.put(item);
             }
             manifest.put("stickers", stickers);
+            if (sounds != null && !sounds.isEmpty()) {
+                JSONArray sonidos = new JSONArray();
+                for (SoundStickerWriter.SoundSticker sound : sounds) {
+                    JSONObject item = new JSONObject();
+                    item.put("webp", sound.webp.getName());
+                    item.put("audio", sound.ogg.getName());
+                    item.put("name", sound.name == null ? "Sticker con audio" : sound.name);
+                    item.put("has_audio", true);
+                    sonidos.put(item);
+                }
+                manifest.put("sound_stickers", sonidos);
+            }
         } catch (Exception e) {
             throw new IOException("No se pudo crear manifest.json", e);
         }
@@ -346,8 +379,8 @@ public final class UniversalZip {
                 stk.put("media_name", media.getName());
             }
             if (sound != null) {
-                stk.put("sound_webp", "sound_sticker.webp");
-                stk.put("sound_ogg", "sound_sticker.ogg");
+                stk.put("sound_webp", sound.webp.getName());
+                stk.put("sound_ogg", sound.ogg.getName());
                 stk.put("sound_sha256", sound.sha256 == null ? "" : sound.sha256);
             }
         } catch (Exception e) {

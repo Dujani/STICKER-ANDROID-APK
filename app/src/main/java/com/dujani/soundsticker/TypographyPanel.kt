@@ -1,0 +1,752 @@
+package com.dujani.soundsticker
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
+
+/**
+ * Tarjeta TEMAS → TIPOGRAFÍA.
+ *
+ * Reúne el tamaño global, la familia real (1961 familias de Google Fonts más
+ * las del sistema), el peso, el estilo, la condensación, las favoritas y la
+ * descarga de la variante TTF. Todo se guarda en DataStore. La vista previa
+ * usa la fuente elegida en tiempo real y la aplicación global la aplica sin
+ * excepciones, también al «Laboratorio de Sticker».
+ */
+@Composable
+fun TypographyCard(palette: ThemeManager.Palette) {
+    val context = LocalContext.current
+    val estado by AppearanceStore.estado.collectAsStateWithLifecycle()
+    val tipografia = estado.typography
+    var busqueda by remember { mutableStateOf("") }
+    var categoria by remember { mutableStateOf<String?>(null) }
+    var soloFavoritos by remember { mutableStateOf(false) }
+    var mensaje by remember { mutableStateOf<String?>(null) }
+    var descargando by remember { mutableStateOf<String?>(null) }
+    var recarga by remember { mutableIntStateOf(0) }
+
+    val catalogo = remember(recarga) { AppearanceStore.Catalogo.cargar(context) }
+    val categorias = remember(recarga) { AppearanceStore.Catalogo.categorias(context) }
+    val resultados = remember(recarga, busqueda, categoria, soloFavoritos) {
+        val consulta = busqueda.trim().lowercase()
+        val favoritos = AppearanceStore.actual().favorites
+        AppearanceStore.Catalogo.cargar(context)
+            .asSequence()
+            .filter { info ->
+                (consulta.isEmpty() || info.family.lowercase().contains(consulta)) &&
+                    (categoria == null || info.category == categoria ||
+                        info.tags.contains(categoria!!)) &&
+                    (!soloFavoritos || favoritos.contains(info.family))
+            }
+            .toList()
+    }
+    val familiaActual = remember(recarga, tipografia.family) {
+        AppearanceStore.Catalogo.sistema().firstOrNull { it.family == tipografia.family }
+            ?: AppearanceStore.Catalogo.cargar(context)
+                .firstOrNull { it.family == tipografia.family }
+    }
+
+    LabCard(
+        palette = palette,
+        number = "05",
+        title = androidx.compose.ui.res.stringResource(R.string.typography_card),
+        sectionColor = Color(palette.accent)
+    ) {
+        Text(
+            androidx.compose.ui.res.stringResource(R.string.typography_help),
+            color = Color(palette.muted),
+            fontSize = fspDescripcion(),
+            lineHeight = fsp(13f)
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            androidx.compose.ui.res.stringResource(
+                R.string.typography_total,
+                AppearanceStore.Catalogo.total(context)
+            ),
+            color = Color(palette.green),
+            fontSize = fsp(8f),
+        )
+
+        Spacer(Modifier.height(10.dp))
+        LabSectionLabel(
+            androidx.compose.ui.res.stringResource(R.string.typography_size),
+            palette
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SizeButton("−", palette) {
+                AppearanceStore.setTamano(context, tipografia.sizeSp - 1f)
+            }
+            Text(
+                "%.0f sp".format(tipografia.sizeSp),
+                color = Color(palette.accent),
+                fontSize = fsp(12f),
+                modifier = Modifier.width(64.dp)
+            )
+            SizeButton("+", palette) {
+                AppearanceStore.setTamano(context, tipografia.sizeSp + 1f)
+            }
+            LabAction(
+                androidx.compose.ui.res.stringResource(R.string.typography_reset),
+                LabActionStyle.OUTLINE_MUTED,
+                palette,
+                {
+                    AppearanceStore.setTipografia(context, AppTypography())
+                    recarga += 1
+                },
+                compact = true,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        LabSlider(
+            androidx.compose.ui.res.stringResource(R.string.typography_size),
+            tipografia.sizeSp,
+            AppearanceStore.TAMANO_MIN..AppearanceStore.TAMANO_MAX,
+            palette,
+            formato = { "%.0f sp".format(it) }
+        ) { AppearanceStore.setTamano(context, it) }
+        Text(
+            androidx.compose.ui.res.stringResource(R.string.typography_size_help),
+            color = Color(palette.muted),
+            fontSize = fspDescripcion(),
+            lineHeight = fsp(11f)
+        )
+
+        Spacer(Modifier.height(12.dp))
+        LabSectionLabel("TAMAÑO DE FUNCIONES PRINCIPALES", palette)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "%.0f sp".format(tipografia.functionsSp),
+                color = Color(palette.accent),
+                fontSize = fsp(12f)
+            )
+            LabAction(
+                "RESTABLECER",
+                LabActionStyle.OUTLINE_MUTED,
+                palette,
+                {
+                    AppearanceStore.setFunciones(
+                        context, AppearanceStore.FUNCIONES_DEFECTO
+                    )
+                },
+                compact = true
+            )
+        }
+        LabSlider(
+            "TODAS LAS FUNCIONES PRINCIPALES",
+            tipografia.functionsSp,
+            AppearanceStore.FUNCIONES_MIN..AppearanceStore.FUNCIONES_MAX,
+            palette,
+            formato = { "%.0f sp".format(it) }
+        ) { AppearanceStore.setFunciones(context, it) }
+        Text(
+            "Un único tamaño para todos los botones y accesos principales. " +
+                "No altera las descripciones y se multiplica por el tamaño global.",
+            color = Color(palette.muted),
+            fontSize = fspDescripcion(),
+            lineHeight = fsp(11f)
+        )
+
+        Spacer(Modifier.height(12.dp))
+        LabSectionLabel("TAMAÑO DE DESCRIPCIONES", palette)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "%.0f sp".format(tipografia.descriptionsSp),
+                color = Color(palette.green),
+                fontSize = fsp(12f)
+            )
+            LabAction(
+                "RESTABLECER",
+                LabActionStyle.OUTLINE_MUTED,
+                palette,
+                {
+                    AppearanceStore.setDescripciones(
+                        context, AppearanceStore.DESCRIPCIONES_DEFECTO
+                    )
+                },
+                compact = true
+            )
+        }
+        LabSlider(
+            "TODAS LAS DESCRIPCIONES",
+            tipografia.descriptionsSp,
+            AppearanceStore.DESCRIPCIONES_MIN..AppearanceStore.DESCRIPCIONES_MAX,
+            palette,
+            formato = { "%.0f sp".format(it) }
+        ) { AppearanceStore.setDescripciones(context, it) }
+        Text(
+            "Un único tamaño para las descripciones situadas bajo las funciones. " +
+                "No altera los títulos y también respeta la escala global.",
+            color = Color(palette.muted),
+            fontSize = fspDescripcion(),
+            lineHeight = fsp(11f)
+        )
+
+        Spacer(Modifier.height(12.dp))
+        LabSectionLabel(
+            androidx.compose.ui.res.stringResource(R.string.typography_weight),
+            palette
+        )
+        val pesos = listOf(
+            200 to "EXTRA LIGHT",
+            300 to "LIGHT",
+            400 to "REGULAR",
+            500 to "MEDIUM",
+            600 to "SEMI BOLD",
+            700 to "BOLD",
+            800 to "EXTRA BOLD",
+            900 to "BLACK"
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            pesos.forEach { (peso, etiqueta) ->
+                val disponible = familiaActual?.soportaPeso(peso) ?: true
+                LabChip(
+                    etiqueta,
+                    tipografia.weight == peso,
+                    palette,
+                    Color(palette.accent),
+                    enabled = disponible,
+                    hint = if (disponible) null else
+                        androidx.compose.ui.res.stringResource(
+                            R.string.typography_weight_unavailable
+                        )
+                ) {
+                    AppearanceStore.setTipografia(
+                        context,
+                        tipografia.copy(weight = peso)
+                    )
+                    recarga += 1
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        LabSectionLabel(
+            androidx.compose.ui.res.stringResource(R.string.typography_style),
+            palette
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            LabChip(
+                androidx.compose.ui.res.stringResource(R.string.typography_normal),
+                !tipografia.italic,
+                palette,
+                Color(palette.green)
+            ) {
+                AppearanceStore.setTipografia(context, tipografia.copy(italic = false))
+                recarga += 1
+            }
+            val puedeCursiva = familiaActual?.italics ?: true
+            LabChip(
+                androidx.compose.ui.res.stringResource(R.string.typography_italic),
+                tipografia.italic && tipografia.weight < 700,
+                palette,
+                Color(palette.green),
+                enabled = puedeCursiva,
+                hint = if (puedeCursiva) null else
+                    androidx.compose.ui.res.stringResource(
+                        R.string.typography_italic_unavailable
+                    )
+            ) {
+                AppearanceStore.setTipografia(
+                    context,
+                    tipografia.copy(italic = true, weight = 400)
+                )
+                recarga += 1
+            }
+            LabChip(
+                androidx.compose.ui.res.stringResource(R.string.typography_bold_italic),
+                tipografia.italic && tipografia.weight >= 700,
+                palette,
+                Color(palette.green),
+                enabled = puedeCursiva,
+                hint = if (puedeCursiva) null else
+                    androidx.compose.ui.res.stringResource(
+                        R.string.typography_italic_unavailable
+                    )
+            ) {
+                AppearanceStore.setTipografia(
+                    context,
+                    tipografia.copy(italic = true, weight = 700)
+                )
+                recarga += 1
+            }
+            LabChip(
+                "CONDENSADA",
+                tipografia.widthStyle == 1,
+                palette,
+                Color(palette.amber),
+                enabled = familiaActual?.condensed ?: false
+            ) {
+                AppearanceStore.setTipografia(
+                    context,
+                    tipografia.copy(widthStyle = if (tipografia.widthStyle == 1) 0 else 1)
+                )
+                recarga += 1
+            }
+            LabChip(
+                "EXPANDIDA",
+                tipografia.widthStyle == 2,
+                palette,
+                Color(palette.amber),
+                enabled = familiaActual?.expanded ?: false
+            ) {
+                AppearanceStore.setTipografia(
+                    context,
+                    tipografia.copy(widthStyle = if (tipografia.widthStyle == 2) 0 else 2)
+                )
+                recarga += 1
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        LabSectionLabel(
+            androidx.compose.ui.res.stringResource(R.string.typography_family),
+            palette
+        )
+        ValidadorTipografia(tipografia, recarga)
+
+        Spacer(Modifier.height(8.dp))
+        val previewShape = RoundedCornerShape(14.dp)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(Color(palette.bg), previewShape)
+                .then(labBorder(Color(palette.accent).copy(alpha = 0.55f), previewShape))
+                .padding(14.dp)
+        ) {
+            Text(
+                androidx.compose.ui.res.stringResource(R.string.typography_preview_text),
+                color = Color(palette.text),
+                fontSize = fsp(18f),
+                fontFamily = familiaPreview(context, tipografia, recarga),
+                fontWeight = FontWeight(tipografia.weight),
+                fontStyle = if (tipografia.italic) FontStyle.Italic else FontStyle.Normal,
+                maxLines = 1
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        LabTextField(
+            busqueda,
+            { busqueda = it.take(40) },
+            androidx.compose.ui.res.stringResource(R.string.typography_search_hint),
+            palette
+        )
+
+        Spacer(Modifier.height(8.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            LabChip(
+                "TODAS",
+                categoria == null && !soloFavoritos,
+                palette,
+                Color(palette.accent)
+            ) {
+                categoria = null
+                soloFavoritos = false
+            }
+            LabChip(
+                "★ " + androidx.compose.ui.res.stringResource(R.string.typography_favorites),
+                soloFavoritos,
+                palette,
+                Color(palette.amber)
+            ) {
+                soloFavoritos = !soloFavoritos
+                categoria = null
+            }
+            categorias.forEach { nombre ->
+                LabChip(
+                    nombre,
+                    categoria == nombre,
+                    palette,
+                    Color(palette.green)
+                ) {
+                    categoria = if (categoria == nombre) null else nombre
+                    soloFavoritos = false
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        if (resultados.isEmpty()) {
+            Text(
+                androidx.compose.ui.res.stringResource(R.string.typography_no_results),
+                color = Color(palette.muted),
+                fontSize = fsp(9f)
+            )
+        } else {
+            LazyColumn(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 300.dp)
+                    .height(300.dp)
+            ) {
+                items(resultados, key = { it.family }) { info ->
+                    FontRow(
+                        info = info,
+                        tipografia = tipografia,
+                        palette = palette,
+                        recarga = recarga,
+                        descargando = descargando,
+                        onApply = { peso, cursiva ->
+                            aplicarFamilia(
+                                context, info, tipografia, peso, cursiva,
+                                onMessage = { mensaje = it }
+                            )
+                            recarga += 1
+                        },
+                        onDownload = {
+                            descargando = info.family
+                            AppearanceStore.descargarFuente(
+                                context,
+                                info.family,
+                                tipografia.weight,
+                                tipografia.italic
+                            ) { ok, motivo ->
+                                descargando = null
+                                recarga += 1
+                                mensaje = if (ok) {
+                                    context.getString(R.string.typography_download_ok)
+                                } else {
+                                    context.getString(
+                                        R.string.typography_download_error,
+                                        motivo
+                                    )
+                                }
+                            }
+                        },
+                        onFavorite = {
+                            AppearanceStore.alternarFavorito(context, info.family)
+                            recarga += 1
+                        }
+                    )
+                }
+            }
+        }
+
+        val aviso = mensaje
+        if (aviso != null) {
+            Spacer(Modifier.height(8.dp))
+            LabMessage(
+                text = aviso,
+                palette = palette,
+                color = Color(palette.green),
+                onDismiss = { mensaje = null }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SizeButton(label: String, palette: ThemeManager.Palette, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        Modifier
+            .size(38.dp)
+            .background(Color(palette.accent).copy(alpha = 0.10f), shape)
+            .then(labBorder(Color(palette.accent).copy(alpha = 0.65f), shape))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color(palette.accent), fontSize = fsp(16f),
+            fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun FontRow(
+    info: AppearanceStore.FontFamilyInfo,
+    tipografia: AppTypography,
+    palette: ThemeManager.Palette,
+    recarga: Int,
+    descargando: String?,
+    onApply: (Int, Boolean) -> Unit,
+    onDownload: () -> Unit,
+    onFavorite: () -> Unit
+) {
+    val context = LocalContext.current
+    val seleccionada = tipografia.family == info.family
+    val favorita = AppearanceStore.actual().favorites.contains(info.family)
+    val sistema = AppearanceStore.esFamiliaSistema(info.family)
+    val descargada = AppearanceStore.tieneFuenteDescargada(
+        context, info.family, tipografia.weight, tipografia.italic
+    )
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .background(
+                if (seleccionada) Color(palette.accent).copy(alpha = 0.10f)
+                else Color.Transparent,
+                shape
+            )
+            .then(
+                labBorder(
+                    if (seleccionada) Color(palette.accent)
+                    else Color(palette.stroke),
+                    shape
+                )
+            )
+            .clickable { onApply(400, false) }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                info.family,
+                color = if (seleccionada) Color(palette.accent) else Color(palette.text),
+                fontSize = fsp(10f),
+                fontFamily = familiaDeInfo(context, info, recarga),
+                fontWeight = FontWeight.Medium,
+                maxLines = 2
+            )
+            Text(
+                info.category + if (sistema) " · SISTEMA" else " · GOOGLE FONTS",
+                color = Color(palette.muted),
+                fontSize = fsp(7f),
+            )
+        }
+        Text(
+            if (favorita) "★" else "☆",
+            color = Color(palette.amber),
+            fontSize = fsp(14f),
+            modifier = Modifier
+                .clickable { onFavorite() }
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+        when {
+            sistema -> Text(
+                "●",
+                color = Color(palette.green),
+                fontSize = fsp(9f)
+            )
+            descargada -> Text(
+                "●",
+                color = Color(palette.green),
+                fontSize = fsp(9f)
+            )
+            descargando == info.family -> Text(
+                "…",
+                color = Color(palette.amber),
+                fontSize = fsp(11f)
+            )
+            else -> Text(
+                "↓",
+                color = Color(palette.accent),
+                fontSize = fsp(14f),
+                modifier = Modifier
+                    .clickable { onDownload() }
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ValidadorTipografia(tipografia: AppTypography, recarga: Int) {
+    // Mantiene vivo el preview cuando cambia la fuente descargada.
+    val contexto = LocalContext.current
+    val archivo = AppearanceStore.archivoFuente(
+        contexto, tipografia.family, tipografia.weight, tipografia.italic
+    )
+    if (archivo != null && archivo.isFile && archivo.length() > 0) {
+        Text(
+            androidx.compose.ui.res.stringResource(R.string.typography_downloaded) +
+                " · " + tipografia.family,
+            color = Color(ThemeManager.load(contexto).green),
+            fontSize = fsp(7.5f),
+        )
+    } else {
+        Text(
+            tipografia.catalogName,
+            color = Color(ThemeManager.load(contexto).muted),
+            fontSize = fsp(7.5f),
+        )
+    }
+}
+
+@Composable
+private fun familiaPreview(
+    context: android.content.Context,
+    tipografia: AppTypography,
+    recarga: Int
+): FontFamily {
+    val sistema = AppearanceStore.esFamiliaSistema(tipografia.family)
+    if (sistema) return familiaSistema(tipografia.family)
+    val archivo = AppearanceStore.archivoFuente(
+        context, tipografia.family, tipografia.weight, tipografia.italic
+    )
+    return fuenteDesdeArchivo(archivo, tipografia) ?: FontFamily.SansSerif
+}
+
+@Composable
+private fun familiaDeInfo(
+    context: android.content.Context,
+    info: AppearanceStore.FontFamilyInfo,
+    recarga: Int
+): FontFamily {
+    if (AppearanceStore.esFamiliaSistema(info.family)) return familiaSistema(info.family)
+    val archivo = AppearanceStore.archivoFuente(context, info.family, 400, false)
+    return fuenteDesdeArchivo(archivo, null) ?: FontFamily.SansSerif
+}
+
+private fun familiaSistema(family: String): FontFamily = when {
+    family.startsWith("serif") -> FontFamily.Serif
+    family.startsWith("monospace") -> FontFamily.Monospace
+    family == "cursive" || family == "casual" -> FontFamily.Cursive
+    else -> FontFamily.SansSerif
+}
+
+private fun fuenteDesdeArchivo(archivo: File?, tipografia: AppTypography?): FontFamily? {
+    if (archivo == null || !archivo.isFile || archivo.length() <= 0) return null
+    return try {
+        FontFamily(
+            androidx.compose.ui.text.font.Font(
+                archivo,
+                weight = FontWeight(tipografia?.weight ?: 400),
+                style = if (tipografia?.italic == true) FontStyle.Italic else FontStyle.Normal
+            )
+        )
+    } catch (_: RuntimeException) {
+        null
+    }
+}
+
+private fun aplicarFamilia(
+    context: android.content.Context,
+    info: AppearanceStore.FontFamilyInfo,
+    actual: AppTypography,
+    peso: Int,
+    cursiva: Boolean,
+    onMessage: (String) -> Unit
+) {
+    val pesoReal = if (info.soportaPeso(peso)) peso else {
+        info.weights.minByOrNull { Math.abs(it - peso) } ?: 400
+    }
+    val cursivaReal = cursiva && info.italics
+    AppearanceStore.setTipografia(
+        context,
+        actual.copy(
+            family = info.family,
+            catalogName = info.family.uppercase(),
+            weight = pesoReal,
+            italic = cursivaReal
+        )
+    )
+    if (!AppearanceStore.esFamiliaSistema(info.family) &&
+        !AppearanceStore.tieneFuenteDescargada(context, info.family, pesoReal, cursivaReal)
+    ) {
+        AppearanceStore.descargarFuente(context, info.family, pesoReal, cursivaReal) { ok, motivo ->
+            if (!ok) {
+                onMessage(context.getString(R.string.typography_download_error, motivo))
+            }
+        }
+    }
+}
+
+/**
+ * Tarjeta de contornos globales: una única intensidad 0–100 para todos los
+ * menús, opciones, botones, diálogos y ajustes.
+ */
+@Composable
+fun ContourCard(palette: ThemeManager.Palette) {
+    val context = LocalContext.current
+    val estado by AppearanceStore.estado.collectAsStateWithLifecycle()
+    LabCard(
+        palette = palette,
+        number = "06",
+        title = androidx.compose.ui.res.stringResource(R.string.typography_contour_card),
+        sectionColor = Color(palette.green)
+    ) {
+        Text(
+            androidx.compose.ui.res.stringResource(R.string.typography_contour_help),
+            color = Color(palette.muted),
+            fontSize = fsp(9f),
+            lineHeight = fsp(13f)
+        )
+        Spacer(Modifier.height(10.dp))
+        LabSlider(
+            androidx.compose.ui.res.stringResource(R.string.typography_contour),
+            estado.outlineIntensity.toFloat(),
+            0f..100f,
+            palette,
+            formato = { "%.0f %%".format(it) }
+        ) { AppearanceStore.setContorno(context, it.toInt()) }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf(0, 25, 50, 75, 100).forEach { valor ->
+                LabChip(
+                    "$valor%",
+                    estado.outlineIntensity == valor,
+                    palette,
+                    Color(palette.green)
+                ) { AppearanceStore.setContorno(context, valor) }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                LabActionStyle.OUTLINE_ACCENT to "OPCIÓN",
+                LabActionStyle.FILLED_GREEN to "ACCIÓN",
+                LabActionStyle.OUTLINE_RED to "AVISO"
+            ).forEach { (estilo, texto) ->
+                LabAction(texto, estilo, palette, {}, compact = true)
+            }
+        }
+    }
+}

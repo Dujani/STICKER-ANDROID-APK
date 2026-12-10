@@ -5,8 +5,9 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Shader;
-import android.graphics.Typeface;
 import android.view.View;
+
+import com.dujani.soundsticker.AppearanceStore;
 
 /** Insignia circular verde con la inicial de WhatsApp. */
 public final class WhatsAppBadgeView extends View {
@@ -24,7 +25,7 @@ public final class WhatsAppBadgeView extends View {
         ring.setStrokeWidth(DashboardTheme.dp(context, 1.5f));
         ring.setColor(DashboardTheme.withAlpha(scheme.green, 0x88));
         text.setColor(0xFFFFFFFF);
-        text.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
+        text.setTypeface(AppearanceStore.INSTANCE.fuenteActual(context));
         text.setTextAlign(Paint.Align.CENTER);
     }
 
