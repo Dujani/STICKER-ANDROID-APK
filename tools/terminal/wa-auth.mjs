@@ -373,8 +373,11 @@ export function auditarCredenciales(folder) {
     }
     informe.categorias[categoria].archivos += 1
     informe.categorias[categoria].bytes += tamano
-    if (tamano === 0) informe.vacios.push(nombre)
-    if (/\.tmp-\d+-[0-9a-f]+$/.test(nombre)) informe.temporales.push(nombre)
+    // Un temporal de escritura atómica puede quedar a medias o vacío: no es
+    // una clave usada por el motor y no debe contarse como credencial vacía.
+    const temporal = /\.tmp-\d+-[0-9a-f]+$/.test(nombre)
+    if (tamano === 0 && !temporal) informe.vacios.push(nombre)
+    if (temporal) informe.temporales.push(nombre)
   }
 
   // creds.json: el único archivo obligatorio para que la sesión exista.
@@ -470,6 +473,7 @@ export function auditarCredenciales(folder) {
     const categoria = categoriaDe(nombre)
     if (!categoriasCriticas.includes(categoria)) continue
     if (!nombre.endsWith('.json')) continue
+    if (/\.tmp-\d+-[0-9a-f]+$/.test(nombre)) continue
     const ruta = path.join(folder, nombre)
     try {
       const texto = fs.readFileSync(ruta, 'utf8')
@@ -653,6 +657,7 @@ export function leerCripto(archivo, opciones = {}) {
     porTipo: {},
     eventos: [],
     ultimo: null,
+    ultimoBadMac: null,
     badMac: 0
   }
   let lineas = []
@@ -675,7 +680,13 @@ export function leerCripto(archivo, opciones = {}) {
     resultado.total += 1
     const tipo = evento.tipo || 'desconocido'
     resultado.porTipo[tipo] = (resultado.porTipo[tipo] || 0) + 1
-    if (tipo === 'bad_mac') resultado.badMac += 1
+    if (tipo === 'bad_mac') {
+      resultado.badMac += 1
+      if (!resultado.ultimoBadMac ||
+          String(evento.hora) > String(resultado.ultimoBadMac.hora)) {
+        resultado.ultimoBadMac = evento
+      }
+    }
     if (resultado.eventos.length < limite) resultado.eventos.push(evento)
     if (!resultado.ultimo || String(evento.hora) > String(resultado.ultimo.hora)) {
       resultado.ultimo = evento

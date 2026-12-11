@@ -38,9 +38,18 @@ Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, K
   se midió en la cuenta Business del mismo teléfono. El chat propio con
   ráfagas puede mostrar «Esperando mensaje» por sesiones del dispositivo
   vinculado; no se usa para afirmar reproducción.
+- **Validación previa verificada.** `AudioProbe` ya no decide solo: en
+  codificación, integración, ZIP, STK, terminal y envío final se exige
+  `OggOpusValidator`/`validateOggOpus`. El Ogg real de `MediaMuxer` se
+  rechaza por granule 0; los pares nuevos y los 4 formatos se aceptan.
+- **Sesión del chat propio.** Se retiró el temporal vacío (0 vacíos, 0
+  corruptos). Los 579 Bad MAC son históricos: un envío nuevo y un mensaje
+  entrante real no generaron ninguno y la auditoría pasó a «descifrado
+  funcional correcto». Los «Esperando mensaje» antiguos no se recuperan
+  retroactivamente; no se usan como prueba.
 - `AudioPairPipelineTest` **11/11** y suite dirigida **59/59**. APK
   **2.65.1 / 140** · SHA-256
-  `a36aa66fb56a47077238cbe98f78e6359e86f67fa4402280ed3b8c9697fa4bdd`.
+  `6c9c59d0955b28957401e3c543d837699b0f0ef9e4bb8febd0f032cbccd2a479`.
   Detalle en `docs/AUDITORIA-SOUND-STICKER-2.65.1.md`.
 
 ## Cierre 2.65.0 · contorno global 0–10, icono único y motor por lotes

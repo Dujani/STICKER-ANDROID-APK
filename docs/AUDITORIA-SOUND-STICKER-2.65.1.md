@@ -1,11 +1,11 @@
 # Cierre 2.65.1 · causa raíz del audio de sticker y contenedor Ogg conforme
 
 **Versión:** SoundStickerStudio 2.65.1 (versionCode 140)
-**Runtime de terminal:** 57 (`node.zip` reextraído; Baileys 7.0.0 sin cambios)
+**Runtime de terminal:** 58 (`node.zip` reextraído; Baileys 7.0.0 sin cambios)
 **Dispositivo de prueba:** NX789J, Android 16 / API 36, ARM64
 **Fecha:** 2026-12-11
 **APK:** `app/build/outputs/apk/debug/app-debug.apk`
-**SHA-256 del APK:** `a36aa66fb56a47077238cbe98f78e6359e86f67fa4402280ed3b8c9697fa4bdd`
+**SHA-256 del APK:** `6c9c59d0955b28957401e3c543d837699b0f0ef9e4bb8febd0f032cbccd2a479`
 
 ## 1. Resultado
 
@@ -108,9 +108,10 @@ El informe de la app (`files/audio_pack_test.txt`) escribe por sticker
 - `app/src/main/java/com/dujani/soundsticker/MainActivity.java`
 - `app/src/main/java/com/dujani/soundsticker/PackSendController.java`
 - `app/src/main/java/com/dujani/soundsticker/ImportTestReceiver.java`
-- `app/src/main/java/com/dujani/soundsticker/TerminalEnvironment.kt` (runtime 57)
+- `app/src/main/java/com/dujani/soundsticker/TerminalEnvironment.kt` (runtime 58)
 - `tools/terminal/sound-sticker.mjs` (`validateOggOpus`, EXIF/hash y dump)
-- `tools/terminal/whatsapp.mjs` (validación individual y etapas)
+- `tools/terminal/whatsapp.mjs` (validación individual, etapas y auditoría)
+- `tools/terminal/wa-auth.mjs` (temporales atómicos y último Bad MAC)
 - `app/src/main/assets/terminal/node.zip` (runtime reempaquetado)
 - `app/src/androidTest/java/com/dujani/soundsticker/AudioPairPipelineTest.kt`
 - `app/src/androidTest/assets/entrada.*` y `mediamuxer_invalido.ogg`
@@ -189,7 +190,64 @@ reprodujeron correctamente al enviarlos a la cuenta Business. No se usa ese
 chat para afirmar reproducción; queda como incidencia aparte (ver «Pendiente /
 no demostrado»).
 
-## 6. Qué está confirmado y qué queda pendiente
+## 6. Verificación de los dos errores señalados
+
+### 6.1 `AudioProbe` aceptaba el Ogg inválido
+
+Resuelto en todas las rutas reales: `AudioProbe` sigue midiendo códec,
+canales, frecuencia y duración, pero **ninguna** decide con él sola. Se exige
+además `OggOpusValidator` en:
+
+| Ruta | Comprobación |
+|---|---|
+| Codificación (`OpusEncoder`) | El archivo se borra y `encode` devuelve `false` si no cumple. |
+| Integración del pack (`MainActivity`) | Cada par se marca `SIN_AUDIO_VALIDO` y no se integra. |
+| Empaquetado (`PackSendController`) | Si el Ogg no cumple, no se crea el ZIP y se informa el motivo. |
+| Importación STK (`ImportTestReceiver`) | No declara audio integrado sin validador. |
+| Terminal (`enviar-audio`, `enviar-lote`) | `validateOggOpus` rechaza antes de abrir el socket. |
+| Última barrera (`sendSoundSticker`) | Vuelve a validar el búfer antes de subirlo. |
+
+Evidencia fuera de Android con los archivos reales:
+
+```
+nuevo 1            OK · 5.025 s · 252 paq · 8 pág · eos=true
+nuevo 10           OK · 5.025 s · 252 paq · 8 pág · eos=true
+mp3/wav/vorbis/opus OK · 5.000 s · 250 paq · 7 pág · eos=true
+MediaMuxer real    RECHAZADO · la primera página de audio tiene granule 0
+asset invalido     RECHAZADO · la primera página de audio tiene granule 0
+```
+
+Y en el dispositivo, `AudioPairPipelineTest` **11/11**, incluido el test que
+exige que el Ogg real de `MediaMuxer` sea rechazado.
+
+### 6.2 «Esperando mensaje» y Bad MAC en el chat propio
+
+Se separaron las dos causas:
+
+- **Archivo de claves vacío.** Era un temporal de escritura atómica
+  (`sender-key-…json.tmp-…`, 0 bytes, del 9 de diciembre). Se movió a
+  `whatsapp/corruptos/` y la auditoría ahora informa **0 corruptos y 0
+  vacíos**. Además, los temporales `.tmp-` ya no se cuentan como credenciales
+  vacías.
+- **Bad MAC histórico.** `cripto.log` conserva **579** eventos, el último a
+  las `2026-12-11T12:23:33Z`, anteriores al arranque del fondo actual. Tras
+  limpiar el temporal se verificó con actividad real:
+  - Envío nuevo `3EB071C2B50A95DD2C82E8`: **0 Bad MAC nuevos**.
+  - Texto entrante real desde WhatsApp Business: `conexion.json` pasó a
+    `mensajes=1` con `ultimoDescifrado` actualizado y **0 Bad MAC nuevos**;
+    la auditoría pasó a `DESCIFRADO_FUNCIONAL: CORRECTO`, con la evidencia
+    «579 con hora, anteriores al arranque; 0 en los últimos 10 min».
+- **Marcadores antiguos del chat propio.** Los «Esperando mensaje» ya
+  escritos corresponden a mensajes que no se pudieron descifrar antes de
+  limpiar el temporal; WhatsApp no los recupera retroactivamente. No se
+  declaran resueltos ni se usan como prueba. El descifrado actual sí está
+  verificado con mensajes entrantes nuevos.
+
+La auditoría ahora distingue **activo** (últimos 10 minutos o posterior al
+arranque) de **histórico**, para no ocultar el pasado ni marcar como error lo
+que ya no se reproduce.
+
+## 7. Qué está confirmado y qué queda pendiente
 
 **Confirmado en dispositivo real**
 
@@ -200,6 +258,10 @@ no demostrado»).
   reproducen en WhatsApp Business, con `AudioTrack` mono de 48 kHz y sin error.
 - La validación previa detecta y bloquea el contenedor inválido; un sticker
   sin audio válido se reporta como tal y no se envía como si tuviera sonido.
+- El temporal de clave vacío se retiró y la auditoría quedó en **0 vacíos / 0
+  corruptos**. Un envío nuevo y un mensaje entrante real no generaron Bad MAC;
+  la auditoría pasó a **DESCIFRADO_FUNCIONAL: CORRECTO** con 1 mensaje
+  descifrado desde el arranque.
 
 **Pendiente / no demostrado**
 
@@ -207,9 +269,12 @@ no demostrado»).
   distinta, pero reside en el mismo teléfono.
 - Cuentas receptoras con el despliegue de sound stickers desactivado: el
   mensaje puede aceptarse y no ofrecer reproducción por decisión de Meta.
-- El chat propio con envíos en ráfaga puede mostrar «Esperando mensaje»;
-  no se declara recibido ni reproducido allí. La sesión de terminal tiene una
-  incidencia de criptografía (5849 Bad MAC, 314 descifrados fallidos y un
-  archivo de claves vacío) que debe repararse por separado con «respaldo» y
-  una nueva vinculación; no afecta al contenido del sound sticker, que se
-  reproduce al enviarlo a la cuenta Business.
+- El chat propio conserva **«Esperando mensaje» antiguos** de mensajes que no
+  se pudieron descifrar antes de limpiar el temporal; WhatsApp no los recupera
+  retroactivamente. No se declaran recibidos ni reproducidos, y no se usan
+  como prueba. El descifrado **nuevo** sí está verificado.
+- Los **579 Bad MAC con hora** (y los heredados de `fondo.log`) siguen en el
+  historial. No se reproducen con la sesión actual, pero no se borran ni se
+  ocultan: la auditoría los marca como históricos y volverá a ERROR si
+  aparecen en los últimos 10 minutos. Reparar la historia exigiría re-vincular
+  la sesión; no es necesario para enviar ni para el audio del sticker.

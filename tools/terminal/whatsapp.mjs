@@ -4031,6 +4031,16 @@ function construirAuditoria() {
     dueno = null
   }
   const cripto = leerCripto(CRIPTO, { dias: 30 })
+  // Un Bad MAC es «activo» solo si ocurrió en los últimos 10 minutos; los
+  // históricos no deben ocultar que el descifrado actual funciona, ni
+  // presentarse como resueltos: se informan aparte con su hora exacta.
+  const horaBadMac = Date.parse(cripto.ultimoBadMac?.hora || '')
+  const badMacReciente = cripto.badMac > 0 && Number.isFinite(horaBadMac) &&
+    (Date.now() - horaBadMac) <= 10 * 60 * 1000
+  const arranqueFondo = Number(conexion?.actualizado || 0)
+  const badMacDesdeArranque = cripto.badMac > 0 && Number.isFinite(horaBadMac) &&
+    arranqueFondo > 0 && horaBadMac >= arranqueFondo
+  const horaBadMacTexto = cripto.ultimoBadMac?.hora || 'sin hora'
   const registros = analizarRegistros(WA)
   const operaciones = leerOperaciones()
   const versiones = versionesMotor()
@@ -4125,20 +4135,33 @@ function construirAuditoria() {
     .map((a) => `${a.archivo}: ${a.badMac}`)
     .join(' · ') || 'sin eventos en registros del motor'
 
-  if (cripto.badMac > 0) {
+  if (badMacReciente) {
     indicadores.DESCIFRADO_FUNCIONAL = indicador(
       'ERROR',
-      `Hay ${cripto.badMac} evento(s) «Bad MAC» con hora registrados en cripto.log. ` +
-      'El origen es el verificador MAC de libsignal al descifrar con una sesión desincronizada.',
-      `último evento: ${cripto.ultimo?.hora || 'sin hora'} · origen ${cripto.ultimo?.origen || '?'} · ` +
+      `Hay ${cripto.badMac} evento(s) «Bad MAC» con hora registrados en cripto.log y el ` +
+      'último ocurrió en los últimos 10 minutos. El origen es el verificador MAC de ' +
+      'libsignal al descifrar con una sesión desincronizada.',
+      `último evento: ${horaBadMacTexto} · origen ${cripto.ultimoBadMac?.origen || '?'} · ` +
+      `${cripto.porTipo.contador_repetido || 0} contadores repetidos con hora`
+    )
+  } else if (badMacDesdeArranque) {
+    indicadores.DESCIFRADO_FUNCIONAL = indicador(
+      'ADVERTENCIA',
+      `Hay ${cripto.badMac} evento(s) «Bad MAC» con hora; el último (${horaBadMacTexto}) ` +
+      'es posterior al arranque del fondo actual pero no de los últimos 10 minutos. ' +
+      'No se declara resuelto: hay que seguir recibiendo mensajes y volver a auditar.',
+      `arranque del fondo: ${new Date(arranqueFondo).toISOString()} · ` +
       `${cripto.porTipo.contador_repetido || 0} contadores repetidos con hora`
     )
   } else if (mensajesRecibidos > 0 && socketConectado) {
     indicadores.DESCIFRADO_FUNCIONAL = indicador(
       'CORRECTO',
       `El fondo descifró ${mensajesRecibidos} mensaje(s) desde el último arranque sin ` +
-      'generar ningún Bad MAC con hora.',
-      `${detalleBadMac} son históricos (sin hora); cripto.log: 0 eventos desde que se activó`
+      'generar ningún Bad MAC nuevo. Los eventos anteriores son históricos.',
+      cripto.badMac > 0
+        ? `${cripto.badMac} con hora, anteriores al arranque (último ${horaBadMacTexto}); ` +
+          `0 en los últimos 10 min · ${detalleBadMac}`
+        : `${detalleBadMac} son históricos (sin hora); cripto.log: 0 eventos desde que se activó`
     )
   } else if (mensajesRecibidos > 0) {
     indicadores.DESCIFRADO_FUNCIONAL = indicador(
@@ -4147,6 +4170,15 @@ function construirAuditoria() {
       'con hora, pero el socket está detenido ahora. No se confirma el descifrado actual.',
       `${detalleBadMac} · cripto.log: 0 con hora · conexion.json: estado=` +
       `${conexion?.estado || 'desconocido'}`
+    )
+  } else if (cripto.badMac > 0) {
+    indicadores.DESCIFRADO_FUNCIONAL = indicador(
+      'ADVERTENCIA',
+      `${cripto.badMac} evento(s) «Bad MAC» con hora son anteriores al arranque actual ` +
+      '(último ' + horaBadMacTexto + ') y no hay mensajes nuevos que demuestren el ' +
+      'descifrado. No se declaran resueltos.',
+      `0 en los últimos 10 min · ${detalleBadMac} · ` +
+      `${cripto.porTipo.contador_repetido || 0} contadores repetidos con hora`
     )
   } else if (badMacTotal > 0) {
     indicadores.DESCIFRADO_FUNCIONAL = indicador(
@@ -4244,12 +4276,14 @@ function construirAuditoria() {
 
   const problemas = [...auth.problemas]
   if (badMacTotal > 0) {
+    const badMacActivo = badMacReciente || badMacDesdeArranque
     problemas.push({
-      gravedad: cripto.badMac > 0 ? 'ERROR' : 'ADVERTENCIA',
-      codigo: cripto.badMac > 0 ? 'BAD_MAC_ACTIVO' : 'BAD_MAC_HISTORICO',
-      detalle: cripto.badMac > 0
-        ? `${cripto.badMac} eventos con hora en cripto.log; último ${cripto.ultimo?.hora}.`
-        : `${badMacTotal} eventos en registros heredados; ninguno con hora desde cripto.log.`
+      gravedad: badMacActivo ? 'ERROR' : 'ADVERTENCIA',
+      codigo: badMacActivo ? 'BAD_MAC_ACTIVO' : 'BAD_MAC_HISTORICO',
+      detalle: badMacActivo
+        ? `${cripto.badMac} eventos con hora en cripto.log; último ${horaBadMacTexto}.`
+        : `${badMacTotal} eventos; ${cripto.badMac} con hora, último ${horaBadMacTexto}, ` +
+          'anteriores al arranque actual; 0 en los últimos 10 min.'
     })
   }
   if (dueno && !dueno.propio && dueno.rol !== 'fondo') {
@@ -4276,11 +4310,12 @@ function construirAuditoria() {
   }
   if (badMacTotal > 0) {
     recomendaciones.push(
-      cripto.badMac > 0
-        ? 'Hay Bad MAC con hora: deja un solo socket (fondo o CLI), ejecuta «respaldo» y ' +
+      badMacReciente || badMacDesdeArranque
+        ? 'Hay Bad MAC activo: deja un solo socket (fondo o CLI), ejecuta «respaldo» y ' +
           'vuelve a auditar tras recibir un mensaje. No borres credenciales como primer paso.'
-        : 'Los Bad MAC son históricos (registros heredados sin hora). Para demostrar que no se ' +
-          'reproducen, deja el fondo conectado sin abrir otra CLI y vuelve a auditar.'
+        : 'Los Bad MAC son históricos (anteriores al arranque actual). Para confirmar que no ' +
+          'se reproducen, deja el fondo conectado sin abrir otra CLI, recibe un mensaje y ' +
+          'vuelve a auditar: debe seguir en 0 durante los últimos 10 minutos.'
     )
   }
   if (entregadas.length === 0) {
