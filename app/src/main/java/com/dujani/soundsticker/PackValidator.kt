@@ -18,7 +18,7 @@ import java.util.Locale
 object PackValidator {
 
     const val STATIC_MAX_BYTES = 100 * 1024
-    const val ANIMATED_MAX_BYTES = 500 * 1024
+    const val ANIMATED_MAX_BYTES = 510_976
     const val ANIMATED_MAX_DURATION_MS = 10_000L
     const val TRAY_MAX_BYTES = 50 * 1024
     const val MIN_STICKERS = 3

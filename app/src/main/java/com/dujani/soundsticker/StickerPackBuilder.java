@@ -14,6 +14,7 @@ import android.os.Build;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -114,10 +115,12 @@ public final class StickerPackBuilder {
             }
 
             Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+            Bitmap tray = null;
             if (chosenFrame != null) {
                 writeWebp(chosenFrame, new File(dir, "sticker_1.webp"));
                 pack.stickers.add(new StickerFile("sticker_1.webp", "🎬",
                         "Sticker creado con SoundStickerStudio"));
+                tray = Bitmap.createScaledBitmap(chosenFrame, 96, 96, true);
             }
             long[] times = {
                     Math.min(400, durationMs / 10),
@@ -134,6 +137,9 @@ public final class StickerPackBuilder {
                 String fileName = "sticker_" + (pack.stickers.size() + 1) + ".webp";
                 File out = new File(dir, fileName);
                 writeWebp(square, out);
+                if (tray == null) {
+                    tray = Bitmap.createScaledBitmap(square, 96, 96, true);
+                }
                 square.recycle();
                 pack.stickers.add(new StickerFile(fileName, "🎬",
                         "Sticker creado con SoundStickerStudio"));
@@ -149,11 +155,9 @@ public final class StickerPackBuilder {
                 pack.stickers.add(new StickerFile(copyName, first.emoji, first.accessibility));
             }
 
-            Bitmap frame = retriever.getFrameAtTime(times[0] * 1000L,
-                    MediaMetadataRetriever.OPTION_CLOSEST);
-            if (frame != null) {
-                Bitmap tray = Bitmap.createScaledBitmap(frame, 96, 96, true);
-                if (tray != frame) frame.recycle();
+            // La portada ya se generó con el primer fotograma: no se vuelve a
+            // decodificar el vídeo solo para el tray.
+            if (tray != null) {
                 try (FileOutputStream out = new FileOutputStream(new File(dir, "tray.png"))) {
                     tray.compress(Bitmap.CompressFormat.PNG, 100, out);
                 }
@@ -392,23 +396,32 @@ public final class StickerPackBuilder {
         }
 
         int count = Math.min(times.size(), 30);
-        Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-        for (int i = 0; i < count; i++) {
-            CropSettings crop = crops == null ? null : crops.get(times.get(i));
-            Bitmap square = FrameExtractor.frameAt(context, videoUri, times.get(i),
-                    STICKER_SIZE, crop);
-            String fileName = "sticker_" + (i + 1) + ".webp";
-            writeWebp(square, new File(dir, fileName));
-            square.recycle();
+        // Un solo MediaMetadataRetriever para todos los fotogramas elegidos:
+        // antes se abría el vídeo una vez por fotograma.
+        List<Long> wanted = new java.util.ArrayList<>(count);
+        for (int i = 0; i < count; i++) wanted.add(times.get(i));
+        java.util.List<FrameExtractor.Frame> extracted =
+                FrameExtractor.extractAt(context, videoUri, wanted, STICKER_SIZE, crops);
+
+        // La portada se obtiene del primer fotograma ya extraído, sin volver a
+        // decodificarlo por separado.
+        Bitmap tray = null;
+        if (!extracted.isEmpty()) {
+            tray = Bitmap.createScaledBitmap(extracted.get(0).bitmap, 96, 96, true);
+        }
+        int done = 0;
+        for (FrameExtractor.Frame frame : extracted) {
+            String fileName = "sticker_" + (done + 1) + ".webp";
+            writeWebp(frame.bitmap, new File(dir, fileName));
+            frame.bitmap.recycle();
             pack.stickers.add(new StickerFile(fileName, "🎬",
                     "Sticker creado con SoundStickerStudio"));
+            done++;
             if (listener != null) {
-                listener.onProgress(i + 1, count);
+                listener.onProgress(done, count);
             }
         }
-        int blanks = 0;
         while (pack.stickers.size() < 3) {
-            blanks++;
             String fileName = "sticker_" + (pack.stickers.size() + 1) + ".webp";
             Bitmap blank = Bitmap.createBitmap(STICKER_SIZE, STICKER_SIZE,
                     Bitmap.Config.ARGB_8888);
@@ -418,15 +431,12 @@ public final class StickerPackBuilder {
                     "Relleno: WhatsApp exige al menos 3 stickers por pack"));
         }
 
-        CropSettings trayCrop = crops == null ? null : crops.get(times.get(0));
-        Bitmap trayFrame = FrameExtractor.frameAt(context, videoUri, times.get(0),
-                STICKER_SIZE, trayCrop);
-        Bitmap tray = Bitmap.createScaledBitmap(trayFrame, 96, 96, true);
-        if (tray != trayFrame) trayFrame.recycle();
-        try (FileOutputStream out = new FileOutputStream(new File(dir, "tray.png"))) {
-            tray.compress(Bitmap.CompressFormat.PNG, 100, out);
+        if (tray != null) {
+            try (FileOutputStream out = new FileOutputStream(new File(dir, "tray.png"))) {
+                tray.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+            tray.recycle();
         }
-        tray.recycle();
 
         save(context, pack);
         cleanupOld(context, pack.id);
@@ -711,25 +721,50 @@ public final class StickerPackBuilder {
     }
 
     private static void writeWebp(Bitmap bitmap, File out) throws IOException {
-        // Calidad HD: primero intenta sin pérdida; si no cabe en 100 KB,
-        // baja la calidad lossy desde 100 hasta 30 manteniendo la máxima posible.
+        // Calidad HD: primero intenta sin pérdida; si no cabe en el límite,
+        // busca la mayor calidad con pérdida que sí quepa. Todo se comprime en
+        // memoria y el archivo se escribe una sola vez: antes se reescribía en
+        // disco hasta 15 veces por sticker.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try (FileOutputStream stream = new FileOutputStream(out)) {
-                bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, stream);
+            ByteArrayOutputStream lossless = new ByteArrayOutputStream();
+            bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, lossless);
+            if (lossless.size() <= STATIC_LIMIT_BYTES) {
+                writeBytes(out, lossless.toByteArray());
+                return;
             }
-            if (out.length() <= STATIC_LIMIT_BYTES) return;
         }
         Bitmap.CompressFormat format = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                 ? Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.WEBP;
-        for (int quality = 100; quality >= 30; quality -= 5) {
-            try (FileOutputStream stream = new FileOutputStream(out)) {
-                bitmap.compress(format, quality, stream);
+        int[] qualities = {100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30};
+        int low = 0;
+        int high = qualities.length - 1;
+        int best = -1;
+        byte[] bestBytes = null;
+        // La calidad desciende con el índice, igual que el tamaño. Búsqueda
+        // binaria de la calidad más alta que respeta el límite.
+        while (low <= high) {
+            int mid = (low + high) >>> 1;
+            ByteArrayOutputStream candidate = new ByteArrayOutputStream();
+            bitmap.compress(format, qualities[mid], candidate);
+            byte[] data = candidate.toByteArray();
+            if (data.length <= STATIC_LIMIT_BYTES) {
+                best = mid;
+                bestBytes = data;
+                high = mid - 1;
+            } else {
+                low = mid + 1;
             }
-            if (out.length() <= STATIC_LIMIT_BYTES) return;
         }
-        if (out.length() > 100_000) {
-            throw new IOException("El sticker WebP HD ocupa " + out.length()
-                    + " bytes y WhatsApp admite 100000");
+        if (best < 0 || bestBytes == null) {
+            throw new IOException("El sticker WebP HD no cabe en "
+                    + STATIC_LIMIT_BYTES + " bytes con la calidad mínima");
+        }
+        writeBytes(out, bestBytes);
+    }
+
+    private static void writeBytes(File out, byte[] data) throws IOException {
+        try (FileOutputStream stream = new FileOutputStream(out)) {
+            stream.write(data);
         }
     }
 
@@ -761,6 +796,13 @@ public final class StickerPackBuilder {
                 .putString("last_pack_id", pack.id)
                 .putBoolean("last_pack_animated", pack.animated)
                 .apply();
+        // Toda creación de pack termina aquí con sus archivos ya escritos.
+        // Se registra el último sticker real para el reenvío persistente;
+        // el par de audio, si existe, se registra después al generarse.
+        if (pack.stickers != null && !pack.stickers.isEmpty()) {
+            StickerFile ultimo = pack.stickers.get(pack.stickers.size() - 1);
+            LastStickerStore.record(context, pack, ultimo.fileName, null, null, null);
+        }
     }
 
     public static Pack lastPack(Context context) {

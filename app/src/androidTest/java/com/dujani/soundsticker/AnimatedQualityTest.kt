@@ -21,7 +21,7 @@ class AnimatedQualityTest {
         assertEquals(512, AnimatedWebpEncoder.SIZE)
         assertEquals(15, AnimatedWebpEncoder.FPS)
         assertEquals(66, AnimatedWebpEncoder.FRAME_DURATION_MS)
-        assertEquals(500_000, AnimatedWebpEncoder.MAX_BYTES)
+        assertEquals(510_976, AnimatedWebpEncoder.MAX_BYTES)
     }
 
     @Test

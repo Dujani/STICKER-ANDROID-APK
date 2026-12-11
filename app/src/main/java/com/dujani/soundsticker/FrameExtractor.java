@@ -73,6 +73,47 @@ public final class FrameExtractor {
         return frameAt(context, uri, timeMs, size, null);
     }
 
+    /**
+     * Extrae varios fotogramas reutilizando un único
+     * {@link MediaMetadataRetriever}. Evita abrir y cerrar el contenedor una vez
+     * por fotograma, que era el mayor coste al crear packs de imágenes.
+     *
+     * Devuelve solo los fotogramas disponibles, en el mismo orden solicitado.
+     */
+    public static List<Frame> extractAt(Context context, Uri uri, List<Long> timesMs,
+                                        int size, Map<Long, CropSettings> crops)
+            throws IOException {
+        if (timesMs == null || timesMs.isEmpty()) {
+            throw new IOException("No hay fotogramas seleccionados");
+        }
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(context, uri);
+            List<Frame> frames = new ArrayList<>();
+            Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+            for (Long timeMs : timesMs) {
+                Bitmap source = retriever.getFrameAtTime(timeMs * 1000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST);
+                if (source == null) continue;
+                CropSettings crop = crops == null ? null : crops.get(timeMs);
+                Bitmap square = square(source, size, paint, crop);
+                if (square != source) source.recycle();
+                frames.add(new Frame(timeMs, square));
+            }
+            if (frames.isEmpty()) {
+                throw new IOException("No se pudo extraer ningún fotograma");
+            }
+            return frames;
+        } catch (RuntimeException e) {
+            throw new IOException("No se pudieron extraer fotogramas: " + e.getMessage(), e);
+        } finally {
+            try {
+                retriever.release();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     public static Bitmap frameAt(Context context, Uri uri, long timeMs, int size,
                                  CropSettings crop)
             throws IOException {

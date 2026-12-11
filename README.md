@@ -2,13 +2,122 @@
 
 **SoundStickerStudio** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.64.0** (versionCode 137)
+- Versión actual: **2.65.0** (versionCode 139)
 - APK: `app/build/outputs/apk/debug/app-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
 
 Proyecto Android para RedMagic 10 Pro / Android 16 / ARM64, compatible con
 Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, Kotlin y Jetpack Compose.
+
+## Cierre 2.65.0 · contorno global 0–10, icono único y motor por lotes
+
+- **«Reenviar último sticker» junto al MP4.** La función queda inmediatamente
+  debajo de «Crear vídeo MP4 512x512», que a su vez está justo debajo de
+  «Centrar fotograma / vídeo». Conserva identificador, listener, tamaño y
+  diseño; no se duplica ni se crea un motor de envío nuevo.
+- **Descripción «Vídeo MP4 con audio» retirada.** Solo desaparece esa
+  descripción. El interruptor de repetición, la barra de progreso, los motores
+  de audio y la creación del MP4 siguen intactos.
+- **«Temas» con el contorno global.** El acceso usa `buttonContour`, el mismo
+  constructor animado que los demás botones: color derivado del tema activo,
+  actualización al cambiar de tema y sin colores fijos. No cambia su tamaño,
+  posición ni icono.
+- **Grosor del contorno 0–10.** Nuevo control dentro de
+  «Temas → Contornos globales», con valor numérico, pasos enteros y atajos
+  0/1/2/5/10. Se guarda en DataStore (`grosor_contorno`, por defecto 2) y se
+  aplica a todos los contornos de vistas y Compose. `0` no dibuja ninguna
+  línea; `1` es el mínimo y `10` el máximo. La intensidad 0–100 sigue
+  controlando el brillo; cualquiera de los dos controles a 0 oculta el trazo.
+- **Un solo icono animado.** La cabecera Compose (`LabHeader`) y la pantalla
+  de Información reutilizan exactamente `EqualizerView` en modo neón, la misma
+  implementación y el mismo movimiento que la cabecera principal. No hay
+  variantes estáticas ni animaciones paralelas; el ciclo de vida lo detiene al
+  ocultarse.
+- **Motor por lotes.** La selección de fotogramas abre un único
+  `MediaMetadataRetriever` para todos los tiempos pedidos y reutiliza el
+  primer fotograma ya extraído como portada. La compresión WebP se hace en
+  memoria con búsqueda binaria de la máxima calidad que respeta el límite y se
+  escribe una sola vez por sticker. Se mantienen el límite de tamaño, la
+  calidad, el progreso real 0–100 y la sincronización de audio existentes.
+- **Sin cambios ajenos.** No se modifican los ajustes multimedia, los motores
+  de audio/MP4, los nombres, las posiciones ni los diseños de elementos no
+  mencionados.
+
+#### Evidencia medida (Android 16 / API 36, dispositivo real NX789J)
+
+- **123 pruebas instrumentadas · 0 fallos.** 49 de apariencia, limpieza,
+  reenvío, icono y tipografía; 9 de audio y banco de fotogramas; 20 de
+  sincronización audio/animación y flujo de envío; 28 de integridad WebP,
+  packs y progreso; 17 de tema, humo y tipografía universal.
+- **Extracción por lotes.** Sobre un vídeo real de 6 s y 6 fotogramas:
+  **596 ms** abriendo el vídeo por fotograma y para la portada, frente a
+  **527 ms** con un solo `MediaMetadataRetriever` y portada reutilizada.
+  Ahorro medido: **69 ms (1,13×)**; el tiempo exacto depende del códec y del
+  dispositivo.
+- **Sincronización de audio.** `AudioPairPipelineTest` **8/8**: Opus 48 kHz
+  mono, duración completa, relleno de silencio sin truncar, rechazo cuando el
+  segmento empieza después del audio y sobrescritura sin acumular. El test de
+  alineación de `FfmpegStage2Test` confirma que el par WebP/Opus conserva la
+  misma duración que la animación.
+- **Integridad del sticker.** `AnimatedQualityTest` **5/5**,
+  `PackValidatorTest` **7/7**, `WebpOptimizerTest` **2/2**,
+  `PackImporterTest` **4/4** y `PackTypeDetectorTest` **3/3**: 512×512,
+  cabeceras WebP válidas, límites de tamaño respetados (estático ≤ 99 000 B;
+  animado ≤ 510 976 B) y máxima calidad que cabe.
+- **Contornos persistentes.** `AppearanceTest` confirma que el grosor 7 se
+  relee de DataStore, que 0 elimina el trazo y que 1/10 se aplican igual a
+  todos los elementos. `LabCleanupUiTest` confirma que «TEMAS» usa el
+  `GlowingBorderDrawable` global y `ThemePresetUiTest` que la cabecera Compose
+  reutiliza el `EqualizerView` neón con el mismo contenido accesible.
+- **Compatibilidad.** Los flujos de `SoundStickerSendFlowTest` **13/13**
+  conservan audio y movimiento, exigen `messageId` real y no fingen entrega.
+  La recepción en un segundo dispositivo y el envío real por WhatsApp/Baileys
+  siguen dependiendo de una cuenta vinculada y un receptor externo, por lo que
+  no se declaran verificados aquí.
+- APK **2.65.0 / 139** · SHA-256
+  `c549d1724e9af3a037be2476225213b329c39348f3c95403e32f5a21091d575c`.
+
+## Cierre 2.64.1 · limpieza selectiva y reenvío persistente
+
+- **Retiradas definitivas del Laboratorio.** Desaparecen por completo «Enviar»
+  y su descripción «Enviar · elige cualquier chat o grupo», «Sticker sin
+  audio», «Stickers con fotogramas» con «Preparar para compartir», «Escuchar
+  audio», y el botón pequeño «Centrar» con su miniatura de 72×72 dp. No queda
+  espacio vacío: las filas conservan solo sus elementos propios. Las funciones
+  internas compartidas (`preparePack`, `createAnimatedPack`, `playSticker`,
+  `sharePackToChat`, `showCropEditor`) siguen disponibles para el resto de
+  controles y flujos de envío.
+- **Tipografía uniforme.** «Repetir vídeo corto» usa la misma etiqueta
+  `UiText.DESCRIPCION`, tamaño (`descripcionesSp`), familia, peso y escala que
+  las demás descripciones; su texto y su posición no cambian.
+- **MP4 renombrado y reubicado.** «Crear vídeo MP4» pasa a «Crear vídeo MP4
+  512x512» y se muestra inmediatamente debajo de «Centrar fotograma / vídeo»,
+  con el mismo diseño, márgenes, listener y clave de tema (`modevideo`).
+- **Reenvío real y persistente.** `LastStickerStore` guarda el último sticker
+  creado y validado (estático, animado o con audio) con su pack, WebP, par
+  Ogg/Opus y medio de origen. La referencia se escribe solo después de
+  comprobar que el archivo existe, se puede leer y tiene cabecera válida; al
+  resolver se verifica de nuevo y sobrevive a reinicios. Si el último sticker
+  era de audio y su par ya no es válido, no se degrada a un WebP silencioso:
+  se informa y no se envía nada. El botón abre los menús existentes
+  (`PackSendController` para pack/sticker individual/ZIP/.STK/WebP y el flujo
+  de audio de WhatsApp/Baileys), sin duplicar el motor de envío ni afirmar
+  éxito sin confirmación.
+
+#### Evidencia medida (Android 16 / API 36, dispositivo real)
+
+- `LabCleanupUiTest` **6/6** y `LastStickerStoreTest` **5/5** sobre el APK
+  2.64.1: las funciones retiradas no existen, «CENTRAR FOTOGRAMA / VÍDEO» y
+  «CREAR VÍDEO MP4 512x512» son consecutivos, el reenvío abre el diálogo real
+  de mecanismos/destinos con un sticker creado en el dispositivo, y la
+  referencia de audio real (WebP+Ogg con hash EXIF) persiste y se rechaza si
+  el par desaparece.
+- `UniversalMainUiTest` **2/2**, `PlayerControlsTest` **1/1** y
+  `ThemePresetUiTest` **5/5** sin regresiones de tipografía, reproductor ni
+  pantalla de temas.
+- APK **2.64.1 / 138** · SHA-256
+  `7a0112b13095c125fb1a55bab056f789dc54ac15285d6f1a5548203367c7473b`.
 
 ## Cierre 2.64.0 · tipografía universal, icono neón y tema total
 

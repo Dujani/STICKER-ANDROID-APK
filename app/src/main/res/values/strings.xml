@@ -101,8 +101,9 @@
     <string name="typography_favorite_add">Añadir a favoritos</string>
     <string name="typography_favorite_remove">Quitar de favoritos</string>
     <string name="typography_contour_card">CONTORNOS GLOBALES</string>
-    <string name="typography_contour_help">Una sola intensidad para menús, submenús, opciones, botones, diálogos, avisos y ajustes. 0 los oculta por completo; 100 usa el máximo brillo y grosor.</string>
+    <string name="typography_contour_help">Contornos globales para menús, submenús, opciones, botones, diálogos, avisos y ajustes. La intensidad controla el brillo (0 los oculta) y el grosor fija el trazo de 0 a 10 en toda la interfaz.</string>
     <string name="typography_contour">INTENSIDAD DEL CONTORNO</string>
+    <string name="typography_contour_thickness">GROSOR DEL CONTORNO</string>
     <string name="language_card">IDIOMA DE LA APP</string>
     <string name="language_help">Se aplica a toda la interfaz. La pantalla se reinicia al cambiar.</string>
     <string name="language_system">SISTEMA</string>

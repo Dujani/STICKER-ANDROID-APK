@@ -1,9 +1,14 @@
 package com.dujani.soundsticker
 
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.drawable.RippleDrawable
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -11,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.dujani.soundsticker.dashboard.DashboardActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -21,8 +27,9 @@ import org.junit.runner.RunWith
  * Contrato de la limpieza del laboratorio sobre la pantalla real:
  *
  * 1. Las funciones exclusivas retiradas ya no existen en la jerarquía.
- * 2. «CREAR VÍDEO MP4» y «ESCUCHAR AUDIO» quedan inmediatamente encima de
- *    «REENVIAR ÚLTIMO STICKER» y funcionan de forma independiente.
+ * 2. «CREAR VÍDEO MP4 512x512» queda inmediatamente debajo de
+ *    «CENTRAR FOTOGRAMA / VÍDEO», y «REENVIAR ÚLTIMO STICKER» conserva su
+ *    propio manejador.
  * 3. «INFORMACION» usa el mismo constructor que el resto de funciones
  *    principales y se actualiza en vivo con el tema activo.
  */
@@ -85,7 +92,14 @@ class LabCleanupUiTest {
             "AÑADIR PACK",
             "AÑADIR PACK ANIMADO",
             "MOVIMIENTO WEBP ANIMADO SIN AUDIO",
-            "AGREGAR A WHATSAPP"
+            "AGREGAR A WHATSAPP",
+            "ENVIAR",
+            "ENVIAR · ELIGE CUALQUIER CHAT O GRUPO",
+            "STICKER SIN AUDIO",
+            "STICKERS CON FOTOGRAMAS",
+            "PREPARAR PARA COMPARTIR",
+            "ESCUCHAR AUDIO",
+            "VÍDEO MP4 CON AUDIO"
         )
         for (retirada in retiradas) {
             // Límites de palabra: «AÑADIR STICKER» no debe confundirse con la
@@ -97,25 +111,34 @@ class LabCleanupUiTest {
                 resto.isEmpty()
             )
         }
+        // «CENTRAR» solo se compara exacto: la función «CENTRAR FOTOGRAMA /
+        // VÍDEO» debe seguir existiendo y no es la retirada.
+        val centrarCorto = textosVisibles(activity.window.decorView)
+            .filterIsInstance<Button>()
+            .filter { it.text.toString().trim().equals("CENTRAR", true) }
+        assertTrue("El botón «CENTRAR» sigue en la pantalla", centrarCorto.isEmpty())
     }
 
     @Test
-    fun mp4AudioYReenvioQuedanEnElOrdenPedido() {
+    fun mp4QuedaJustoDebajoDeCentrarFotogramaYVideo() {
         val botones = visibles(activity.window.decorView).filterIsInstance<Button>()
         val etiquetas = botones.map { it.text.toString().trim().uppercase() }
-        val mp4 = etiquetas.indexOf("CREAR VÍDEO MP4")
-        val audio = etiquetas.indexOf("ESCUCHAR AUDIO")
+        val ancla = etiquetas.indexOf("CENTRAR FOTOGRAMA / VÍDEO")
+        val mp4 = etiquetas.indexOf("CREAR VÍDEO MP4 512X512")
         val reenvio = etiquetas.indexOf("REENVIAR ÚLTIMO STICKER")
-        assertTrue("Falta CREAR VÍDEO MP4: $etiquetas", mp4 >= 0)
-        assertTrue("Falta ESCUCHAR AUDIO: $etiquetas", audio >= 0)
+        assertTrue("Falta CENTRAR FOTOGRAMA / VÍDEO: $etiquetas", ancla >= 0)
+        assertTrue("Falta CREAR VÍDEO MP4 512x512: $etiquetas", mp4 >= 0)
         assertTrue("Falta REENVIAR ÚLTIMO STICKER: $etiquetas", reenvio >= 0)
-        // Inmediatamente consecutivos: el MP4 y el audio son independientes
-        // entre sí y el audio está justo encima del reenvío.
-        assertEquals("El MP4 debe ir justo antes del audio: $etiquetas", mp4 + 1, audio)
-        assertEquals("El audio debe ir justo antes del reenvío: $etiquetas",
-            audio + 1, reenvio)
+        assertEquals("El MP4 debe ir justo debajo de CENTRAR FOTOGRAMA / VÍDEO",
+            ancla + 1, mp4)
+        assertEquals("REENVIAR ÚLTIMO STICKER debe ir justo debajo del MP4",
+            mp4 + 1, reenvio)
+        assertFalse("La descripción «VÍDEO MP4 CON AUDIO» fue retirada: $etiquetas",
+            etiquetas.contains("VÍDEO MP4 CON AUDIO"))
+        assertFalse("ESCUCHAR AUDIO fue retirado: $etiquetas",
+            etiquetas.contains("ESCUCHAR AUDIO"))
         // Cada función tiene su propio manejador y sigue siendo pulsable.
-        for (etiqueta in listOf("CREAR VÍDEO MP4", "ESCUCHAR AUDIO",
+        for (etiqueta in listOf("CREAR VÍDEO MP4 512x512",
             "REENVIAR ÚLTIMO STICKER")) {
             val vista = boton(etiqueta)
             assertNotNull("No existe el botón «$etiqueta»", vista)
@@ -125,34 +148,45 @@ class LabCleanupUiTest {
     }
 
     @Test
-    fun crearMp4YEscucharAudioNoSeDisparanEntreSi() {
-        val exportar = boton("CREAR VÍDEO MP4")!!
-        val escuchar = boton("ESCUCHAR AUDIO")!!
+    fun crearMp4YReenviarNoSeDisparanEntreSi() {
+        val exportar = boton("CREAR VÍDEO MP4 512x512")!!
         val reenviar = boton("REENVIAR ÚLTIMO STICKER")!!
 
-        // Las tres acciones son independientes: cada una conserva su propio
+        // Las dos acciones son independientes: cada una conserva su propio
         // estado y su propio manejador.
         assertTrue("El reenvío debe seguir disponible", reenviar.isEnabled)
         val exportarAntes = exportar.isEnabled
-        val audioAntes = escuchar.isEnabled
         val ficheroAntes = campo("exportedFile")
 
-        // Pulsar el audio no dispara la creación ni modifica el MP4 existente.
-        instrumentation.runOnMainSync { escuchar.performClick() }
-        instrumentation.waitForIdleSync()
-        assertEquals("El audio no debe alterar el botón de crear MP4",
-            exportarAntes, exportar.isEnabled)
-        assertEquals("El audio no debe alterar su propio estado",
-            audioAntes, escuchar.isEnabled)
-        assertEquals("El audio no debe producir ni borrar un MP4",
-            ficheroAntes, campo("exportedFile"))
-
-        // Reenviar tampoco crea archivos ni altera el control del MP4.
+        // Reenviar no crea archivos ni altera el control del MP4.
         instrumentation.runOnMainSync { reenviar.performClick() }
         instrumentation.waitForIdleSync()
         assertEquals("El reenvío no debe producir ni borrar un MP4",
             ficheroAntes, campo("exportedFile"))
         assertEquals(exportarAntes, exportar.isEnabled)
+    }
+
+    @Test
+    fun temasTieneElContornoDelSistemaGlobal() {
+        val previo = AppearanceStore.grosorContorno()
+        try {
+            val temas = textosVisibles(activity.window.decorView)
+                .firstOrNull { it.text.toString().trim().equals("TEMAS", true) }
+            assertNotNull("No existe el acceso TEMAS", temas)
+            assertTrue("TEMAS debe usar el contorno animado global",
+                temas!!.background is GlowingBorderDrawable)
+
+            AppearanceStore.setGrosor(context, 0)
+            assertEquals("El grosor 0 debe desactivar el trazo",
+                0f, OutlineIntensity.ancho(1f), 0.0001f)
+            AppearanceStore.setGrosor(context, 4)
+            assertEquals("El grosor global debe ser uniforme",
+                4f, OutlineIntensity.ancho(1f), 0.0001f)
+            assertEquals("Todos los contornos comparten el mismo grosor",
+                4f, OutlineIntensity.ancho(1.5f), 0.0001f)
+        } finally {
+            AppearanceStore.setGrosor(context, previo)
+        }
     }
 
     @Test
@@ -164,11 +198,6 @@ class LabCleanupUiTest {
             UiText.FUNCION, infoClara!!.tag)
         assertTrue("INFORMACION debe compartir el fondo animado/ripple global",
             infoClara.background is RippleDrawable)
-        val enviarClaro = boton("ENVIAR")!!
-        assertEquals("INFORMACION y ENVIAR deben usar el mismo color de texto",
-            enviarClaro.currentTextColor, infoClara.currentTextColor)
-        assertEquals("INFORMACION y ENVIAR deben usar el mismo contenedor",
-            enviarClaro.background.javaClass, infoClara.background.javaClass)
         // En el estilo por contorno (predeterminado) el color es el acento real.
         if (ThemeManager.optionStyle(context, "action").mode == ThemeManager.OPTION_OUTLINE) {
             assertEquals(paletaClara.accent, infoClara.currentTextColor)
@@ -180,7 +209,6 @@ class LabCleanupUiTest {
         assertNotNull("INFORMACION desapareció al cambiar el tema", infoOscura)
         assertEquals(UiText.FUNCION, infoOscura!!.tag)
         assertTrue(infoOscura.background is RippleDrawable)
-        assertEquals(boton("ENVIAR")!!.currentTextColor, infoOscura.currentTextColor)
         if (ThemeManager.optionStyle(context, "action").mode == ThemeManager.OPTION_OUTLINE) {
             assertEquals(paletaOscura.accent, infoOscura.currentTextColor)
             assertTrue("El tema oscuro debe cambiar el color del botón",
@@ -190,6 +218,11 @@ class LabCleanupUiTest {
 
     @Test
     fun informacionSigueAbriendoLaPantallaDeInformacion() {
+        val limiteFoco = System.currentTimeMillis() + 5000
+        while (!activity.hasWindowFocus() && System.currentTimeMillis() < limiteFoco) {
+            instrumentation.waitForIdleSync()
+            Thread.sleep(50)
+        }
         assertTrue("La pantalla principal debe estar en primer plano", activity.hasWindowFocus())
         val info = boton("INFORMACION")!!
         var pulsado = false
@@ -212,6 +245,94 @@ class LabCleanupUiTest {
             if (!abierta!!.isFinishing) abierta!!.finish()
         }
         instrumentation.waitForIdleSync()
+    }
+
+    @Test
+    fun elReenvioAbreElMenuDelUltimoStickerReal() {
+        val packPrefs = context.getSharedPreferences("sticker_packs", Context.MODE_PRIVATE)
+        val storePrefs = context.getSharedPreferences("last_sticker_store", Context.MODE_PRIVATE)
+        val savedId = packPrefs.getString("last_pack_id", null)
+        val savedName = packPrefs.getString("last_pack_name", null)
+        val savedAnimated = packPrefs.getBoolean("last_pack_animated", false)
+        val savedStore = storePrefs.getString("ultimo", null)
+        var creado: java.io.File? = null
+        try {
+            val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+            Canvas(bitmap).drawColor(Color.rgb(200, 80, 40))
+            val pack = StickerPackBuilder.buildFromBitmap(context, bitmap, "reenvio-ui")
+            bitmap.recycle()
+            creado = StickerPackBuilder.dir(context, pack.id)
+
+            // Reabre la pantalla para que el botón lea la referencia recién
+            // creada, igual que tras un reinicio de la app.
+            instrumentation.runOnMainSync { if (!activity.isFinishing) activity.finish() }
+            instrumentation.waitForIdleSync()
+            activity = instrumentation.startActivitySync(
+                Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ) as MainActivity
+            instrumentation.waitForIdleSync()
+
+            val reenviar = boton("REENVIAR ÚLTIMO STICKER")!!
+            instrumentation.runOnMainSync { reenviar.performClick() }
+            instrumentation.waitForIdleSync()
+
+            val estado = textosVisibles(activity.window.decorView)
+                .joinToString("\n") { it.text.toString() }
+            assertTrue("Debe indicar que el reenvío está preparado: $estado",
+                estado.contains("REENVÍO PREPARADO"))
+
+            val dialogo = textosDeVentanaActiva()
+            assertTrue("El menú de envío no se abrió: $dialogo",
+                dialogo.any { it.contains("ELEGIR CHAT O GRUPO") })
+            assertTrue("El diálogo debe ofrecer cancelar: $dialogo",
+                dialogo.any { it.trim().equals("CANCELAR", true) })
+            assertTrue("El diálogo debe cerrarse con CANCELAR",
+                pulsarTextoEnVentanaActiva("CANCELAR"))
+            instrumentation.waitForIdleSync()
+        } finally {
+            val edit = packPrefs.edit()
+            if (savedId == null) edit.remove("last_pack_id")
+            else edit.putString("last_pack_id", savedId)
+            if (savedName == null) edit.remove("last_pack_name")
+            else edit.putString("last_pack_name", savedName)
+            edit.putBoolean("last_pack_animated", savedAnimated).apply()
+            if (savedStore == null) storePrefs.edit().remove("ultimo").apply()
+            else storePrefs.edit().putString("ultimo", savedStore).apply()
+            creado?.deleteRecursively()
+        }
+    }
+
+    private fun textosDeVentanaActiva(): List<String> {
+        val raiz = instrumentation.uiAutomation.rootInActiveWindow ?: return emptyList()
+        val lista = ArrayList<String>()
+        fun recorrer(nodo: AccessibilityNodeInfo?) {
+            if (nodo == null) return
+            nodo.text?.toString()?.takeIf { it.isNotBlank() }?.let { lista.add(it) }
+            for (i in 0 until nodo.childCount) recorrer(nodo.getChild(i))
+        }
+        recorrer(raiz)
+        return lista
+    }
+
+    private fun pulsarTextoEnVentanaActiva(texto: String): Boolean {
+        val raiz = instrumentation.uiAutomation.rootInActiveWindow ?: return false
+        fun buscar(nodo: AccessibilityNodeInfo?): Boolean {
+            if (nodo == null) return false
+            if (nodo.text?.toString()?.trim()?.equals(texto, true) == true) {
+                var clickable: AccessibilityNodeInfo? = nodo
+                while (clickable != null && !clickable.isClickable) {
+                    clickable = clickable.parent
+                }
+                if (clickable != null &&
+                    clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            }
+            for (i in 0 until nodo.childCount) {
+                if (buscar(nodo.getChild(i))) return true
+            }
+            return false
+        }
+        return buscar(raiz)
     }
 
     /** Aplica el modo y reconstruye la interfaz como lo hace TEMAS. */

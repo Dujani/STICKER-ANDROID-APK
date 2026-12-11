@@ -331,7 +331,9 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 OutlineIntensity.color(DashboardTheme.withAlpha(scheme.accent, 0x77), 0x77));
         iconBox.setBackground(iconBg);
         iconBox.setElevation(dp(8));
-        EqualizerView eq = new EqualizerView(this);
+        // Misma animación que el icono principal del Laboratorio: se reutiliza
+        // EqualizerView en modo neón, sin variantes estáticas.
+        EqualizerView eq = new EqualizerView(this, true);
         eq.setContentDescription("Icono de ecualizador StickerTech");
         FrameLayout.LayoutParams eqLp = new FrameLayout.LayoutParams(dp(46), dp(46),
                 Gravity.CENTER);

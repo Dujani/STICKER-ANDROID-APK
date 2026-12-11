@@ -39,7 +39,9 @@ public final class CropEditorView extends View {
         ThemeManager.Palette palette = ThemeManager.load(context);
         setBackgroundColor(palette.bg);
         border.setStyle(Paint.Style.STROKE);
-        border.setStrokeWidth(OutlineIntensity.ancho(dp(2)));
+        // Grosor global en dp convertido a píxeles; así todos los trazos
+        // miden lo mismo en cualquier densidad de pantalla.
+        border.setStrokeWidth(dp(OutlineIntensity.ancho(2f)));
         border.setColor(OutlineIntensity.color(palette.accent));
         grid.setStyle(Paint.Style.STROKE);
         grid.setStrokeWidth(dp(1));

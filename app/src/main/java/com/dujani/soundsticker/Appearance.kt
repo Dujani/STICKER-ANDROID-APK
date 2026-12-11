@@ -62,6 +62,8 @@ data class AppTypography(
 data class AppearanceState(
     val typography: AppTypography = AppTypography(),
     val outlineIntensity: Int = 70,
+    /** Grosor global del contorno en dp: 0 lo desactiva, 10 es el máximo. */
+    val outlineThickness: Int = 2,
     val animations: Boolean = true,
     val themeMode: Int = ThemeManager.MODE_CUSTOM,
     val favorites: Set<String> = emptySet()
@@ -79,6 +81,7 @@ private object ClavesApariencia {
     val CURSIVA = booleanPreferencesKey("cursiva")
     val ANCHO = intPreferencesKey("ancho_letra")
     val CONTORNO = intPreferencesKey("intensidad_contorno")
+    val GROSOR = intPreferencesKey("grosor_contorno")
     val ANIMACIONES = booleanPreferencesKey("animaciones")
     val TEMA = intPreferencesKey("tema")
     val FAVORITOS = stringSetPreferencesKey("tipografias_favoritas")
@@ -110,6 +113,9 @@ object AppearanceStore {
     const val DESCRIPCIONES_DEFECTO = 10f
     const val CONTORNO_MIN = 0
     const val CONTORNO_MAX = 100
+    const val GROSOR_MIN = 0
+    const val GROSOR_MAX = 10
+    const val GROSOR_DEFECTO = 2
 
     /** Fuente por defecto, compartida para conservar la identidad de objeto. */
     @JvmField
@@ -185,6 +191,8 @@ object AppearanceStore {
             typography = typography,
             outlineIntensity = (prefs[ClavesApariencia.CONTORNO] ?: 70)
                 .coerceIn(CONTORNO_MIN, CONTORNO_MAX),
+            outlineThickness = (prefs[ClavesApariencia.GROSOR] ?: GROSOR_DEFECTO)
+                .coerceIn(GROSOR_MIN, GROSOR_MAX),
             animations = prefs[ClavesApariencia.ANIMACIONES] ?: true,
             themeMode = prefs[ClavesApariencia.TEMA] ?: ThemeManager.MODE_CUSTOM,
             favorites = prefs[ClavesApariencia.FAVORITOS] ?: emptySet()
@@ -292,6 +300,8 @@ object AppearanceStore {
             ),
             outlineIntensity = (prefs[ClavesApariencia.CONTORNO] ?: 70)
                 .coerceIn(CONTORNO_MIN, CONTORNO_MAX),
+            outlineThickness = (prefs[ClavesApariencia.GROSOR] ?: GROSOR_DEFECTO)
+                .coerceIn(GROSOR_MIN, GROSOR_MAX),
             animations = prefs[ClavesApariencia.ANIMACIONES] ?: true,
             themeMode = prefs[ClavesApariencia.TEMA] ?: ThemeManager.MODE_CUSTOM,
             favorites = prefs[ClavesApariencia.FAVORITOS] ?: emptySet()
@@ -323,6 +333,10 @@ object AppearanceStore {
 
     @JvmStatic
     fun intensidadContorno(): Int = _estado.value.outlineIntensity
+
+    /** Grosor global del contorno en dp (0–10). */
+    @JvmStatic
+    fun grosorContorno(): Int = _estado.value.outlineThickness
 
     /** Escala horizontal de la variante condensada/expandida vigente. */
     @JvmStatic
@@ -364,6 +378,13 @@ object AppearanceStore {
         val valor = intensidad.coerceIn(CONTORNO_MIN, CONTORNO_MAX)
         _estado.value = _estado.value.copy(outlineIntensity = valor)
         guardar(context) { it[ClavesApariencia.CONTORNO] = valor }
+    }
+
+    @JvmStatic
+    fun setGrosor(context: Context, grosor: Int) {
+        val valor = grosor.coerceIn(GROSOR_MIN, GROSOR_MAX)
+        _estado.value = _estado.value.copy(outlineThickness = valor)
+        guardar(context) { it[ClavesApariencia.GROSOR] = valor }
     }
 
     @JvmStatic
@@ -821,8 +842,12 @@ object OutlineIntensity {
     @JvmStatic
     fun ancho(basePx: Float): Float {
         val factor = AppearanceStore.factorContorno()
-        if (factor <= 0.001f) return 0f
-        return (basePx * (0.45f + 1.55f * factor)).coerceAtLeast(0.5f)
+        val grosor = AppearanceStore.grosorContorno()
+        // 0 en cualquiera de los dos controles desactiva el trazo por completo,
+        // sin dejar líneas residuales. Con grosor > 0 todos los contornos usan
+        // exactamente el mismo ancho global, independientemente del elemento.
+        if (factor <= 0.001f || grosor <= 0) return 0f
+        return grosor.toFloat()
     }
 
     @JvmStatic
@@ -1082,10 +1107,11 @@ fun labBorder(
 ): androidx.compose.ui.Modifier {
     val estado = AppearanceStore.estado.collectAsState().value
     val factor = estado.outlineIntensity / 100f
-    if (factor <= 0.001f) return androidx.compose.ui.Modifier
-    val ancho = (baseWidth.value * (0.45f + 1.55f * factor))
-        .coerceAtLeast(0.35f)
-        .dp
+    val grosor = estado.outlineThickness
+    // El grosor global (0–10) manda en todos los contornos Compose; la
+    // intensidad sigue controlando el brillo/alfa. 0 desactiva por completo.
+    if (factor <= 0.001f || grosor <= 0) return androidx.compose.ui.Modifier
+    val ancho = grosor.dp
     return androidx.compose.ui.Modifier.border(
         ancho,
         color.copy(alpha = (color.alpha * (0.25f + 0.75f * factor)).coerceIn(0f, 1f)),

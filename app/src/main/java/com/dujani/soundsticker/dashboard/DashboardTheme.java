@@ -187,7 +187,7 @@ public final class DashboardTheme {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(withAlpha(color, 0x26));
         drawable.setCornerRadius(s.cornerPx(context, 16f));
-        drawable.setStroke(Math.max(0, Math.round(OutlineIntensity.ancho(1f))),
+        drawable.setStroke(dp(context, OutlineIntensity.ancho(1f)),
                 OutlineIntensity.color(withAlpha(color, 0x88), 0x88));
         return drawable;
     }

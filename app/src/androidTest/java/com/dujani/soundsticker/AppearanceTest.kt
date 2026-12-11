@@ -29,6 +29,7 @@ class AppearanceTest {
     private var tipografiaPrevia = AppTypography()
     private var tamanoPrevio = 0f
     private var contornoPrevio = 0
+    private var grosorPrevio = 0
     private var modoPrevio = 0
 
     @Before
@@ -36,6 +37,7 @@ class AppearanceTest {
         tipografiaPrevia = AppearanceStore.tipografia()
         tamanoPrevio = AppearanceStore.tipografia().sizeSp
         contornoPrevio = AppearanceStore.intensidadContorno()
+        grosorPrevio = AppearanceStore.grosorContorno()
         modoPrevio = ThemeManager.getMode(context)
     }
 
@@ -44,6 +46,7 @@ class AppearanceTest {
         AppearanceStore.setTipografia(context, tipografiaPrevia)
         AppearanceStore.setTamano(context, tamanoPrevio)
         AppearanceStore.setContorno(context, contornoPrevio)
+        AppearanceStore.setGrosor(context, grosorPrevio)
         ThemeManager.setMode(context, modoPrevio)
         AppearanceStore.guardarTema(context)
     }
@@ -91,7 +94,15 @@ class AppearanceTest {
     }
 
     @Test
-    fun contornoCeroOcultaElTrazoYContornoMaximoLoEngrosa() {
+    fun grosorSeGuardaYSeReleeDelDisco() {
+        AppearanceStore.setGrosor(context, 7)
+        val leido = esperarPersistencia { it.outlineThickness == 7 }
+        assertEquals(7, leido.outlineThickness)
+        assertEquals(7, AppearanceStore.grosorContorno())
+    }
+
+    @Test
+    fun contornoCeroOcultaElTrazoYElGrosorGlobalEsUniforme() {
         AppearanceStore.setContorno(context, 0)
         assertFalse(OutlineIntensity.visible())
         assertEquals(0, OutlineIntensity.color(0xFF22D3EE.toInt()) ushr 24)
@@ -100,7 +111,19 @@ class AppearanceTest {
         AppearanceStore.setContorno(context, 100)
         assertTrue(OutlineIntensity.visible())
         assertEquals(255, OutlineIntensity.color(0xFF22D3EE.toInt()) ushr 24)
-        assertTrue(OutlineIntensity.ancho(2f) > 2f)
+
+        AppearanceStore.setGrosor(context, 1)
+        assertEquals(1f, OutlineIntensity.ancho(2f), 0.0001f)
+        // Todos los elementos comparten exactamente el mismo grosor global.
+        assertEquals(1f, OutlineIntensity.ancho(1.5f), 0.0001f)
+
+        AppearanceStore.setGrosor(context, 10)
+        assertEquals(10f, OutlineIntensity.ancho(2f), 0.0001f)
+
+        // 0 desactiva el trazo por completo, sin líneas residuales.
+        AppearanceStore.setGrosor(context, 0)
+        assertEquals(0f, OutlineIntensity.ancho(2f), 0.0001f)
+        AppearanceStore.setGrosor(context, 2)
     }
 
     @Test

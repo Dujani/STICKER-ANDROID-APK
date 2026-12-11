@@ -1251,7 +1251,7 @@ audio_convertir() {
 # WebP animado (512×512, FPS adaptativo, objetivo 500 KB)
 # ---------------------------------------------------------------------------
 
-MAX_WEBP_BYTES=512000
+MAX_WEBP_BYTES=510976
 # Los sound stickers (WebP + Ogg en un solo mensaje) admiten hasta 950 KB en
 # la implementación de referencia; el sticker animado sin audio se queda en
 # 500 KB. El objetivo sigue siendo 500 KB: solo se supera si la duración lo

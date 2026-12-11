@@ -738,6 +738,29 @@ fun ContourCard(palette: ThemeManager.Palette) {
                 ) { AppearanceStore.setContorno(context, valor) }
             }
         }
+        Spacer(Modifier.height(12.dp))
+        // Grosor global 0–10 dentro del mismo apartado «Contornos globales».
+        // 0 desactiva el trazo; 1 es el mínimo y 10 el máximo. Se aplica al
+        // instante en toda la interfaz y se guarda de forma persistente.
+        LabSlider(
+            androidx.compose.ui.res.stringResource(R.string.typography_contour_thickness),
+            estado.outlineThickness.toFloat(),
+            0f..10f,
+            palette,
+            formato = { "%.0f".format(it) },
+            steps = 9
+        ) { AppearanceStore.setGrosor(context, it.toInt()) }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf(0, 1, 2, 5, 10).forEach { valor ->
+                LabChip(
+                    "$valor",
+                    estado.outlineThickness == valor,
+                    palette,
+                    Color(palette.green)
+                ) { AppearanceStore.setGrosor(context, valor) }
+            }
+        }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(

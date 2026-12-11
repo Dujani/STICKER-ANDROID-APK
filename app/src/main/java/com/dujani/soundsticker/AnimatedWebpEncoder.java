@@ -30,7 +30,9 @@ public final class AnimatedWebpEncoder {
     public static final int FPS = 15;
     public static final int FRAME_DURATION_MS = 1000 / FPS;
     private static final long FRAME_US = 1_000_000L / FPS;
-    public static final int MAX_BYTES = 500_000;
+    // Límite duro de WhatsApp para animado: 499 KiB (510 976 B). Se usa todo
+    // el presupuesto disponible para conservar la máxima calidad posible.
+    public static final int MAX_BYTES = 510_976;
     private static final int BITRATE = 240_000;
 
     /**

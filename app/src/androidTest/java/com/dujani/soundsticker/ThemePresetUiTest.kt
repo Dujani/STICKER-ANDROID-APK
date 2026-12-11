@@ -1,5 +1,7 @@
 package com.dujani.soundsticker
 
+import android.view.View
+import android.view.ViewGroup
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -11,8 +13,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.dujani.soundsticker.dashboard.EqualizerView
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -153,7 +157,29 @@ class ThemePresetUiTest {
         val contorno = activity.getString(R.string.typography_contour_card)
         lista.performScrollToNode(hasText(contorno))
         rule.onNodeWithText(contorno).assertIsDisplayed()
-        rule.onNodeWithText(activity.getString(R.string.typography_contour))
-            .assertIsDisplayed()
+        val contornoTexto = activity.getString(R.string.typography_contour)
+        lista.performScrollToNode(hasText(contornoTexto))
+        rule.onNodeWithText(contornoTexto).assertIsDisplayed()
+        // El grosor global 0–10 vive dentro del mismo apartado de contornos.
+        val grosorTexto = activity.getString(R.string.typography_contour_thickness)
+        lista.performScrollToNode(hasText(grosorTexto))
+        rule.onNodeWithText(grosorTexto).assertIsDisplayed()
+    }
+
+    @Test
+    fun cabeceraReutilizaElIconoNeonAnimadoDelLaboratorio() {
+        val icono = buscarEqualizer(rule.activity.window.decorView)
+        assertNotNull("La cabecera debe mostrar el icono animado compartido", icono)
+        assertEquals("Icono de ecualizador StickerTech", icono!!.contentDescription)
+    }
+
+    private fun buscarEqualizer(view: View): EqualizerView? {
+        if (view is EqualizerView) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                buscarEqualizer(view.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
     }
 }

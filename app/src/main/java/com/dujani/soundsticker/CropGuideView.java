@@ -24,7 +24,8 @@ public final class CropGuideView extends View {
         ThemeManager.Palette palette = ThemeManager.load(context);
         mask.setColor((0x99 << 24) | (palette.bg & 0x00FFFFFF));
         border.setStyle(Paint.Style.STROKE);
-        border.setStrokeWidth(OutlineIntensity.ancho(dp(2)));
+        // Grosor global en dp convertido a píxeles, igual que el editor.
+        border.setStrokeWidth(dp(OutlineIntensity.ancho(2f)));
         border.setColor(OutlineIntensity.color(palette.accent));
         grid.setStyle(Paint.Style.STROKE);
         grid.setStrokeWidth(dp(1));

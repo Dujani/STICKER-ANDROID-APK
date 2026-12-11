@@ -86,8 +86,9 @@ public class DebugActivity extends Activity {
         background.setColor(palette.card);
         background.setCornerRadius(14 * getResources().getDisplayMetrics().density
                 * ThemeManager.cornerScale(this));
-        background.setStroke((int) Math.max(1f,
-                        OutlineIntensity.ancho(getResources().getDisplayMetrics().density)),
+        background.setStroke((int) Math.max(0f,
+                        OutlineIntensity.ancho(2f)
+                                * getResources().getDisplayMetrics().density),
                 OutlineIntensity.color(palette.stroke));
         button.setBackground(background);
         return button;

@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -144,9 +145,15 @@ fun LabHeader(
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Image(
-                painter = painterResource(R.mipmap.ic_launcher),
-                contentDescription = null,
+            // Misma implementación y mismos parámetros que el icono animado de
+            // la interfaz principal (EqualizerView en modo neón). No es una
+            // versión estática ni una animación distinta.
+            AndroidView(
+                factory = { contexto ->
+                    com.dujani.soundsticker.dashboard.EqualizerView(contexto, true).apply {
+                        contentDescription = "Icono de ecualizador StickerTech"
+                    }
+                },
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(14.dp))
@@ -368,6 +375,7 @@ fun LabSlider(
     range: ClosedFloatingPointRange<Float>,
     palette: ThemeManager.Palette,
     formato: (Float) -> String = { String.format("%.2f", it) },
+    steps: Int = 0,
     onChange: (Float) -> Unit
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -392,6 +400,7 @@ fun LabSlider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,
             valueRange = range,
+            steps = steps,
             colors = SliderDefaults.colors(
                 thumbColor = Color(palette.accent),
                 activeTrackColor = Color(palette.accent),
