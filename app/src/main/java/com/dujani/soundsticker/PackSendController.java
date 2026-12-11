@@ -820,17 +820,29 @@ public final class PackSendController {
             File ogg = null;
             try {
                 SoundStickerWriter.SoundSticker sound = null;
+                String falloAudio = null;
                 if (media != null) {
                     StickerProgress.INSTANCE.reportar(progressId, 20,
                             "Codificando audio Ogg/Opus");
                     ogg = new File(activity.getCacheDir(),
                             "sound_" + System.currentTimeMillis() + ".ogg");
                     boolean opus = OpusEncoder.encode(media, ogg, 10_000_000L);
-                    if (opus && !pack.stickers.isEmpty()) {
+                    OggOpusValidator.Result oggValido = OggOpusValidator.validar(ogg);
+                    if (!opus) {
+                        falloAudio = "no se pudo codificar el audio del vídeo";
+                    } else if (!oggValido.valido) {
+                        falloAudio = "Ogg/Opus rechazado: " + oggValido.motivo;
+                    } else if (!pack.stickers.isEmpty()) {
                         File webp = new File(StickerPackBuilder.dir(activity, pack.id),
                                 pack.stickers.get(0).fileName);
                         sound = SoundStickerWriter.create(activity, webp, ogg,
                                 pack.id, pack.name, pack.publisher);
+                    }
+                    if (falloAudio != null) {
+                        StickerProgress.INSTANCE.reportar(progressId, 30, falloAudio);
+                        // Nunca se empaqueta un ZIP silencioso como si el audio
+                        // hubiera quedado integrado.
+                        throw new IllegalStateException(falloAudio);
                     }
                 }
                 StickerProgress.INSTANCE.reportar(progressId, 60,

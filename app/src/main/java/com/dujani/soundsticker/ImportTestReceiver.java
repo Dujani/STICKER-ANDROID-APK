@@ -136,7 +136,8 @@ public class ImportTestReceiver extends BroadcastReceiver {
                     java.io.File ogg = new java.io.File(context.getCacheDir(),
                             "sound_test_" + System.currentTimeMillis() + ".ogg");
                     SoundStickerWriter.SoundSticker sound = null;
-                    if (media != null && OpusEncoder.encode(media, ogg, 10_000_000L)) {
+                    if (media != null && OpusEncoder.encode(media, ogg, 10_000_000L)
+                            && OggOpusValidator.validar(ogg).valido) {
                         java.io.File webp = new java.io.File(
                                 StickerPackBuilder.dir(context, pack.id),
                                 pack.stickers.get(0).fileName);

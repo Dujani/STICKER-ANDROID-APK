@@ -5247,13 +5247,18 @@ public class MainActivity extends Activity {
                                 Math.max(0L, inicioMs) * 1000L,
                                 Math.max(300_000L, duracionMs * 1000L));
                         AudioProbe.Info info = AudioProbe.inspeccionar(ogg);
+                        OggOpusValidator.Result oggValido = OggOpusValidator.validar(ogg);
                         boolean audioOk = codificado && info.tieneAudio
                                 && "audio/opus".equals(info.codec)
                                 && info.sampleRate == 48_000
                                 && info.channels == 1
+                                && oggValido.valido
                                 && AudioProbe.recorreCompleto(ogg, duracionMs);
                         if (!audioOk) {
-                            detalle.add("sticker " + (i + 1) + ": audio inválido o incompleto");
+                            String motivo = oggValido.valido
+                                    ? "audio inválido o incompleto"
+                                    : "Ogg/Opus rechazado: " + oggValido.motivo;
+                            detalle.add("sticker " + (i + 1) + ": " + motivo);
                             continue;
                         }
                         SoundStickerWriter.SoundSticker sound = SoundStickerWriter.create(
@@ -7402,13 +7407,17 @@ public class MainActivity extends Activity {
                             .append(file.isFile()).append(" bytes=")
                             .append(file.length()).append("\n");
                 }
-                // Verificación individual de cada par: audio opus 48 kHz
-                // mono, duración alineada y hash EXIF.
-                File shared = new File(getFilesDir(), "shared");
-                for (int i = 1; i <= newest.stickers.size(); i++) {
-                    File webp = new File(shared, "sound_sticker_" + i + ".webp");
-                    File ogg = new File(shared, "sound_sticker_" + i + ".ogg");
+                // Verificación individual de cada par REAL guardado junto al
+                // pack: etapa GENERADO, AUDIO_VALIDO e INTEGRADO (hash EXIF).
+                java.util.List<File> pares = paresSoundDelPack(newest);
+                report.append("pares_validados=").append(pares.size())
+                        .append("/").append(newest.stickers.size()).append("\n");
+                for (int i = 0; i < pares.size(); i++) {
+                    File webp = pares.get(i);
+                    File ogg = new File(webp.getAbsolutePath()
+                            .replaceAll("\\.webp$", ".ogg"));
                     AudioProbe.Info info = AudioProbe.inspeccionar(ogg);
+                    OggOpusValidator.Result oggValido = OggOpusValidator.validar(ogg);
                     long durWebp = SoundStickerWriter.duracionMs(webp);
                     String declarado = SoundStickerWriter.sha256Declarado(webp);
                     String real = null;
@@ -7418,17 +7427,31 @@ public class MainActivity extends Activity {
                         } catch (Exception ignored) {
                         }
                     }
-                    report.append("par_").append(i)
-                            .append(" webp=").append(webp.isFile())
-                            .append(" ogg=").append(ogg.isFile())
+                    boolean animado = SoundStickerWriter.esAnimado(webp);
+                    boolean hashOk = real != null && real.equals(declarado);
+                    boolean recorre = AudioProbe.recorreCompleto(ogg, durWebp);
+                    boolean integrado = animado && hashOk && oggValido.valido
+                            && "audio/opus".equals(info.codec)
+                            && info.sampleRate == 48_000 && info.channels == 1
+                            && recorre;
+                    report.append("sticker_").append(i + 1)
+                            .append(" archivo=").append(webp.getName())
+                            .append(" GENERADO=").append(webp.isFile() && ogg.isFile())
+                            .append(" AUDIO_VALIDO=").append(oggValido.valido)
+                            .append(" motivo=").append(oggValido.motivo)
                             .append(" codec=").append(info.codec)
                             .append(" sr=").append(info.sampleRate)
                             .append(" canales=").append(info.channels)
+                            .append(" paquetes=").append(oggValido.packets)
+                            .append(" paginas=").append(oggValido.pages)
+                            .append(" eos=").append(oggValido.eos)
                             .append(" dur_audio_ms=").append(info.durationMs)
                             .append(" dur_webp_ms=").append(durWebp)
-                            .append(" recorre=").append(AudioProbe.recorreCompleto(ogg, durWebp))
-                            .append(" sha_ok=").append(real != null
-                                    && real.equals(declarado))
+                            .append(" recorre=").append(recorre)
+                            .append(" animado=").append(animado)
+                            .append(" INTEGRADO_EXIF=").append(hashOk)
+                            .append(" estado=").append(integrado
+                                    ? "LISTO_PARA_ENVIAR" : "SIN_AUDIO_VALIDO")
                             .append("\n");
                 }
             }

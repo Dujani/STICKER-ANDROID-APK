@@ -165,6 +165,74 @@ class AudioPairPipelineTest {
         cache.deleteRecursively()
     }
 
+
+    @Test
+    fun cadaFormatoDeEntradaSeConvierteEnOggConformeParaWhatsApp() {
+        val casos = listOf(
+            "entrada.mp3",
+            "entrada.wav",
+            "entrada_vorbis.ogg",
+            "entrada_opus.ogg"
+        )
+        for (nombre in casos) {
+            val fuente = copiarActivo(nombre)
+            val cache = File(context.cacheDir, "formatos-${System.nanoTime()}")
+            cache.mkdirs()
+            val salida = File(cache, "salida-${nombre.substringAfterLast('.')}.ogg")
+            assertTrue("$nombre: la codificación falló",
+                OpusEncoder.encode(fuente, salida, 0L, 5_000_000L))
+            val r = OggOpusValidator.validar(salida)
+            assertTrue("$nombre: ${r.motivo}", r.valido)
+            assertTrue("$nombre: sin EOS", r.eos)
+            assertTrue("$nombre: paquetes=${r.packets}", r.packets >= 200)
+            assertTrue("$nombre: duración=${r.durationMs}",
+                Math.abs(r.durationMs - 5_000L) <= 100L)
+            val info = AudioProbe.inspeccionar(salida)
+            assertEquals("$nombre: códec", "audio/opus", info.codec)
+            assertEquals("$nombre: frecuencia", 48_000, info.sampleRate)
+            assertEquals("$nombre: canales", 1, info.channels)
+            assertTrue("$nombre: AudioProbe no recorre el archivo",
+                AudioProbe.recorreCompleto(salida, 5_000L))
+            cache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun validadorRechazaElOggDeMediaMuxerQueWhatsAppNoReproduce() {
+        val invalido = copiarActivo("mediamuxer_invalido.ogg")
+        val r = OggOpusValidator.validar(invalido)
+        assertFalse("MediaMuxer no debe pasar la validación: ${r.motivo}", r.valido)
+        assertFalse("El Ogg de MediaMuxer no tiene EOS", r.eos)
+        assertTrue("motivo=${r.motivo}",
+            r.motivo.contains("granule") || r.motivo.contains("EOS"))
+    }
+
+
+    @Test
+    fun dejaLosCuatroFormatosCodificadosParaAuditoriaExterna() {
+        // Además de validar, deja una copia accesible por adb para enviar los
+        // mismos Ogg reales a WhatsApp desde la terminal y comprobar audición.
+        val carpeta = File(context.getExternalFilesDir(null), "formatos")
+        carpeta.mkdirs()
+        val casos = mapOf(
+            "mp3" to "entrada.mp3",
+            "wav" to "entrada.wav",
+            "vorbis" to "entrada_vorbis.ogg",
+            "opus" to "entrada_opus.ogg"
+        )
+        for ((etiqueta, nombre) in casos) {
+            val fuente = copiarActivo(nombre)
+            val salida = File(carpeta, "formato_$etiqueta.ogg")
+            assertTrue("$etiqueta: la codificación falló",
+                OpusEncoder.encode(fuente, salida, 0L, 5_000_000L))
+            val r = OggOpusValidator.validar(salida)
+            assertTrue("$etiqueta: ${r.motivo}", r.valido)
+            assertTrue("$etiqueta: EOS ausente", r.eos)
+            assertTrue("$etiqueta: duración=${r.durationMs}",
+                Math.abs(r.durationMs - 5_000L) <= 100L)
+        }
+    }
+
     private fun copiarActivo(nombre: String): File {
         val destino = File(context.cacheDir, "asset-$nombre")
         instrumentation.context.assets.open(nombre).use { entrada ->

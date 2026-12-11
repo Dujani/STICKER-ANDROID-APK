@@ -130,6 +130,117 @@ export function oggDurationSeconds(audioBuffer, rate = 48000) {
   return rate > 0 ? ultimo / rate : 0
 }
 
+const OGG_CRC_TABLE = (() => {
+  const tabla = new Int32Array(256)
+  for (let i = 0; i < 256; i += 1) {
+    let r = i << 24
+    for (let j = 0; j < 8; j += 1) {
+      r = (r & 0x80000000) !== 0 ? (r << 1) ^ 0x04c11db7 : r << 1
+    }
+    tabla[i] = r
+  }
+  return tabla
+})()
+
+function crcOgg(bytes) {
+  let crc = 0
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc = (crc << 8) ^ OGG_CRC_TABLE[((crc >>> 24) & 0xff) ^ bytes[i]]
+  }
+  return crc >>> 0
+}
+
+/**
+ * Valida la estructura Ogg/Opus que WhatsApp necesita. No basta con que
+ * FFmpeg o Android lean el archivo: WhatsApp exige CRC correcto, OpusHead,
+ * OpusTags, granule real en la primera página de audio y una página final EOS.
+ * MediaMuxer incumple estas dos últimas condiciones y su audio no se reproduce.
+ */
+export function validateOggOpus(audioBuffer) {
+  const data = Buffer.isBuffer(audioBuffer) ? audioBuffer : Buffer.from(audioBuffer)
+  const fallo = (motivo) => ({ ok: false, motivo, durationSeconds: 0, pages: 0, packets: 0, eos: false })
+  if (!data?.length) return fallo('el archivo está vacío')
+  if (data.subarray(0, 4).toString('ascii') !== 'OggS') return fallo('no empieza con OggS')
+
+  let i = 0
+  let pagina = 0
+  let granulePrevio = -1
+  let ultimoGranule = 0
+  let paquetes = 0
+  let eos = false
+  let head = false
+  let tags = false
+
+  while (i < data.length) {
+    if (data.length - i < 27) return fallo('página Ogg truncada')
+    const j = i
+    if (data.toString('ascii', j, j + 4) !== 'OggS') return fallo('falta la firma OggS')
+    if (data[j + 4] !== 0) return fallo('versión Ogg desconocida')
+    const flags = data[j + 5]
+    if ((flags & 0xf8) !== 0) return fallo('banderas Ogg reservadas activas')
+    const nseg = data[j + 26]
+    if (nseg === 0) return fallo('página Ogg sin segmentos')
+    if (j + 27 + nseg > data.length) return fallo('tabla de segmentos truncada')
+    let bodySize = 0
+    for (let k = 0; k < nseg; k += 1) bodySize += data[j + 27 + k]
+    const fin = j + 27 + nseg + bodySize
+    if (fin > data.length) return fallo('cuerpo de página Ogg truncado')
+    const page = data.subarray(j, fin)
+    const crcLeido = page.readUInt32LE(22)
+    const copia = Buffer.from(page)
+    copia.writeUInt32LE(0, 22)
+    if (crcOgg(copia) !== crcLeido) return fallo(`CRC Ogg inválido en la página ${pagina}`)
+
+    const granule = Number(page.readBigUInt64LE(6))
+    const body = page.subarray(27 + nseg)
+
+    if (pagina === 0) {
+      if ((flags & 0x02) === 0) return fallo('la primera página no es BOS')
+      if (body.length < 19 || body.subarray(0, 8).toString('ascii') !== 'OpusHead') {
+        return fallo('no contiene OpusHead')
+      }
+      if (body[9] !== 1) return fallo('OpusHead no es mono')
+      head = true
+    } else if (pagina === 1) {
+      if (body.length < 8 || body.subarray(0, 8).toString('ascii') !== 'OpusTags') {
+        return fallo('falta OpusTags')
+      }
+      tags = true
+    } else {
+      if (pagina === 2 && granule <= 0) {
+        return fallo('la primera página de audio tiene granule 0')
+      }
+      if (granule < granulePrevio) return fallo('granule no monotónico')
+      for (let k = 0; k < nseg; k += 1) {
+        if (data[j + 27 + k] < 255) paquetes += 1
+      }
+      granulePrevio = granule
+      if (granule > ultimoGranule) ultimoGranule = granule
+    }
+    if ((flags & 0x04) !== 0) {
+      eos = true
+      if (fin !== data.length) return fallo('datos después de la página EOS')
+      break
+    }
+    i = fin
+    pagina += 1
+  }
+
+  if (!head) return fallo('no se encontró OpusHead')
+  if (!tags) return fallo('no se encontró OpusTags')
+  if (paquetes === 0) return fallo('no contiene paquetes de audio Opus')
+  if (!eos) return fallo('falta la página final EOS')
+  if (ultimoGranule <= 0) return fallo('duración nula')
+  return {
+    ok: true,
+    motivo: '',
+    durationSeconds: ultimoGranule / 48000,
+    pages: pagina + 1,
+    packets: paquetes,
+    eos: true
+  }
+}
+
 /**
  * Waveform de 64 barras (0–100) como la que usa WhatsApp en AudioMessage.
  * Se deriva del tamaño de las páginas Ogg: en Opus VBR el tamaño del paquete
@@ -668,9 +779,12 @@ export async function sendSoundSticker(sock, jid, options = {}) {
   }
   // Ogg es solo el contenedor: el campo 134 exige Opus. Un Ogg/Vorbis con la
   // misma extensión no se reproduce como sound sticker, así que se rechaza
-  // antes de subirlo a WhatsApp.
-  if (!audioBuffer.subarray(0, 256).includes(Buffer.from('OpusHead', 'ascii'))) {
-    throw new Error('El Ogg no contiene una pista Opus (OpusHead); conviértelo a Ogg/Opus')
+  // antes de subirlo a WhatsApp. También se exige estructura conforme
+  // (OpusHead/OpusTags/CRC/EOS/granule): MediaMuxer genera un Ogg que Android
+  // tolera pero el reproductor de WhatsApp rechaza.
+  const oggValidado = validateOggOpus(audioBuffer)
+  if (!oggValidado.ok) {
+    throw new Error(`Ogg/Opus inválido para WhatsApp: ${oggValidado.motivo}`)
   }
 
   const userJid = sock.authState?.creds?.me?.id || sock.user?.id
@@ -692,7 +806,7 @@ export async function sendSoundSticker(sock, jid, options = {}) {
   // WhatsApp escribe siempre `seconds` y `waveform` en el AudioMessage del
   // sound sticker (FMessageStickerProtobuf). Sin waveform el mensaje puede
   // mostrarse como sticker mudo aunque el Ogg esté bien subido.
-  const duracion = oggDurationSeconds(audioBuffer)
+  const duracion = oggValidado.durationSeconds || oggDurationSeconds(audioBuffer)
   const audioSeconds = options.audioSeconds != null
     ? options.audioSeconds
     : Math.max(1, Math.round(duracion || 1))
@@ -788,6 +902,14 @@ export async function sendSoundSticker(sock, jid, options = {}) {
                 : 0
             }
           : null,
+        ogg: {
+          valido: oggValidado.ok,
+          motivo: oggValidado.motivo,
+          paginas: oggValidado.pages,
+          paquetes: oggValidado.packets,
+          eos: oggValidado.eos,
+          duracionSegundos: Number(duracion.toFixed(3))
+        },
         audioSha256Local: b64(createHash('sha256').update(audioBuffer).digest())
       }
       fs.writeFileSync(options.debugDump, JSON.stringify(datos, null, 2))

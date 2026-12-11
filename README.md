@@ -2,13 +2,46 @@
 
 **SoundStickerStudio** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.65.0** (versionCode 139)
+- Versión actual: **2.65.1** (versionCode 140)
 - APK: `app/build/outputs/apk/debug/app-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
 
 Proyecto Android para RedMagic 10 Pro / Android 16 / ARM64, compatible con
 Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, Kotlin y Jetpack Compose.
+
+
+## Cierre 2.65.1 · audio de sticker reproducible: Ogg conforme
+
+- **Causa raíz confirmada.** El WebP, el EXIF y el protobuf del campo 134 eran
+  correctos. El reproductor de WhatsApp rechazaba el contenedor Ogg que
+  escribía `MediaMuxer`: la primera página de audio tenía granule `0` y no
+  existía página EOS, aunque Android y FFmpeg sí lo decodificaban.
+- **Corrección real.** Se conserva `MediaCodec` para codificar Opus y se
+  sustituye solo el *muxing* por `OggOpusWriter` (RFC 3533/7845): OpusHead
+  mono 48 kHz, OpusTags, CRC-32, 50 paquetes por página, granule acumulado y
+  EOS final. Bitrate 32 kbps mono, como la referencia que ya reproducía.
+- **Validación previa estricta.** `OggOpusValidator` comprueba CRC, granule,
+  OpusHead/OpusTags, primera página de audio y EOS. Se aplica al codificar,
+  al integrar cada par del pack, al enviar desde la app y en `enviar-audio` /
+  `enviar-lote`. Un sticker sin audio válido se reporta y no se envía.
+- **Etapas explícitas.** La terminal distingue GENERADO, AUDIO VÁLIDO,
+  INTEGRADO, ENVIADO, RECIBIDO y REPRODUCIDO; el informe del pack escribe
+  `AUDIO_VALIDO`, `eos`, `paquetes`, duración y `INTEGRADO_EXIF` por sticker.
+- **Evidencia real.** El Ogg de `MediaMuxer` reproduce el error «No se pudo
+  reproducir el sonido del sticker»; el nuevo Ogg, con el mismo WebP,
+  reproduce audio. Lotes reales de **1, 2, 5 y 10** stickers y entradas
+  **MP3, WAV, Ogg/Vorbis y Ogg/Opus** se reprodujeron en WhatsApp Business
+  (cuenta distinta de la emisora, mismo dispositivo): 10/10, 7/7 y 4/4
+  `AudioTrack` mono de 48 kHz sin diálogo de error.
+- **Límite honesto.** No hay un segundo dispositivo físico: la reproducción
+  se midió en la cuenta Business del mismo teléfono. El chat propio con
+  ráfagas puede mostrar «Esperando mensaje» por sesiones del dispositivo
+  vinculado; no se usa para afirmar reproducción.
+- `AudioPairPipelineTest` **11/11** y suite dirigida **59/59**. APK
+  **2.65.1 / 140** · SHA-256
+  `a36aa66fb56a47077238cbe98f78e6359e86f67fa4402280ed3b8c9697fa4bdd`.
+  Detalle en `docs/AUDITORIA-SOUND-STICKER-2.65.1.md`.
 
 ## Cierre 2.65.0 · contorno global 0–10, icono único y motor por lotes
 

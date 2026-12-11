@@ -3,13 +3,10 @@ package com.dujani.soundsticker;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
-import android.media.MediaMuxer;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Extrae el audio de un MP4/M4A y lo convierte a Ogg/Opus 48 kHz mono, el
@@ -20,7 +17,10 @@ public final class OpusEncoder {
 
     private static final int TIMEOUT_US = 10_000;
     private static final int RATE = 48_000;
-    private static final int BITRATE = 64_000;
+    // La implementación de referencia que reproduce WhatsApp usa 32 kbps
+    // mono; mantener el mismo régimen reduce el tamaño y evita diferencias
+    // de paquetización con el decodificador del receptor.
+    private static final int BITRATE = 32_000;
 
     private OpusEncoder() {
     }
@@ -37,7 +37,6 @@ public final class OpusEncoder {
     public static boolean encode(File input, File output, long startUs, long maxUs) {
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec decoder = null;
-        MediaMuxer muxer = null;
         try {
             extractor.setDataSource(input.getAbsolutePath());
             int track = -1;
@@ -144,85 +143,113 @@ public final class OpusEncoder {
             MediaFormat opusFormat = MediaFormat.createAudioFormat("audio/opus", RATE, 1);
             opusFormat.setInteger(MediaFormat.KEY_BIT_RATE, BITRATE);
             opusFormat.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384);
-            MediaCodec encoder = MediaCodec.createEncoderByType("audio/opus");
-            encoder.configure(opusFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-            encoder.start();
+            MediaCodec encoder = null;
+            OggOpusWriter writer = null;
+            try {
+                encoder = MediaCodec.createEncoderByType("audio/opus");
+                encoder.configure(opusFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                encoder.start();
 
-            muxer = new MediaMuxer(output.getAbsolutePath(),
-                    MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG);
-            int muxTrack = -1;
-            boolean muxStarted = false;
-            MediaCodec.BufferInfo outInfo = new MediaCodec.BufferInfo();
-            final int frame = 960;
-            int offset = 0;
-            boolean eosQueued = false;
+                if (output.exists() && !output.delete()) return false;
+                writer = new OggOpusWriter(output, RATE, 1,
+                        (int) (output.getName().hashCode() ^ System.nanoTime()));
+                writer.begin();
 
-            while (true) {
-                if (!eosQueued) {
-                    int inIndex = encoder.dequeueInputBuffer(TIMEOUT_US);
-                    if (inIndex >= 0) {
-                        ByteBuffer buffer = encoder.getInputBuffer(inIndex);
-                        if (buffer != null) {
-                            buffer.clear();
-                            int count = Math.min(frame, mono.length - offset);
-                            for (int i = 0; i < count; i++) {
-                                buffer.putShort(mono[offset + i]);
-                            }
-                            if (count <= 0) {
-                                encoder.queueInputBuffer(inIndex, 0, 0,
-                                        (long) offset * 1_000_000L / RATE,
-                                        MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                                eosQueued = true;
-                            } else {
-                                encoder.queueInputBuffer(inIndex, 0, count * 2,
-                                        (long) offset * 1_000_000L / RATE, 0);
-                                offset += count;
+                MediaCodec.BufferInfo outInfo = new MediaCodec.BufferInfo();
+                final int frame = 960;
+                int offset = 0;
+                boolean eosQueued = false;
+                long granule = 0;
+                long lastPtsUs = -1;
+                int packets = 0;
+
+                while (true) {
+                    if (!eosQueued) {
+                        int inIndex = encoder.dequeueInputBuffer(TIMEOUT_US);
+                        if (inIndex >= 0) {
+                            ByteBuffer buffer = encoder.getInputBuffer(inIndex);
+                            if (buffer != null) {
+                                buffer.clear();
+                                int count = Math.min(frame, mono.length - offset);
+                                for (int i = 0; i < count; i++) {
+                                    buffer.putShort(mono[offset + i]);
+                                }
+                                if (count <= 0) {
+                                    encoder.queueInputBuffer(inIndex, 0, 0,
+                                            (long) offset * 1_000_000L / RATE,
+                                            MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                                    eosQueued = true;
+                                } else {
+                                    encoder.queueInputBuffer(inIndex, 0, count * 2,
+                                            (long) offset * 1_000_000L / RATE, 0);
+                                    offset += count;
+                                }
                             }
                         }
                     }
-                }
 
-                int outIndex = encoder.dequeueOutputBuffer(outInfo, TIMEOUT_US);
-                if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    muxTrack = muxer.addTrack(encoder.getOutputFormat());
-                    muxer.start();
-                    muxStarted = true;
-                    continue;
-                }
-                if (outIndex >= 0) {
-                    boolean eos = (outInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
-                    if (outInfo.size > 0 && muxStarted
-                            && (outInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                        ByteBuffer data = encoder.getOutputBuffer(outIndex);
-                        if (data != null) {
-                            data.position(outInfo.offset);
-                            data.limit(outInfo.offset + outInfo.size);
-                            muxer.writeSampleData(muxTrack, data, outInfo);
-                        }
+                    int outIndex = encoder.dequeueOutputBuffer(outInfo, TIMEOUT_US);
+                    if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        continue;
                     }
-                    encoder.releaseOutputBuffer(outIndex, false);
-                    if (eos) break;
+                    if (outIndex >= 0) {
+                        boolean eos = (outInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                        if (outInfo.size > 0
+                                && (outInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                            ByteBuffer data = encoder.getOutputBuffer(outIndex);
+                            if (data != null) {
+                                data.position(outInfo.offset);
+                                data.limit(outInfo.offset + outInfo.size);
+                                byte[] packet = new byte[outInfo.size];
+                                data.get(packet);
+                                long pts = Math.max(0L, outInfo.presentationTimeUs);
+                                long samples = lastPtsUs < 0
+                                        ? frame
+                                        : Math.round((pts - lastPtsUs) * RATE / 1_000_000.0);
+                                // El codificador Opus de Android usa tramas de
+                                // 20 ms; se acota por si entrega una trama
+                                // distinta (2,5 a 60 ms) sin romper el granule.
+                                if (samples < 120L || samples > 2_880L) samples = frame;
+                                granule += samples;
+                                lastPtsUs = pts;
+                                writer.writePacket(packet, granule);
+                                packets++;
+                            }
+                        }
+                        encoder.releaseOutputBuffer(outIndex, false);
+                        if (eos) break;
+                    }
                 }
-                if (eosQueued && outIndex < 0 && offset >= mono.length) {
-                    // Keep draining until the encoder emits EOS.
+                if (packets == 0) return false;
+                // Granule final exacto: recorta el relleno de la última trama.
+                writer.finish(mono.length);
+                writer.close();
+                writer = null;
+
+                OggOpusValidator.Result valido = OggOpusValidator.validar(output);
+                if (!valido.valido) {
+                    output.delete();
+                    return false;
+                }
+                return output.isFile() && output.length() > 0;
+            } finally {
+                if (writer != null) {
+                    writer.close();
+                }
+                if (encoder != null) {
+                    try {
+                        encoder.stop();
+                    } catch (Exception ignored) {
+                    }
+                    try {
+                        encoder.release();
+                    } catch (Exception ignored) {
+                    }
                 }
             }
-            encoder.stop();
-            encoder.release();
-            return output.isFile() && output.length() > 0;
         } catch (Exception e) {
             return false;
         } finally {
-            if (muxer != null) {
-                try {
-                    muxer.stop();
-                } catch (Exception ignored) {
-                }
-                try {
-                    muxer.release();
-                } catch (Exception ignored) {
-                }
-            }
             if (decoder != null) {
                 try {
                     decoder.stop();

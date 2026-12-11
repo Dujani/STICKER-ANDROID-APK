@@ -39,7 +39,8 @@ import {
   sendSoundSticker,
   stripSoundMetadata,
   buildWaveform,
-  oggDurationSeconds
+  oggDurationSeconds,
+  validateOggOpus
 } from './sound-sticker.mjs'
 import { resolve as mimeReal, OGG as MIME_OGG, WEBP as MIME_WEBP } from './mime.mjs'
 
@@ -2786,6 +2787,23 @@ async function enviar() {
       const recibo = await esperarRecibo(sock, resultado.messageId, 8000)
       const estadoOperacion = cerrarOperacionNativa(resultado, recibo)
       const destinatario = describirDestino(jid, nombreDestino, tipoDestino)
+      const etapas = {
+        generado: true,
+        audioValidado: true,
+        integrado: true,
+        enviado: true,
+        recibido: recibo.codigo >= 2,
+        reproducido: 'pendiente_verificacion'
+      }
+      process.stdout.write('ETAPAS DEL STICKER\n')
+      process.stdout.write(`  1. GENERADO: WebP animado de ${resultado.webpBytes} bytes + ` +
+        `Ogg/Opus de ${validacionAudio.packets} paquetes / ` +
+        `${validacionAudio.durationSeconds.toFixed(2)} s\n`)
+      process.stdout.write('  2. AUDIO VÁLIDO: OpusHead/OpusTags, CRC, granule y EOS comprobados\n')
+      process.stdout.write('  3. INTEGRADO: audioMessage dentro de audioStickerMessage (campo 134)\n')
+      process.stdout.write('  4. ENVIADO: WhatsApp aceptó el mensaje\n')
+      process.stdout.write(`  5. RECIBIDO: ${recibo.estado}\n`)
+      process.stdout.write('  6. REPRODUCIDO: pendiente de verificación en el dispositivo receptor\n')
       process.stdout.write('SOUND STICKER NATIVO ENVIADO (EXPERIMENTAL)\n')
       process.stdout.write(`Mensaje: ${resultado.messageId}\n`)
       process.stdout.write(`Destino: ${destinatario.nombre} (${destinatario.jid})\n`)
@@ -2811,6 +2829,8 @@ async function enviar() {
         reproduccion: 'pendiente_verificacion',
         contenido: 'audioStickerMessage',
         audioIntegrado: true,
+        validacionAudio,
+        etapas,
         webpBytes: resultado.webpBytes,
         audioBytes: resultado.audioBytes,
         hasAudio: resultado.hasAudio,
@@ -2950,6 +2970,29 @@ async function enviarAudio() {
     error(e.message)
     return SALIDA_ARCHIVO
   }
+
+  // Validación individual antes de tocar la red: contenedor Ogg conforme,
+  // OpusHead/OpusTags, CRC, granule y EOS. Un fallo aquí se reporta como
+  // sticker sin audio válido; nunca se declara integrado por crearlo.
+  const audioBuffer = fs.readFileSync(ogg)
+  const validacionAudio = validateOggOpus(audioBuffer)
+  if (!validacionAudio.ok) {
+    const mensaje = `Audio Ogg/Opus no válido (${validacionAudio.motivo}); el sticker no se envía.`
+    escribirResultado({
+      ok: false,
+      error: mensaje,
+      jid: jidDestino || null,
+      audioIntegrado: false,
+      validacionAudio
+    })
+    error(mensaje)
+    process.stdout.write('       Regenera el par: el Ogg debe incluir EOS y granule real.\n')
+    return SALIDA_ARCHIVO
+  }
+  process.stdout.write(
+    `Validación de audio: OK · ${validacionAudio.durationSeconds.toFixed(2)} s · ` +
+    `${validacionAudio.packets} paquetes · ${validacionAudio.pages} páginas · EOS presente\n`
+  )
   if (!credenciales().vinculado) {
     const mensaje = 'No hay una sesión de WhatsApp vinculada.'
     escribirResultado({ ok: false, error: mensaje })
@@ -2982,7 +3025,7 @@ async function enviarAudio() {
     if (modo === 'nativo') {
       const enviado = await enviarSoundStickerConReintento(sock, destino.jid, {
         webpBuffer: fs.readFileSync(webp),
-        audioBuffer: fs.readFileSync(ogg),
+        audioBuffer,
         isAnimated: true,
         emojis: ['🔊'],
         baileys: BAILEYS,
@@ -2999,6 +3042,23 @@ async function enviarAudio() {
           `${destino.jid}; no se confirma el envío.`
         )
       }
+      const etapas = {
+        generado: true,
+        audioValidado: true,
+        integrado: true,
+        enviado: true,
+        recibido: recibo.codigo >= 2,
+        reproducido: 'pendiente_verificacion'
+      }
+      process.stdout.write('ETAPAS DEL STICKER\n')
+      process.stdout.write(`  1. GENERADO: WebP animado de ${resultado.webpBytes} bytes + ` +
+        `Ogg/Opus de ${validacionAudio.packets} paquetes / ` +
+        `${validacionAudio.durationSeconds.toFixed(2)} s\n`)
+      process.stdout.write('  2. AUDIO VÁLIDO: OpusHead/OpusTags, CRC, granule y EOS comprobados\n')
+      process.stdout.write('  3. INTEGRADO: audioMessage dentro de audioStickerMessage (campo 134)\n')
+      process.stdout.write('  4. ENVIADO: WhatsApp aceptó el mensaje\n')
+      process.stdout.write(`  5. RECIBIDO: ${recibo.estado}\n`)
+      process.stdout.write('  6. REPRODUCIDO: pendiente de verificación en el dispositivo receptor\n')
       process.stdout.write('SOUND STICKER NATIVO ENVIADO (EXPERIMENTAL)\n')
       process.stdout.write('─────────────────────────────────────────\n')
       process.stdout.write(`Mensaje: ${resultado.messageId}\n`)
@@ -3028,6 +3088,8 @@ async function enviarAudio() {
         lectura: recibo.codigo >= 4 ? 'confirmada' : 'pendiente',
         reproduccion: 'pendiente_verificacion',
         contenido: 'audioStickerMessage',
+        validacionAudio,
+        etapas,
         webpBytes: resultado.webpBytes,
         audioBytes: resultado.audioBytes,
         audioIntegrado: true,
@@ -3186,11 +3248,31 @@ async function enviarLote() {
   for (let i = 0; i < pares.length; i += 1) {
     const par = pares[i]
     const etiqueta = `[${i + 1}/${pares.length}] ${path.basename(par.webp)}`
+    const audioBuffer = fs.readFileSync(par.ogg)
+    const validacionAudio = validateOggOpus(audioBuffer)
+    if (!validacionAudio.ok) {
+      // Un sticker sin Ogg conforme no se envía: se informa cuál y por qué.
+      fallidos += 1
+      mensajes.push({
+        archivo: path.basename(par.webp),
+        modo,
+        error: `audio no válido: ${validacionAudio.motivo}`,
+        audioIntegrado: false,
+        validacionAudio,
+        etapas: { generado: true, audioValidado: false, integrado: false,
+          enviado: false, recibido: false, reproducido: 'no' }
+      })
+      process.stdout.write(`${etiqueta} → SIN AUDIO VÁLIDO: ${validacionAudio.motivo}\n`)
+      continue
+    }
+    process.stdout.write(`${etiqueta} · GENERADO y validado: ` +
+      `${validacionAudio.packets} paquetes, ${validacionAudio.durationSeconds.toFixed(2)} s, ` +
+      `EOS presente\n`)
     try {
       if (modo === 'nativo') {
         const enviado = await enviarSoundStickerConReintento(sock, destino.jid, {
           webpBuffer: fs.readFileSync(par.webp),
-          audioBuffer: fs.readFileSync(par.ogg),
+          audioBuffer,
           isAnimated: true,
           emojis: ['🔊'],
           baileys: BAILEYS,
@@ -3206,6 +3288,14 @@ async function enviarLote() {
         const recibo = await esperarRecibo(sock, resultado.messageId, esperarMs)
         const estadoOperacion = cerrarOperacionNativa(resultado, recibo)
         enviados += 1
+        const etapas = {
+          generado: true,
+          audioValidado: true,
+          integrado: true,
+          enviado: true,
+          recibido: recibo.codigo >= 2,
+          reproducido: 'pendiente_verificacion'
+        }
         mensajes.push({
           archivo: path.basename(par.webp),
           modo,
@@ -3215,9 +3305,14 @@ async function enviarLote() {
           estadoCodigo: recibo.codigo,
           estadoOperacion,
           fase: faseOperacion(estadoOperacion),
-          operacionId: resultado.operacionId
+          operacionId: resultado.operacionId,
+          audioIntegrado: true,
+          validacionAudio,
+          etapas
         })
-        process.stdout.write(`${etiqueta} → NATIVO ${resultado.messageId} · ${recibo.estado}\n`)
+        process.stdout.write(`${etiqueta} → INTEGRADO + ENVIADO ${resultado.messageId}\n`)
+        process.stdout.write(`${etiqueta} → RECIBIDO: ${recibo.estado} · ` +
+          `REPRODUCIDO: pendiente de verificación\n`)
       } else {
         const separado = await enviarParSeparado(sock, destino.jid, {
           webpBuffer: fs.readFileSync(par.webp),
