@@ -2,7 +2,7 @@
 
 **SoundStickerStudio** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.65.1** (versionCode 140)
+- Versión actual: **2.65.2** (versionCode 141)
 - APK: `app/build/outputs/apk/debug/app-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
@@ -10,6 +10,18 @@
 Proyecto Android para RedMagic 10 Pro / Android 16 / ARM64, compatible con
 Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, Kotlin y Jetpack Compose.
 
+
+## Cierre 2.65.2 · actualización real desde GitHub Releases
+
+- **Release v2.65.2 estable** publicado en `Dujani/STICKER-ANDROID-APK` con
+  el APK ARM64 adjunto. La prueba de actualización real desde una instalación
+  **2.65.1 / 140** se documenta en la sección 11 de la auditoría.
+- **Sin tokens en la app.** La consulta usa la API pública de Releases; el
+  SHA-256 lo publica GitHub como `digest` del asset y se contrasta con el
+  archivo descargado antes de abrir el instalador.
+- **APK 2.65.2 / 141** · SHA-256
+  `f3df33abd69f4b8b23156cb993e9a4ab3e0afefde850ebe6a0f6534511292681`.
+  Detalle en `docs/AUDITORIA-SOUND-STICKER-2.65.1.md`, sección 11.
 
 ## Cierre 2.65.1 · audio de sticker reproducible: Ogg conforme
 
