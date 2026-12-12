@@ -5,7 +5,7 @@
 **Dispositivo de prueba:** NX789J, Android 16 / API 36, ARM64
 **Fecha:** 2026-12-11
 **APK:** `app/build/outputs/apk/debug/app-debug.apk`
-**SHA-256 del APK:** `6c9c59d0955b28957401e3c543d837699b0f0ef9e4bb8febd0f032cbccd2a479`
+**SHA-256 del APK:** `5e4f2ed029346a2c3f8eea55d4ca072488aac6ca39309396f34a8a581dfe0da4`
 
 ## 1. Resultado
 
@@ -136,7 +136,9 @@ Node.js embebido, FFmpeg, MediaCodec y el parche de protobuf del campo 134.
 Suite dirigida completa: **59/59** (ocho clases: `AudioPairPipelineTest`,
 `SoundStickerSendFlowTest`, `AnimatedQualityTest`, `PackValidatorTest`,
 `WebpOptimizerTest`, `PackImporterTest`, `PackTypeDetectorTest`,
-`EditingDirectivesTest`).
+`EditingDirectivesTest`). Re-ejecutada al cierre con el **APK final**
+SHA-256 `5e4f2ed0…fe0da4` sobre `emulator-5554`: **59/59, 0 omitidas,
+0 fallos**.
 
 ### 5.2 Generación real desde la app
 
@@ -254,7 +256,7 @@ que ya no se reproduce.
 - Defecto concreto y reproducible del Ogg de `MediaMuxer` (granule 0, sin EOS)
   y rechazo por WhatsApp.
 - El nuevo contenedor cumple estructura, CRC, granule, EOS y duración.
-- Los 10 audios distintos, los 4 formatos de entrada y los lotes 1/2/5/10 se
+- Los 10 audios distintos, los 4 formatos de entrada y los lotes 1/2/3/5/10 se
   reproducen en WhatsApp Business, con `AudioTrack` mono de 48 kHz y sin error.
 - La validación previa detecta y bloquea el contenedor inválido; un sticker
   sin audio válido se reporta como tal y no se envía como si tuviera sonido.
@@ -278,3 +280,117 @@ que ya no se reproduce.
   ocultan: la auditoría los marca como históricos y volverá a ERROR si
   aparecen en los últimos 10 minutos. Reparar la historia exigiría re-vincular
   la sesión; no es necesario para enviar ni para el audio del sticker.
+
+## 8. Identidad de WhatsApp centralizada (ronda 2.65.1)
+
+**Qué se implementó**
+
+- `WhatsAppIdentidad.kt`: almacén DataStore `whatsapp_identidad` con modelo
+  `tipo`, `nombre`, `sistema`, `version`, `aplicacion`, `dispositivo`; cinco
+  presets (`ubuntu`, `windows`, `macOS`, `android`, `baileys`), validación,
+  creación/edición/duplicado/eliminación/selección/predeterminada/restauración
+  y vista previa.
+- Materialización **atómica** de `files/terminal/whatsapp/perfil.json` para el
+  motor Node. `WhatsAppPerfil.kt` sigue siendo la capa de compatibilidad que
+  lee el motor; no se cambió el almacén de credenciales de Baileys.
+- Terminal → WhatsApp → **Elegir perfil** administra la identidad; el QR la
+  aplica antes de `sticker whatsapp iniciar`. El código de 8 caracteres
+  conserva `Chrome (Ubuntu)` porque WhatsApp devolvió `400 bad-request` con
+  identidades no estándar por ese canal.
+- `tools/terminal/whatsapp.mjs`: `perfilActual()`, `navegadorPerfil()`,
+  `registrarIdentidadEnviada()` e `identidad.json`; `estado` separa
+  **configurada**, **enviada** y **confirmada**.
+
+**Evidencia en dispositivo**
+
+- Se creó una identidad `Android (Android)` de tipo `android`, se aplicó y
+  `perfil.json` quedó con:
+  `{"nombre":"Android","sistema":"Android","version":"","tipo":"android",
+  "plataforma":"android","aplicacion":"Android","dispositivo":"Android"}`.
+- `sticker whatsapp estado` mostró:
+  `Identidad: Android (Android) · tipo android (se aplica en la PRÓXIMA
+  vinculación)` y `Confirmada: solo visible en el teléfono → Dispositivos
+  vinculados`, sin presentar la configurada como confirmada.
+- **Límite real:** la vinculación nueva (QR o código) y el nombre exacto en
+  Dispositivos vinculados requieren escanear con el teléfono; no se hicieron
+  en esta ronda y no se afirman como verificados.
+
+## 9. Modo offline/online y actualizaciones (ronda 2.65.1)
+
+**Modo**
+
+- `ModoOperacion.kt` guarda `offline`/`online` en DataStore
+  `modo_operacion`. El primer arranque muestra el asistente
+  **OFFLINE COMPLETO / ONLINE COMPLETO**; después se cambia desde **MODO** en
+  la cabecera.
+- Offline no oculta ni sustituye motores: vídeo, recorte, fotogramas, WebP
+  animado, Ogg/Opus 32 kbps, validadores, packs, ZIP y galería usan el mismo
+  código y la misma calidad. Solo vincular/enviar y buscar actualizaciones se
+  marcan como «REQUIERE CONEXIÓN A INTERNET». Cambiar de modo conserva
+  sesión, perfiles, packs y ajustes; no hay un segundo motor.
+- Evidencia: el archivo `modo_operacion.preferences_pb` se creó al elegir el
+  modo y la cabecera mostró `MODO: OFFLINE` sin reconstruir la app.
+
+**Actualizaciones**
+
+- `Actualizaciones.kt` consulta solo Releases públicos de
+  `Dujani/STICKER-ANDROID-APK` (sin token), descarta `draft`/`prerelease` y
+  versiones no superiores. Antes de instalar exige SHA-256 publicado por
+  GitHub, mismo paquete, `versionCode` superior, firma idéntica, arquitectura
+  compatible y espacio libre.
+- **Release real v2.50.0 comprobado:** el APK
+  `StickerWhatsappAndroid-2.50.0-debug.apk` descargado tiene SHA-256
+  `60b01173d22d3a7a0735a8b2fe0e33257c607ca1bf994e17b5ed7aa9fb4b3d9b`,
+  idéntico al `digest` de la API; el manifiesto declara
+  `com.dujani.soundsticker` y `2.50.0`; la firma es
+  `CN=Android Debug`, SHA-256
+  `c6d575eee6eb56ffe6d8cb3d36ffee38fc86af9bcbbe50e3935c1e80365727da`,
+  la misma de la app instalada. El APK incluye `lib/arm64-v8a`.
+- No se probó una instalación de actualización real porque no existe un
+  release público con versión superior a la instalada (2.65.1). La app no
+  convierte ese caso en «al día»: el error de red se muestra con su mensaje.
+
+## 10. Ronda 1/2/3/5/10 y reproducción en el receptor
+
+**Envío**
+
+| Lote | Stickers | Integrados/validados | Entregados/leídos | Fallidos |
+|---|---:|---:|---:|---:|
+| 1 | 1 | 1 | 1 | 0 |
+| 2 | 2 | 2 | 2 | 0 |
+| 3 | 3 | 3 | 3 | 0 |
+| 5 | 5 | 5 | 5 | 0 |
+| 10 | 10 | 10 | 10 | 0 |
+| **Total** | **21** | **21** | **21** | **0** |
+
+Cada par se validó antes de enviar: **252 paquetes, 5,03 s, EOS presente**.
+El modo fue `nativo`; los 21 IDs de mensaje se registraron, pero no se usan
+como prueba de reproducción.
+
+**Receptor**
+
+- WhatsApp Business descargó **10 WebP únicos** en
+  `Android/media/com.whatsapp.w4b/.../WhatsApp Business Stickers/` con los
+  mismos tamaños que los pares generados (los lotes 1/2/3/5 reutilizan los
+  mismos contenidos y WhatsApp los deduplica).
+- Al tocar los stickers recibidos, `dumpsys audio` mostró reproductores
+  **nuevos** de `com.whatsapp.w4b`, `type=android.media.AudioTrack`,
+  `channelMask=0x1`, `sampleRate=48000` y duración de **5,1–5,2 s** (algunos
+  cortes de 2,8–3,0 s al encadenar la hoja del sticker). Se registraron 21
+  toques en la ronda final; los 8 stickers más recientes se repitieron en dos
+  pantallas para comprobar consistencia.
+- El lote de **3** es el caso crítico del informe («desde el tercer sticker
+  consecutivo»): sus tres stickers están entre los más recientes y los tres
+  produjeron audio real.
+- La etiqueta «Sonido del sticker desactivado» es un aviso del cliente, no
+  prueba de pérdida: al tocar, WhatsApp Business inicia igualmente el
+  `AudioTrack` de 48 kHz. No se usa la etiqueta como evidencia de audio.
+
+**Límites que no se ocultan**
+
+- El receptor es otra cuenta en el **mismo teléfono**, no un segundo
+  dispositivo físico.
+- La atribución por lote se apoya en la hora del chat (9:03–9:06) y en el
+  orden de envío; el cliente no expone el índice del lote.
+- Meta puede desactivar la reproducción de sound stickers por despliegue
+  (`sound_stickers_consumption_enabled`) aunque el archivo sea correcto.

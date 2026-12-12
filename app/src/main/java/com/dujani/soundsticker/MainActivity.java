@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_SAVE_DOCUMENT = 3001;
 
     private static final String PREFS = "sound_sticker";
+    private static final String PREF_UPDATE_DISMISSED = "actualizacion_descartada";
     private static final String PREF_VIDEO = "selected_video";
     private static final String PREF_EXPORTED = "exported_path";
     private static final String PREF_PUBLISHED = "published_uri";
@@ -223,6 +224,13 @@ public class MainActivity extends Activity {
     /** Firma de la configuración visual para reaccionar al cambiar de tema. */
     private int themeSignature;
 
+    /** Entrada de la cabecera que muestra el modo y abre el selector. */
+    private TextView modoEntry;
+
+    /** Última actualización estable encontrada; null si no hay o se descartó. */
+    private Actualizaciones.Info actualizacionInfo;
+    private LinearLayout updateBanner;
+
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -239,6 +247,8 @@ public class MainActivity extends Activity {
         buildUi();
         bindProgress();
         updateUi();
+        mostrarSelectorModoSiHaceFalta();
+        buscarActualizacion();
         if (selectedVideo != null) {
             probeSource(selectedVideo);
             extractFrames(selectedVideo);
@@ -1114,6 +1124,14 @@ public class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         root.addView(header, lpMatchWrap());
 
+        updateBanner = new LinearLayout(this);
+        updateBanner.setOrientation(LinearLayout.VERTICAL);
+        updateBanner.setPadding(dp(14), dp(10), dp(14), dp(10));
+        updateBanner.setBackground(roundStroke(CARD, 12, AMBER, 2f));
+        updateBanner.setVisibility(View.GONE);
+        root.addView(updateBanner, lpMatchWrapTop(dp(10)));
+        actualizarBannerActualizacion();
+
         // Icono animado: reutiliza exactamente el EqualizerView de la pantalla
         // «Información» para que el movimiento, los efectos, la velocidad y la
         // continuidad sean idénticos. El contenedor conserva tamaño y posición.
@@ -1173,6 +1191,18 @@ public class MainActivity extends Activity {
         themeEntry.setBackground(buttonContour(12));
         themeEntry.setOnClickListener(v -> showThemeDialog());
         themeColumn.addView(themeEntry);
+
+        modoEntry = new TextView(this);
+        modoEntry.setTextSize(9);
+        modoEntry.setGravity(Gravity.CENTER);
+        modoEntry.setLetterSpacing(0.08f);
+        modoEntry.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
+        modoEntry.setPadding(dp(12), dp(6), dp(12), dp(6));
+        modoEntry.setBackground(buttonContour(12));
+        modoEntry.setOnClickListener(v -> showModoDialog(false));
+        LinearLayout.LayoutParams modoLp = lpMatchWrapTop(dp(6));
+        themeColumn.addView(modoEntry, modoLp);
+        actualizarEntradaModo();
 
         // Mismo constructor que el resto de funciones principales: sin fondo
         // propio, con el contorno animado, el ripple, la tipografía y los
@@ -3900,6 +3930,316 @@ public class MainActivity extends Activity {
         applyLp.leftMargin = dp(8);
         actions.addView(apply, applyLp);
 
+        showDialogWindow(dialog, panel);
+    }
+
+    /** Refresca la entrada MODO de la cabecera sin reconstruir la pantalla. */
+    private void actualizarEntradaModo() {
+        if (modoEntry == null) return;
+        String modo = ModoOperacion.INSTANCE.leer(this);
+        boolean offline = ModoOperacion.OFFLINE.equals(modo);
+        boolean online = ModoOperacion.ONLINE.equals(modo);
+        modoEntry.setText(offline ? "MODO: OFFLINE"
+                : online ? "MODO: ONLINE" : "MODO: SIN ELEGIR");
+        modoEntry.setTextColor(offline ? GREEN : online ? ACCENT : AMBER);
+    }
+
+    /**
+     * Comprueba GitHub Releases solo en modo ONLINE. Un fallo de red no
+     * inventa una actualización ni muestra un banner: queda en el registro.
+     */
+    private void buscarActualizacion() {
+        if (!ModoOperacion.INSTANCE.esOnline(this)) return;
+        new Thread(() -> {
+            try {
+                Actualizaciones.Info info = Actualizaciones.INSTANCE.comprobarBloqueante(this);
+                if (info == null) return;
+                if (info.getVersion().equals(prefs.getString(PREF_UPDATE_DISMISSED, ""))) return;
+                runOnUiThread(() -> {
+                    actualizacionInfo = info;
+                    actualizarBannerActualizacion();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> setStatus("ACTUALIZACIONES\n"
+                        + "No se pudo consultar GitHub Releases: " + e.getMessage()
+                        + "\nLas funciones locales no se ven afectadas."));
+            }
+        }, "buscar-actualizacion").start();
+    }
+
+    private void actualizarBannerActualizacion() {
+        if (updateBanner == null) return;
+        updateBanner.removeAllViews();
+        Actualizaciones.Info info = actualizacionInfo;
+        if (info == null) {
+            updateBanner.setVisibility(View.GONE);
+            return;
+        }
+        updateBanner.setVisibility(View.VISIBLE);
+
+        TextView titulo = new TextView(this);
+        titulo.setText("ACTUALIZACIÓN DISPONIBLE · v" + info.getVersion());
+        titulo.setTextSize(12);
+        titulo.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+        titulo.setTextColor(AMBER);
+        titulo.setLetterSpacing(0.06f);
+        updateBanner.addView(titulo);
+
+        TextView meta = new TextView(this);
+        meta.setText(Actualizaciones.INSTANCE.formatoBytes(info.getTamano())
+                + " · " + Actualizaciones.INSTANCE.fechaLegible(info.getPublicada())
+                + " · " + info.getApkNombre()
+                + "\nSHA-256 verificado contra el release antes de instalar.");
+        meta.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
+        meta.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+        meta.setTextColor(MUTED);
+        meta.setPadding(0, dp(3), 0, dp(6));
+        updateBanner.addView(meta);
+
+        TextView notas = new TextView(this);
+        String texto = info.getNotas().isEmpty()
+                ? "El release no publicó notas."
+                : info.getNotas();
+        if (texto.length() > 300) texto = texto.substring(0, 300).trim() + "…";
+        notas.setText(texto);
+        notas.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
+        notas.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+        notas.setTextColor(TEXT);
+        notas.setLineSpacing(dp(2), 1f);
+        updateBanner.addView(notas);
+
+        LinearLayout acciones = new LinearLayout(this);
+        acciones.setOrientation(LinearLayout.HORIZONTAL);
+        acciones.setPadding(0, dp(8), 0, 0);
+        Button ver = action("VER Y DESCARGAR", true, ACCENT, contrastText(ACCENT));
+        ver.setOnClickListener(v -> showUpdateDialog(info));
+        acciones.addView(ver, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button luego = action("DESCARTAR", false, 0, MUTED);
+        luego.setOnClickListener(v -> {
+            prefs.edit().putString(PREF_UPDATE_DISMISSED, info.getVersion()).apply();
+            actualizacionInfo = null;
+            actualizarBannerActualizacion();
+        });
+        LinearLayout.LayoutParams luegoLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 0.8f);
+        luegoLp.leftMargin = dp(8);
+        acciones.addView(luego, luegoLp);
+        updateBanner.addView(acciones);
+    }
+
+    /** Detalle: notas completas, metadatos y descarga verificada. */
+    private void showUpdateDialog(final Actualizaciones.Info info) {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView heading = new TextView(this);
+        heading.setText("ACTUALIZACIÓN v" + info.getVersion());
+        heading.setTextSize(13);
+        heading.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+        heading.setTextColor(ACCENT);
+        LinearLayout.LayoutParams headingLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        header.addView(heading, headingLp);
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextSize(22);
+        close.setTextColor(MUTED);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(panelStroke(10));
+        close.setOnClickListener(v -> dialog.dismiss());
+        header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        panel.addView(header);
+
+        TextView meta = new TextView(this);
+        meta.setText("Publicada: " + Actualizaciones.INSTANCE.fechaLegible(info.getPublicada())
+                + "\nTamaño: " + Actualizaciones.INSTANCE.formatoBytes(info.getTamano())
+                + "\nAPK: " + info.getApkNombre()
+                + "\nSHA-256 del release: " + info.getSha256());
+        meta.setTextSize(9);
+        meta.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+        meta.setTextColor(MUTED);
+        meta.setPadding(0, dp(8), 0, dp(6));
+        panel.addView(meta);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(220)));
+        TextView notas = new TextView(this);
+        notas.setText(info.getNotas().isEmpty()
+                ? "El release no publicó notas." : info.getNotas());
+        notas.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
+        notas.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+        notas.setTextColor(TEXT);
+        notas.setLineSpacing(dp(2), 1f);
+        scroll.addView(notas);
+        panel.addView(scroll);
+
+        final TextView estado = new TextView(this);
+        estado.setText("Se comprobarán arquitectura, espacio, SHA-256, paquete y firma. "
+                + "La actualización conserva todos tus datos.");
+        estado.setTextSize(9);
+        estado.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+        estado.setTextColor(MUTED);
+        estado.setPadding(0, dp(8), 0, dp(4));
+        panel.addView(estado);
+
+        final Button descargar = action("DESCARGAR E INSTALAR", true,
+                ACCENT, contrastText(ACCENT));
+        descargar.setOnClickListener(v -> {
+            descargar.setEnabled(false);
+            descargar.setText("DESCARGANDO…");
+            estado.setTextColor(ACCENT);
+            estado.setText("Descargando " + info.getApkNombre() + " ("
+                    + Actualizaciones.INSTANCE.formatoBytes(info.getTamano()) + ")…");
+            new Thread(() -> {
+                try {
+                    File apk = Actualizaciones.INSTANCE.descargarBloqueante(this, info);
+                    runOnUiThread(() -> {
+                        estado.setTextColor(GREEN);
+                        estado.setText("VERIFICADO · abriendo el instalador del sistema.\n"
+                                + "Acepta la actualización: tus datos se conservan.");
+                        descargar.setText("ABRIR INSTALADOR");
+                        descargar.setEnabled(true);
+                        descargar.setOnClickListener(w -> {
+                            try {
+                                Actualizaciones.INSTANCE.instalarBloqueante(this, apk);
+                            } catch (Exception e) {
+                                estado.setTextColor(RED);
+                                estado.setText("NO SE INSTALÓ: " + e.getMessage());
+                            }
+                        });
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> {
+                        estado.setTextColor(RED);
+                        estado.setText("NO SE INSTALÓ: " + e.getMessage());
+                        descargar.setText("REINTENTAR DESCARGA");
+                        descargar.setEnabled(true);
+                    });
+                }
+            }, "descargar-actualizacion").start();
+        });
+        panel.addView(descargar, lpMatchWrapTop(dp(6)));
+
+        showDialogWindow(dialog, panel);
+    }
+
+    /** Asistente del primer arranque: una elección explícita, sin adivinar. */
+    private void mostrarSelectorModoSiHaceFalta() {
+        if (ModoOperacion.INSTANCE.elegido(this)) return;
+        if (mainScroll == null) {
+            showModoDialog(true);
+        } else {
+            mainScroll.post(() -> showModoDialog(true));
+        }
+    }
+
+    /**
+     * Selector de modo. Cambiar de modo no mueve, duplica ni recodifica nada:
+     * los mismos motores locales siguen disponibles y solo cambia qué funciones
+     * de red se consideran habilitadas.
+     */
+    private void showModoDialog(final boolean inicial) {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView badge = new TextView(this);
+        badge.setText("◐");
+        badge.setTextSize(16);
+        badge.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
+        badge.setTextColor(contrastText(ACCENT));
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(outlined(ACCENT, 20));
+        header.addView(badge, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+        TextView heading = new TextView(this);
+        heading.setText(inicial ? "BIENVENIDO · ELIGE TU MODO" : "MODO DE OPERACIÓN");
+        heading.setTextSize(13);
+        heading.setLetterSpacing(0.08f);
+        heading.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
+        heading.setTextColor(ACCENT);
+        LinearLayout.LayoutParams headingLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        headingLp.leftMargin = dp(10);
+        header.addView(heading, headingLp);
+
+        if (!inicial) {
+            TextView close = new TextView(this);
+            close.setText("×");
+            close.setTextSize(22);
+            close.setTextColor(MUTED);
+            close.setGravity(Gravity.CENTER);
+            close.setBackground(panelStroke(10));
+            close.setOnClickListener(v -> dialog.dismiss());
+            header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        }
+        panel.addView(header);
+
+        TextView body = new TextView(this);
+        body.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
+        body.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+        body.setTextColor(TEXT);
+        body.setLineSpacing(dp(3), 1f);
+        body.setText("OFFLINE COMPLETO\n"
+                + "Todo el trabajo local queda idéntico: elegir vídeo, recortar, "
+                + "fotogramas, WebP animado, audio Ogg/Opus a 32 kbps, validadores, "
+                + "packs, ZIP, guardar y compartir archivos. No se descarga ni se "
+                + "desactiva ningún motor. Vincular o enviar por WhatsApp y buscar "
+                + "actualizaciones quedan marcados como «REQUIERE CONEXIÓN A INTERNET».\n\n"
+                + "ONLINE COMPLETO\n"
+                + "Lo mismo, y además se habilitan las funciones de red: vincular "
+                + "WhatsApp, enviar stickers y comprobar versiones nuevas en GitHub.\n\n"
+                + "Puedes cambiar cuando quieras. Packs, perfiles, sesión de WhatsApp "
+                + "y ajustes se conservan; no se instala un segundo motor.");
+        body.setPadding(0, dp(12), 0, dp(4));
+        panel.addView(body);
+
+        String actual = ModoOperacion.INSTANCE.leer(this);
+        Button offline = action("OFFLINE COMPLETO",
+                ModoOperacion.OFFLINE.equals(actual), GREEN, contrastText(GREEN));
+        offline.setOnClickListener(v -> {
+            ModoOperacion.INSTANCE.guardar(this, ModoOperacion.OFFLINE);
+            dialog.dismiss();
+            actualizarEntradaModo();
+            setStatus("MODO OFFLINE COMPLETO\n"
+                    + "Funciones locales idénticas y sin conexión.\n"
+                    + "WhatsApp y actualizaciones requieren Internet.");
+        });
+        panel.addView(offline, lpMatchWrapTop(dp(10)));
+
+        Button online = action("ONLINE COMPLETO",
+                ModoOperacion.ONLINE.equals(actual), ACCENT, contrastText(ACCENT));
+        online.setOnClickListener(v -> {
+            ModoOperacion.INSTANCE.guardar(this, ModoOperacion.ONLINE);
+            dialog.dismiss();
+            actualizarEntradaModo();
+            setStatus("MODO ONLINE COMPLETO\n"
+                    + "Funciones locales y de red habilitadas.\n"
+                    + "Ningún dato existente se modificó.");
+        });
+        panel.addView(online, lpMatchWrapTop(dp(8)));
+
+        if (inicial) {
+            Button despues = action("ELEGIR DESPUÉS", false, 0, MUTED);
+            despues.setOnClickListener(v -> {
+                dialog.dismiss();
+                setStatus("MODO SIN ELEGIR\n"
+                        + "Puedes elegirlo en cualquier momento con MODO, en la cabecera.");
+            });
+            panel.addView(despues, lpMatchWrapTop(dp(8)));
+        }
+
+        dialog.setCancelable(!inicial);
         showDialogWindow(dialog, panel);
     }
 

@@ -30,7 +30,7 @@ Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, K
   `AUDIO_VALIDO`, `eos`, `paquetes`, duración y `INTEGRADO_EXIF` por sticker.
 - **Evidencia real.** El Ogg de `MediaMuxer` reproduce el error «No se pudo
   reproducir el sonido del sticker»; el nuevo Ogg, con el mismo WebP,
-  reproduce audio. Lotes reales de **1, 2, 5 y 10** stickers y entradas
+  reproduce audio. Lotes reales de **1, 2, 3, 5 y 10** stickers y entradas
   **MP3, WAV, Ogg/Vorbis y Ogg/Opus** se reprodujeron en WhatsApp Business
   (cuenta distinta de la emisora, mismo dispositivo): 10/10, 7/7 y 4/4
   `AudioTrack` mono de 48 kHz sin diálogo de error.
@@ -49,8 +49,50 @@ Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, K
   retroactivamente; no se usan como prueba.
 - `AudioPairPipelineTest` **11/11** y suite dirigida **59/59**. APK
   **2.65.1 / 140** · SHA-256
-  `6c9c59d0955b28957401e3c543d837699b0f0ef9e4bb8febd0f032cbccd2a479`.
+  `5e4f2ed029346a2c3f8eea55d4ca072488aac6ca39309396f34a8a581dfe0da4`.
   Detalle en `docs/AUDITORIA-SOUND-STICKER-2.65.1.md`.
+
+## Novedades 2.65.1 · identidad, modo offline/online y actualizaciones
+
+- **Identidad de WhatsApp centralizada.** Terminal → WhatsApp → **Elegir
+  perfil** administra la identidad que se envía al vincular: crear, editar,
+  duplicar, eliminar, usar, marcar predeterminada y restaurar presets.
+  Incluye vista previa, plataforma (`ubuntu`, `windows`, `macOS`, `android`,
+  `baileys`), aplicación y versión. La fuente de verdad es DataStore; cada
+  cambio materializa `perfil.json` de forma atómica para el motor Node.
+- **Tres estados separados.** `sticker whatsapp estado` muestra la identidad
+  **configurada**, la **enviada** en la última vinculación (`identidad.json`)
+  y aclara que la **confirmada** solo se ve en el teléfono → Dispositivos
+  vinculados. No se presenta una como si fuera la otra.
+- **QR y código.** El QR usa exactamente la identidad elegida. El código de 8
+  caracteres conserva `Chrome (Ubuntu)`, porque WhatsApp rechazó con
+  `400 bad-request` identidades no estándar por ese canal; la limitación se
+  explica en la pantalla y no se oculta.
+- **MODO OFFLINE COMPLETO / ONLINE COMPLETO.** Asistente en el primer
+  arranque y selector permanente en la cabecera. Offline mantiene **todos**
+  los motores locales y la misma calidad (vídeo, recorte, WebP animado,
+  Ogg/Opus, validadores, packs, ZIP, galería); solo vincular/enviar por
+  WhatsApp y buscar actualizaciones se marcan como «REQUIERE CONEXIÓN A
+  INTERNET». Cambiar de modo conserva sesión, perfiles, packs y ajustes; no
+  crea motores ni almacenes duplicados.
+- **Actualizaciones desde GitHub Releases.** Repositorio público
+  `Dujani/STICKER-ANDROID-APK`, sin tokens. Solo versiones estables más nuevas
+  que la instalada; banner con notas, tamaño y fecha; descarga el APK
+  compatible con la arquitectura y verifica **SHA-256 publicado por GitHub**,
+  **firma idéntica**, paquete, `versionCode` superior y espacio libre antes de
+  abrir el instalador. La actualización es normal: conserva los datos.
+- **Comprobado contra el release real v2.50.0.** Su APK descargado tiene el
+  SHA-256 `60b01173…b3d9b` que anuncia GitHub, pertenece a
+  `com.dujani.soundsticker` y está firmado con el mismo certificado que la app
+  instalada (`CN=Android Debug`, SHA-256
+  `c6d575eee6eb56ffe6d8cb3d36ffee38fc86af9bcbbe50e3935c1e80365727da`).
+- **Ronda final de audio 1/2/3/5/10.** 21 stickers enviados en lotes de 1, 2,
+  3, 5 y 10: **21/21 integrados, validados y entregados**, 0 fallos. La cuenta
+  Business descargó los **10 WebP únicos**; los toques en el receptor crearon
+  `AudioTrack` nuevos de **48 kHz mono, 5,1–5,2 s**, incluido el lote de 3.
+  Sigue siendo el mismo teléfono con dos cuentas, no un segundo dispositivo
+  físico, y Meta puede desactivar la reproducción por despliegue.
+
 
 ## Cierre 2.65.0 · contorno global 0–10, icono único y motor por lotes
 

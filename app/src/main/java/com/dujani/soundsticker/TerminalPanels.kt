@@ -193,7 +193,7 @@ internal fun PanelWhatsApp(
     val context = LocalContext.current
     var inspeccion by remember { mutableStateOf(WhatsAppFondoManager.inspeccionar(context)) }
     val alcance = rememberCoroutineScope()
-    var perfil by remember { mutableStateOf(WhatsAppPerfil.leer(context)) }
+    var identidades by remember { mutableStateOf(WhatsAppIdentidad.leer(context)) }
     var panelPerfil by remember { mutableStateOf(false) }
     var pais by remember { mutableStateOf(WhatsAppPaises.detectar(context)) }
     var panelPais by remember { mutableStateOf(false) }
@@ -208,6 +208,7 @@ internal fun PanelWhatsApp(
         if (panelPerfil || panelPais) return@LaunchedEffect
         while (true) {
             inspeccion = WhatsAppFondoManager.inspeccionar(context)
+            identidades = WhatsAppIdentidad.leer(context)
             delay(1500)
         }
     }
@@ -225,19 +226,34 @@ internal fun PanelWhatsApp(
                 color = Color(palette.muted),
                 fontSize = fsp(10f)
             )
+            val modoOffline = remember { ModoOperacion.esOffline(context) }
+            if (modoOffline) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "MODO OFFLINE: vincular, enviar y comprobar actualizaciones " +
+                        "requieren conexión a Internet. El resto de funciones locales " +
+                        "sigue disponible sin cambios.",
+                    color = Color(palette.amber),
+                    fontSize = fsp(9.5f)
+                )
+            }
 
             Spacer(Modifier.height(12.dp))
-            LabSectionLabel("PERFIL", palette)
+            LabSectionLabel("IDENTIDAD", palette)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Nombre en WhatsApp → Dispositivos vinculados: ${perfil.etiqueta}",
+                "Elegida: ${identidades.actual.etiqueta} · ${identidades.actual.tipoLegible}",
                 color = Color(palette.text),
                 fontSize = fsp(11f)
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Se aplica la próxima vez que vincules. WhatsApp no permite " +
-                    "renombrar un dispositivo que ya está vinculado.",
+                if (identidades.actual.predeterminada)
+                    "Es la identidad predeterminada. Se materializa en perfil.json " +
+                        "al abrir este panel y al vincular con QR."
+                else
+                    "Se materializa en perfil.json al vincular con QR. WhatsApp no " +
+                        "permite renombrar un dispositivo ya vinculado.",
                 color = Color(palette.muted),
                 fontSize = fsp(10f)
             )
@@ -249,6 +265,31 @@ internal fun PanelWhatsApp(
                 onClick = { panelPerfil = true },
                 modifier = Modifier.fillMaxWidth()
             )
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth()) {
+                LabAction(
+                    label = "APLICAR AHORA",
+                    style = LabActionStyle.OUTLINE_GREEN,
+                    palette = palette,
+                    onClick = {
+                        WhatsAppIdentidad.sincronizar(context)
+                        identidades = WhatsAppIdentidad.leer(context)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(6.dp))
+                LabAction(
+                    label = "RESTAURAR",
+                    style = LabActionStyle.OUTLINE_AMBER,
+                    palette = palette,
+                    onClick = {
+                        WhatsAppIdentidad.restaurar(context).onSuccess {
+                            identidades = it
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
             Spacer(Modifier.height(12.dp))
             LabSectionLabel("VINCULAR", palette)
@@ -257,7 +298,11 @@ internal fun PanelWhatsApp(
                 label = "VINCULAR CON QR",
                 style = LabActionStyle.OUTLINE_ACCENT,
                 palette = palette,
-                onClick = { onComando("sticker whatsapp iniciar") },
+                onClick = {
+                    WhatsAppIdentidad.sincronizar(context)
+                    identidades = WhatsAppIdentidad.leer(context)
+                    onComando("sticker whatsapp iniciar")
+                },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(4.dp))
@@ -533,14 +578,10 @@ internal fun PanelWhatsApp(
     if (panelPerfil) {
         PanelPerfil(
             palette = palette,
-            actual = perfil,
+            estadoInicial = identidades,
             onCerrar = {
                 panelPerfil = false
-                perfil = WhatsAppPerfil.leer(context)
-            },
-            onGuardado = { nuevo ->
-                perfil = nuevo
-                panelPerfil = false
+                identidades = WhatsAppIdentidad.leer(context)
             }
         )
     }
@@ -674,153 +715,421 @@ private fun PanelPais(
 }
 
 /**
- * Selector del nombre visible en Dispositivos vinculados. Escribe el mismo
- * perfil.json que lee el motor Node; no modifica la sesión ya vinculada.
+ * Administración de identidades. DataStore es el origen de verdad; cada
+ * cambio que afecta a la identidad en uso materializa `perfil.json` para el
+ * motor Node. No toca la sesión ya vinculada.
  */
 @Composable
 private fun PanelPerfil(
     palette: ThemeManager.Palette,
-    actual: WhatsAppPerfil.Perfil,
-    onCerrar: () -> Unit,
-    onGuardado: (WhatsAppPerfil.Perfil) -> Unit
+    estadoInicial: EstadoIdentidades,
+    onCerrar: () -> Unit
 ) {
     val context = LocalContext.current
-    var personalizar by remember { mutableStateOf(false) }
-    var nombre by remember { mutableStateOf(actual.nombre) }
-    var sistema by remember { mutableStateOf(actual.sistema) }
+    var estado by remember { mutableStateOf(estadoInicial) }
+    var editando by remember { mutableStateOf<IdentidadWhatsApp?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var confirmarBorrado by remember { mutableStateOf<String?>(null) }
 
-    LabDialog(title = "PERFIL DEL DISPOSITIVO", palette = palette, onDismiss = onCerrar) {
+    fun refrescar() {
+        estado = WhatsAppIdentidad.leer(context)
+    }
+
+    LabDialog(title = "IDENTIDAD DE WHATSAPP", palette = palette, onDismiss = onCerrar) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = 560.dp)
+                .heightIn(max = 580.dp)
                 .verticalScroll(rememberScrollState())
         ) {
             Text(
-                "Elige cómo debe aparecer este dispositivo en WhatsApp → " +
-                    "Dispositivos vinculados. El cambio se usa en la próxima " +
-                    "vinculación.",
+                "TRES COSAS DISTINTAS\n" +
+                    "· Configurada: lo que elige esta pantalla.\n" +
+                    "· Enviada al vincular: la tupla real que usó el motor.\n" +
+                    "· Confirmada: solo se ve en el teléfono → Dispositivos " +
+                    "vinculados. Aquí no se simula.",
                 color = Color(palette.muted),
-                fontSize = fsp(10f)
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Actual: ${actual.etiqueta}",
-                color = Color(palette.text),
-                fontSize = fsp(11f)
+                fontSize = fsp(9f),
+                lineHeight = fsp(13f)
             )
 
-            Spacer(Modifier.height(12.dp))
-            LabSectionLabel("OPCIONES", palette)
-            Spacer(Modifier.height(6.dp))
-            for (preset in WhatsAppPerfil.PRESETS) {
-                LabAction(
-                    label = preset.nombre.uppercase(),
-                    style = if (
-                        preset.nombre == actual.nombre &&
-                        preset.sistema == actual.sistema
-                    ) {
-                        LabActionStyle.OUTLINE_ACCENT
-                    } else {
-                        LabActionStyle.OUTLINE_WHITE
-                    },
-                    palette = palette,
-                    onClick = {
-                        WhatsAppPerfil.guardar(context, preset)
-                            .onSuccess(onGuardado)
-                            .onFailure { error = it.message }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
+            val editor = editando
+            if (editor == null) {
+                Spacer(Modifier.height(10.dp))
+                LabSectionLabel("EN USO", palette)
                 Spacer(Modifier.height(4.dp))
-            }
-
-            Spacer(Modifier.height(8.dp))
-            LabAction(
-                label = if (personalizar) "OCULTAR PERSONALIZAR" else "PERSONALIZAR",
-                style = LabActionStyle.OUTLINE_GREEN,
-                palette = palette,
-                onClick = {
-                    personalizar = !personalizar
-                    error = null
-                    if (personalizar) {
-                        nombre = actual.nombre
-                        sistema = actual.sistema
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (personalizar) {
-                Spacer(Modifier.height(8.dp))
                 Text(
-                    "Nombre visible (1–40 caracteres)",
+                    estado.actual.etiqueta,
+                    color = Color(palette.accent),
+                    fontSize = fsp(13f)
+                )
+                Text(
+                    "${estado.actual.tipoLegible} · perfil.json sincronizado",
                     color = Color(palette.muted),
                     fontSize = fsp(10f)
                 )
-                Spacer(Modifier.height(4.dp))
-                CampoTexto(
-                    valor = nombre,
-                    onCambio = { nombre = it.take(40) },
-                    pista = "Mi equipo",
-                    palette = palette,
-                    tipoTeclado = KeyboardType.Text,
-                    etiquetaPrueba = "perfil-nombre"
-                )
+
+                Spacer(Modifier.height(12.dp))
+                LabSectionLabel("PERFILES (${estado.perfiles.size})", palette)
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    "Sistema que se anuncia (opcional)",
-                    color = Color(palette.muted),
-                    fontSize = fsp(10f)
+                for (perfil in estado.perfiles) {
+                    val enUso = perfil.id == estado.actual.id
+                    val pendienteBorrar = confirmarBorrado == perfil.id
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .border(
+                                width = 1.dp,
+                                color = Color(
+                                    if (enUso) palette.accent else palette.stroke
+                                ),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .padding(10.dp)
+                    ) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(
+                                perfil.etiqueta,
+                                color = Color(palette.text),
+                                fontSize = fsp(11.5f)
+                            )
+                            Text(
+                                buildString {
+                                    append(perfil.tipoLegible)
+                                    if (perfil.version.isNotBlank()) {
+                                        append(" · v").append(perfil.version)
+                                    }
+                                    if (enUso) append(" · EN USO")
+                                    if (perfil.predeterminada) append(" · PREDETERMINADA")
+                                },
+                                color = Color(
+                                    if (enUso) palette.accent else palette.muted
+                                ),
+                                fontSize = fsp(9f)
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(Modifier.fillMaxWidth()) {
+                                LabAction(
+                                    label = if (enUso) "EN USO" else "USAR",
+                                    style = if (enUso) {
+                                        LabActionStyle.OUTLINE_GREEN
+                                    } else {
+                                        LabActionStyle.OUTLINE_ACCENT
+                                    },
+                                    palette = palette,
+                                    compact = true,
+                                    enabled = !enUso,
+                                    onClick = {
+                                        WhatsAppIdentidad.seleccionar(context, perfil.id)
+                                            .onSuccess {
+                                                refrescar()
+                                                error = null
+                                            }
+                                            .onFailure { error = it.message }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                LabAction(
+                                    label = "EDITAR",
+                                    style = LabActionStyle.OUTLINE_WHITE,
+                                    palette = palette,
+                                    compact = true,
+                                    onClick = {
+                                        editando = perfil
+                                        error = null
+                                        confirmarBorrado = null
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                LabAction(
+                                    label = "COPIAR",
+                                    style = LabActionStyle.OUTLINE_MUTED,
+                                    palette = palette,
+                                    compact = true,
+                                    onClick = {
+                                        WhatsAppIdentidad.duplicar(context, perfil.id)
+                                            .onSuccess {
+                                                refrescar()
+                                                error = null
+                                            }
+                                            .onFailure { error = it.message }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Row(Modifier.fillMaxWidth()) {
+                                LabAction(
+                                    label = if (perfil.predeterminada) {
+                                        "PREDETERMINADA"
+                                    } else {
+                                        "HACER PREDETERMINADA"
+                                    },
+                                    style = LabActionStyle.OUTLINE_AMBER,
+                                    palette = palette,
+                                    compact = true,
+                                    enabled = !perfil.predeterminada,
+                                    onClick = {
+                                        WhatsAppIdentidad.predeterminar(context, perfil.id)
+                                            .onSuccess {
+                                                refrescar()
+                                                error = null
+                                            }
+                                            .onFailure { error = it.message }
+                                    },
+                                    modifier = Modifier.weight(1.35f)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                LabAction(
+                                    label = if (pendienteBorrar) {
+                                        "CONFIRMAR BORRAR"
+                                    } else {
+                                        "ELIMINAR"
+                                    },
+                                    style = LabActionStyle.OUTLINE_RED,
+                                    palette = palette,
+                                    compact = true,
+                                    enabled = estado.perfiles.size > 1,
+                                    onClick = {
+                                        if (!pendienteBorrar) {
+                                            confirmarBorrado = perfil.id
+                                            error = null
+                                        } else {
+                                            confirmarBorrado = null
+                                            WhatsAppIdentidad.eliminar(context, perfil.id)
+                                                .onSuccess {
+                                                    refrescar()
+                                                    error = null
+                                                }
+                                                .onFailure { error = it.message }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                LabAction(
+                    label = "CREAR IDENTIDAD",
+                    style = LabActionStyle.OUTLINE_GREEN,
+                    palette = palette,
+                    onClick = {
+                        val base = IdentidadWhatsApp.POR_DEFECTO
+                        editando = base.copy(
+                            id = "",
+                            nombre = "Chrome",
+                            sistema = "Ubuntu",
+                            version = IdentidadWhatsApp.VERSION_UBUNTU,
+                            predeterminada = false
+                        )
+                        error = null
+                        confirmarBorrado = null
+                    },
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(4.dp))
-                CampoTexto(
-                    valor = sistema,
-                    onCambio = { sistema = it.take(40) },
-                    pista = "Ubuntu",
-                    palette = palette,
-                    tipoTeclado = KeyboardType.Text,
-                    etiquetaPrueba = "perfil-sistema"
-                )
-                Spacer(Modifier.height(8.dp))
                 LabAction(
-                    label = "GUARDAR PERFIL",
-                    style = LabActionStyle.OUTLINE_ACCENT,
+                    label = "RESTAURAR PRESETS DE FÁBRICA",
+                    style = LabActionStyle.OUTLINE_AMBER,
                     palette = palette,
-                    enabled = nombre.isNotBlank(),
                     onClick = {
-                        val nuevo = WhatsAppPerfil.Perfil(
-                            nombre = nombre,
-                            sistema = sistema.ifBlank { nombre }
-                        )
-                        WhatsAppPerfil.guardar(context, nuevo)
-                            .onSuccess(onGuardado)
+                        WhatsAppIdentidad.restaurar(context)
+                            .onSuccess {
+                                estado = it
+                                error = null
+                                confirmarBorrado = null
+                            }
                             .onFailure { error = it.message }
                     },
                     modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                EditorIdentidad(
+                    palette = palette,
+                    inicial = editor,
+                    esNueva = editor.id.isBlank(),
+                    onCancelar = {
+                        editando = null
+                        error = null
+                    },
+                    onGuardar = { candidato ->
+                        val eraNueva = candidato.id.isBlank()
+                        WhatsAppIdentidad.guardar(context, candidato)
+                            .onSuccess { guardado ->
+                                if (eraNueva) {
+                                    WhatsAppIdentidad.seleccionar(context, guardado.id)
+                                }
+                                editando = null
+                                error = null
+                                refrescar()
+                            }
+                            .onFailure { error = it.message }
+                    }
                 )
             }
 
             error?.let { texto ->
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    texto,
-                    color = Color(palette.red),
-                    fontSize = fsp(10f)
-                )
+                Text(texto, color = Color(palette.red), fontSize = fsp(10f))
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "WhatsApp combina el nombre y el sistema a su manera; el " +
-                    "resultado exacto solo se ve en la lista de dispositivos " +
-                    "del teléfono. No se simula ni se afirma otra cosa.",
+                "WhatsApp combina la aplicación y el sistema a su manera. El " +
+                    "nombre solo se fija al vincular y no se puede renombrar " +
+                    "después desde este dispositivo.",
                 color = Color(palette.muted),
-                fontSize = fsp(10f)
+                fontSize = fsp(9f)
             )
         }
     }
 }
+
+/** Editor avanzado de una identidad. Valida antes de escribir. */
+@Composable
+private fun EditorIdentidad(
+    palette: ThemeManager.Palette,
+    inicial: IdentidadWhatsApp,
+    esNueva: Boolean,
+    onCancelar: () -> Unit,
+    onGuardar: (IdentidadWhatsApp) -> Unit
+) {
+    var tipo by remember { mutableStateOf(inicial.tipo) }
+    var nombre by remember { mutableStateOf(inicial.nombre) }
+    var sistema by remember { mutableStateOf(inicial.sistema) }
+    var version by remember { mutableStateOf(inicial.version) }
+
+    fun cambiarTipo(nuevo: String) {
+        tipo = nuevo
+        val base = IdentidadWhatsApp.presets().firstOrNull { it.tipo == nuevo }
+        nombre = base?.nombre ?: nombre
+        sistema = base?.sistema ?: sistema
+        version = base?.version ?: version
+    }
+
+    val candidato = inicial.copy(
+        tipo = tipo,
+        nombre = if (tipo == IdentidadWhatsApp.TIPO_ANDROID) "Android" else nombre,
+        sistema = sistema,
+        version = version
+    )
+
+    Spacer(Modifier.height(10.dp))
+    LabSectionLabel(if (esNueva) "NUEVA IDENTIDAD" else "EDITAR IDENTIDAD", palette)
+    Spacer(Modifier.height(6.dp))
+    Text(
+        "Tipo de plataforma (decide el PlatformType que recibe WhatsApp)",
+        color = Color(palette.muted),
+        fontSize = fsp(9f)
+    )
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth()) {
+        for (opcion in IdentidadWhatsApp.TIPOS) {
+            Box(Modifier.weight(1f)) {
+                LabChip(
+                    label = opcion.uppercase(),
+                    selected = tipo == opcion,
+                    palette = palette,
+                    color = Color(palette.accent),
+                    onClick = { cambiarTipo(opcion) }
+                )
+            }
+        }
+    }
+
+    Spacer(Modifier.height(10.dp))
+    if (tipo == IdentidadWhatsApp.TIPO_ANDROID) {
+        Text(
+            "Nombre del teléfono (se verá como «Android (nombre)»)",
+            color = Color(palette.muted),
+            fontSize = fsp(9f)
+        )
+        Spacer(Modifier.height(4.dp))
+        CampoTexto(
+            valor = sistema,
+            onCambio = { sistema = it.take(WhatsAppIdentidad.MAX_TEXTO) },
+            pista = "Mi teléfono",
+            palette = palette,
+            tipoTeclado = KeyboardType.Text,
+            etiquetaPrueba = "identidad-dispositivo"
+        )
+    } else {
+        Text(
+            "Aplicación (Chrome, Edge, Safari, WhatsApp Web…)",
+            color = Color(palette.muted),
+            fontSize = fsp(9f)
+        )
+        Spacer(Modifier.height(4.dp))
+        CampoTexto(
+            valor = nombre,
+            onCambio = { nombre = it.take(WhatsAppIdentidad.MAX_TEXTO) },
+            pista = "Chrome",
+            palette = palette,
+            tipoTeclado = KeyboardType.Text,
+            etiquetaPrueba = "identidad-aplicacion"
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Sistema mostrado (Ubuntu, Windows, Mac OS…)",
+            color = Color(palette.muted),
+            fontSize = fsp(9f)
+        )
+        Spacer(Modifier.height(4.dp))
+        CampoTexto(
+            valor = sistema,
+            onCambio = { sistema = it.take(WhatsAppIdentidad.MAX_TEXTO) },
+            pista = "Ubuntu",
+            palette = palette,
+            tipoTeclado = KeyboardType.Text,
+            etiquetaPrueba = "identidad-sistema"
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Versión anunciada (opcional)",
+            color = Color(palette.muted),
+            fontSize = fsp(9f)
+        )
+        Spacer(Modifier.height(4.dp))
+        CampoTexto(
+            valor = version,
+            onCambio = { version = it.take(WhatsAppIdentidad.MAX_VERSION) },
+            pista = IdentidadWhatsApp.VERSION_UBUNTU,
+            palette = palette,
+            tipoTeclado = KeyboardType.Text,
+            etiquetaPrueba = "identidad-version"
+        )
+    }
+
+    Spacer(Modifier.height(10.dp))
+    Text(
+        "Vista previa: ${WhatsAppIdentidad.vistaPrevia(candidato)}",
+        color = Color(palette.accent),
+        fontSize = fsp(11f)
+    )
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth()) {
+        LabAction(
+            label = "GUARDAR",
+            style = LabActionStyle.OUTLINE_ACCENT,
+            palette = palette,
+            onClick = { onGuardar(candidato) },
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(6.dp))
+        LabAction(
+            label = "CANCELAR",
+            style = LabActionStyle.OUTLINE_WHITE,
+            palette = palette,
+            onClick = onCancelar,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
 
 @Composable
 private fun CampoTexto(

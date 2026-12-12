@@ -1,0 +1,401 @@
+package com.dujani.soundsticker
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.StatFs
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
+/**
+ * Actualizaciones desde GitHub Releases.
+ *
+ * Solo se aceptan versiones ESTABLES (sin `prerelease` ni `draft`) más nuevas
+ * que la instalada. Antes de ofrecer la instalación se comprueba:
+ *
+ * 1. arquitectura (nombre del APK y bibliotecas `lib/` reales);
+ * 2. espacio libre suficiente en caché;
+ * 3. SHA-256 publicado por GitHub (si el release no lo publica, no se instala);
+ * 4. paquete y versión del APK descargado;
+ * 5. firma idéntica a la app instalada.
+ *
+ * La instalación es una actualización normal del mismo paquete: Android
+ * conserva los datos del usuario. Nunca se desinstala la app.
+ */
+object Actualizaciones {
+
+    /** Repositorio público de releases. No se usan tokens ni credenciales. */
+    const val REPOSITORIO = "Dujani/STICKER-ANDROID-APK"
+    private const val API = "https://api.github.com/repos/$REPOSITORIO/releases?per_page=30"
+    private const val MIN_ESPACIO_EXTRA = 32L * 1024 * 1024
+    private const val MAX_BYTES = 250L * 1024 * 1024
+
+    data class Info(
+        val version: String,
+        val etiqueta: String,
+        val notas: String,
+        val publicada: String,
+        val apkNombre: String,
+        val apkUrl: String,
+        val tamano: Long,
+        val sha256: String
+    )
+
+    private data class Release(val info: Info, val version: List<Int>)
+
+    fun versionInstalada(context: Context): String = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    }.getOrNull() ?: BuildConfig.VERSION_NAME
+
+    /** Busca la última versión estable más nueva. null = no hay actualización. */
+    suspend fun comprobar(context: Context): Result<Info?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val texto = leerUrl(API)
+            val array = JSONArray(texto)
+            val actual = versionInstalada(context)
+            val actualNum = versionNumerica(actual) ?: return@runCatching null
+            var mejor: Release? = null
+            for (i in 0 until array.length()) {
+                val release = array.optJSONObject(i) ?: continue
+                if (release.optBoolean("draft") || release.optBoolean("prerelease")) continue
+                val etiqueta = release.optString("tag_name").trim()
+                val numeros = versionNumerica(etiqueta) ?: continue
+                if (comparar(numeros, actualNum) <= 0) continue
+                val apk = elegirApk(release.optJSONArray("assets") ?: JSONArray())
+                    ?: continue
+                val info = Info(
+                    version = etiqueta.removePrefix("v"),
+                    etiqueta = etiqueta,
+                    notas = release.optString("body").trim(),
+                    publicada = release.optString("published_at").trim(),
+                    apkNombre = apk.optString("name"),
+                    apkUrl = apk.optString("browser_download_url"),
+                    tamano = apk.optLong("size"),
+                    sha256 = digestSha256(apk.optString("digest"))
+                )
+                if (info.sha256.isBlank()) continue
+                if (info.tamano <= 0 || info.tamano > MAX_BYTES) continue
+                if (mejor == null || comparar(numeros, mejor!!.version) > 0) {
+                    mejor = Release(info, numeros)
+                }
+            }
+            mejor?.info
+        }
+    }
+
+    /** Puente bloqueante para la interfaz Views; se llama fuera del hilo principal. */
+    fun comprobarAhora(context: Context): Result<Info?> =
+        runBlocking { comprobar(context) }
+
+    fun descargarAhora(context: Context, info: Info): Result<File> =
+        runBlocking { descargar(context, info) }
+
+    /**
+     * Variantes sin `Result` para Java/Views. Lanzan una excepción con el
+     * mensaje real; la interfaz nunca convierte un fallo en «al día».
+     */
+    @Throws(Exception::class)
+    fun comprobarBloqueante(context: Context): Info? {
+        val resultado = comprobarAhora(context)
+        return resultado.getOrElse { throw it }
+    }
+
+    @Throws(Exception::class)
+    fun descargarBloqueante(context: Context, info: Info): File {
+        val resultado = descargarAhora(context, info)
+        return resultado.getOrElse { throw it }
+    }
+
+    /** Descarga el APK y devuelve solo un archivo que superó todas las pruebas. */    suspend fun descargar(
+        context: Context,
+        info: Info,
+        progreso: (Long, Long) -> Unit = { _, _ -> }
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(context.cacheDir, "actualizaciones").apply { mkdirs() }
+            val destino = File(dir, info.apkNombre.ifBlank { "actualizacion.apk" })
+            val parcial = File(dir, destino.name + ".part")
+            val libre = StatFs(dir.path).availableBytes
+            if (libre < info.tamano + MIN_ESPACIO_EXTRA) {
+                throw IllegalStateException(
+                    "Espacio insuficiente: faltan " +
+                        formatoBytes(info.tamano + MIN_ESPACIO_EXTRA - libre)
+                )
+            }
+            val conexion = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 60_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "SoundStickerStudio/${BuildConfig.VERSION_NAME}")
+            }
+            try {
+                if (conexion.responseCode !in 200..299) {
+                    throw IllegalStateException("GitHub respondió ${conexion.responseCode}")
+                }
+                val total = if (conexion.contentLengthLong > 0) {
+                    conexion.contentLengthLong
+                } else info.tamano
+                conexion.inputStream.use { entrada ->
+                    parcial.outputStream().use { salida ->
+                        val buffer = ByteArray(128 * 1024)
+                        var leidos = 0L
+                        var ultimoAviso = 0L
+                        while (true) {
+                            val n = entrada.read(buffer)
+                            if (n < 0) break
+                            salida.write(buffer, 0, n)
+                            leidos += n
+                            if (leidos - ultimoAviso > 512 * 1024) {
+                                ultimoAviso = leidos
+                                progreso(leidos, total)
+                            }
+                            if (leidos > MAX_BYTES) {
+                                throw IllegalStateException("El APK supera el tamaño máximo")
+                            }
+                        }
+                        progreso(leidos, total)
+                        if (leidos != info.tamano) {
+                            throw IllegalStateException(
+                                "Descarga incompleta: $leidos de ${info.tamano} bytes"
+                            )
+                        }
+                    }
+                }
+            } finally {
+                conexion.disconnect()
+            }
+
+            val hash = sha256Archivo(parcial)
+            if (!hash.equals(info.sha256, ignoreCase = true)) {
+                parcial.delete()
+                throw IllegalStateException(
+                    "SHA-256 no coincide.\nEsperado: ${info.sha256}\nObtenido: $hash"
+                )
+            }
+            verificarPaquete(context, parcial, info.version)
+            verificarArquitectura(parcial)
+            if (destino.exists()) destino.delete()
+            if (!parcial.renameTo(destino)) {
+                parcial.copyTo(destino, overwrite = true)
+                parcial.delete()
+            }
+            destino
+        }
+    }
+
+    /** Abre el instalador del sistema; los datos se conservan. */
+    fun instalar(context: Context, archivo: File): Result<Unit> = runCatching {
+        if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            throw IllegalStateException(
+                "Permite «Instalar apps desconocidas» para SoundStickerStudio y vuelve a intentarlo."
+            )
+        }
+        val uri = FileProvider.getUriForFile(
+            context, SharedFileProvider.AUTHORITY, archivo
+        )
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+    }
+
+    @Throws(Exception::class)
+    fun instalarBloqueante(context: Context, archivo: File) {
+        instalar(context, archivo).getOrElse { throw it }
+    }
+
+    private fun leerUrl(url: String): String {
+        val conexion = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("User-Agent", "SoundStickerStudio/${BuildConfig.VERSION_NAME}")
+        }
+        try {
+            if (conexion.responseCode != 200) {
+                throw IllegalStateException("GitHub respondió ${conexion.responseCode}")
+            }
+            return conexion.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conexion.disconnect()
+        }
+    }
+
+    private fun elegirApk(assets: JSONArray): JSONObject? {
+        var mejor: JSONObject? = null
+        var mejorPuntaje = -1
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            val nombre = asset.optString("name")
+            if (!nombre.endsWith(".apk", ignoreCase = true)) continue
+            if (!abiCompatibleNombre(nombre)) continue
+            val puntaje = when {
+                nombre.contains("universal", true) -> 3
+                nombre.contains("arm64", true) -> 4
+                !nombre.contains("arm", true) &&
+                    !nombre.contains("x86", true) -> 2
+                else -> 1
+            }
+            if (puntaje > mejorPuntaje) {
+                mejorPuntaje = puntaje
+                mejor = asset
+            }
+        }
+        return mejor
+    }
+
+    private fun abiCompatibleNombre(nombre: String): Boolean {
+        val n = nombre.lowercase()
+        val soportadas = Build.SUPPORTED_ABIS.map { it.lowercase() }
+        val marcas = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+        val declaradas = marcas.filter { n.contains(it) }
+        if (declaradas.isEmpty()) return true
+        return declaradas.any { it in soportadas }
+    }
+
+    private fun verificarPaquete(context: Context, archivo: File, version: String) {
+        val pm = context.packageManager
+        @Suppress("DEPRECATION")
+        val nuevo = pm.getPackageArchiveInfo(
+            archivo.absolutePath,
+            PackageManager.GET_SIGNING_CERTIFICATES
+        ) ?: throw IllegalStateException("El archivo descargado no es un APK válido")
+        if (nuevo.packageName != context.packageName) {
+            throw IllegalStateException(
+                "El APK pertenece a ${nuevo.packageName}, no a ${context.packageName}."
+            )
+        }
+        @Suppress("DEPRECATION")
+        val instalado = pm.getPackageInfo(
+            context.packageName, PackageManager.GET_SIGNING_CERTIFICATES
+        )
+        val firmaNueva = huellasFirma(nuevo)
+        val firmaActual = huellasFirma(instalado)
+        if (firmaNueva.isEmpty() || firmaNueva != firmaActual) {
+            throw IllegalStateException(
+                "La firma del APK no coincide con la app instalada. " +
+                    "No se instala una actualización no firmada por el mismo autor."
+            )
+        }
+        if (nuevo.versionName != version) {
+            throw IllegalStateException(
+                "El APK declara ${nuevo.versionName} y el release anuncia $version."
+            )
+        }
+        if (nuevo.longVersionCode <= instalado.longVersionCode) {
+            throw IllegalStateException(
+                "El APK tiene versionCode ${nuevo.longVersionCode} y la app instalada " +
+                    "${instalado.longVersionCode}. Android no permite una actualización " +
+                    "descendente; el release debe subir el versionCode."
+            )
+        }
+    }
+
+    private fun huellasFirma(info: android.content.pm.PackageInfo): Set<String> {
+        val firmas = if (Build.VERSION.SDK_INT >= 28) {
+            info.signingInfo?.apkContentsSigners
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures
+        } ?: return emptySet()
+        return firmas.map { sha256(it.toByteArray()) }.toSet()
+    }
+
+    private fun verificarArquitectura(archivo: File) {
+        val soportadas = Build.SUPPORTED_ABIS.map { it.lowercase() }.toSet()
+        val abis = LinkedHashSet<String>()
+        ZipFile(archivo).use { zip ->
+            val entradas = zip.entries()
+            while (entradas.hasMoreElements()) {
+                val nombre = entradas.nextElement().name
+                if (!nombre.startsWith("lib/")) continue
+                val partes = nombre.split('/')
+                if (partes.size >= 3) abis.add(partes[1].lowercase())
+            }
+        }
+        if (abis.isEmpty()) return // APK sin bibliotecas nativas
+        if (abis.none { it in soportadas }) {
+            throw IllegalStateException(
+                "El APK es para ${abis.joinToString()} y este equipo usa " +
+                    Build.SUPPORTED_ABIS.joinToString()
+            )
+        }
+    }
+
+    private fun versionNumerica(valor: String): List<Int>? {
+        val limpio = valor.trim().removePrefix("v").removePrefix("V")
+        val numeros = Regex("(\\d+)").findAll(limpio).map { it.value.toInt() }.toList()
+        if (numeros.isEmpty()) return null
+        return numeros.take(4)
+    }
+
+    private fun comparar(a: List<Int>, b: List<Int>): Int {
+        val n = maxOf(a.size, b.size)
+        for (i in 0 until n) {
+            val va = a.getOrElse(i) { 0 }
+            val vb = b.getOrElse(i) { 0 }
+            if (va != vb) return va.compareTo(vb)
+        }
+        return 0
+    }
+
+    private fun digestSha256(digest: String): String {
+        val texto = digest.trim()
+        return when {
+            texto.startsWith("sha256:", true) -> texto.substring(7).trim()
+            texto.matches(Regex("[0-9a-fA-F]{64}")) -> texto
+            else -> ""
+        }
+    }
+
+    private fun sha256Archivo(archivo: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        archivo.inputStream().use { entrada ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val n = entrada.read(buffer)
+                if (n < 0) break
+                md.update(buffer, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun sha256(datos: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(datos)
+            .joinToString("") { "%02x".format(it) }
+
+    fun formatoBytes(bytes: Long): String = when {
+        bytes >= 1024L * 1024 * 1024 ->
+            String.format("%.2f GB", bytes / (1024.0 * 1024 * 1024))
+        bytes >= 1024L * 1024 -> String.format("%.1f MB", bytes / (1024.0 * 1024))
+        bytes >= 1024L -> String.format("%.0f KB", bytes / 1024.0)
+        else -> "$bytes B"
+    }
+
+    fun fechaLegible(iso: String): String {
+        if (iso.length < 10) return iso
+        return iso.substring(0, 10)
+    }
+}

@@ -7,6 +7,7 @@
         android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Agenda del teléfono para el selector de destinatarios. Solo se leen
          nombres y números; Baileys confirma cuáles existen en WhatsApp. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />

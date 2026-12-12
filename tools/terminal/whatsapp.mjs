@@ -1251,35 +1251,91 @@ async function versionCliente() {
  * cómo combinarlos. El valor por defecto es el mismo de siempre
  * («Chrome (Ubuntu)») para no alterar sesiones existentes.
  */
-const PERFIL_POR_DEFECTO = { sistema: 'Ubuntu', nombre: 'Chrome', version: '22.04.4' }
-const PERFILES = {
-  'whatsapp web': { sistema: 'WhatsApp Web', nombre: 'WhatsApp Web' },
-  android: { sistema: 'Android', nombre: 'Android' },
-  linux: { sistema: 'Linux', nombre: 'Linux' },
-  chrome: { sistema: 'Chrome', nombre: 'Chrome' },
-  ubuntu: { sistema: 'Ubuntu', nombre: 'Ubuntu' }
+const PERFIL_POR_DEFECTO = {
+  tipo: 'ubuntu',
+  sistema: 'Ubuntu',
+  nombre: 'Chrome',
+  version: '22.04.4'
+}
+const TIPOS_IDENTIDAD = ['ubuntu', 'windows', 'macOS', 'android', 'baileys']
+const IDENTIDAD = path.join(WA, 'identidad.json')
+
+/**
+ * Determina qué tipo de identidad se anunciará. El perfil de la app escribe
+ * `tipo`/`plataforma`; los perfil.json antiguos solo tenían nombre y sistema y
+ * se interpretan por sus palabras para no romper sesiones existentes.
+ */
+function tipoIdentidad(datos, nombre, sistema) {
+  const declarado = String(datos.tipo || datos.plataforma || '').trim()
+  if (TIPOS_IDENTIDAD.includes(declarado)) return declarado
+  const pista = `${nombre} ${sistema}`.toLowerCase()
+  if (pista.includes('android')) return 'android'
+  if (pista.includes('mac')) return 'macOS'
+  if (pista.includes('windows')) return 'windows'
+  if (pista.includes('baileys')) return 'baileys'
+  return 'ubuntu'
 }
 
 function perfilActual() {
   const datos = leerJson(PERFIL)
   if (!datos) return { ...PERFIL_POR_DEFECTO }
-  const sistema = String(datos.sistema || '').trim()
   const nombre = String(datos.nombre || '').trim()
+  const sistema = String(datos.sistema || '').trim()
+  const tipo = tipoIdentidad(datos, nombre, sistema)
+  if (tipo === 'android') {
+    // Tupla de Browsers.android: [dispositivo, 'Android', ''].
+    const dispositivo = String(datos.dispositivo || '').trim() || sistema || nombre
+    return { tipo, sistema: dispositivo || 'Android', nombre: 'Android', version: '' }
+  }
   return {
-    sistema: sistema || PERFIL_POR_DEFECTO.sistema,
+    tipo,
+    sistema: sistema || (tipo === 'baileys' ? 'Baileys' : PERFIL_POR_DEFECTO.sistema),
     nombre: nombre || PERFIL_POR_DEFECTO.nombre,
-    version: String(datos.version || PERFIL_POR_DEFECTO.version)
+    version: String(datos.version ?? PERFIL_POR_DEFECTO.version)
   }
 }
 
 function guardarPerfil(perfil) {
   fs.mkdirSync(WA, { recursive: true })
-  fs.writeFileSync(PERFIL, JSON.stringify(perfil, null, 2) + '\n')
+  // Se conservan las claves extendidas (tipo, dispositivo…) que no se pasan.
+  const previo = leerJson(PERFIL) || {}
+  fs.writeFileSync(
+    PERFIL,
+    JSON.stringify({ ...previo, ...perfil }, null, 2) + '\n'
+  )
 }
 
 function navegadorPerfil() {
   const p = perfilActual()
+  // Solo las tuplas que Baileys entiende. Para Android, el nombre del equipo
+  // va en la posición del sistema y la aplicación debe ser «Android» para que
+  // el servidor reciba PlatformType.ANDROID_PHONE.
+  if (p.tipo === 'android') return [p.sistema, 'Android', '']
   return [p.sistema, p.nombre, p.version]
+}
+
+/**
+ * Registra qué identidad se intentó anunciar en la vinculación. No es una
+ * confirmación de WhatsApp: lo que el teléfono muestra solo se comprueba en
+ * «Dispositivos vinculados».
+ */
+function registrarIdentidadEnviada(navegador, vinculacion) {
+  try {
+    fs.mkdirSync(WA, { recursive: true })
+    const datos = {
+      configurada: perfilActual(),
+      enviada: {
+        sistema: navegador[0],
+        nombre: navegador[1],
+        version: navegador[2]
+      },
+      vinculacion,
+      fecha: new Date().toISOString()
+    }
+    fs.writeFileSync(IDENTIDAD, JSON.stringify(datos, null, 2) + '\n')
+  } catch (_) {
+    /* el registro es informativo */
+  }
 }
 
 /**
@@ -1307,23 +1363,32 @@ async function perfil() {
   const nombre = parametro('--nombre')
   const sistema = parametro('--sistema')
   const version = parametro('--version')
-  if (!nombre && !sistema && !version) {
-    const p = perfilActual()
+  const tipoPedido = parametro('--tipo')
+  const actual = perfilActual()
+  if (!nombre && !sistema && !version && !tipoPedido) {
     process.stdout.write('PERFIL DE DISPOSITIVO\n')
     process.stdout.write('─────────────────────\n')
-    process.stdout.write(`Nombre:       ${p.nombre}\n`)
-    process.stdout.write(`Sistema:      ${p.sistema}\n`)
-    process.stdout.write(`Versión:      ${p.version}\n`)
-    process.stdout.write('Aviso:       se aplica al vincular de nuevo. WhatsApp no\n')
-    process.stdout.write('             permite renombrar un dispositivo ya vinculado.\n')
+    process.stdout.write(`Tipo:         ${actual.tipo}\n`)
+    process.stdout.write(`Nombre:       ${actual.nombre}\n`)
+    process.stdout.write(`Sistema:      ${actual.sistema}\n`)
+    process.stdout.write(`Versión:      ${actual.version || '(no se envía)'}\n`)
+    process.stdout.write(`Aviso:        se aplica al vincular de nuevo. WhatsApp no\n`)
+    process.stdout.write('              permite renombrar un dispositivo ya vinculado.\n')
+    process.stdout.write('Tipos:        ubuntu, windows, macOS, android, baileys\n')
     process.stdout.write('Presets:      WhatsApp Web, Android, Linux, Chrome, Ubuntu\n')
     process.stdout.write('Cambiar:      sticker whatsapp perfil --nombre «Mi equipo»\n')
+    process.stdout.write('Avanzado:     sticker whatsapp perfil --tipo windows --nombre Edge\n')
     return SALIDA_OK
   }
   const limpio = (valor) => String(valor || '').replace(/[\r\n\t]/g, ' ').trim()
-  const nuevoNombre = limpio(nombre) || perfilActual().nombre
-  const nuevoSistema = limpio(sistema) || nuevoNombre
-  const nuevaVersion = limpio(version) || perfilActual().version
+  const nuevoNombre = limpio(nombre) || actual.nombre
+  const nuevoSistema = limpio(sistema) || actual.sistema
+  const nuevaVersion = limpio(version) || actual.version
+  if (tipoPedido && !TIPOS_IDENTIDAD.includes(tipoPedido)) {
+    error(`Tipo desconocido: ${tipoPedido}. Usa ${TIPOS_IDENTIDAD.join(', ')}.`)
+    return SALIDA_USO
+  }
+  const tipo = tipoPedido || tipoIdentidad({}, nuevoNombre, nuevoSistema)
   if (!nuevoNombre || nuevoNombre.length > 40) {
     error('El nombre debe tener entre 1 y 40 caracteres.')
     return SALIDA_USO
@@ -1332,10 +1397,18 @@ async function perfil() {
     error('El sistema debe tener entre 1 y 40 caracteres.')
     return SALIDA_USO
   }
-  guardarPerfil({ sistema: nuevoSistema, nombre: nuevoNombre, version: nuevaVersion })
+  const perfil = {
+    tipo,
+    nombre: tipo === 'android' ? 'Android' : nuevoNombre,
+    sistema: tipo === 'android' ? nuevoSistema : nuevoSistema,
+    version: tipo === 'android' ? '' : nuevaVersion,
+    dispositivo: tipo === 'android' ? nuevoSistema : ''
+  }
+  guardarPerfil(perfil)
   process.stdout.write('PERFIL GUARDADO\n')
-  process.stdout.write(`Nombre:       ${nuevoNombre}\n`)
-  process.stdout.write(`Sistema:      ${nuevoSistema}\n`)
+  process.stdout.write(`Tipo:         ${tipo}\n`)
+  process.stdout.write(`Nombre:       ${perfil.nombre}\n`)
+  process.stdout.write(`Sistema:      ${perfil.sistema}\n`)
   process.stdout.write('Se usará en la próxima vinculación.\n')
   return SALIDA_OK
 }
@@ -1548,7 +1621,21 @@ async function estado() {
   }
   process.stdout.write('Almacén:      privado de la app (whatsapp/auth)\n')
   const p = perfilActual()
-  process.stdout.write(`Perfil:       ${p.nombre} (${p.sistema})\n`)
+  const navegadorConfigurado = navegadorPerfil()
+  process.stdout.write(
+    `Identidad:    ${describirNavegador(navegadorConfigurado)} · tipo ${p.tipo}\n`
+  )
+  process.stdout.write('              (se aplica en la PRÓXIMA vinculación)\n')
+  const enviada = leerJson(IDENTIDAD)
+  if (enviada?.enviada) {
+    const e = enviada.enviada
+    const fecha = String(enviada.fecha || '').replace('T', ' ').replace(/\..*$/, '')
+    process.stdout.write(
+      `Enviada:      ${e.nombre} (${e.sistema}) · ` +
+      `${enviada.vinculacion === 'codigo' ? 'código' : 'QR'} ${fecha}\n`
+    )
+  }
+  process.stdout.write('Confirmada:   solo visible en el teléfono → Dispositivos vinculados\n')
 
   const pid = pidFondo()
   const conexion = estadoConexion()
@@ -1585,8 +1672,7 @@ async function estado() {
   } else {
     process.stdout.write('Código:       ninguno pendiente\n')
   }
-  process.stdout.write(`Perfil:       ${perfilActual().nombre} (${perfilActual().sistema})\n`)
-  process.stdout.write('Ritmo:        intervalo mínimo entre envíos y cupo diario activos\n')
+  process.stdout.write(`Ritmo:        intervalo mínimo entre envíos y cupo diario activos\n`)
   process.stdout.write('\nEsto usa un dispositivo secundario: tu sesión principal sigue activa.\n')
   process.stdout.write('WhatsApp no autoriza clientes no oficiales; usa un número secundario.\n')
   return SALIDA_OK
@@ -1700,6 +1786,16 @@ async function iniciar() {
   process.stdout.write('───────────────────────\n')
   process.stdout.write('Se vinculará este dispositivo como secundario.\n')
   process.stdout.write('Tu sesión principal de WhatsApp NO se cierra.\n')
+  const navegadorAnunciado = numero ? navegadorCanonico() : navegadorPerfil()
+  process.stdout.write(
+    `Identidad:    ${describirNavegador(navegadorAnunciado)} ` +
+    `(${numero ? 'código' : 'QR'})\n`
+  )
+  if (numero) {
+    process.stdout.write(
+      '              El código exige el perfil canónico; el QR usa el elegido.\n'
+    )
+  }
   if (numero) {
     const p = paisDelNumero(numero)
     process.stdout.write(`Número: +${numero}`)
@@ -1753,6 +1849,10 @@ async function iniciar() {
     depurar(
       'navegador de vinculación',
       describirNavegador(numero ? navegadorCanonico() : navegadorPerfil())
+    )
+    registrarIdentidadEnviada(
+      numero ? navegadorCanonico() : navegadorPerfil(),
+      numero ? 'codigo' : 'qr'
     )
 
     const resultado = await new Promise((resolve) => {
