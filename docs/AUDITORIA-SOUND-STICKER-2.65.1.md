@@ -394,3 +394,36 @@ como prueba de reproducción.
   orden de envío; el cliente no expone el índice del lote.
 - Meta puede desactivar la reproducción de sound stickers por despliegue
   (`sound_stickers_consumption_enabled`) aunque el archivo sea correcto.
+
+## 11. Actualización real publicada y verificada (2.65.2)
+
+**Publicación**
+
+- Release estable `v2.65.2` en `Dujani/STICKER-ANDROID-APK`, sin `draft` ni
+  `prerelease`, con el asset `StickerWhatsappAndroid-2.65.2-debug.apk`
+  (84 813 289 bytes). GitHub publica como `digest` el SHA-256
+  `f3df33abd69f4b8b23156cb993e9a4ab3e0afefde850ebe6a0f6534511292681`,
+  idéntico al APK compilado y firmado con el mismo certificado
+  `CN=Android Debug` (`c6d575ee…65727da`).
+- `versionCode` 141 y `versionName` `2.65.2`, para que una instalación
+  2.65.1/140 pueda recibir una actualización normal.
+
+**Prueba de punta a punta en el dispositivo**
+
+| Etapa | Evidencia medida |
+|---|---|
+| Antes | `versionName=2.65.1`, `versionCode=140`, `firstInstallTime=2026-11-29 17:19:11` |
+| Detección | La app mostró `ACTUALIZACIÓN V2.65.2`, notas del release, tamaño 80,9 MB y el SHA-256 publicado |
+| Descarga | `cache/actualizaciones/StickerWhatsappAndroid-2.65.2-debug.apk`, 84 813 289 bytes, SHA-256 `f3df33ab…1292681` |
+| Verificación | Pasaron SHA-256, paquete, `versionCode` 141 > 140, firma y arquitectura; de lo contrario no se abre el instalador |
+| Instalación | `versionName=2.65.2`, `versionCode=141`, `lastUpdateTime=2026-12-11 21:48:51`, `installerPackageName=com.google.android.packageinstaller`, `firstInstallTime` sin cambios |
+| Datos | `modo=online`, `whatsapp_identidad.preferences_pb` y la sesión de WhatsApp siguen presentes |
+
+El instalador usado es el del **sistema** (`com.google.android.packageinstaller`),
+no `adb install`; es la ruta que abre la app tras verificar el archivo. No se
+desinstaló la aplicación y `firstInstallTime` demuestra que se trató de una
+actualización in situ.
+
+**Límite:** la instalación se hizo en el mismo NX789J (Android 16, ARM64) que
+ya tenía la 2.65.1; no se usó un segundo dispositivo físico. La app no
+incluye tokens: consulta la API pública y exige el SHA-256 que publica GitHub.

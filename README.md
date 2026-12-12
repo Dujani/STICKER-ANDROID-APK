@@ -14,8 +14,16 @@ Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, K
 ## Cierre 2.65.2 · actualización real desde GitHub Releases
 
 - **Release v2.65.2 estable** publicado en `Dujani/STICKER-ANDROID-APK` con
-  el APK ARM64 adjunto. La prueba de actualización real desde una instalación
-  **2.65.1 / 140** se documenta en la sección 11 de la auditoría.
+  el APK ARM64 adjunto (`StickerWhatsappAndroid-2.65.2-debug.apk`).
+- **Actualización real completada desde la app.** Una instalación
+  **2.65.1 / 140** en el NX789J (Android 16, ARM64) detectó el banner,
+  descargó el APK a su caché con el SHA-256 del release, lo verificó y el
+  instalador del sistema la actualizó a **2.65.2 / 141**. `firstInstallTime`
+  no cambió (29-11-2026) y `lastUpdateTime` quedó en 11-12-2026 21:48:51,
+  con `installerPackageName=com.google.android.packageinstaller`.
+- **Datos conservados.** Tras actualizar siguieron presentes el modo
+  `online`, el almacén `whatsapp_identidad`, la sesión de WhatsApp y los
+  archivos de trabajo; no se desinstaló ni se borró nada.
 - **Sin tokens en la app.** La consulta usa la API pública de Releases; el
   SHA-256 lo publica GitHub como `digest` del asset y se contrasta con el
   archivo descargado antes de abrir el instalador.
