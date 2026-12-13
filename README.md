@@ -2,7 +2,7 @@
 
 **SoundStickerStudio** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.65.2** (versionCode 141)
+- Versión actual: **2.65.3** (versionCode 142)
 - APK: `app/build/outputs/apk/debug/app-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose
@@ -10,6 +10,50 @@
 Proyecto Android para RedMagic 10 Pro / Android 16 / ARM64, compatible con
 Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, Kotlin y Jetpack Compose.
 
+
+## Cierre 2.65.3 · MIUIX real, navegación estable y envío múltiple
+
+- **MIUIX real, no una tarjeta decorativa.** `Temas → Estilo de interfaz →
+  MIUIX` abre `MiuixStyleActivity`, construida con `MiuixTheme`,
+  `SmallTopAppBar`, `Scaffold`, `Card`, `Button`, `Switch`, `Slider`,
+  `BasicComponent` e iconos Miuix (`top.yukonga.miuix.kmp:miuix:0.8.8`).
+  Incluye activar/desactivar, vista previa en vivo, variantes cromáticas
+  (tonal, vibrante, neutra, expresiva), color semilla, color dinámico,
+  modo claro/oscuro, redondeo, opacidad, desenfoque, barra inferior,
+  esquinas continuas y tamaño de controles.
+- **Persistencia real.** Los ajustes MIUIX se guardan en DataStore
+  (`miuix_settings`) y se materializan en `ThemeManager`, que sigue siendo
+  el único motor de temas. Desactivar MIUIX restaura el estilo anterior
+  (Material 3 o Liquid Glass) sin duplicar motores.
+- **La navegación ya no se reinicia.** `applyThemeLive()` reconstruía la
+  portada y cerraba los diálogos. Ahora cada sección se vuelve a inflar
+  sobre la misma ventana (`refreshDialogContent`), así que aplicar tema,
+  estilo, color o contorno mantiene al usuario en `TEMA → ESTILO DE
+  INTERFAZ`, y `Atrás` sube exactamente un nivel. Volver de MIUIX reabre su
+  submenú, nunca la portada. La lista de `Temas y fondos` conserva su
+  posición con `rememberLazyListState`.
+- **Envío múltiple con selector único.** Un solo selector con búsqueda,
+  casillas, contactos y grupos combinados, contador, quitar selección y
+  «ENVIAR A SELECCIONADOS». El backend `whatsapp enviar-seleccion` lee cada
+  WebP/Ogg una vez, reutiliza los mismos buffers para todos los
+  destinatarios, deduplica JIDs, envía en cola con ritmo y escribe el
+  resultado individual por destinatario.
+- **Evidencia de envío múltiple real.** Prueba ejecutada con un contacto y
+  un grupo en la misma selección, dos stickers por destinatario (animado
+  con audio de **10 s** y de **30 s**): 2/2 destinatarios correctos, 4/4
+  mensajes aceptados, 0 fallos, audio Ogg/Opus 48 kHz mono reutilizado sin
+  recodificar. Al tocar un sticker en el chat receptor, `dumpsys audio`
+  confirma reproducción real de `com.whatsapp.w4b` (AudioTrack iniciado,
+  mono 48 kHz).
+- **Lotes de estrés regenerados.** `10 s × 30` y `30 s × 30` desde una
+  fuente realmente animada (512×512, 15 fps, 900 s): 30/30 WebP animados
+  por lote, duración de animación 9,999 s y 29,999 s, 30 audios únicos por
+  lote, sin contaminación. Los nombres visibles se aplican antes de enviar
+  (`Prueba 10 s`, `Prueba 30 s`) y el editor es `Laboratorio de stickers`.
+- **Límite honesto.** WhatsApp no confirma reproducción; la app distingue
+  aceptado por servidor, entregado y leído, y nunca afirma «reproducido»
+  por un `messageId`. Los stickers de 20/30 s siguen siendo
+  experimentales en el cliente.
 
 ## Cierre 2.65.2 · actualización real desde GitHub Releases
 

@@ -313,7 +313,7 @@ public final class UniversalZip {
                 manifest.put("identifier",
                         "com.dujani.soundsticker.export." + System.currentTimeMillis());
                 manifest.put("name", "Stickers exportados");
-                manifest.put("publisher", "SoundStickerStudio");
+                manifest.put("publisher", "Laboratorio de stickers");
                 manifest.put("tray_image_file", "tray.png");
                 manifest.put("image_data_version", "1");
                 manifest.put("avoid_cache", false);

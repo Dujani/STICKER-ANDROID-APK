@@ -189,7 +189,6 @@ internal fun PanelWhatsApp(
     onCancelar: () -> Unit
 ) {
     var telefono by remember { mutableStateOf("") }
-    var destino by remember { mutableStateOf("") }
     val context = LocalContext.current
     var inspeccion by remember { mutableStateOf(WhatsAppFondoManager.inspeccionar(context)) }
     val alcance = rememberCoroutineScope()
@@ -518,40 +517,6 @@ internal fun PanelWhatsApp(
                     palette = palette,
                     onClick = {
                         onComando("sticker whatsapp segundo-plano diagnostico")
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-            LabSectionLabel("ENVIAR EL ÚLTIMO STICKER", palette)
-            Spacer(Modifier.height(6.dp))
-            CampoTexto(
-                valor = destino,
-                onCambio = { destino = it },
-                pista = "Número, JID o nombre del grupo",
-                palette = palette,
-                tipoTeclado = KeyboardType.Text
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth()) {
-                LabAction(
-                    label = "A CHAT",
-                    style = LabActionStyle.OUTLINE_AMBER,
-                    palette = palette,
-                    enabled = destino.isNotBlank(),
-                    onClick = {
-                        onComando("sticker audio enviar --chat ${destino.trim()}")
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                LabAction(
-                    label = "A GRUPO",
-                    style = LabActionStyle.OUTLINE_AMBER,
-                    palette = palette,
-                    enabled = destino.isNotBlank(),
-                    onClick = {
-                        onComando("sticker audio enviar --grupo ${destino.trim()}")
                     },
                     modifier = Modifier.weight(1f)
                 )

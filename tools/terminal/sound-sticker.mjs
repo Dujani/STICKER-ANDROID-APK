@@ -495,12 +495,22 @@ export function withSoundMetadata(webpBuffer, soundSha256Base64, options = {}) {
   meta['sound-sha256'] = soundSha256Base64
   if (!meta.emojis) meta.emojis = [options.emoji || '🔊']
   if (!meta['sticker-pack-name']) {
-    meta['sticker-pack-name'] = options.packName || 'Laboratorio de Stickers'
+    meta['sticker-pack-name'] = options.packName || 'Laboratorio de stickers'
   }
   if (!meta['sticker-pack-publisher']) {
-    meta['sticker-pack-publisher'] = options.publisher || 'Laboratorio de Stickers'
+    meta['sticker-pack-publisher'] = options.publisher || 'Laboratorio de stickers'
   }
 
+  return escribirExif(data, meta)
+}
+
+/**
+ * Escribe un EXIF 0x5741 completo sustituyendo el anterior. Conserva todos
+ * los chunks de imagen y audio del WebP; solo cambia el bloque de metadatos.
+ */
+function escribirExif(data, meta) {
+  const chunks = chunksWebp(data)
+  if (!chunks) return data
   const payload = exifWhatsApp(meta)
   const nuevo = Buffer.alloc(8 + payload.length + (payload.length & 1))
   nuevo.write('EXIF', 0, 'ascii')
@@ -521,6 +531,26 @@ export function withSoundMetadata(webpBuffer, soundSha256Base64, options = {}) {
   const salida = Buffer.concat(partes)
   salida.writeUInt32LE(salida.length - 8, 4)
   return marcarFlagExif(salida)
+}
+
+/**
+ * Escribe el nombre visible y el editor en el EXIF 0x5741 sin tocar el
+ * `sound-sha256` ni ningún otro campo. Sirve para el modo «sticker+audio
+ * separado», donde el WebP no pasa por withSoundMetadata.
+ */
+export function withDisplayName(webpBuffer, packName, publisher) {
+  const data = Buffer.isBuffer(webpBuffer) ? webpBuffer : Buffer.from(webpBuffer)
+  const chunks = chunksWebp(data)
+  if (!chunks) return data
+  const exif = chunks.find((c) => c.id === 'EXIF')
+  const meta = exif
+    ? leerMetaExif(data.subarray(exif.inicio + 8, exif.inicio + 8 + exif.size)) || {}
+    : {}
+  const siguiente = { ...meta }
+  if (packName) siguiente['sticker-pack-name'] = packName
+  if (publisher) siguiente['sticker-pack-publisher'] = publisher
+  if (!siguiente['sticker-pack-name']) return data
+  return escribirExif(data, siguiente)
 }
 
 /**

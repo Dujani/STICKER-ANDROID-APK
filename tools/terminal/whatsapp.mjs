@@ -38,6 +38,7 @@ import crypto from 'node:crypto'
 import {
   sendSoundSticker,
   stripSoundMetadata,
+  withDisplayName,
   buildWaveform,
   oggDurationSeconds,
   validateOggOpus
@@ -963,9 +964,14 @@ async function enviarParSeparado(sock, jid, opciones = {}) {
   const audioBuffer = opciones.audioBuffer
   if (!webpOriginal?.length) throw new Error('Falta el WebP del sticker')
   if (!audioBuffer?.length) throw new Error('Falta el audio Ogg/Opus')
+  // El nombre visible se escribe antes de quitar el sonido: así el modo
+  // separado también conserva el nombre propio de cada sticker.
+  const conNombre = opciones.packName
+    ? withDisplayName(webpOriginal, opciones.packName, opciones.publisher)
+    : webpOriginal
   const webp = opciones.stripSound === false
-    ? webpOriginal
-    : stripSoundMetadata(webpOriginal)
+    ? conNombre
+    : stripSoundMetadata(conNombre)
   const operacionId = nuevaOperacionId()
   const comenzado = Date.now()
   let socket = sock
@@ -3270,6 +3276,325 @@ async function enviarAudio() {
  * Cada par es un sound sticker nativo independiente; WhatsApp no permite
  * agrupar varios stickers con audio en un solo mensaje.
  */
+
+/** Devuelve true si el WebP es animado (VP8X animation / ANIM / ANMF). */
+function esWebpAnimado(buffer) {
+  const data = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer)
+  if (data.length < 12 || data.toString('ascii', 0, 4) !== 'RIFF' ||
+      data.toString('ascii', 8, 12) !== 'WEBP') return false
+  let offset = 12
+  while (offset + 8 <= data.length) {
+    const id = data.toString('ascii', offset, offset + 4)
+    const size = data.readUInt32LE(offset + 4)
+    if (offset + 8 + size > data.length) break
+    if (id === 'ANIM' || id === 'ANMF') return true
+    if (id === 'VP8X' && size >= 4 && (data[offset + 8] & 0x02)) return true
+    offset += 8 + size + (size & 1)
+  }
+  return false
+}
+
+/**
+ * Envía la MISMA selección de stickers a varios contactos y grupos en una
+ * sola operación: conecta una vez, lee los archivos una vez y recorre los
+ * destinatarios en serie respetando el ritmo anti-límite de WhatsApp.
+ * Cada destinatario tiene su propio resultado; un fallo no aborta el resto.
+ *
+ * Acepta pares WebP+Ogg (`--pares <dir>`), un WebP suelto o una carpeta de
+ * WebP sin audio (`--webp <archivo|carpeta>`). El nombre visible ya viene en
+ * el EXIF; si se pasa `--nombres "A|B|..."` se aplica por posición.
+ */
+async function enviarSeleccion() {
+  const destinosRuta = parametro('--destinos')
+  const paresDir = parametro('--pares')
+  const webpRuta = parametro('--webp')
+  const oggRuta = parametro('--ogg')
+  const modo = (parametro('--modo') || 'separado').toLowerCase()
+  const esperarMs = Number(parametro('--esperar-entrega') || 1500)
+  let nombres = (parametro('--nombres') || '')
+    .split('|')
+    .map((n) => n.trim())
+  const nombresRuta = parametro('--nombres-archivo')
+  if (nombresRuta) {
+    try {
+      const leidos = JSON.parse(fs.readFileSync(nombresRuta, 'utf8'))
+      if (Array.isArray(leidos)) nombres = leidos.map((n) => String(n || '').trim())
+    } catch (e) {
+      error(`No se pudo leer la lista de nombres: ${e.message}`)
+      return SALIDA_ARCHIVO
+    }
+  }
+
+  if (!destinosRuta) {
+    error('Falta --destinos <archivo JSON con los destinatarios>.')
+    return SALIDA_USO
+  }
+  if (modo !== 'separado' && modo !== 'nativo') {
+    error('--modo debe ser "separado" (garantizado) o "nativo" (experimental).')
+    return SALIDA_USO
+  }
+  if (!!paresDir === !!webpRuta) {
+    error('Indica --pares <carpeta> o --webp <archivo|carpeta>, no ambos.')
+    return SALIDA_USO
+  }
+  let lista
+  try {
+    lista = JSON.parse(fs.readFileSync(destinosRuta, 'utf8'))
+  } catch (e) {
+    error(`No se pudo leer la lista de destinatarios: ${e.message}`)
+    return SALIDA_ARCHIVO
+  }
+  if (!Array.isArray(lista)) {
+    error('--destinos debe contener un arreglo JSON.')
+    return SALIDA_ARCHIVO
+  }
+  const vistos = new Set()
+  const destinos = []
+  for (const d of lista) {
+    const jid = String(d?.jid || '').trim()
+    if (!jid || vistos.has(jid)) continue
+    vistos.add(jid)
+    destinos.push({
+      jid,
+      nombre: String(d?.nombre || jid),
+      tipo: d?.tipo || (jid.endsWith('@g.us') ? 'grupo' : 'individual')
+    })
+  }
+  if (destinos.length === 0) {
+    error('No hay destinatarios válidos en la selección.')
+    return SALIDA_USO
+  }
+
+  // Un solo paquete de archivos para todos los destinatarios: se leen una vez
+  // y se reutilizan los mismos buffers, sin recodificar ni cambiar el audio.
+  const items = []
+  if (paresDir) {
+    if (!fs.existsSync(paresDir) || !fs.statSync(paresDir).isDirectory()) {
+      error(`No existe la carpeta de pares: ${paresDir}`)
+      return SALIDA_ARCHIVO
+    }
+    const webps = fs.readdirSync(paresDir)
+      .filter((n) => n.toLowerCase().endsWith('.webp')).sort()
+    for (const n of webps) {
+      const ogg = path.join(paresDir, n.replace(/\.webp$/i, '.ogg'))
+      if (!fs.existsSync(ogg)) continue
+      const audioBuffer = fs.readFileSync(ogg)
+      const validacion = validateOggOpus(audioBuffer)
+      items.push({
+        nombre: path.basename(n, '.webp'),
+        webpBuffer: fs.readFileSync(path.join(paresDir, n)),
+        audioBuffer: validacion.ok ? audioBuffer : null,
+        validacion
+      })
+    }
+    if (items.length === 0) {
+      error('La carpeta no contiene pares WebP + OGG válidos.')
+      return SALIDA_ARCHIVO
+    }
+  } else {
+    const esDir = fs.existsSync(webpRuta) && fs.statSync(webpRuta).isDirectory()
+    const archivos = esDir
+      ? fs.readdirSync(webpRuta).filter((n) => n.toLowerCase().endsWith('.webp'))
+        .sort().map((n) => path.join(webpRuta, n))
+      : [webpRuta]
+    for (const archivo of archivos) {
+      if (!fs.existsSync(archivo) || !fs.statSync(archivo).isFile()) continue
+      const webpBuffer = fs.readFileSync(archivo)
+      let audioBuffer = null
+      let validacion = null
+      if (!esDir && oggRuta) {
+        if (!fs.existsSync(oggRuta)) {
+          error(`No existe el audio indicado: ${oggRuta}`)
+          return SALIDA_ARCHIVO
+        }
+        audioBuffer = fs.readFileSync(oggRuta)
+        validacion = validateOggOpus(audioBuffer)
+        if (!validacion.ok) audioBuffer = null
+      }
+      items.push({
+        nombre: path.basename(archivo, '.webp'),
+        webpBuffer,
+        audioBuffer,
+        validacion
+      })
+    }
+    if (items.length === 0) {
+      error('No hay WebP para enviar en la ruta indicada.')
+      return SALIDA_ARCHIVO
+    }
+  }
+
+  if (!credenciales().vinculado) {
+    const mensaje = 'No hay una sesión de WhatsApp vinculada.'
+    escribirResultado({ ok: false, error: mensaje })
+    error(mensaje)
+    return SALIDA_DEPENDENCIA
+  }
+  await pausarFondo()
+  if (!tomarBloqueo()) {
+    error('Hay otra operación de WhatsApp en curso.')
+    return SALIDA_OPERACION
+  }
+  let sock
+  try {
+    sock = await conectarConSesion()
+  } catch (e) {
+    error(`No se pudo conectar con WhatsApp: ${e.message}`)
+    return SALIDA_OPERACION
+  }
+
+  const resultados = []
+  let totalOk = 0
+  let totalFallos = 0
+  process.stdout.write(`SELECCIÓN MÚLTIPLE · ${destinos.length} destinatario(s) · ` +
+    `${items.length} sticker(s) por destinatario · modo ${modo.toUpperCase()}\n`)
+  process.stdout.write('──────────────────────────────────────────────\n')
+
+  for (let d = 0; d < destinos.length; d += 1) {
+    const destino = destinos[d]
+    const detalle = {
+      jid: destino.jid,
+      nombre: destino.nombre,
+      tipo: destino.tipo,
+      ok: false,
+      enviados: 0,
+      fallidos: 0,
+      mensajes: []
+    }
+    process.stdout.write(`DESTINATARIO ${d + 1}/${destinos.length} · ` +
+      `${destino.nombre} (${destino.jid})\n`)
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i]
+      const etiqueta = `  [${i + 1}/${items.length}] ${item.nombre}`
+      const nombreVisible = nombres[i] || null
+      try {
+        if (item.audioBuffer) {
+          if (modo === 'nativo') {
+            const enviado = await enviarSoundStickerConReintento(sock, destino.jid, {
+              webpBuffer: item.webpBuffer,
+              audioBuffer: item.audioBuffer,
+              isAnimated: true,
+              emojis: ['🔊'],
+              packName: nombreVisible || undefined,
+              publisher: 'Laboratorio de stickers',
+              baileys: BAILEYS,
+              debugDump: process.env.STICKER_DEBUG_MSG || null
+            })
+            sock = enviado.sock
+            const r = enviado.resultado
+            const recibo = await esperarRecibo(sock, r.messageId, esperarMs)
+            detalle.enviados += 1
+            detalle.mensajes.push({
+              archivo: item.nombre,
+              nombre: nombreVisible,
+              messageId: r.messageId,
+              estado: recibo.estado,
+              estadoCodigo: recibo.codigo,
+              audioIntegrado: true,
+              validacionAudio: item.validacion,
+              etapas: {
+                generado: true, audioValidado: true, integrado: true,
+                enviado: true, recibido: recibo.codigo >= 2,
+                reproducido: 'pendiente_verificacion'
+              }
+            })
+            process.stdout.write(`${etiqueta} → INTEGRADO + ENVIADO ${r.messageId} · ` +
+              `RECIBIDO: ${recibo.estado}\n`)
+          } else {
+            const separado = await enviarParSeparado(sock, destino.jid, {
+              webpBuffer: item.webpBuffer,
+              audioBuffer: item.audioBuffer,
+              packName: nombreVisible || undefined,
+              publisher: 'Laboratorio de stickers',
+              esperarMs,
+              reconectar: () => conectarConSesion()
+            })
+            sock = separado.sock || sock
+            detalle.enviados += 1
+            detalle.mensajes.push({
+              archivo: item.nombre,
+              nombre: nombreVisible,
+              messageId: separado.stickerMessageId,
+              stickerMessageId: separado.stickerMessageId,
+              audioMessageId: separado.audioMessageId,
+              estado: separado.estado,
+              estadoSticker: separado.estadoSticker,
+              estadoAudio: separado.estadoAudio,
+              audioIntegrado: false
+            })
+            process.stdout.write(`${etiqueta} → STICKER ${separado.stickerMessageId} + ` +
+              `AUDIO ${separado.audioMessageId} · ${separado.estado}\n`)
+          }
+        } else {
+          let webp = item.webpBuffer
+          if (nombreVisible) {
+            webp = withDisplayName(webp, nombreVisible, 'Laboratorio de stickers')
+          }
+          const enviado = await enviarConRitmo(sock, destino.jid, {
+            sticker: webp,
+            isAnimated: esWebpAnimado(webp),
+            mimetype: 'image/webp'
+          })
+          const messageId = enviado?.key?.id || null
+          if (!messageId) throw new Error('WhatsApp no devolvió messageId del sticker')
+          detalle.enviados += 1
+          detalle.mensajes.push({
+            archivo: item.nombre,
+            nombre: nombreVisible,
+            messageId,
+            estado: 'aceptado_por_servidor',
+            audioIntegrado: false,
+            etapas: {
+              generado: true, audioValidado: null, integrado: false,
+              enviado: true, recibido: false, reproducido: 'no_aplica'
+            }
+          })
+          process.stdout.write(`${etiqueta} → STICKER ENVIADO ${messageId}\n`)
+        }
+      } catch (e) {
+        detalle.fallidos += 1
+        detalle.mensajes.push({
+          archivo: item.nombre,
+          nombre: nombreVisible,
+          error: e.message,
+          audioIntegrado: !!item.audioBuffer,
+          etapas: {
+            generado: true,
+            audioValidado: !!item.audioBuffer && !!item.validacion?.ok,
+            integrado: false, enviado: false, recibido: false,
+            reproducido: 'no'
+          }
+        })
+        process.stdout.write(`${etiqueta} → ERROR: ${e.message}\n`)
+      }
+    }
+    detalle.ok = detalle.fallidos === 0 && detalle.enviados > 0
+    if (detalle.ok) totalOk += 1
+    else totalFallos += 1
+    resultados.push(detalle)
+    process.stdout.write(`RESULTADO ${destino.nombre}: ${detalle.enviados} enviado(s), ` +
+      `${detalle.fallidos} fallido(s)\n\n`)
+  }
+
+  process.stdout.write('──────────────────────────────────────────────\n')
+  process.stdout.write(`DESTINATARIOS: ${destinos.length} · correctos: ${totalOk} · ` +
+    `con fallos: ${totalFallos}\n`)
+  escribirResultado({
+    ok: totalFallos === 0,
+    destinos: resultados,
+    totalDestinos: destinos.length,
+    correctos: totalOk,
+    conFallos: totalFallos,
+    totalMensajes: resultados.reduce((a, d) => a + d.enviados, 0),
+    fallidos: resultados.reduce((a, d) => a + d.fallidos, 0),
+    modo,
+    modoMensaje: modo === 'nativo' ? 'audioStickerMessage' : 'sticker+audio separado',
+    audioIntegrado: modo === 'nativo' && items.some((i) => !!i.audioBuffer),
+    reproduccion: 'pendiente_verificacion'
+  })
+  return totalFallos === 0 ? SALIDA_OK : SALIDA_OPERACION
+}
+
 async function enviarLote() {
   const destinoDir = parametro('--destino')
   const chat = parametro('--chat')
@@ -3279,6 +3604,9 @@ async function enviarLote() {
   const tipoDestino = parametro('--destino-tipo')
   const esperarMs = Number(parametro('--esperar-entrega') || 1500)
   const modo = (parametro('--modo') || 'separado').toLowerCase()
+  const nombres = (parametro('--nombres') || '')
+    .split('|')
+    .map((n) => n.trim())
 
   if (modo !== 'separado' && modo !== 'nativo') {
     error('--modo debe ser "separado" (garantizado) o "nativo" (experimental).')
@@ -3369,12 +3697,15 @@ async function enviarLote() {
       `${validacionAudio.packets} paquetes, ${validacionAudio.durationSeconds.toFixed(2)} s, ` +
       `EOS presente\n`)
     try {
+      const nombreVisible = nombres[i] || ''
       if (modo === 'nativo') {
         const enviado = await enviarSoundStickerConReintento(sock, destino.jid, {
           webpBuffer: fs.readFileSync(par.webp),
           audioBuffer,
           isAnimated: true,
           emojis: ['🔊'],
+          packName: nombreVisible || undefined,
+          publisher: 'Laboratorio de stickers',
           baileys: BAILEYS,
           debugDump: process.env.STICKER_DEBUG_MSG || null
         })
@@ -3398,6 +3729,7 @@ async function enviarLote() {
         }
         mensajes.push({
           archivo: path.basename(par.webp),
+          nombre: nombreVisible || null,
           modo,
           messageId: resultado.messageId,
           jidUsado: resultado.jidUsado,
@@ -3417,6 +3749,8 @@ async function enviarLote() {
         const separado = await enviarParSeparado(sock, destino.jid, {
           webpBuffer: fs.readFileSync(par.webp),
           audioBuffer: fs.readFileSync(par.ogg),
+          packName: nombreVisible || undefined,
+          publisher: 'Laboratorio de stickers',
           esperarMs,
           reconectar: () => conectarConSesion()
         })
@@ -3424,6 +3758,7 @@ async function enviarLote() {
         enviados += 1
         mensajes.push({
           archivo: path.basename(par.webp),
+          nombre: nombreVisible || null,
           modo,
           messageId: separado.stickerMessageId,
           stickerMessageId: separado.stickerMessageId,
@@ -4588,6 +4923,7 @@ const comandos = {
   enviar,
   'enviar-audio': enviarAudio,
   'enviar-lote': enviarLote,
+  'enviar-seleccion': enviarSeleccion,
   recibos,
   auditar,
   respaldo

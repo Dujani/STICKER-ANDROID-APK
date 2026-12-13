@@ -128,7 +128,7 @@ object PackImporter {
             if (name.isEmpty()) name = "Pack importado"
             val publisher = manifest.optString(
                 "publisher",
-                "SoundStickerStudio"
+                "Laboratorio de stickers"
             )
             val trayName = baseName(
                 manifest.optString("tray_image_file", "tray.png")

@@ -767,7 +767,7 @@ public final class PackSendController {
         TextView body = new TextView(activity);
         body.setText("El archivo .stk es el mismo ZIP universal, pero con un formato que solo "
                 + "abre esta app.\n\nLa primera vez Android puede mostrar «Abrir con». "
-                + "Elige «SoundStickerStudio» y pulsa «Siempre»: los próximos .stk y "
+                + "Elige «Laboratorio de stickers» y pulsa «Siempre»: los próximos .stk y "
                 + "los ZIP se abrirán directamente con vista previa de los stickers.\n\n"
                 + "El destinatario también debe tener instalada esta app.");
         body.setTextSize(9);

@@ -95,6 +95,8 @@ public class MainActivity extends Activity {
     private Runnable pendienteContactos;
     private static final int REQUEST_ADD_PACK = 2001;
     private static final int REQUEST_THEME_PRESET = 2002;
+    /** Pantalla MIUIX: al volver se reabre Estilo de interfaz, no la portada. */
+    private static final int REQUEST_MIUIX = 2003;
     private static final int PICK_STICKER_FILE = 1003;
     private static final int REQUEST_SAVE_DOCUMENT = 3001;
 
@@ -1172,6 +1174,20 @@ public class MainActivity extends Activity {
         subtitle.setTextColor(ACCENT);
         titles.addView(subtitle);
 
+        // INFORMACIÓN vive justo debajo del título, sin fondo ni contorno.
+        TextView infoEntry = new TextView(this);
+        infoEntry.setText("INFORMACIÓN");
+        infoEntry.setTag(UiText.LITERAL);
+        infoEntry.setTextSize(10);
+        infoEntry.setLetterSpacing(0.10f);
+        infoEntry.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
+        infoEntry.setTextColor(ACCENT);
+        infoEntry.setPadding(0, dp(6), 0, 0);
+        infoEntry.setBackground(null);
+        infoEntry.setOnClickListener(v -> startActivity(
+                new Intent(this, DashboardActivity.class)));
+        titles.addView(infoEntry);
+
         LinearLayout topActions = new LinearLayout(this);
         topActions.setOrientation(LinearLayout.VERTICAL);
         topActions.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1204,13 +1220,6 @@ public class MainActivity extends Activity {
         themeColumn.addView(modoEntry, modoLp);
         actualizarEntradaModo();
 
-        // Mismo constructor que el resto de funciones principales: sin fondo
-        // propio, con el contorno animado, el ripple, la tipografía y los
-        // colores del tema activo (incluidos los personalizados).
-        Button techButton = action("INFORMACION", false, 0, ACCENT);
-        techButton.setOnClickListener(v -> startActivity(
-                new Intent(this, DashboardActivity.class)));
-        themeColumn.addView(techButton, lpMatchWrapTop(dp(12)));
         root.addView(topActions);
 
         // Tarjeta 1: fuente
@@ -3079,9 +3088,29 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Vuelve a inflar el contenido de un diálogo ya visible.
+     *
+     * Cambiar tema, colores o contornos no debe cerrar la sección abierta ni
+     * devolver al usuario a la portada. Se reconstruye el panel con la paleta
+     * nueva sobre la misma ventana de diálogo, de modo que la navegación
+     * (TEMA → ESTILO DE INTERFAZ → MIUIX, etc.) permanece exactamente donde
+     * estaba y Atrás sigue subiendo un solo nivel.
+     */
+    private void refreshDialogContent(Dialog dialog, View content) {
+        if (dialog == null || !dialog.isShowing()) return;
+        UiText.INSTANCE.aplicar(content);
+        AppearanceStore.INSTANCE.escalar(content);
+        dialog.setContentView(content);
+    }
+
     private void showThemeDialog() {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        showDialogWindow(dialog, buildThemePanel(dialog));
+    }
+
+    private LinearLayout buildThemePanel(Dialog dialog) {
         LinearLayout panel = dialogPanel();
 
         LinearLayout header = new LinearLayout(this);
@@ -3133,8 +3162,7 @@ public class MainActivity extends Activity {
                 "ALEATORIO · COMBINACIÓN INFINITA", false, 0, AMBER);
         randomThemeButton.setOnClickListener(v -> {
             ThemeManager.randomTheme(this);
-            dialog.dismiss();
-            applyThemeLive();
+            repintarTema(dialog);
         });
         content.addView(randomThemeButton, lpMatchWrapTop(dp(10)));
 
@@ -3193,8 +3221,7 @@ public class MainActivity extends Activity {
             Button reset = action("RESTABLECER", false, 0, MUTED);
             reset.setOnClickListener(v -> {
                 ThemeManager.resetCustom(this);
-                dialog.dismiss();
-                applyThemeLive();
+                repintarTema(dialog);
             });
             actions.addView(reset, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));        }
@@ -3229,8 +3256,7 @@ public class MainActivity extends Activity {
                     public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
                         ThemeManager.setCornerPercent(MainActivity.this,
                                 seekBar.getProgress());
-                        dialog.dismiss();
-                        applyThemeLive();
+                        repintarTema(dialog);
                     }
                 });
         // Cuatro opciones en una cuadrícula 2x2 de celdas iguales: todas
@@ -3260,8 +3286,7 @@ public class MainActivity extends Activity {
                 preset.setGravity(Gravity.CENTER);
                 preset.setOnClickListener(v -> {
                     ThemeManager.setCornerPercent(this, value);
-                    dialog.dismiss();
-                    applyThemeLive();
+                    repintarTema(dialog);
                 });
                 LinearLayout.LayoutParams presetLp = new LinearLayout.LayoutParams(
                         0, dp(52), 1f);
@@ -3280,7 +3305,13 @@ public class MainActivity extends Activity {
         Button closeButton = action("CERRAR", true, ACCENT, contrastText(ACCENT));
         closeButton.setOnClickListener(v -> dialog.dismiss());
         panel.addView(closeButton, lpMatchWrapTop(dp(12)));
-        showDialogWindow(dialog, panel);
+        return panel;
+    }
+
+    /** Reaplica el tema sin cerrar TEMA: el usuario sigue en la misma sección. */
+    private void repintarTema(Dialog dialog) {
+        applyThemeLive();
+        refreshDialogContent(dialog, buildThemePanel(dialog));
     }
 
     private void addThemeModeRow(LinearLayout parent, String name, String description,
@@ -3306,8 +3337,7 @@ public class MainActivity extends Activity {
         row.addView(desc);
         row.setOnClickListener(v -> {
             ThemeManager.setMode(this, mode);
-            dialog.dismiss();
-            applyThemeLive();
+            repintarTema(dialog);
         });
     }
 
@@ -3331,8 +3361,10 @@ public class MainActivity extends Activity {
         row.setOnClickListener(v -> pickColor(name, color, chosen -> {
             ThemeManager.setCustom(this, key, chosen);
             ThemeManager.setMode(this, ThemeManager.MODE_CUSTOM);
-            if (parentDialog != null) parentDialog.dismiss();
             applyThemeLive();
+            if (parentDialog != null) {
+                refreshDialogContent(parentDialog, buildThemePanel(parentDialog));
+            }
         }));
     }
 
@@ -3464,6 +3496,21 @@ public class MainActivity extends Activity {
     private void showUiStyleDialog() {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        showDialogWindow(dialog, buildUiStylePanel(dialog));
+    }
+
+    /** Reaplica el estilo sin cerrar ESTILO DE INTERFAZ. */
+    private void repintarEstilo(Dialog dialog) {
+        applyThemeLive();
+        refreshDialogContent(dialog, buildUiStylePanel(dialog));
+    }
+
+    private void abrirMiuix() {
+        startActivityForResult(new android.content.Intent(
+                this, MiuixStyleActivity.class), REQUEST_MIUIX);
+    }
+
+    private LinearLayout buildUiStylePanel(Dialog dialog) {
         LinearLayout panel = dialogPanel();
 
         LinearLayout header = new LinearLayout(this);
@@ -3519,6 +3566,13 @@ public class MainActivity extends Activity {
             chip.setOnClickListener(v -> {
                 style[0] = value;
                 refreshStyle.run();
+                if (value == ThemeManager.STYLE_MIUIX) {
+                    // MIUIX no es solo un redondeo: abre su pantalla real de
+                    // componentes Miuix, manteniendo este submenú detrás.
+                    ThemeManager.setUiStyle(this, ThemeManager.STYLE_MIUIX);
+                    dialog.dismiss();
+                    abrirMiuix();
+                }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -3528,11 +3582,21 @@ public class MainActivity extends Activity {
         refreshStyle.run();
         TextView styleDesc = new TextView(this);
         styleDesc.setText("Liquid Glass: tarjetas translúcidas y fondo desenfocado. "
-                + "MIUIX: esquinas muy redondeadas y sombras suaves. Material 3: opaco.");
+                + "MIUIX: componentes reales Miuix (MiuixTheme, Card, Button, "
+                + "Switch, Slider) con vista previa y persistencia. "
+                + "Material 3: opaco.");
         styleDesc.setTextSize(9);
         styleDesc.setTextColor(MUTED);
         styleDesc.setPadding(0, dp(6), 0, 0);
         panel.addView(styleDesc);
+
+        Button miuixButton = action("MIUIX · ABRIR COMPONENTES REALES", false, 0, ACCENT);
+        miuixButton.setOnClickListener(v -> {
+            ThemeManager.setUiStyle(this, ThemeManager.STYLE_MIUIX);
+            dialog.dismiss();
+            abrirMiuix();
+        });
+        panel.addView(miuixButton, lpMatchWrapTop(dp(8)));
 
         int initialOpacity = Math.max(30, Math.round(
                 ThemeManager.getCardOpacity(this) * 100f / 255f));
@@ -3636,15 +3700,14 @@ public class MainActivity extends Activity {
             ThemeManager.setCardOpacity(this, Math.round(opacity[0] * 255f / 100f));
             ThemeManager.setGlassBlur(this, blur[0]);
             ThemeManager.setBottomStyle(this, bottom[0]);
-            dialog.dismiss();
-            applyThemeLive();
+            repintarEstilo(dialog);
         });
         LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         applyLp.leftMargin = dp(8);
         actions.addView(apply, applyLp);
 
-        showDialogWindow(dialog, panel);
+        return panel;
     }
 
     private TextView sectionLabel(String text) {
@@ -4582,6 +4645,14 @@ public class MainActivity extends Activity {
 
         if (requestCode == REQUEST_THEME_PRESET) {
             if (resultCode == RESULT_OK) applyThemeLive();
+            return;
+        }
+
+        if (requestCode == REQUEST_MIUIX) {
+            // Volver de MIUIX devuelve al submenú ESTILO DE INTERFAZ, nunca a
+            // la portada: la jerarquía Temas → Estilo → MIUIX se conserva.
+            applyThemeLive();
+            showUiStyleDialog();
             return;
         }
 
@@ -6258,11 +6329,12 @@ public class MainActivity extends Activity {
      * envía sin una elección explícita: muestra contactos individuales,
      * conversaciones y grupos, permite buscar y exige pulsar ENVIAR.
      */
-    private void pintarDestinos(final LinearLayout list,
-                                final java.util.List<SoundStickerSendFlow.Destino> lista,
-                                final EditText buscar,
-                                final SoundStickerSendFlow.Destino[] elegido,
-                                final TextView elegidoTexto) {
+    private void pintarDestinosMulti(final LinearLayout list,
+                                    final java.util.List<SoundStickerSendFlow.Destino> lista,
+                                    final EditText buscar,
+                                    final java.util.LinkedHashMap<String,
+                                            SoundStickerSendFlow.Destino> seleccion,
+                                    final TextView resumen) {
         list.removeAllViews();
         java.util.List<SoundStickerSendFlow.Destino> visibles =
                 SoundStickerSendFlow.filtrarDestinos(lista, buscar.getText().toString());
@@ -6273,34 +6345,71 @@ public class MainActivity extends Activity {
             none.setTextColor(RED);
             none.setPadding(0, dp(8), 0, dp(8));
             list.addView(none);
+        } else {
+            pintarSeccionDestinos(list, visibles, false, seleccion, resumen);
+            pintarSeccionDestinos(list, visibles, true, seleccion, resumen);
+        }
+        actualizarResumenSeleccion(seleccion, resumen);
+    }
+
+    private void pintarSeccionDestinos(final LinearLayout list,
+                                       final java.util.List<SoundStickerSendFlow.Destino> visibles,
+                                       final boolean grupos,
+                                       final java.util.LinkedHashMap<String,
+                                               SoundStickerSendFlow.Destino> seleccion,
+                                       final TextView resumen) {
+        java.util.List<SoundStickerSendFlow.Destino> seccion = new java.util.ArrayList<>();
+        for (SoundStickerSendFlow.Destino destino : visibles) {
+            if (destino.getEsGrupo() == grupos) seccion.add(destino);
+        }
+        if (seccion.isEmpty()) return;
+        TextView cabecera = new TextView(this);
+        cabecera.setText((grupos ? "GRUPOS" : "CONTACTOS") + " · " + seccion.size());
+        cabecera.setTextSize(9);
+        cabecera.setLetterSpacing(0.08f);
+        cabecera.setTextColor(grupos ? AMBER : ACCENT);
+        cabecera.setPadding(0, dp(8), 0, dp(2));
+        list.addView(cabecera);
+        for (final SoundStickerSendFlow.Destino destino : seccion) {
+            final CheckBox fila = new CheckBox(this);
+            fila.setText(destino.getNombre() + "\n" + destino.getJid()
+                    + (destino.getEsPropio()
+                    ? "\n(tu propio chat)" : ""));
+            fila.setTextSize(9);
+            fila.setTextColor(TEXT);
+            fila.setButtonTintList(android.content.res.ColorStateList.valueOf(
+                    grupos ? AMBER : ACCENT));
+            fila.setChecked(seleccion.containsKey(destino.getJid()));
+            fila.setOnCheckedChangeListener((button, marcado) -> {
+                if (marcado) seleccion.put(destino.getJid(), destino);
+                else seleccion.remove(destino.getJid());
+                actualizarResumenSeleccion(seleccion, resumen);
+            });
+            list.addView(fila, lpMatchWrapTop(dp(1)));
+        }
+    }
+
+    private void actualizarResumenSeleccion(
+            final java.util.LinkedHashMap<String, SoundStickerSendFlow.Destino> seleccion,
+            final TextView resumen) {
+        if (seleccion.isEmpty()) {
+            resumen.setText("SELECCIONADOS: 0");
             return;
         }
-        for (final SoundStickerSendFlow.Destino destino : visibles) {
-            String etiqueta = (destino.getEsGrupo() ? "GRUPO · " : "CHAT · ")
-                    + destino.getNombre()
-                    + "\n" + destino.getJid();
-            Button row = action(etiqueta, false,
-                    destino.getEsGrupo() ? STROKE : ACCENT,
-                    destino.getEsGrupo() ? TEXT : ACCENT);
-            row.setTextSize(9);
-            row.setAllCaps(false);
-            row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            boolean activo = elegido[0] != null
-                    && elegido[0].getJid().equals(destino.getJid());
-            row.setAlpha(activo ? 1f : 0.82f);
-            row.setOnClickListener(v -> {
-                elegido[0] = destino;
-                elegidoTexto.setText("Destinatario: "
-                        + (destino.getEsGrupo() ? "GRUPO · " : "CHAT · ")
-                        + destino.getNombre()
-                        + "\n" + destino.getJid()
-                        + (destino.getEsPropio()
-                        ? "\nADVERTENCIA: es tu propio chat; el mensaje no saldrá a otra persona."
-                        : ""));
-                pintarDestinos(list, lista, buscar, elegido, elegidoTexto);
-            });
-            list.addView(row, lpMatchWrapTop(dp(5)));
+        StringBuilder texto = new StringBuilder("SELECCIONADOS: ")
+                .append(seleccion.size());
+        int mostrados = 0;
+        for (SoundStickerSendFlow.Destino destino : seleccion.values()) {
+            if (mostrados >= 6) {
+                texto.append("\n… y ").append(seleccion.size() - 6).append(" más");
+                break;
+            }
+            texto.append("\n· ")
+                    .append(destino.getEsGrupo() ? "GRUPO " : "CHAT ")
+                    .append(destino.getNombre());
+            mostrados++;
         }
+        resumen.setText(texto.toString());
     }
 
     private void showDestinosWhatsApp(final StickerPackBuilder.Pack pack,
@@ -6311,86 +6420,85 @@ public class MainActivity extends Activity {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = dialogPanel();
         TextView title = new TextView(this);
-        title.setText("ELEGIR CHAT O GRUPO");
+        title.setText("ELEGIR DESTINATARIOS");
         title.setTextSize(13);
         title.setTextColor(ACCENT);
         title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         panel.addView(title);
         TextView note = new TextView(this);
-        note.setText("Ningún destinatario viene elegido. Busca por nombre o número, "
-                + "selecciona un chat o un grupo y pulsa ENVIAR.\n\n"
-                + "ENTREGA GARANTIZADA: sticker animado + nota de voz Ogg/Opus que cita "
-                + "al sticker. Son DOS mensajes y el audio suena con los controles normales "
-                + "de WhatsApp, sin ZIP ni apps externas.\n\n"
-                + "NATIVO EXPERIMENTAL: un solo audioStickerMessage (campo 134). Meta "
-                + "habilita esa función desde el servidor; si el receptor no la tiene, el "
-                + "sticker puede verse sin sonido.");
+        note.setText("Marca todos los contactos y grupos que quieras: se envía el mismo "
+                + "sticker a cada uno, sin volver a crearlo. Puedes combinar contactos "
+                + "y grupos y buscar por nombre, número o JID.\n\n"
+                + "El envío es en serie, respeta el ritmo de WhatsApp y muestra un "
+                + "resultado por destinatario. Un fallo en uno no detiene a los demás.\n\n"
+                + "NATIVO EXPERIMENTAL: un solo audioStickerMessage por sticker. "
+                + "Desmarcado: sticker + nota de voz (garantizado).");
         note.setTextSize(9);
         note.setTextColor(MUTED);
         note.setPadding(0, dp(6), 0, dp(6));
         panel.addView(note);
 
         final CheckBox modoNativo = new CheckBox(this);
-        modoNativo.setText("Sonido de sticker experimental (nativo)\n"
-                + "Desmarcado = garantizado: sticker + nota de voz.");
+        modoNativo.setText("Sonido de sticker experimental (nativo)");
         modoNativo.setTextSize(9);
         modoNativo.setTextColor(TEXT);
-        // Solo se lee/escribe una preferencia booleana: no inicializa FFmpeg,
-        // Baileys ni reproductores, así que marcar/desmarcar no puede tumbar la
-        // pantalla ni interrumpir la sesión de WhatsApp.
         modoNativo.setChecked(ExperimentalAudio.INSTANCE.activo(this));
         modoNativo.setOnCheckedChangeListener((button, checked) -> {
             try {
-                boolean saved = ExperimentalAudio.INSTANCE.guardar(this, checked);
-                if (!saved) {
-                    uiToast("No se pudo guardar la preferencia experimental",
-                            Toast.LENGTH_SHORT).show();
-                }
+                ExperimentalAudio.INSTANCE.guardar(this, checked);
             } catch (RuntimeException e) {
-                uiToast("La preferencia experimental no está disponible: "
-                        + e.getClass().getSimpleName(), Toast.LENGTH_SHORT).show();
+                uiToast("No se pudo guardar la preferencia experimental",
+                        Toast.LENGTH_SHORT).show();
             }
         });
         panel.addView(modoNativo, lpMatchWrapTop(dp(4)));
 
         final EditText buscar = new EditText(this);
-        buscar.setHint("Buscar nombre, número, chat o grupo");
+        buscar.setHint("Buscar contactos o grupos…");
         buscar.setTextSize(10);
         buscar.setSingleLine(true);
         panel.addView(buscar, lpMatchWrapTop(dp(2)));
 
-        final TextView elegidoTexto = new TextView(this);
-        elegidoTexto.setText("Destinatario: ninguno");
-        elegidoTexto.setTextSize(10);
-        elegidoTexto.setTextColor(AMBER);
-        elegidoTexto.setPadding(0, dp(6), 0, dp(4));
-        panel.addView(elegidoTexto);
+        final TextView resumen = new TextView(this);
+        resumen.setText("SELECCIONADOS: 0");
+        resumen.setTextSize(10);
+        resumen.setTextColor(AMBER);
+        resumen.setPadding(0, dp(6), 0, dp(4));
+        panel.addView(resumen);
 
-        final SoundStickerSendFlow.Destino[] elegido = new SoundStickerSendFlow.Destino[1];
+        final java.util.LinkedHashMap<String, SoundStickerSendFlow.Destino> seleccion =
+                new java.util.LinkedHashMap<>();
         final LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         final ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(300));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(330));
         scrollLp.topMargin = dp(2);
         panel.addView(scroll, scrollLp);
 
-        pintarDestinos(list, lista, buscar, elegido, elegidoTexto);
+        pintarDestinosMulti(list, lista, buscar, seleccion, resumen);
 
         buscar.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(android.text.Editable s) {
-                pintarDestinos(list, lista, buscar, elegido, elegidoTexto);
+                pintarDestinosMulti(list, lista, buscar, seleccion, resumen);
             }
         });
 
-        Button enviar = action("ENVIAR AL DESTINATARIO (BAILEYS)", true,
+        Button desmarcar = action("DESELECCIONAR TODOS", false, STROKE, TEXT);
+        desmarcar.setOnClickListener(v -> {
+            seleccion.clear();
+            pintarDestinosMulti(list, lista, buscar, seleccion, resumen);
+        });
+        panel.addView(desmarcar, lpMatchWrapTop(dp(6)));
+
+        Button enviar = action("ENVIAR A SELECCIONADOS", true,
                 GREEN, contrastText(GREEN));
         enviar.setOnClickListener(v -> {
-            if (elegido[0] == null) {
-                uiToast( "Elige primero un chat o un grupo.",
+            if (seleccion.isEmpty()) {
+                uiToast("Marca al menos un contacto o grupo.",
                         Toast.LENGTH_LONG).show();
                 return;
             }
@@ -6400,7 +6508,9 @@ public class MainActivity extends Activity {
                 nativo = modoNativo.isChecked();
             } catch (RuntimeException ignored) {
             }
-            lanzarEnvioAutomatico(pack, sound, media, elegido[0],
+            java.util.List<SoundStickerSendFlow.Destino> destinos =
+                    new java.util.ArrayList<>(seleccion.values());
+            pedirNombresYEnviar(pack, sound, media, destinos,
                     nativo ? "nativo" : "separado");
         });
         panel.addView(enviar, lpMatchWrapTop(dp(8)));
@@ -6409,9 +6519,6 @@ public class MainActivity extends Activity {
                 false, STROKE, TEXT);
         compartir.setOnClickListener(v -> {
             dialog.dismiss();
-            // El WebP del sound sticker lleva su EXIF y es el archivo que el
-            // selector de WhatsApp puede compartir. El audio integrado sólo
-            // viaja por Baileys, así que este botón lo advierte en su título.
             if (sound != null && sound.webp != null && sound.webp.isFile()) {
                 try {
                     Intent intent = WhatsAppIntegrationManager.buildSingleFileIntent(
@@ -6478,58 +6585,232 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Pide el nombre visible de cada sticker antes de enviarlo. El nombre se
+     * escribe en el EXIF 0x5741 de su propio WebP (lo único que lee WhatsApp
+     * para mostrar la información) y se guarda en el pack para reenvíos. Los
+     * nombres internos de archivo no cambian: siguen siendo únicos.
+     */
+    private void pedirNombresYEnviar(final StickerPackBuilder.Pack pack,
+                                     final SoundStickerWriter.SoundSticker sound,
+                                     final File media,
+                                     final java.util.List<SoundStickerSendFlow.Destino> destinos,
+                                     final String modo) {
+        final java.util.List<File> pares = paresSoundDelPack(pack);
+        final java.util.List<File> objetivos = new java.util.ArrayList<>();
+        final java.util.List<Integer> indices = new java.util.ArrayList<>();
+        if (!pares.isEmpty()) {
+            for (File par : pares) {
+                objetivos.add(par);
+                int idx = numeroDePar(par.getName()) - 1;
+                indices.add(idx >= 0 ? idx : objetivos.size() - 1);
+            }
+        } else if (pack != null && pack.stickers != null) {
+            // Stickers estáticos o animados sin audio: el nombre se escribe
+            // también en su propio WebP, no en el nombre del archivo.
+            File dir = StickerPackBuilder.dir(this, pack.id);
+            for (int i = 0; i < pack.stickers.size(); i++) {
+                File archivo = new File(dir, pack.stickers.get(i).fileName);
+                if (archivo.isFile()
+                        && archivo.getName().toLowerCase(java.util.Locale.ROOT)
+                        .endsWith(".webp")) {
+                    objetivos.add(archivo);
+                    indices.add(i);
+                }
+            }
+        }
+        final int total = Math.max(pack.stickers == null ? 0 : pack.stickers.size(),
+                objetivos.size());
+        if (total <= 0) {
+            lanzarEnvioAutomatico(pack, sound, media, destinos, modo);
+            return;
+        }
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("NOMBRE DEL STICKER");
+        title.setTextSize(13);
+        title.setTextColor(ACCENT);
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
+        panel.addView(title);
+
+        TextView note = new TextView(this);
+        note.setText("Escribe el nombre que verás en WhatsApp al abrir la información "
+                + "del sticker. No se añaden duraciones, nombres de archivo ni marcas: "
+                + "solo el nombre que escribas.\n\n"
+                + "Cada sticker conserva su propio nombre y se envía a todos los "
+                + "destinatarios seleccionados.");
+        note.setTextSize(9);
+        note.setTextColor(MUTED);
+        note.setPadding(0, dp(6), 0, dp(6));
+        panel.addView(note);
+
+        final EditText todos = new EditText(this);
+        todos.setHint("Nombre para todos (opcional)");
+        todos.setSingleLine(true);
+        todos.setTextSize(10);
+        if (total == 1 && pack.stickerNames.size() == 1) {
+            todos.setText(pack.stickerNames.get(0));
+        }
+        panel.addView(todos, lpMatchWrapTop(dp(2)));
+
+        final java.util.List<EditText> campos = new java.util.ArrayList<>();
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout lista = new LinearLayout(this);
+        lista.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(lista);
+        for (int i = 0; i < total; i++) {
+            EditText campo = new EditText(this);
+            campo.setSingleLine(true);
+            campo.setTextSize(9);
+            campo.setHint("Sticker " + (i + 1) + " · nombre");
+            String previo = i < pack.stickerNames.size() ? pack.stickerNames.get(i) : "";
+            if (previo == null || previo.trim().isEmpty()) {
+                previo = "";
+            }
+            campo.setText(previo);
+            campos.add(campo);
+            lista.addView(campo, lpMatchWrapTop(dp(2)));
+        }
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(230)));
+
+        final TextView error = new TextView(this);
+        error.setTextSize(9);
+        error.setTextColor(RED);
+        error.setPadding(0, dp(4), 0, 0);
+        panel.addView(error);
+
+        Button guardar = action("GUARDAR NOMBRE Y ENVIAR", true,
+                GREEN, contrastText(GREEN));
+        guardar.setOnClickListener(v -> {
+            String comun = SoundStickerWriter.limpiarNombre(todos.getText().toString());
+            java.util.List<String> nombres = new java.util.ArrayList<>();
+            for (int i = 0; i < total; i++) {
+                String nombre = comun.isEmpty()
+                        ? SoundStickerWriter.limpiarNombre(campos.get(i).getText().toString())
+                        : comun;
+                if (nombre.isEmpty()) {
+                    error.setText("Escribe un nombre para el sticker " + (i + 1) + ".");
+                    campos.get(i).requestFocus();
+                    return;
+                }
+                nombres.add(nombre);
+            }
+            try {
+                for (int i = 0; i < objetivos.size(); i++) {
+                    int indice = indices.get(i);
+                    String nombre = indice >= 0 && indice < nombres.size()
+                            ? nombres.get(indice) : nombres.get(0);
+                    SoundStickerWriter.aplicarNombre(objetivos.get(i), nombre,
+                            SoundStickerWriter.AUTOR_VISIBLE, pack.id);
+                }
+                if (sound != null && sound.webp != null && sound.webp.isFile()) {
+                    SoundStickerWriter.aplicarNombre(sound.webp, nombres.get(0),
+                            SoundStickerWriter.AUTOR_VISIBLE, pack.id);
+                }
+            } catch (Exception e) {
+                error.setText("No se pudo escribir el nombre en el sticker: "
+                        + (e.getMessage() == null ? e.getClass().getSimpleName()
+                        : e.getMessage()));
+                return;
+            }
+            pack.stickerNames.clear();
+            pack.stickerNames.addAll(nombres);
+            boolean mismo = true;
+            for (int i = 0; i < nombres.size(); i++) {
+                if (i < pack.stickers.size()) {
+                    pack.stickers.get(i).accessibility = nombres.get(i);
+                }
+                if (!nombres.get(i).equals(nombres.get(0))) mismo = false;
+            }
+            if (mismo) pack.name = nombres.get(0);
+            StickerPackBuilder.save(this, pack);
+            dialog.dismiss();
+            lanzarEnvioAutomatico(pack, sound, media, destinos, modo);
+        });
+        panel.addView(guardar, lpMatchWrapTop(dp(8)));
+
+        Button cancelar = action("CANCELAR", false, STROKE, TEXT);
+        cancelar.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(cancelar, lpMatchWrapTop(dp(6)));
+        showDialogWindow(dialog, panel);
+    }
+
     private void lanzarEnvioAutomatico(final StickerPackBuilder.Pack pack,
                                        final SoundStickerWriter.SoundSticker sound,
                                        final File media,
-                                       final SoundStickerSendFlow.Destino destino,
+                                       final java.util.List<SoundStickerSendFlow.Destino> destinos,
                                        final String modo) {
-        // Se conserva el par exacto para poder reenviarlo a otro chat sin
-        // volver a codificar el WebP ni el audio.
+        if (destinos == null || destinos.isEmpty()) {
+            showEnvioError("No hay destinatarios seleccionados.");
+            return;
+        }
         ultimoPackEnvio = pack;
         ultimoSoundEnvio = sound;
         ultimoMediaEnvio = media;
-        final int cantidad = pack.stickers.size();
+        final int cantidad = pack.stickers == null ? 0 : pack.stickers.size();
         final File video = resolverMedioConAudio(pack, media);
         final File resultado = SoundStickerSendFlow.archivoResultado(this, "envio");
         final int segundos = Math.max(1, Math.min(30,
                 pack.segmentSeconds > 0 ? pack.segmentSeconds : motionSegmentSeconds));
+        final String sello = String.valueOf(System.currentTimeMillis());
+
+        // La selección viaja como JSON: un JID por destinatario, sin duplicar.
+        File destinosArchivo = new File(getCacheDir(), "destinos_envio_" + sello + ".json");
+        File nombresArchivo = null;
+        try {
+            org.json.JSONArray arreglo = new org.json.JSONArray();
+            java.util.LinkedHashSet<String> vistos = new java.util.LinkedHashSet<>();
+            for (SoundStickerSendFlow.Destino destino : destinos) {
+                if (destino == null || !vistos.add(destino.getJid())) continue;
+                org.json.JSONObject item = new org.json.JSONObject();
+                item.put("jid", destino.getJid());
+                item.put("nombre", destino.getNombre());
+                item.put("tipo", destino.getTipo());
+                arreglo.put(item);
+            }
+            escribirTexto(destinosArchivo, arreglo.toString());
+            if (!pack.stickerNames.isEmpty()) {
+                nombresArchivo = new File(getCacheDir(), "nombres_envio_" + sello + ".json");
+                org.json.JSONArray nombres = new org.json.JSONArray();
+                for (String nombre : pack.stickerNames) nombres.put(nombre);
+                escribirTexto(nombresArchivo, nombres.toString());
+            }
+        } catch (Exception e) {
+            showEnvioError("No se pudo preparar la lista de destinatarios: "
+                    + (e.getMessage() == null ? e.getClass().getSimpleName()
+                    : e.getMessage()));
+            return;
+        }
 
         String guion;
         java.util.List<File> paresValidados = paresSoundDelPack(pack);
-        if (cantidad <= 1 && sound != null && sound.webp != null && sound.ogg != null
-                && sound.webp.isFile() && sound.ogg.isFile()) {
-            guion = SoundStickerSendFlow.INSTANCE.guionIndividual(
-                    destino.getJid(), sound.webp, sound.ogg, resultado,
-                    destino.getNombre(), destino.getTipo(), modo);
-        } else if (paresValidados.size() > 1) {
-            // Cada par ya validado viaja con su propio audio. No se recorta de
-            // nuevo el vídeo ni se comparte un único Ogg entre stickers.
-            if (paresValidados.size() < cantidad) {
-                uiToast("Se enviarán " + paresValidados.size() + " de " + cantidad
-                        + " stickers: el resto no superó la validación de audio.",
-                        Toast.LENGTH_LONG).show();
-            }
-            guion = SoundStickerSendFlow.INSTANCE.guionLoteDesdePares(
-                    destino.getJid(), StickerPackBuilder.dir(this, pack.id),
-                    resultado, destino.getNombre(), destino.getTipo(), modo);
+        if (!paresValidados.isEmpty()) {
+            guion = SoundStickerSendFlow.INSTANCE.guionSeleccionPares(
+                    destinosArchivo, StickerPackBuilder.dir(this, pack.id),
+                    nombresArchivo, resultado, modo);
+        } else if (sound != null && sound.webp != null && sound.webp.isFile()
+                && sound.ogg != null && sound.ogg.isFile()) {
+            guion = SoundStickerSendFlow.INSTANCE.guionSeleccionWebp(
+                    destinosArchivo, sound.webp, sound.ogg, nombresArchivo, resultado, modo);
+        } else if (sound != null && sound.webp != null && sound.webp.isFile()) {
+            guion = SoundStickerSendFlow.INSTANCE.guionSeleccionWebp(
+                    destinosArchivo, sound.webp, null, nombresArchivo, resultado, modo);
+        } else if (cantidad > 0) {
+            // Stickers estáticos o animados sin audio: cada WebP del pack se
+            // envía tal cual, conservando su animación y su nombre.
+            guion = SoundStickerSendFlow.INSTANCE.guionSeleccionWebp(
+                    destinosArchivo, StickerPackBuilder.dir(this, pack.id), null,
+                    nombresArchivo, resultado, modo);
         } else if (video != null) {
-            if (cantidad <= 1) {
-                guion = SoundStickerSendFlow.INSTANCE.guionIndividualDesdeVideo(
-                        destino.getJid(), video, segundos, resultado,
-                        destino.getNombre(), destino.getTipo(), modo);
-            } else {
-                File pares = new File(getCacheDir(),
-                        "envio_pares_" + System.currentTimeMillis());
-                // En un lote cada sticker sigue limitado a 10 s; solo el envío
-                // individual puede usar 20/30 s experimentales.
-                guion = SoundStickerSendFlow.INSTANCE.guionLote(
-                        destino.getJid(), video, Math.min(10, segundos), cantidad, pares, resultado,
-                        destino.getNombre(), destino.getTipo(), modo);
-            }
+            File pares = new File(getCacheDir(), "envio_pares_" + sello);
+            guion = SoundStickerSendFlow.INSTANCE.guionSeleccionDesdeVideo(
+                    destinosArchivo, video, Math.min(10, segundos),
+                    Math.max(1, cantidad), pares, nombresArchivo, resultado, modo);
         } else {
-            showEnvioError("No se encontró el vídeo original con audio de este pack. "
-                    + "Vuelve a crear el pack con «ENVIAR PACK DE VÍDEO CON AUDIO» y "
-                    + "después usa «AÑADIR CON AUDIO (BAILEYS)».");
+            showEnvioError("No se encontró un WebP o un vídeo para enviar este pack.");
             return;
         }
 
@@ -6548,9 +6829,16 @@ public class MainActivity extends Activity {
                 guionListo.getArchivo().getAbsolutePath());
         intent.putExtra(TerminalActivity.EXTRA_RESULTADO, resultado.getAbsolutePath());
         intent.putExtra(TerminalActivity.EXTRA_TITULO,
-                "envío automático · audio y movimiento");
-        uiToast( "Iniciando terminal integrada…", Toast.LENGTH_SHORT).show();
+                "envío a " + destinos.size() + " destinatario(s)");
+        uiToast("Enviando a " + destinos.size() + " destinatario(s)…",
+                Toast.LENGTH_SHORT).show();
         startActivity(intent);
+    }
+
+    private void escribirTexto(File archivo, String texto) throws java.io.IOException {
+        try (java.io.FileOutputStream salida = new java.io.FileOutputStream(archivo)) {
+            salida.write(texto.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
     }
 
     private File resolverMedioConAudio(StickerPackBuilder.Pack pack, File media) {

@@ -29,6 +29,9 @@ import java.util.List;
  */
 public final class SoundStickerWriter {
 
+    /** Nombre visible en WhatsApp; nunca se usa como identificador interno. */
+    public static final String AUTOR_VISIBLE = "Laboratorio de stickers";
+
     public static final class SoundSticker {
         public File webp;
         public File ogg;
@@ -66,9 +69,9 @@ public final class SoundStickerWriter {
         String sha = sha256Base64(ogg);
         JSONObject meta = new JSONObject();
         meta.put("sticker-pack-id", packId);
-        meta.put("sticker-pack-name", packName == null ? "SoundStickerStudio" : packName);
+        meta.put("sticker-pack-name", packName == null ? AUTOR_VISIBLE : packName);
         meta.put("sticker-pack-publisher",
-                publisher == null ? "SoundStickerStudio" : publisher);
+                publisher == null ? AUTOR_VISIBLE : publisher);
         meta.put("emojis", new JSONArray().put("🔊"));
         meta.put("sound-sha256", sha);
 
@@ -117,6 +120,105 @@ public final class SoundStickerWriter {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * Lee el JSON completo del EXIF 0x5741. Devuelve null si el WebP no lo
+     * tiene. Se usa para cambiar solo el nombre visible sin tocar el hash del
+     * audio ni la identidad del pack.
+     */
+    public static JSONObject leerMeta(File webp) {
+        if (webp == null || !webp.isFile()) return null;
+        try {
+            byte[] data = readAll(webp);
+            if (data.length < 20 || data[0] != 'R' || data[1] != 'I'
+                    || data[2] != 'F' || data[3] != 'F'
+                    || data[8] != 'W' || data[9] != 'E' || data[10] != 'B'
+                    || data[11] != 'P') {
+                return null;
+            }
+            int offset = 12;
+            while (offset + 8 <= data.length) {
+                int size = getInt(data, offset + 4);
+                if (size < 0 || offset + 8 + size > data.length) return null;
+                String id = new String(data, offset, 4, StandardCharsets.US_ASCII);
+                if ("EXIF".equals(id)) {
+                    int desde = offset + 8;
+                    if (size >= 26) desde += 26; // cabecera TIFF big-endian
+                    String texto = new String(data, desde,
+                            offset + 8 + size - desde, StandardCharsets.UTF_8);
+                    int inicioObj = texto.indexOf('{');
+                    int finObj = texto.lastIndexOf('}');
+                    if (inicioObj < 0 || finObj <= inicioObj) return null;
+                    return new JSONObject(texto.substring(inicioObj, finObj + 1));
+                }
+                offset += 8 + size + (size & 1);
+            }
+            return null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Reescribe el EXIF del WebP para que WhatsApp muestre [nombre] como
+     * nombre del sticker y [Laboratorio de stickers] como autor. Conserva
+     * `sticker-pack-id`, emojis y `sound-sha256`; no toca el Ogg ni la
+     * animación. El archivo se reemplaza de forma atómica para que un corte
+     * no deje un WebP a medias.
+     */
+    public static void aplicarNombre(File webp, String nombre, String publisher)
+            throws Exception {
+        aplicarNombre(webp, nombre, publisher, null);
+    }
+
+    /**
+     * Igual que [aplicarNombre] pero crea el EXIF de WhatsApp si el WebP no lo
+     * tenía (stickers estáticos). El `sticker-pack-id` se conserva o se usa el
+     * del pack; nunca se deriva del nombre visible.
+     */
+    public static void aplicarNombre(File webp, String nombre, String publisher,
+                                     String packId) throws Exception {
+        if (webp == null || !webp.isFile()) {
+            throw new IOException("Falta el WebP del sticker");
+        }
+        String limpio = limpiarNombre(nombre);
+        if (limpio.isEmpty()) {
+            throw new IOException("El nombre del sticker está vacío");
+        }
+        JSONObject meta = leerMeta(webp);
+        if (meta == null) {
+            meta = new JSONObject();
+            meta.put("sticker-pack-id", packId == null || packId.trim().isEmpty()
+                    ? "com.dujani.soundsticker" : packId.trim());
+            meta.put("emojis", new JSONArray().put("🔊"));
+        }
+        meta.put("sticker-pack-name", limpio);
+        meta.put("sticker-pack-publisher",
+                publisher == null || publisher.trim().isEmpty()
+                        ? AUTOR_VISIBLE : publisher.trim());
+        byte[] exif = buildExif(meta.toString().getBytes(StandardCharsets.UTF_8));
+        File temporal = new File(webp.getParentFile(),
+                webp.getName() + ".nombre.tmp");
+        injectExif(webp, temporal, exif);
+        if (!temporal.renameTo(webp)) {
+            copy(temporal, webp);
+            temporal.delete();
+        }
+    }
+
+    /** Nombre visible: sin controles, sin saltos y con un máximo razonable. */
+    public static String limpiarNombre(String nombre) {
+        if (nombre == null) return "";
+        String limpio = nombre
+                .replace('\n', ' ')
+                .replace('\r', ' ')
+                .replace('\t', ' ')
+                .replaceAll("[\\p{Cntrl}]", "")
+                .trim()
+                .replaceAll("\\s{2,}", " ");
+        if (limpio.length() > 60) limpio = limpio.substring(0, 60).trim();
+        return limpio;
     }
 
     /**
@@ -225,7 +327,23 @@ public final class SoundStickerWriter {
             offset += 8 + size + (size & 1);
         }
         if (!tieneVp8x) {
-            throw new IOException("El WebP no es extendido (falta VP8X)");
+            // Los stickers estáticos suelen ser WebP simples. Se les añade un
+            // VP8X válido (solo con el bit EXIF) para que WhatsApp lea el
+            // nombre y el editor sin recodificar la imagen.
+            int[] medidas = medidasWebp(chunks);
+            if (medidas == null) {
+                throw new IOException("El WebP no declara tamaño de imagen");
+            }
+            byte[] vp8x = new byte[18];
+            vp8x[0] = 'V';
+            vp8x[1] = 'P';
+            vp8x[2] = '8';
+            vp8x[3] = 'X';
+            putInt(vp8x, 4, 10);
+            vp8x[8] = 0x08; // EXIF
+            put24(vp8x, 9, medidas[0] - 1);
+            put24(vp8x, 12, medidas[1] - 1);
+            chunks.add(0, vp8x);
         }
         byte[] exifChunk = new byte[8 + exif.length + (exif.length & 1)];
         exifChunk[0] = 'E';
@@ -279,6 +397,36 @@ public final class SoundStickerWriter {
     private static int getInt(byte[] data, int offset) {
         return (data[offset] & 0xFF) | ((data[offset + 1] & 0xFF) << 8)
                 | ((data[offset + 2] & 0xFF) << 16) | ((data[offset + 3] & 0xFF) << 24);
+    }
+
+    /** Tamaño real de un WebP simple (VP8 con pérdida o VP8L sin pérdida). */
+    private static int[] medidasWebp(List<byte[]> chunks) {
+        for (byte[] chunk : chunks) {
+            String id = new String(chunk, 0, 4, StandardCharsets.US_ASCII);
+            if (chunk.length < 20) continue;
+            int inicio = 8;
+            if ("VP8 ".equals(id) && chunk.length >= inicio + 10) {
+                int ancho = (chunk[inicio + 6] & 0xFF)
+                        | ((chunk[inicio + 7] & 0xFF) << 8);
+                int alto = (chunk[inicio + 8] & 0xFF)
+                        | ((chunk[inicio + 9] & 0xFF) << 8);
+                return new int[]{ancho & 0x3FFF, alto & 0x3FFF};
+            }
+            if ("VP8L".equals(id) && chunk.length >= inicio + 5) {
+                int bits = (chunk[inicio + 1] & 0xFF)
+                        | ((chunk[inicio + 2] & 0xFF) << 8)
+                        | ((chunk[inicio + 3] & 0xFF) << 16)
+                        | ((chunk[inicio + 4] & 0xFF) << 24);
+                return new int[]{(bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1};
+            }
+        }
+        return null;
+    }
+
+    private static void put24(byte[] data, int offset, int value) {
+        data[offset] = (byte) (value & 0xFF);
+        data[offset + 1] = (byte) ((value >> 8) & 0xFF);
+        data[offset + 2] = (byte) ((value >> 16) & 0xFF);
     }
 
     private static void putInt(byte[] data, int offset, int value) {

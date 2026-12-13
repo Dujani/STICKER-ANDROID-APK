@@ -30,8 +30,8 @@ import org.junit.runner.RunWith
  * 2. «CREAR VÍDEO MP4 512x512» queda inmediatamente debajo de
  *    «CENTRAR FOTOGRAMA / VÍDEO», y «REENVIAR ÚLTIMO STICKER» conserva su
  *    propio manejador.
- * 3. «INFORMACION» usa el mismo constructor que el resto de funciones
- *    principales y se actualiza en vivo con el tema activo.
+ * 3. «INFORMACIÓN» vive justo debajo del título, sin fondo ni contorno, y
+ *    conserva su acción y el color de acento de todos los temas.
  */
 @RunWith(AndroidJUnit4::class)
 class LabCleanupUiTest {
@@ -81,6 +81,14 @@ class LabCleanupUiTest {
         textosVisibles(activity.window.decorView)
             .filterIsInstance<Button>()
             .firstOrNull { it.text.toString().trim().equals(etiqueta, true) }
+
+    /** La entrada INFORMACIÓN ya no es un botón: es texto bajo el título. */
+    private fun entradaInformacion(): TextView? =
+        textosVisibles(activity.window.decorView)
+            .firstOrNull {
+                it.text.toString().trim().equals("INFORMACIÓN", true) ||
+                    it.text.toString().trim().equals("INFORMACION", true)
+            }
 
     @Test
     fun lasFuncionesRetiradasYaNoEstanEnLaPantalla() {
@@ -190,30 +198,30 @@ class LabCleanupUiTest {
     }
 
     @Test
-    fun informacionUsaElMismoCaminoGlobalDelTema() {
+    fun informacionViveBajoElTituloSinFondoNiContorno() {
         val paletaClara = pruebaConModo(ThemeManager.MODE_LIGHT)
-        val infoClara = boton("INFORMACION")
-        assertNotNull("Falta el botón INFORMACION", infoClara)
-        assertEquals("INFORMACION debe ser una función principal",
-            UiText.FUNCION, infoClara!!.tag)
-        assertTrue("INFORMACION debe compartir el fondo animado/ripple global",
-            infoClara.background is RippleDrawable)
-        // En el estilo por contorno (predeterminado) el color es el acento real.
-        if (ThemeManager.optionStyle(context, "action").mode == ThemeManager.OPTION_OUTLINE) {
-            assertEquals(paletaClara.accent, infoClara.currentTextColor)
-        }
+        val infoClara = entradaInformacion()
+        assertNotNull("Falta la entrada INFORMACIÓN", infoClara)
+        assertEquals("INFORMACIÓN debe ser texto literal",
+            UiText.LITERAL, infoClara!!.tag)
+        assertEquals("INFORMACIÓN no debe tener fondo, contorno ni ripple",
+            null, infoClara.background)
+        assertEquals("INFORMACIÓN usa el acento del tema",
+            paletaClara.accent, infoClara.currentTextColor)
+        // Debe estar dentro de la cabecera, junto al título, no al final.
+        val titulo = textosVisibles(activity.window.decorView)
+            .firstOrNull { it.text.toString().trim().equals("LABORATORIO", true) }
+        assertNotNull("Falta el título LABORATORIO", titulo)
+        assertTrue("INFORMACIÓN debe quedar bajo el título",
+            infoClara.getTop() > titulo!!.getTop())
 
-        // Cambio en vivo a otro modo: el botón se reconstruye con la paleta nueva.
+        // Cambio en vivo a otro modo: conserva el estilo minimalista.
         val paletaOscura = pruebaConModo(ThemeManager.MODE_DARK)
-        val infoOscura = boton("INFORMACION")
-        assertNotNull("INFORMACION desapareció al cambiar el tema", infoOscura)
-        assertEquals(UiText.FUNCION, infoOscura!!.tag)
-        assertTrue(infoOscura.background is RippleDrawable)
-        if (ThemeManager.optionStyle(context, "action").mode == ThemeManager.OPTION_OUTLINE) {
-            assertEquals(paletaOscura.accent, infoOscura.currentTextColor)
-            assertTrue("El tema oscuro debe cambiar el color del botón",
-                infoClara.currentTextColor != infoOscura.currentTextColor)
-        }
+        val infoOscura = entradaInformacion()
+        assertNotNull("INFORMACIÓN desapareció al cambiar el tema", infoOscura)
+        assertEquals(UiText.LITERAL, infoOscura!!.tag)
+        assertEquals(null, infoOscura.background)
+        assertEquals(paletaOscura.accent, infoOscura.currentTextColor)
     }
 
     @Test
@@ -224,10 +232,10 @@ class LabCleanupUiTest {
             Thread.sleep(50)
         }
         assertTrue("La pantalla principal debe estar en primer plano", activity.hasWindowFocus())
-        val info = boton("INFORMACION")!!
+        val info = entradaInformacion()!!
         var pulsado = false
         instrumentation.runOnMainSync { pulsado = info.performClick() }
-        assertTrue("El botón INFORMACION no ejecutó su acción", pulsado)
+        assertTrue("La entrada INFORMACIÓN no ejecutó su acción", pulsado)
 
         var abierta: android.app.Activity? = null
         val limite = System.currentTimeMillis() + 5000
@@ -300,6 +308,41 @@ class LabCleanupUiTest {
             if (savedStore == null) storePrefs.edit().remove("ultimo").apply()
             else storePrefs.edit().putString("ultimo", savedStore).apply()
             creado?.deleteRecursively()
+        }
+    }
+
+    /**
+     * Aplicar el estilo no debe cerrar ESTILO DE INTERFAZ ni devolver a la
+     * portada: la sección sigue abierta con la paleta nueva y Atrás sube un
+     * solo nivel. Es la regresión que provocaba applyThemeLive().
+     */
+    @Test
+    fun aplicarElEstiloMantieneAbiertaLaSeccion() {
+        val prefs = context.getSharedPreferences("theme", Context.MODE_PRIVATE)
+        val estilo = prefs.getInt("ui_style", ThemeManager.STYLE_M3)
+        val opacidad = prefs.getInt("card_opacity", 220)
+        val desenfoque = prefs.getInt("glass_blur", 12)
+        val barra = prefs.getInt("bottom_style", ThemeManager.BOTTOM_GLASS)
+        try {
+            assertTrue("No abrió TEMA", pulsarTextoEnVentanaActiva("TEMAS"))
+            instrumentation.waitForIdleSync()
+            assertTrue("No abrió ESTILO DE INTERFAZ",
+                pulsarTextoEnVentanaActiva("ESTILO DE INTERFAZ Y BARRAS"))
+            instrumentation.waitForIdleSync()
+            assertTrue("El estilo no ofrece APLICAR",
+                pulsarTextoEnVentanaActiva("APLICAR"))
+            instrumentation.waitForIdleSync()
+
+            val seccion = textosDeVentanaActiva()
+            assertTrue("APLICAR cerró la sección: $seccion",
+                seccion.any { it.trim().equals("ESTILO DE INTERFAZ", true) })
+            assertTrue("APLICAR devolvió a la portada: $seccion",
+                seccion.none { it.trim().equals("CREAR STICKERS", true) })
+        } finally {
+            ThemeManager.setUiStyle(context, estilo)
+            ThemeManager.setCardOpacity(context, opacidad)
+            ThemeManager.setGlassBlur(context, desenfoque)
+            ThemeManager.setBottomStyle(context, barra)
         }
     }
 

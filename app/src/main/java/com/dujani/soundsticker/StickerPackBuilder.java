@@ -38,7 +38,7 @@ public final class StickerPackBuilder {
     public static final class StickerFile {
         public final String fileName;
         public final String emoji;
-        public final String accessibility;
+        public String accessibility;
 
         StickerFile(String fileName, String emoji, String accessibility) {
             this.fileName = fileName;
@@ -62,6 +62,12 @@ public final class StickerPackBuilder {
          */
         public final List<Long> segmentStartsMs = new ArrayList<>();
         public final List<Integer> segmentDurationsMs = new ArrayList<>();
+        /**
+         * Nombre visible elegido por el usuario para cada sticker. Se guarda
+         * junto al pack para que un reenvío conserve exactamente el mismo
+         * nombre; el nombre del archivo interno nunca cambia.
+         */
+        public final List<String> stickerNames = new ArrayList<>();
         public int imageDataVersion = 1;
         public String sourcePath;
         public String sourceKey;
@@ -101,9 +107,9 @@ public final class StickerPackBuilder {
 
             pack.id = "com.dujani.soundsticker.pack."
                     + System.currentTimeMillis();
-            pack.name = "Sticker " + stripExtension(sourceName);
+            pack.name = "Sticker";
             if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
-            pack.publisher = "SoundStickerStudio";
+            pack.publisher = "Laboratorio de stickers";
             pack.trayFile = "tray.png";
             pack.sourcePath = source.getAbsolutePath();
             pack.sourceKey = key;
@@ -119,7 +125,7 @@ public final class StickerPackBuilder {
             if (chosenFrame != null) {
                 writeWebp(chosenFrame, new File(dir, "sticker_1.webp"));
                 pack.stickers.add(new StickerFile("sticker_1.webp", "🎬",
-                        "Sticker creado con SoundStickerStudio"));
+                        "Sticker"));
                 tray = Bitmap.createScaledBitmap(chosenFrame, 96, 96, true);
             }
             long[] times = {
@@ -142,7 +148,7 @@ public final class StickerPackBuilder {
                 }
                 square.recycle();
                 pack.stickers.add(new StickerFile(fileName, "🎬",
-                        "Sticker creado con SoundStickerStudio"));
+                        "Sticker"));
             }
 
             if (pack.stickers.isEmpty()) {
@@ -187,7 +193,7 @@ public final class StickerPackBuilder {
         File sourceDir = dir(context, source.id);
         Pack pack = new Pack();
         pack.id = "com.dujani.soundsticker.pack.subset." + System.currentTimeMillis();
-        pack.name = "Selección " + chosen.size() + " · " + source.name;
+        pack.name = "Selección";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
         pack.publisher = source.publisher;
         pack.trayFile = "tray.png";
@@ -244,9 +250,9 @@ public final class StickerPackBuilder {
         Bitmap square = square(bitmap, paint);
         Pack pack = new Pack();
         pack.id = "com.dujani.soundsticker.pack.file." + System.currentTimeMillis();
-        pack.name = "Sticker " + (name == null ? "importado" : name);
+        pack.name = "Sticker";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
-        pack.publisher = "SoundStickerStudio";
+        pack.publisher = "Laboratorio de stickers";
         pack.trayFile = "tray.png";
         pack.animated = false;
         pack.createdAt = System.currentTimeMillis();
@@ -276,9 +282,9 @@ public final class StickerPackBuilder {
         validateWebp(file);
         Pack pack = new Pack();
         pack.id = "com.dujani.soundsticker.pack.file." + System.currentTimeMillis();
-        pack.name = "Sticker " + (name == null ? "importado" : name);
+        pack.name = "Sticker";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
-        pack.publisher = "SoundStickerStudio";
+        pack.publisher = "Laboratorio de stickers";
         pack.trayFile = "tray.png";
         pack.animated = PackValidator.isAnimatedWebp(file);
         pack.createdAt = System.currentTimeMillis();
@@ -316,7 +322,7 @@ public final class StickerPackBuilder {
         if (!sourceSticker.isFile()) throw new IOException("Falta el sticker de origen");
         Pack pack = new Pack();
         pack.id = "com.dujani.soundsticker.pack.single." + System.currentTimeMillis();
-        pack.name = "Sticker individual · " + source.name;
+        pack.name = "Sticker individual";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
         pack.publisher = source.publisher;
         pack.trayFile = "tray.png";
@@ -381,9 +387,9 @@ public final class StickerPackBuilder {
         }
         Pack pack = new Pack();
         pack.id = "com.dujani.soundsticker.pack.sel." + System.currentTimeMillis();
-        pack.name = "Selección " + Math.min(times.size(), 30) + " · " + stripExtension(sourceName);
+        pack.name = "Selección";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
-        pack.publisher = "SoundStickerStudio";
+        pack.publisher = "Laboratorio de stickers";
         pack.trayFile = "tray.png";
         pack.sourcePath = videoUri.toString();
         pack.sourceKey = videoUri + "#sel#" + times;
@@ -415,7 +421,7 @@ public final class StickerPackBuilder {
             writeWebp(frame.bitmap, new File(dir, fileName));
             frame.bitmap.recycle();
             pack.stickers.add(new StickerFile(fileName, "🎬",
-                    "Sticker creado con SoundStickerStudio"));
+                    "Sticker"));
             done++;
             if (listener != null) {
                 listener.onProgress(done, count);
@@ -488,10 +494,9 @@ public final class StickerPackBuilder {
             int totalSegments = stickerCount > 0
                     ? Math.max(3, stickerCount)
                     : Math.max(3, desired);
-            pack.name = "Movimiento " + totalSegments + "×" + effectiveSegment + " s · "
-                    + stripExtension(sourceName);
+            pack.name = "Sticker animado";
             if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
-            pack.publisher = "SoundStickerStudio";
+            pack.publisher = "Laboratorio de stickers";
             pack.trayFile = "tray.png";
             pack.sourcePath = source.getAbsolutePath();
             pack.sourceKey = key;
@@ -518,7 +523,7 @@ public final class StickerPackBuilder {
                     copyFile(previous, out);
                     validateWebp(out);
                     pack.stickers.add(new StickerFile(fileName, "🎬",
-                            "Sticker animado de SoundStickerStudio"));
+                            "Sticker animado"));
                     pack.segmentStartsMs.add(sourceIndex * segmentUs / 1000L);
                     pack.segmentDurationsMs.add((int) (segmentUs / 1000L));
                     if (listener != null) {
@@ -545,7 +550,7 @@ public final class StickerPackBuilder {
                         });
                 validateWebp(out);
                 pack.stickers.add(new StickerFile(fileName, "🎬",
-                        "Sticker animado de SoundStickerStudio"));
+                        "Sticker animado"));
                 pack.segmentStartsMs.add(startUs / 1000L);
                 pack.segmentDurationsMs.add((int) Math.max(1L, (endUs - startUs) / 1000L));
             }
@@ -600,10 +605,9 @@ public final class StickerPackBuilder {
             if (mix.length() > 0) mix.append(" + ");
             mix.append(entry.getValue()).append("×").append(entry.getKey()).append(" s");
         }
-        pack.name = "Movimiento " + segments.size() + " · " + mix + " · "
-                + stripExtension(sourceName);
+        pack.name = "Sticker animado";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
-        pack.publisher = "SoundStickerStudio";
+        pack.publisher = "Laboratorio de stickers";
         pack.trayFile = "tray.png";
         pack.sourcePath = source.getAbsolutePath();
         pack.sourceKey = key;
@@ -635,7 +639,7 @@ public final class StickerPackBuilder {
                     });
             validateWebp(out);
             pack.stickers.add(new StickerFile(fileName, "🎬",
-                    "Sticker animado de SoundStickerStudio"));
+                    "Sticker animado"));
             pack.segmentStartsMs.add(startUs / 1000L);
             pack.segmentDurationsMs.add(
                     (int) Math.max(1L, (endUs - startUs) / 1000L));
@@ -914,6 +918,12 @@ public final class StickerPackBuilder {
                 array.put(item);
             }
             object.put("stickers", array);
+            JSONArray nombres = new JSONArray();
+            for (int i = 0; i < pack.stickers.size(); i++) {
+                nombres.put(i < pack.stickerNames.size()
+                        ? pack.stickerNames.get(i) : "");
+            }
+            object.put("names", nombres);
             return object;
         } catch (Exception e) {
             throw new IllegalStateException(e);
@@ -924,7 +934,7 @@ public final class StickerPackBuilder {
         Pack pack = new Pack();
         pack.id = object.getString("id");
         pack.name = object.getString("name");
-        pack.publisher = object.optString("publisher", "SoundStickerStudio");
+        pack.publisher = object.optString("publisher", "Laboratorio de stickers");
         pack.trayFile = object.optString("tray", "tray.png");
         pack.animated = object.optBoolean("animated", false);
         pack.imageDataVersion = object.optInt("version", 1);
@@ -950,6 +960,10 @@ public final class StickerPackBuilder {
                         item.optString("emoji", "🎬"),
                         item.optString("access", "Sticker")));
             }
+        }
+        JSONArray nombres = object.optJSONArray("names");
+        for (int i = 0; nombres != null && i < nombres.length(); i++) {
+            pack.stickerNames.add(nombres.optString(i, ""));
         }
         return pack;
     }

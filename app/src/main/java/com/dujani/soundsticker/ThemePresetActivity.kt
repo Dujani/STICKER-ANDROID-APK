@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -244,9 +245,13 @@ private fun ThemePresetScreen(
     onBack: () -> Unit
 ) {
     val uiNames = arrayOf("MATERIAL 3", "LIQUID GLASS", "MIUIX")
+    // rememberSaveable (interno de rememberLazyListState): rotación,
+    // recreación y cambios de tema conservan la posición exacta de la lista.
+    val listState = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
         GlobalAnimatedBackground(palette)
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("theme_list"),

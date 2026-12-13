@@ -461,6 +461,15 @@ WHATSAPP
   sticker whatsapp enviar-lote --destino <dir> --chat <número> [--modo ...]
   sticker whatsapp enviar-lote --destino <dir> --grupo <nombre> [--modo ...]
   sticker whatsapp enviar-lote --destino <dir> --jid <JID> [--modo ...]
+                      [--nombres "Nombre 1|Nombre 2|..."]
+                                            Un nombre visible por sticker, en
+                                            el mismo orden que los pares.
+  sticker whatsapp enviar-seleccion --destinos <archivo.json>
+                      (--pares <dir> | --webp <archivo|dir> [--ogg <archivo>])
+                      [--nombres-archivo <archivo.json>] [--modo ...]
+                                            Envía la misma selección a varios
+                                            contactos y grupos, en serie y con
+                                            un resultado por destinatario.
   sticker whatsapp recibos [--operacion <id>] [--esperar <segundos>] [--json]
                                             Escucha los acuses reales de
                                             entrega y lectura; no reenvía nada.
@@ -797,6 +806,15 @@ sticker whatsapp — sesión de WhatsApp (Baileys)
   sticker whatsapp enviar-lote --destino <dir> --chat <número> [--modo ...]
   sticker whatsapp enviar-lote --destino <dir> --grupo <nombre> [--modo ...]
   sticker whatsapp enviar-lote --destino <dir> --jid <JID> [--modo ...]
+                      [--nombres "Nombre 1|Nombre 2|..."]
+                                            Un nombre visible por sticker, en
+                                            el mismo orden que los pares.
+  sticker whatsapp enviar-seleccion --destinos <archivo.json>
+                      (--pares <dir> | --webp <archivo|dir> [--ogg <archivo>])
+                      [--nombres-archivo <archivo.json>] [--modo ...]
+                                            Envía la misma selección a varios
+                                            contactos y grupos, en serie y con
+                                            un resultado por destinatario.
   sticker whatsapp recibos [--operacion <id>] [--esperar <segundos>] [--json]
                                             Escucha los acuses reales de
                                             entrega y lectura; no reenvía nada.
@@ -3180,6 +3198,12 @@ case "$COMANDO" in
                 ejecutar_whatsapp enviar-lote "$@"
                 EST=$?
                 [ $EST -eq 0 ] && registrar "whatsapp enviar-lote"
+                exit $EST
+                ;;
+            enviar-seleccion)
+                ejecutar_whatsapp enviar-seleccion "$@"
+                EST=$?
+                [ $EST -eq 0 ] && registrar "whatsapp enviar-seleccion"
                 exit $EST
                 ;;
             recibos)

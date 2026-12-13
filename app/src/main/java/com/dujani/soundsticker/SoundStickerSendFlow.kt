@@ -470,6 +470,115 @@ object SoundStickerSendFlow {
         }
     }
 
+    /**
+     * Guion de selección múltiple: envía el mismo paquete (pares WebP+Ogg o
+     * WebP sin audio) a todos los JID elegidos, en serie y con resultado por
+     * destinatario. No recodifica ni reutiliza buffers de otro sticker.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun guionSeleccionPares(
+        destinos: File,
+        pares: File,
+        nombres: File? = null,
+        resultado: File,
+        modo: String = "separado"
+    ): String = guionSeleccionBase(
+        destinos, "--pares ${citar(pares.absolutePath)}", nombres, resultado, modo
+    )
+
+    @JvmStatic
+    @JvmOverloads
+    fun guionSeleccionWebp(
+        destinos: File,
+        webp: File,
+        ogg: File? = null,
+        nombres: File? = null,
+        resultado: File,
+        modo: String = "separado"
+    ): String {
+        val media = buildString {
+            append("--webp ").append(citar(webp.absolutePath))
+            if (ogg != null) append(" --ogg ").append(citar(ogg.absolutePath))
+        }
+        return guionSeleccionBase(destinos, media, nombres, resultado, modo)
+    }
+
+    /**
+     * Igual que [guionSeleccionPares] pero genera los pares una sola vez desde
+     * el vídeo original antes de enviarlos a toda la selección.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun guionSeleccionDesdeVideo(
+        destinos: File,
+        video: File,
+        segundos: Int,
+        cantidad: Int,
+        carpetaPares: File,
+        nombres: File? = null,
+        resultado: File,
+        modo: String = "separado"
+    ): String = buildString {
+        appendLine("#!/system/bin/sh")
+        appendLine("sticker() { /system/bin/sh \"\$STICKER_HOME/bin/sticker.sh\" \"\$@\"; }")
+        appendLine("printf 'Preparando $cantidad stickers…\\n'")
+        appendLine(
+            "sticker audio lote --video ${citar(video.absolutePath)} " +
+                "--duracion $segundos --cantidad $cantidad " +
+                "--destino ${citar(carpetaPares.absolutePath)} --sobrescribir --forzar"
+        )
+        appendLine("EST=\$?")
+        appendLine("if [ \$EST -ne 0 ]; then")
+        appendLine("  printf 'Error al preparar los stickers.\\n'")
+        appendLine("  exit \$EST")
+        appendLine("fi")
+        appendLine("printf 'Enviando a la selección…\\n'")
+        appendLine("printf 'Comprobando conexión con WhatsApp…\\n'")
+        appendLine(
+            "sticker whatsapp enviar-seleccion " +
+                "--destinos ${citar(destinos.absolutePath)} " +
+                "--pares ${citar(carpetaPares.absolutePath)} " +
+                (if (nombres != null) "--nombres-archivo ${citar(nombres.absolutePath)} " else "") +
+                "--modo ${citar(modoValido(modo))} " +
+                "--resultado ${citar(resultado.absolutePath)}"
+        )
+        appendLine("EST=\$?")
+        appendLine("if [ \$EST -eq 0 ]; then")
+        appendLine("  printf 'ENVIADO A TODA LA SELECCIÓN · revisa el resumen por destinatario.\\n'")
+        appendLine("else")
+        appendLine("  printf 'La selección terminó con fallos; revisa cada destinatario.\\n'")
+        appendLine("fi")
+        appendLine("exit \$EST")
+    }
+
+    private fun guionSeleccionBase(
+        destinos: File,
+        media: String,
+        nombres: File?,
+        resultado: File,
+        modo: String
+    ): String = buildString {
+        appendLine("#!/system/bin/sh")
+        appendLine("sticker() { /system/bin/sh \"\$STICKER_HOME/bin/sticker.sh\" \"\$@\"; }")
+        appendLine("printf 'Preparando envío a la selección…\n'")
+        appendLine("printf 'Comprobando conexión con WhatsApp…\n'")
+        appendLine(
+            "sticker whatsapp enviar-seleccion " +
+                "--destinos ${citar(destinos.absolutePath)} $media " +
+                (if (nombres != null) "--nombres-archivo ${citar(nombres.absolutePath)} " else "") +
+                "--modo ${citar(modoValido(modo))} " +
+                "--resultado ${citar(resultado.absolutePath)}"
+        )
+        appendLine("EST=\$?")
+        appendLine("if [ \$EST -eq 0 ]; then")
+        appendLine("  printf 'ENVIADO A TODA LA SELECCIÓN · revisa el resumen por destinatario.\n'")
+        appendLine("else")
+        appendLine("  printf 'La selección terminó con fallos; revisa cada destinatario.\n'")
+        appendLine("fi")
+        appendLine("exit \$EST")
+    }
+
     private fun datosDestino(nombre: String, tipo: String): String = buildString {
         if (nombre.isNotBlank()) append("--destino-nombre ${citar(nombre)} ")
         if (tipo.isNotBlank()) append("--destino-tipo ${citar(tipo)} ")

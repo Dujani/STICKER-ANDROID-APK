@@ -221,6 +221,14 @@
             android:label="Temas y fondos"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
+        <!-- MIUIX real: MiuixTheme y componentes Miuix para Temas → Estilo. -->
+        <activity
+            android:name=".MiuixStyleActivity"
+            android:exported="false"
+            android:label="MIUIX"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Terminal integrada: emulación y PTY de Termux (Apache 2.0),
              entorno propio y CLI en español. No requiere Termux instalado. -->
         <activity
