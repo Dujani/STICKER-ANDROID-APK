@@ -34,7 +34,22 @@ public final class OpusEncoder {
      * codifica como Ogg/Opus 48 kHz mono. Cada sticker de un lote usa su
      * propio tramo, de modo que su audio queda sincronizado con su animación.
      */
+    /** Resultado detallado: permite distinguir silencio de origen de fallo. */
+    public static final class Report {
+        public boolean ok;
+        public double rmsDbfs = -120.0;
+        public int peak;
+        public boolean silencioOrigen;
+        public long muestras;
+        public String motivo = "";
+    }
+
     public static boolean encode(File input, File output, long startUs, long maxUs) {
+        return encodeReport(input, output, startUs, maxUs).ok;
+    }
+
+    public static Report encodeReport(File input, File output, long startUs, long maxUs) {
+        Report report = new Report();
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec decoder = null;
         try {
@@ -47,7 +62,7 @@ public final class OpusEncoder {
                     break;
                 }
             }
-            if (track < 0) return false;
+            if (track < 0) { report.motivo = "sin pista de audio"; return report; }
             MediaFormat format = extractor.getTrackFormat(track);
             String mime = format.getString(MediaFormat.KEY_MIME);
             int srcRate = format.containsKey(MediaFormat.KEY_SAMPLE_RATE)
@@ -73,7 +88,12 @@ public final class OpusEncoder {
             final long endPts = firstPts + Math.max(0L, maxUs);
             int pcmEncoding = android.media.AudioFormat.ENCODING_PCM_16BIT;
 
+            long lastProgressMs = System.currentTimeMillis();
             while (!outputDone) {
+                if (System.currentTimeMillis() - lastProgressMs > 30_000L) {
+                    report.motivo = "decodificador sin progreso durante 30 s";
+                    return report;
+                }
                 if (!inputDone) {
                     int inIndex = decoder.dequeueInputBuffer(TIMEOUT_US);
                     if (inIndex >= 0) {
@@ -92,6 +112,7 @@ public final class OpusEncoder {
                         } else {
                             decoder.queueInputBuffer(inIndex, 0, size, pts, 0);
                             extractor.advance();
+                            lastProgressMs = System.currentTimeMillis();
                         }
                     }
                 }
@@ -113,22 +134,42 @@ public final class OpusEncoder {
                 }
                 if (outIndex >= 0) {
                     boolean fin = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
-                    if (info.size > 0 && info.presentationTimeUs >= firstPts
-                            && !fin) {
-                        ByteBuffer buffer = decoder.getOutputBuffer(outIndex);
-                        if (buffer != null) {
-                            appendPcm(buffer, info, pcmEncoding, channels, pcm);
+                    if (info.size > 0) {
+                        // Recorte exacto por PTS: un buffer puede cruzar el
+                        // inicio o el fin del segmento. Antes se aceptaba o
+                        // descartaba entero según su PTS inicial y el buffer
+                        // EOS con datos se tiraba: eso desplazaba el audio y
+                        // cortaba el final de cada segmento.
+                        long bufferStartUs = info.presentationTimeUs;
+                        int bytesPerFrame = (pcmEncoding
+                                == android.media.AudioFormat.ENCODING_PCM_FLOAT ? 4 : 2)
+                                * Math.max(1, channels);
+                        int bufferFrames = info.size / Math.max(1, bytesPerFrame);
+                        long bufferEndUs = bufferStartUs
+                                + bufferFrames * 1_000_000L / Math.max(1, srcRate);
+                        if (bufferEndUs > firstPts && bufferStartUs < endPts) {
+                            int skip = (int) Math.max(0L,
+                                    (firstPts - bufferStartUs) * srcRate / 1_000_000L);
+                            int take = (int) Math.min(bufferFrames - skip,
+                                    Math.max(0L, (endPts - Math.max(firstPts, bufferStartUs))
+                                            * srcRate / 1_000_000L));
+                            ByteBuffer buffer = decoder.getOutputBuffer(outIndex);
+                            if (buffer != null && take > 0) {
+                                appendPcm(buffer, info, pcmEncoding, channels, pcm,
+                                        skip, take);
+                            }
                         }
                     }
                     decoder.releaseOutputBuffer(outIndex, false);
+                    lastProgressMs = System.currentTimeMillis();
                     if (fin) outputDone = true;
                 }
             }
-            if (pcm.size == 0) return false;
+            if (pcm.size == 0) { report.motivo = "sin PCM decodificado en el tramo"; return report; }
 
             short[] mono = resample(pcm.data, pcm.size, srcRate, RATE,
                     (int) Math.min(maxUs * RATE / 1_000_000L, pcm.size * (long) RATE / srcRate));
-            if (mono.length == 0) return false;
+            if (mono.length == 0) { report.motivo = "PCM vacío tras remuestrear"; return report; }
             // Política explícita de desajuste de duración: solo se completa
             // con silencio un hueco pequeño (priming del decodificador,
             // <=150 ms). Si falta más audio, NO se inventa: se devuelve
@@ -139,12 +180,30 @@ public final class OpusEncoder {
             int objetivo = (int) Math.max(0L, maxUs * RATE / 1_000_000L);
             if (objetivo > mono.length) {
                 int faltan = objetivo - mono.length;
-                if (faltan > RATE * 150 / 1000) return false;
+                if (faltan > RATE * 150 / 1000) { report.motivo = "cobertura de audio insuficiente: faltan " + (faltan * 1000L / RATE) + " ms"; return report; }
                 short[] completado = new short[objetivo];
                 System.arraycopy(mono, 0, completado, 0, mono.length);
                 mono = completado;
             }
 
+            {
+                double suma = 0;
+                int pico = 0;
+                for (short v : mono) {
+                    suma += (double) v * v;
+                    pico = Math.max(pico, Math.abs((int) v));
+                }
+                double rms = mono.length == 0 ? 0 : Math.sqrt(suma / mono.length);
+                report.peak = pico;
+                report.muestras = mono.length;
+                report.rmsDbfs = rms <= 0 ? -120.0
+                        : 20.0 * Math.log10(rms / 32768.0);
+                // Silencio de origen: el tramo existe pero no suena. No es
+                // un fallo de integración y no debe declararse «audio
+                // validado» sin avisar: es la causa de stickers «mudos»
+                // cuando el vídeo deja de sonar a mitad de la selección.
+                report.silencioOrigen = pico < 300 || report.rmsDbfs < -50.0;
+            }
             MediaFormat opusFormat = MediaFormat.createAudioFormat("audio/opus", RATE, 1);
             opusFormat.setInteger(MediaFormat.KEY_BIT_RATE, BITRATE);
             opusFormat.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384);
@@ -155,7 +214,7 @@ public final class OpusEncoder {
                 encoder.configure(opusFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
                 encoder.start();
 
-                if (output.exists() && !output.delete()) return false;
+                if (output.exists() && !output.delete()) { report.motivo = "no se pudo limpiar el temporal"; return report; }
                 writer = new OggOpusWriter(output, RATE, 1,
                         (int) (output.getName().hashCode() ^ System.nanoTime()));
                 writer.begin();
@@ -225,7 +284,7 @@ public final class OpusEncoder {
                         if (eos) break;
                     }
                 }
-                if (packets == 0) return false;
+                if (packets == 0) { report.motivo = "codificador Opus sin paquetes"; return report; }
                 // Granule final exacto: recorta el relleno de la última trama.
                 writer.finish(mono.length);
                 writer.close();
@@ -234,9 +293,12 @@ public final class OpusEncoder {
                 OggOpusValidator.Result valido = OggOpusValidator.validar(output);
                 if (!valido.valido) {
                     output.delete();
-                    return false;
+                    report.motivo = "Ogg/Opus rechazado: " + valido.motivo;
+                    return report;
                 }
-                return output.isFile() && output.length() > 0;
+                report.ok = output.isFile() && output.length() > 0;
+                if (!report.ok) report.motivo = "archivo de salida vacío";
+                return report;
             } finally {
                 if (writer != null) {
                     writer.close();
@@ -253,7 +315,8 @@ public final class OpusEncoder {
                 }
             }
         } catch (Exception e) {
-            return false;
+            report.motivo = e.getClass().getSimpleName() + ": " + e.getMessage();
+            return report;
         } finally {
             if (decoder != null) {
                 try {
@@ -270,14 +333,16 @@ public final class OpusEncoder {
     }
 
     private static void appendPcm(ByteBuffer buffer, MediaCodec.BufferInfo info,
-                                  int encoding, int channels, ShortSink sink) {
+                                  int encoding, int channels, ShortSink sink,
+                                  int skipFrames, int takeFrames) {
         buffer.position(info.offset);
         buffer.limit(info.offset + info.size);
         if (channels < 1) channels = 1;
         int frames = info.size / (2 * channels);
         if (encoding == android.media.AudioFormat.ENCODING_PCM_FLOAT) {
             java.nio.FloatBuffer fb = buffer.asFloatBuffer();
-            int available = fb.remaining() / channels;
+            int available = Math.min(takeFrames, fb.remaining() / channels - skipFrames);
+            for (int i = 0; i < skipFrames * channels && fb.hasRemaining(); i++) fb.get();
             for (int i = 0; i < available; i++) {
                 float sum = 0f;
                 for (int c = 0; c < channels; c++) sum += fb.get();
@@ -286,7 +351,9 @@ public final class OpusEncoder {
             }
         } else {
             java.nio.ShortBuffer sb = buffer.asShortBuffer();
-            int available = Math.min(frames, sb.remaining() / channels);
+            int available = Math.min(takeFrames,
+                    Math.min(frames, sb.remaining() / channels) - skipFrames);
+            for (int i = 0; i < skipFrames * channels && sb.hasRemaining(); i++) sb.get();
             for (int i = 0; i < available; i++) {
                 int sum = 0;
                 for (int c = 0; c < channels; c++) sum += sb.get();

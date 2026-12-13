@@ -5429,9 +5429,11 @@ public class MainActivity extends Activity {
                                             + "_" + System.nanoTime()
                                             + "_i" + intento + ".ogg");
                             temporales.add(ogg);
-                            boolean codificado = OpusEncoder.encode(media, ogg,
+                            OpusEncoder.Report informeAudio = OpusEncoder.encodeReport(
+                                    media, ogg,
                                     Math.max(0L, inicioMs) * 1000L,
                                     Math.max(300_000L, duracionMs * 1000L));
+                            boolean codificado = informeAudio.ok;
                             AudioProbe.Info info = AudioProbe.inspeccionar(ogg);
                             OggOpusValidator.Result oggValido =
                                     OggOpusValidator.validar(ogg);
@@ -5444,9 +5446,24 @@ public class MainActivity extends Activity {
                                             <= SoundStickerWriter.TOLERANCIA_DURACION_MS
                                     && AudioProbe.recorreCompleto(ogg, duracionMs);
                             if (!audioOk) {
-                                motivoFallo = oggValido.valido
+                                motivoFallo = !informeAudio.motivo.isEmpty()
+                                        ? informeAudio.motivo
+                                        : oggValido.valido
                                         ? "audio inválido o incompleto"
                                         : "Ogg/Opus rechazado: " + oggValido.motivo;
+                            } else if (informeAudio.silencioOrigen) {
+                                // El par es válido pero ese tramo del vídeo
+                                // no suena: se avisa como silencio de
+                                // origen en vez de declararlo «validado» a
+                                // secas. Es lo que se percibe como sticker
+                                // mudo tras los primeros segmentos.
+                                detalle.add("sticker " + (i + 1)
+                                        + ": silencio de origen en ese tramo"
+                                        + " (RMS " + String.format(
+                                                java.util.Locale.US, "%.1f",
+                                                informeAudio.rmsDbfs)
+                                        + " dBFS); el audio está integrado"
+                                        + " pero el vídeo no suena ahí");
                             }
                             trace("audio sticker " + (i + 1) + "/" + total
                                     + " inicioMs=" + inicioMs
