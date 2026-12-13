@@ -97,6 +97,20 @@ public final class SoundStickerWriter {
         return sticker;
     }
 
+    /** Nombre visible que WhatsApp leerá del EXIF del WebP. */
+    public static String nombreDeclarado(File webp) {
+        JSONObject meta = leerMeta(webp);
+        return meta == null ? null
+                : meta.optString("sticker-pack-name", "").trim();
+    }
+
+    /** Editor visible que WhatsApp leerá del EXIF del WebP. */
+    public static String autorDeclarado(File webp) {
+        JSONObject meta = leerMeta(webp);
+        return meta == null ? null
+                : meta.optString("sticker-pack-publisher", "").trim();
+    }
+
     /**
      * Lee el valor `sound-sha256` que realmente quedó escrito en el EXIF
      * 0x5741 del WebP. Devuelve null si falta el bloque o el campo.

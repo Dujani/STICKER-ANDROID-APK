@@ -42,9 +42,9 @@ Estados: **APROBADO**, **FALLIDO**, **NO VERIFICADO**.
 | Reutilización de buffers | APROBADO | `enviarSeleccion` lee cada par una vez y reutiliza el mismo `Buffer` para todos los JID. |
 | Deduplicación y JIDs correctos | APROBADO | `Set` de JIDs y tipo `individual`/`grupo`; sin duplicados. |
 | Errores independientes por destinatario | APROBADO | Resultado por destinatario en el JSON y en la salida. |
-| Nombres personalizados antes de enviar | APROBADO | `--nombres-archivo` `["Prueba 10 s","Prueba 30 s"]`; `withDisplayName` aplica EXIF y editor «Laboratorio de stickers». |
-| Selector en la app (búsqueda, casillas, contador, quitar selección) | APROBADO (compilación y jerarquía) | `pintarDestinosMulti`/`pintarSeccionDestinos`; UI compilada e integrada. Falta captura manual de cada gesto. |
-| Resumen individual en la app | APROBADO (backend) | El backend escribe `destinos[]`, `correctos`, `conFallos`, `enviados`, `fallidos` y estado por mensaje; la app abre la terminal con ese resultado. |
+| Nombres personalizados antes de enviar | APROBADO | `--nombres-archivo` con 10 nombres distintos en un envío real de 10 stickers de 30 s; `withDisplayName` inyecta EXIF y editor «Laboratorio de stickers» justo antes de enviar (247 342 → 247 466 bytes). |
+| Selector en la app (búsqueda, casillas, contador, quitar selección) | APROBADO | `RecipientPickerUiTest` 1/1 sobre la pantalla real: contactos y grupos juntos, búsqueda con espera al frame final, casilla marcada, contador y resumen. No pulsa «ENVIAR». |
+| Resumen individual en la app | APROBADO | `SoundStickerSendFlowTest` 15/15 lee `destinos[]`, `correctos`, `conFallos` y mensajes; `EnvioResumenUiTest` 1/1 comprueba que la pantalla muestra cada destinatario y no reduce la selección a un solo `messageId`. |
 
 ## 4. Lotes de estrés 10 s y 30 s
 
@@ -87,4 +87,10 @@ barrido tonal. Generación en el dispositivo con `sticker audio lote`.
 
 - `app/build/outputs/apk/debug/app-debug.apk` (2.65.3 / 142).
 - `node.zip` regenerado con `whatsapp.mjs` actual; `TerminalEnvironment.VERSION = 61`.
-- Pruebas dirigidas: 19/19.
+- Pruebas dirigidas: **67/67** en nueve clases y **1/1** de resumen en
+  pantalla (`EnvioResumenUiTest`, ejecutada aislada porque abre una sesión de
+  terminal). `MiuixStoreTest` **3/3**, `RecipientPickerUiTest` **1/1**,
+  `SoundStickerSendFlowTest` **15/15** y `AudioPairPipelineTest` **12/12**.
+- APK: 96 805 643 bytes · SHA-256
+  `857b612208815946234bd016f289c5416aeb394998b57a67f555cc2a9c0aa111`.
+- Inventario completo de pedidos: `AUDITORIA_FINAL_SOUNDSTICKERSTUDIO.md`.

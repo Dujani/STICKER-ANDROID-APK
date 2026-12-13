@@ -33,6 +33,43 @@ object SoundStickerSendFlow {
         val error: String?
     )
 
+    /** Resultado real de un mensaje concreto dentro de una selección. */
+    data class MensajeEnvio(
+        val archivo: String? = null,
+        val nombre: String? = null,
+        val messageId: String? = null,
+        val stickerMessageId: String? = null,
+        val audioMessageId: String? = null,
+        val estado: String? = null,
+        val error: String? = null,
+        val audioIntegrado: Boolean = false
+    ) {
+        val estadoLegible: String
+            get() = when {
+                error != null -> "Error: $error"
+                estado == "leido" -> "Leído por WhatsApp."
+                estado == "entregado" -> "Entregado por WhatsApp."
+                estado == "aceptado_por_servidor" ->
+                    "Aceptado por el servidor; sin recibo de entrega."
+                messageId != null -> "Aceptado; recibo pendiente."
+                else -> "Sin confirmación."
+            }
+    }
+
+    /** Resultado individual de un destinatario de la selección. */
+    data class DestinoEnvio(
+        val jid: String,
+        val nombre: String,
+        val tipo: String,
+        val ok: Boolean,
+        val enviados: Int,
+        val fallidos: Int,
+        val mensajes: List<MensajeEnvio> = emptyList()
+    ) {
+        val resumenLegible: String
+            get() = "$enviados aceptado(s), $fallidos fallido(s)"
+    }
+
     data class Envio(
         val ok: Boolean,
         val messageId: String?,
@@ -54,7 +91,12 @@ object SoundStickerSendFlow {
         val estadoLectura: String? = null,
         val reproduccion: String? = null,
         val estadoOperacion: String? = null,
-        val fase: String? = null
+        val fase: String? = null,
+        /** Resultado por destinatario cuando el envío fue a una selección. */
+        val destinos: List<DestinoEnvio> = emptyList(),
+        val correctos: Int = 0,
+        val conFallos: Int = 0,
+        val totalDestinos: Int = 0
     ) {
         /** Fase visible obligatoria, derivada del estado real del envío. */
         val faseLegible: String
@@ -250,35 +292,67 @@ object SoundStickerSendFlow {
     fun leerEnvio(archivo: File?): Envio? {
         val json = leerJson(archivo) ?: return null
         val ok = json.optBoolean("ok", false)
-        val mensajes = json.optJSONArray("mensajes")
+        val destinos = leerDestinos(json.optJSONArray("destinos"))
+        val esSeleccion = destinos.isNotEmpty()
+        val todosLosMensajes = if (esSeleccion) {
+            destinos.flatMap { it.mensajes }
+        } else {
+            leerMensajes(json.optJSONArray("mensajes"))
+        }
         val messageId = json.optString("messageId", "")
             .takeIf { it.isNotBlank() }
-            ?: mensajes?.let { lista ->
-                (0 until lista.length())
-                    .mapNotNull { lista.optJSONObject(it) }
-                    .map { it.optString("messageId", "") }
-                    .firstOrNull { it.isNotBlank() }
-            }
-        val enviados = if (json.has("enviados")) json.optInt("enviados", 0)
-        else if (ok && messageId != null) 1 else 0
-        val fallidos = json.optInt("fallidos", if (ok) 0 else 1)
+            ?: todosLosMensajes.firstOrNull { !it.messageId.isNullOrBlank() }?.messageId
+        val enviados = if (esSeleccion) {
+            json.optInt("totalMensajes", destinos.sumOf { it.enviados })
+        } else if (json.has("enviados")) {
+            json.optInt("enviados", 0)
+        } else if (ok && messageId != null) {
+            1
+        } else {
+            0
+        }
+        val fallidos = if (esSeleccion) {
+            json.optInt("fallidos", destinos.sumOf { it.fallidos })
+        } else {
+            json.optInt("fallidos", if (ok) 0 else 1)
+        }
         val estado = json.optString("estado", "").takeIf { it.isNotBlank() }
         val modo = json.optString("modo", "").takeIf { it.isNotBlank() }
         val separado = json.optBoolean("separado", false) || modo == "separado"
-        val primero = mensajes?.optJSONObject(0)
+        val primero = todosLosMensajes.firstOrNull()
         val stickerId = json.optString("stickerMessageId", "")
             .takeIf { it.isNotBlank() }
-            ?: primero?.optString("stickerMessageId", "")
-                ?.takeIf { it.isNotBlank() }
+            ?: primero?.stickerMessageId?.takeIf { it.isNotBlank() }
         val audioId = json.optString("audioMessageId", "")
             .takeIf { it.isNotBlank() }
-            ?: primero?.optString("audioMessageId", "")
-                ?.takeIf { it.isNotBlank() }
-        // En modo separado se exigen AMBOS mensajes: un sticker sin su nota de
-        // voz no cumple la entrega y no se puede presentar como éxito.
-        val ambos = !separado || (stickerId != null && audioId != null)
+            ?: primero?.audioMessageId?.takeIf { it.isNotBlank() }
+        // En modo separado se exigen AMBOS mensajes por cada par con audio: un
+        // sticker sin su nota de voz no cumple la entrega. Los stickers que no
+        // llevan audio (estáticos) no tienen stickerMessageId y no se exigen.
+        val ambos = if (esSeleccion) {
+            !separado || todosLosMensajes.all {
+                it.stickerMessageId == null || it.audioMessageId != null
+            }
+        } else {
+            !separado || (stickerId != null && audioId != null)
+        }
+        val correctos = if (esSeleccion) {
+            json.optInt("correctos", destinos.count { it.ok })
+        } else {
+            0
+        }
+        val conFallos = if (esSeleccion) {
+            json.optInt("conFallos", destinos.count { !it.ok })
+        } else {
+            0
+        }
+        val exito = if (esSeleccion) {
+            ok && conFallos == 0 && destinos.all { it.ok } && enviados > 0 && ambos
+        } else {
+            ok && messageId != null && fallidos == 0 && estado != "fallido" && ambos
+        }
         return Envio(
-            ok = ok && messageId != null && fallidos == 0 && estado != "fallido" && ambos,
+            ok = exito,
             messageId = messageId,
             enviados = enviados,
             fallidos = fallidos,
@@ -298,8 +372,47 @@ object SoundStickerSendFlow {
             estadoLectura = json.optString("lectura", "").takeIf { it.isNotBlank() },
             reproduccion = json.optString("reproduccion", "").takeIf { it.isNotBlank() },
             estadoOperacion = json.optString("estadoOperacion", "").takeIf { it.isNotBlank() },
-            fase = json.optString("fase", "").takeIf { it.isNotBlank() }
+            fase = json.optString("fase", "").takeIf { it.isNotBlank() },
+            destinos = destinos,
+            correctos = correctos,
+            conFallos = conFallos,
+            totalDestinos = json.optInt("totalDestinos", destinos.size)
         )
+    }
+
+    private fun leerMensajes(lista: JSONArray?): List<MensajeEnvio> {
+        if (lista == null) return emptyList()
+        return (0 until lista.length()).mapNotNull { i ->
+            val item = lista.optJSONObject(i) ?: return@mapNotNull null
+            MensajeEnvio(
+                archivo = item.optString("archivo", "").takeIf { it.isNotBlank() },
+                nombre = item.optString("nombre", "").takeIf { it.isNotBlank() },
+                messageId = item.optString("messageId", "").takeIf { it.isNotBlank() },
+                stickerMessageId = item.optString("stickerMessageId", "")
+                    .takeIf { it.isNotBlank() },
+                audioMessageId = item.optString("audioMessageId", "")
+                    .takeIf { it.isNotBlank() },
+                estado = item.optString("estado", "").takeIf { it.isNotBlank() },
+                error = item.optString("error", "").takeIf { it.isNotBlank() },
+                audioIntegrado = item.optBoolean("audioIntegrado", false)
+            )
+        }
+    }
+
+    private fun leerDestinos(lista: JSONArray?): List<DestinoEnvio> {
+        if (lista == null) return emptyList()
+        return (0 until lista.length()).mapNotNull { i ->
+            val item = lista.optJSONObject(i) ?: return@mapNotNull null
+            DestinoEnvio(
+                jid = item.optString("jid", ""),
+                nombre = item.optString("nombre", ""),
+                tipo = item.optString("tipo", ""),
+                ok = item.optBoolean("ok", false),
+                enviados = item.optInt("enviados", 0),
+                fallidos = item.optInt("fallidos", 0),
+                mensajes = leerMensajes(item.optJSONArray("mensajes"))
+            )
+        }
     }
 
     /**

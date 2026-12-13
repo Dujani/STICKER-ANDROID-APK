@@ -54,6 +54,10 @@ Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, K
   aceptado por servidor, entregado y leído, y nunca afirma «reproducido»
   por un `messageId`. Los stickers de 20/30 s siguen siendo
   experimentales en el cliente.
+- **Auditoría final.** El inventario completo de pedidos, su estado y las
+  pruebas de esta ronda están en `AUDITORIA_FINAL_SOUNDSTICKERSTUDIO.md`:
+  67/67 pruebas dirigidas, 1/1 de resumen en pantalla y un envío real de
+  10 stickers de 30 s con 10 nombres distintos.
 
 ## Cierre 2.65.2 · actualización real desde GitHub Releases
 

@@ -233,6 +233,43 @@ class AudioPairPipelineTest {
         }
     }
 
+    @Test
+    fun elNombreVisibleYElEditorQuedanEnElExifSinCambiarElArchivo() {
+        val webp = copiarActivo("anim_test.webp")
+        val cache = File(context.cacheDir, "exif-nombre-${System.nanoTime()}")
+        cache.mkdirs()
+        val ogg = File(cache, "audio.ogg")
+        ogg.writeBytes("audio-de-prueba".toByteArray())
+        val base = "nombre_${System.nanoTime()}"
+        val pair = SoundStickerWriter.create(
+            context, webp, ogg, "pack.nombre", "Prueba 10 s",
+            SoundStickerWriter.AUTOR_VISIBLE, base
+        )
+
+        assertEquals("Prueba 10 s", SoundStickerWriter.nombreDeclarado(pair.webp))
+        assertEquals(
+            "Laboratorio de stickers",
+            SoundStickerWriter.autorDeclarado(pair.webp)
+        )
+        // El nombre interno del archivo no se usa como nombre visible.
+        assertTrue(pair.webp.name.startsWith(base))
+
+        SoundStickerWriter.aplicarNombre(
+            pair.webp, "Prueba 30 s", SoundStickerWriter.AUTOR_VISIBLE, "pack.nombre"
+        )
+        assertEquals("Prueba 30 s", SoundStickerWriter.nombreDeclarado(pair.webp))
+        assertEquals(
+            "Laboratorio de stickers",
+            SoundStickerWriter.autorDeclarado(pair.webp)
+        )
+        assertTrue("El renombrado no debe cambiar el archivo",
+            pair.webp.name.startsWith(base))
+
+        pair.webp.delete()
+        pair.ogg.delete()
+        cache.deleteRecursively()
+    }
+
     private fun copiarActivo(nombre: String): File {
         val destino = File(context.cacheDir, "asset-$nombre")
         instrumentation.context.assets.open(nombre).use { entrada ->

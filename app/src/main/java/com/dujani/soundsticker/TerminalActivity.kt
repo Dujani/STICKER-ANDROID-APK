@@ -610,16 +610,72 @@ private fun TerminalScreen(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    val parcial = envio != null && !envio.ok &&
+                        envio.destinos.isNotEmpty() && envio.correctos > 0
                     Text(
-                        if (envio?.ok == true) "Envío confirmado." + " " + envio.estadoLegible
-                        else "Error de compatibilidad o envío.",
+                        when {
+                            envio == null -> "Error de compatibilidad o envío."
+                            envio.ok -> "Envío confirmado. " + envio.estadoLegible
+                            parcial -> "Envío parcial. " + envio.estadoLegible
+                            else -> "Error de compatibilidad o envío."
+                        },
                         color = Color(
-                            if (envio?.ok == true) palette.green else palette.red
+                            when {
+                                envio?.ok == true -> palette.green
+                                parcial -> palette.amber
+                                else -> palette.red
+                            }
                         ),
                         fontSize = fsp(12f),
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                     )
-                    if (envio != null) {
+                    if (envio != null && envio.destinos.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Destinatarios: ${envio.totalDestinos}" +
+                                " · correctos: ${envio.correctos}" +
+                                " · con fallos: ${envio.conFallos}",
+                            color = Color(palette.text),
+                            fontSize = fsp(10f),
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                        )
+                        envio.destinos.forEach { destino ->
+                            Spacer(Modifier.height(5.dp))
+                            Text(
+                                "• ${destino.nombre} · ${destino.tipo}\n" +
+                                    "  ${destino.jid}\n" +
+                                    "  ${if (destino.ok) "Correcto" else "Con fallos"}" +
+                                    " · ${destino.resumenLegible}",
+                                color = Color(
+                                    if (destino.ok) palette.green else palette.red
+                                ),
+                                fontSize = fsp(9f)
+                            )
+                            destino.mensajes.forEach { mensaje ->
+                                Text(
+                                    "   ${mensaje.nombre ?: mensaje.archivo ?: "sticker"}" +
+                                        " · ${mensaje.estadoLegible}" +
+                                        (mensaje.messageId?.let { "\n   Mensaje: $it" } ?: "") +
+                                        (mensaje.stickerMessageId
+                                            ?.let { "\n   Sticker: $it" } ?: "") +
+                                        (mensaje.audioMessageId
+                                            ?.let { "\n   Audio: $it" } ?: ""),
+                                    color = Color(palette.muted),
+                                    fontSize = fsp(8f)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Fase: ${envio.faseLegible}" +
+                                "\nReproducción: ${envio.reproduccionLegible}",
+                            color = Color(palette.muted),
+                            fontSize = fsp(8f)
+                        )
+                        envio.error?.let {
+                            Text(it, color = Color(palette.red), fontSize = fsp(9f))
+                        }
+                    } else if (envio != null) {
                         Spacer(Modifier.height(4.dp))
                         Text(
                             "Destinatario: " + (envio.destinoNombre ?: "sin nombre") +
