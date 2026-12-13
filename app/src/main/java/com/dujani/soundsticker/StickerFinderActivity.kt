@@ -78,7 +78,9 @@ class StickerFinderActivity : ComponentActivity() {
         AppearanceStore.iniciar(this)
         setContent {
             AppTypographyScope {
-                StickerFinderScreen(onBack = { finish() })
+                MiuixAppTheme() {
+                    StickerFinderScreen(onBack = { finish() })
+                }
             }
         }
     }

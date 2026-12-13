@@ -37,6 +37,7 @@ data class BackgroundTheme(
 object BackgroundCatalog {
 
     const val CATEGORIA_CLASICOS = "CLÁSICOS"
+    const val CATEGORIA_EFECTOS = "EFECTOS VISUALES"
     const val CATEGORIA_ESTACIONES = "ESTACIONES DEL AÑO"
     const val CATEGORIA_FESTIVIDADES = "FESTIVIDADES Y TEMPORADAS"
 
@@ -54,6 +55,16 @@ object BackgroundCatalog {
         BackgroundTheme("nevada", "NEVADA", CATEGORIA_CLASICOS),
         BackgroundTheme("lluvia", "LLUVIA", CATEGORIA_CLASICOS),
         BackgroundTheme("ondas", "ONDAS", CATEGORIA_CLASICOS),
+
+        // Efectos temáticos con movimiento propio. Antes el catálogo solo
+        // ofrecía los clásicos; estos seis se añaden como identificadores
+        // nuevos para no alterar los temas ya guardados.
+        BackgroundTheme("espacio", "ESPACIO", CATEGORIA_EFECTOS),
+        BackgroundTheme("cyberpunk", "CYBERPUNK", CATEGORIA_EFECTOS),
+        BackgroundTheme("fuego", "FUEGO", CATEGORIA_EFECTOS),
+        BackgroundTheme("oceano", "OCÉANO", CATEGORIA_EFECTOS),
+        BackgroundTheme("naturaleza", "NATURALEZA", CATEGORIA_EFECTOS),
+        BackgroundTheme("aurora", "AURORA", CATEGORIA_EFECTOS),
 
         // Estaciones del año.
         BackgroundTheme("primavera", "PRIMAVERA", CATEGORIA_ESTACIONES),

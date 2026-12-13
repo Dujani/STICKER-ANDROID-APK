@@ -137,7 +137,8 @@ public final class DashboardTheme {
                 + ":" + palette.text + ":" + palette.muted + ":" + palette.green
                 + ":" + palette.amber + ":" + palette.red + ":" + cardOpacity
                 + ":" + ThemeManager.getUiStyle(context) + ":"
-                + ThemeManager.getCornerPercent(context);
+                + ThemeManager.getCornerPercent(context) + ":"
+                + com.dujani.soundsticker.StyleConfigStore.INSTANCE.signature(context);
         return new Scheme(bgTop, bgBottom, glass, glassStrong, glassLight,
                 stroke, strokeSoft, palette.text, palette.muted, palette.accent,
                 palette.accent, palette.green, palette.amber, palette.red,

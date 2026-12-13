@@ -54,7 +54,7 @@ object AnimacionesUi {
  * `ValueAnimator` puede llegar tarde cuando una prueba desactiva las
  * animaciones justo antes de abrir la pantalla.
  */
-private fun animacionesActivas(context: android.content.Context): Boolean {
+internal fun animacionesActivas(context: android.content.Context): Boolean {
     val escala = Settings.Global.getFloat(
         context.contentResolver,
         Settings.Global.ANIMATOR_DURATION_SCALE,

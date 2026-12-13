@@ -98,14 +98,16 @@ class TerminalActivity : ComponentActivity() {
         setContent {
             AppTypographyScope {
                 val palette = rememberLabPalette()
-                TerminalScreen(
-                    palette = palette,
-                    onBack = { finish() },
-                    comandoAutomatico = comando,
-                    resultadoAutomatico = resultado,
-                    scriptAutomatico = script,
-                    tituloAutomatico = titulo
-                )
+                MiuixAppTheme(palette = palette) {
+                    TerminalScreen(
+                        palette = palette,
+                        onBack = { finish() },
+                        comandoAutomatico = comando,
+                        resultadoAutomatico = resultado,
+                        scriptAutomatico = script,
+                        tituloAutomatico = titulo
+                    )
+                }
             }
         }
     }

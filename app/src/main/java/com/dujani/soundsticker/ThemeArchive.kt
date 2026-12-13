@@ -65,6 +65,12 @@ object ThemeArchive {
         if (!prefs(context).edit().clear().commit()) {
             return Resultado(false, "No se pudo borrar el tema actual.")
         }
+        // El estilo de interfaz vive en DataStore: borrar SharedPreferences no
+        // basta. Se devuelve al valor por defecto para que resetear el tema
+        // también desactive MIUIX de forma coherente.
+        ThemeManager.setUiStyle(context, ThemeManager.STYLE_M3)
+        MiuixStore.save(context, MiuixStore.load(context).copy(enabled = false))
+        StyleConfigStore.adoptarMotores(context)
         return Resultado(true, "Tema restablecido a los valores por defecto.")
     }
 
@@ -89,7 +95,7 @@ object ThemeArchive {
             .put("version", VERSION)
             .put("app", context.packageName)
             .put("creado", System.currentTimeMillis())
-            .put("preferencias", valores)
+            .put("preferencias", valores.put("ui_style", ThemeManager.getUiStyle(context)))
 
         ZipOutputStream(BufferedOutputStream(salida)).use { zip ->
             zip.putNextEntry(ZipEntry(ENTRY))
@@ -144,6 +150,7 @@ object ThemeArchive {
         val editor = prefs(context).edit().clear()
         val claves = valores.keys()
         var aplicadas = 0
+        var estiloRestaurado: Int? = null
         while (claves.hasNext()) {
             val clave = claves.next()
             if (!esClaveTema(clave)) continue
@@ -157,12 +164,22 @@ object ThemeArchive {
                 }
                 valor is Int -> {
                     validarRango(clave, valor)
-                    editor.putInt(clave, valor)
+                    if (clave == "ui_style") {
+                        // Ya no se persiste en SharedPreferences: se aplica a
+                        // DataStore al terminar, para no tener dos verdades.
+                        estiloRestaurado = valor
+                    } else {
+                        editor.putInt(clave, valor)
+                    }
                 }
                 valor is Number -> {
                     val numero = valor.toInt()
                     validarRango(clave, numero)
-                    editor.putInt(clave, numero)
+                    if (clave == "ui_style") {
+                        estiloRestaurado = numero
+                    } else {
+                        editor.putInt(clave, numero)
+                    }
                 }
                 else -> throw IllegalArgumentException("Valor no válido para $clave.")
             }
@@ -174,6 +191,27 @@ object ThemeArchive {
         if (!editor.commit()) {
             throw IllegalStateException("No se pudo aplicar el tema.")
         }
+        // `ui_style` es la única clave que ya no vive en SharedPreferences:
+        // se materializa en DataStore y se sincroniza con los ajustes MIUIX.
+        estiloRestaurado?.let { estilo ->
+            ThemeManager.setUiStyle(context, estilo)
+            val actual = MiuixStore.load(context)
+            MiuixStore.save(
+                context,
+                actual.copy(
+                    enabled = estilo == ThemeManager.STYLE_MIUIX,
+                    previousStyle = if (estilo == ThemeManager.STYLE_MIUIX) {
+                        actual.previousStyle
+                    } else {
+                        estilo
+                    }
+                )
+            )
+        }
+        // El archivo trae sus propios valores de redondeo/opacidad/desenfoque:
+        // se adoptan como configuración del estilo restaurado en vez de dejar
+        // una copia antigua que los sobrescribiría al cambiar de estilo.
+        StyleConfigStore.adoptarMotores(context)
     }
 
     private fun prefs(context: Context) =

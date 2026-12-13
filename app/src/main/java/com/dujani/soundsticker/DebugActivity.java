@@ -97,6 +97,7 @@ public class DebugActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        StyleConfigStore.aplicarBarrasDeEstilo(this);
         AppearanceStore.INSTANCE.escalar(findViewById(android.R.id.content));
         refresh();
     }

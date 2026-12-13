@@ -312,38 +312,78 @@ class LabCleanupUiTest {
     }
 
     /**
-     * Aplicar el estilo no debe cerrar ESTILO DE INTERFAZ ni devolver a la
-     * portada: la sección sigue abierta con la paleta nueva y Atrás sube un
-     * solo nivel. Es la regresión que provocaba applyThemeLive().
+     * Aplicar el estilo no debe cerrar TEMAS ni devolver a la portada: la
+     * tarjeta ESTILO DE INTERFAZ sigue abierta con la paleta nueva. Es la
+     * regresión que provocaba applyThemeLive() al reconstruir MainActivity.
      */
     @Test
     fun aplicarElEstiloMantieneAbiertaLaSeccion() {
-        val prefs = context.getSharedPreferences("theme", Context.MODE_PRIVATE)
-        val estilo = prefs.getInt("ui_style", ThemeManager.STYLE_M3)
-        val opacidad = prefs.getInt("card_opacity", 220)
-        val desenfoque = prefs.getInt("glass_blur", 12)
-        val barra = prefs.getInt("bottom_style", ThemeManager.BOTTOM_GLASS)
+        val estilo = ThemeManager.getUiStyle(context)
+        val visuales = StyleConfigStore.forStyle(context, estilo)
         try {
             assertTrue("No abrió TEMA", pulsarTextoEnVentanaActiva("TEMAS"))
             instrumentation.waitForIdleSync()
-            assertTrue("No abrió ESTILO DE INTERFAZ",
-                pulsarTextoEnVentanaActiva("ESTILO DE INTERFAZ Y BARRAS"))
+            assertTrue("No abrió TEMAS, FONDOS Y ESTILO",
+                pulsarTextoEnVentanaActiva("TEMAS, FONDOS Y ESTILO"))
             instrumentation.waitForIdleSync()
-            assertTrue("El estilo no ofrece APLICAR",
-                pulsarTextoEnVentanaActiva("APLICAR"))
+
+            assertTrue(
+                "No se llegó a la tarjeta ESTILO DE INTERFAZ",
+                desplazarHastaVentanaActiva("01 · ESTILO DE INTERFAZ")
+            )
+            val etiqueta = if (estilo == ThemeManager.STYLE_GLASS) {
+                "APLICAR MATERIAL 3"
+            } else {
+                "APLICAR LIQUID GLASS"
+            }
+            assertTrue("El estilo no ofrece $etiqueta",
+                pulsarTextoEnVentanaActiva(etiqueta))
             instrumentation.waitForIdleSync()
 
             val seccion = textosDeVentanaActiva()
             assertTrue("APLICAR cerró la sección: $seccion",
-                seccion.any { it.trim().equals("ESTILO DE INTERFAZ", true) })
+                seccion.any { it.trim().equals("01 · ESTILO DE INTERFAZ", true) })
             assertTrue("APLICAR devolvió a la portada: $seccion",
                 seccion.none { it.trim().equals("CREAR STICKERS", true) })
         } finally {
             ThemeManager.setUiStyle(context, estilo)
-            ThemeManager.setCardOpacity(context, opacidad)
-            ThemeManager.setGlassBlur(context, desenfoque)
-            ThemeManager.setBottomStyle(context, barra)
+            StyleConfigStore.save(context, estilo, visuales)
+            StyleConfigStore.aplicar(context, estilo)
+            runCatching {
+                instrumentation.uiAutomation.performGlobalAction(
+                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
+                )
+            }
+            instrumentation.waitForIdleSync()
         }
+    }
+
+    /** Desplaza la ventana activa hasta que el texto exista en el árbol. */
+    private fun desplazarHastaVentanaActiva(texto: String): Boolean {
+        repeat(40) {
+            if (textosDeVentanaActiva().any { it.trim().equals(texto, true) }) {
+                return true
+            }
+            if (!desplazarVentanaActiva()) return false
+            instrumentation.waitForIdleSync()
+        }
+        return textosDeVentanaActiva().any { it.trim().equals(texto, true) }
+    }
+
+    private fun desplazarVentanaActiva(): Boolean {
+        val raiz = instrumentation.uiAutomation.rootInActiveWindow ?: return false
+        fun buscar(nodo: AccessibilityNodeInfo?): Boolean {
+            if (nodo == null) return false
+            if (nodo.isScrollable &&
+                nodo.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                return true
+            }
+            for (i in 0 until nodo.childCount) {
+                if (buscar(nodo.getChild(i))) return true
+            }
+            return false
+        }
+        return buscar(raiz)
     }
 
     private fun textosDeVentanaActiva(): List<String> {

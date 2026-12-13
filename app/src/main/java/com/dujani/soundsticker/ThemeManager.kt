@@ -55,7 +55,7 @@ object ThemeManager {
     /** Señal reactiva: cualquier cambio de tema invalida la paleta en Compose. */
     val cambio: kotlinx.coroutines.flow.StateFlow<Long> = _cambio
 
-    private fun notificarCambio() {
+    internal fun notificarCambio() {
         _cambio.value = System.currentTimeMillis()
     }
 
@@ -296,10 +296,9 @@ object ThemeManager {
 
     @JvmStatic
     fun setCornerPercent(context: Context, percent: Int) {
-        prefs(context).edit().putInt(
-            "corner_percent",
-            Math.max(1, Math.min(100, percent))
-        ).apply()
+        val limpio = Math.max(1, Math.min(100, percent))
+        prefs(context).edit().putInt("corner_percent", limpio).apply()
+        StyleConfigStore.mirror(context, "corner", limpio)
         notificarCambio()
     }
 
@@ -307,14 +306,17 @@ object ThemeManager {
     @JvmStatic
     fun cornerScale(context: Context): Float = getCornerPercent(context) / 50f
 
+    /**
+     * Estilo de interfaz activo. Delegado a DataStore (InterfaceStyleStore)
+     * para que exista un único valor real; se mantiene la firma estática para
+     * todo el código Java existente.
+     */
     @JvmStatic
-    fun getUiStyle(context: Context): Int =
-        prefs(context).getInt("ui_style", STYLE_M3)
+    fun getUiStyle(context: Context): Int = InterfaceStyleStore.current(context)
 
     @JvmStatic
     fun setUiStyle(context: Context, style: Int) {
-        prefs(context).edit().putInt("ui_style", style).apply()
-        notificarCambio()
+        InterfaceStyleStore.set(context, style)
     }
 
     @JvmStatic
@@ -324,6 +326,7 @@ object ThemeManager {
     @JvmStatic
     fun setCardOpacity(context: Context, opacity: Int) {
         prefs(context).edit().putInt("card_opacity", opacity).apply()
+        StyleConfigStore.mirror(context, "opacity", opacity)
         notificarCambio()
     }
 
@@ -334,6 +337,7 @@ object ThemeManager {
     @JvmStatic
     fun setGlassBlur(context: Context, blur: Int) {
         prefs(context).edit().putInt("glass_blur", blur).apply()
+        StyleConfigStore.mirror(context, "blur", blur)
         notificarCambio()
     }
 
@@ -344,6 +348,7 @@ object ThemeManager {
     @JvmStatic
     fun setBottomStyle(context: Context, style: Int) {
         prefs(context).edit().putInt("bottom_style", style).apply()
+        StyleConfigStore.mirror(context, "bottom", style)
         notificarCambio()
     }
 
@@ -507,11 +512,29 @@ object ThemeManager {
             .putInt("custom_$KEY_SEC3", p.section[2])
             .putInt("custom_$KEY_SEC4", p.section[3])
             .putInt("bg_style", background)
-            .putInt("ui_style", uiStyle)
             .putInt("corner_percent", corners)
             .putInt("card_opacity", opacity)
             .putInt("glass_blur", blur)
+            .remove("ui_style")
             .apply()
+        // `ui_style` ya no vive en SharedPreferences: se escribe en DataStore
+        // para que ALEATORIO no deje dos valores contradictorios.
+        setUiStyle(context, uiStyle)
+        val actualMiuix = MiuixStore.load(context)
+        MiuixStore.save(
+            context,
+            actualMiuix.copy(
+                enabled = uiStyle == STYLE_MIUIX,
+                cornerPercent = corners,
+                cardOpacity = opacity,
+                blur = blur,
+                previousStyle = if (uiStyle == STYLE_MIUIX) {
+                    actualMiuix.previousStyle
+                } else {
+                    uiStyle
+                }
+            )
+        )
         notificarCambio()
     }
 

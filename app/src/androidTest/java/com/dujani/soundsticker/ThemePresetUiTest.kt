@@ -4,6 +4,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -11,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dujani.soundsticker.dashboard.EqualizerView
@@ -36,14 +39,20 @@ class ThemePresetUiTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val prefs = context.getSharedPreferences("theme", android.content.Context.MODE_PRIVATE)
     private var saved: Map<String, *> = emptyMap<String, Any?>()
+    private var savedStyle: Int = ThemeManager.STYLE_M3
+    private var savedMiuix: MiuixSettings = MiuixSettings()
 
     @Before
     fun snapshot() {
         saved = HashMap(prefs.all)
+        savedStyle = ThemeManager.getUiStyle(context)
+        savedMiuix = MiuixStore.load(context)
     }
 
     @After
     fun restore() {
+        ThemeManager.setUiStyle(context, savedStyle)
+        MiuixStore.save(context, savedMiuix)
         val editor = prefs.edit().clear()
         for ((key, value) in saved) {
             when (value) {
@@ -68,10 +77,10 @@ class ThemePresetUiTest {
             .assertIsDisplayed()
         rule.onNodeWithText(activity.getString(R.string.theme_card_random))
             .assertIsDisplayed()
-        rule.onNodeWithText(activity.getString(R.string.theme_random) + " · ∞")
-            .assertIsDisplayed()
-        rule.onNodeWithText(activity.getString(R.string.theme_card_bg))
-            .assertIsDisplayed()
+        rule.onNodeWithText("COMBINACIÓN INFINITA").assertIsDisplayed()
+        val fondo = activity.getString(R.string.theme_card_bg)
+        rule.onNodeWithTag("theme_list").performScrollToNode(hasText(fondo))
+        rule.onNodeWithText(fondo).assertIsDisplayed()
         val idioma = activity.getString(R.string.language_card)
         rule.onNodeWithTag("theme_list").performScrollToNode(hasText(idioma))
         rule.onNodeWithText(idioma).assertIsDisplayed()
@@ -125,9 +134,14 @@ class ThemePresetUiTest {
         val activity = rule.activity
         ThemeManager.setMode(activity, ThemeManager.MODE_DARK)
         val before = ThemeManager.load(activity)
+        val lista = rule.onNodeWithTag("theme_list")
 
-        rule.onNodeWithText(activity.getString(R.string.theme_random) + " · ∞")
-            .performClick()
+        lista.performScrollToNode(hasText("GENERAR NUEVA"))
+        rule.onNodeWithText("GENERAR NUEVA").performClick()
+        rule.waitForIdle()
+        // Por defecto la combinación se previsualiza hasta pulsar APLICAR.
+        lista.performScrollToNode(hasText("APLICAR COMBINACIÓN"))
+        rule.onNodeWithText("APLICAR COMBINACIÓN").performClick()
         rule.waitForIdle()
 
         assertEquals(ThemeManager.MODE_CUSTOM, ThemeManager.getMode(activity))
@@ -165,6 +179,125 @@ class ThemePresetUiTest {
         lista.performScrollToNode(hasText(grosorTexto))
         rule.onNodeWithText(grosorTexto).assertIsDisplayed()
     }
+
+    @Test
+    fun redondeoViveSoloEnEstiloDeInterfazSinDuplicarEnContornos() {
+        val activity = rule.activity
+        val lista = rule.onNodeWithTag("theme_list")
+        // La tarjeta de contornos ya no edita el redondeo: remite al
+        // apartado único ESTILO DE INTERFAZ.
+        lista.performScrollToNode(
+            hasText(activity.getString(R.string.typography_contour_card))
+        )
+        val nota = "El redondeo de esquinas se configura por estilo en " +
+            "ESTILO DE INTERFAZ (tarjeta 07)."
+        lista.performScrollToNode(hasText(nota))
+        rule.onNodeWithText(nota).assertIsDisplayed()
+        lista.performScrollToNode(
+            hasText(activity.getString(R.string.ui_style_card))
+        )
+        lista.performScrollToNode(hasText("01 · ESTILO DE INTERFAZ"))
+        rule.onNodeWithText("01 · ESTILO DE INTERFAZ").assertIsDisplayed()
+    }
+
+    @Test
+    fun selectorDeEstiloAplicaMaterialGlassYMiuixPersistente() {
+        val activity = rule.activity
+        val estiloOriginal = ThemeManager.getUiStyle(activity)
+        val miuixOriginal = MiuixStore.load(activity)
+        try {
+            val lista = rule.onNodeWithTag("theme_list")
+            lista.performScrollToNode(hasText(activity.getString(R.string.ui_style_card)))
+            lista.performScrollToNode(hasTestTag("ui_style_apply_${ThemeManager.STYLE_GLASS}"))
+            rule.onNodeWithTag("ui_style_apply_${ThemeManager.STYLE_GLASS}").performClick()
+            rule.waitForIdle()
+            assertEquals(ThemeManager.STYLE_GLASS, ThemeManager.getUiStyle(activity))
+
+            lista.performScrollToNode(hasTestTag("ui_style_apply_${ThemeManager.STYLE_MIUIX}"))
+            rule.onNodeWithTag("ui_style_apply_${ThemeManager.STYLE_MIUIX}").performClick()
+            rule.waitForIdle()
+            assertEquals(ThemeManager.STYLE_MIUIX, ThemeManager.getUiStyle(activity))
+            assertTrue(MiuixStore.load(activity).enabled)
+
+            lista.performScrollToNode(hasTestTag("ui_style_apply_${ThemeManager.STYLE_M3}"))
+            rule.onNodeWithTag("ui_style_apply_${ThemeManager.STYLE_M3}").performClick()
+            rule.waitForIdle()
+            assertEquals(ThemeManager.STYLE_M3, ThemeManager.getUiStyle(activity))
+            assertEquals(false, MiuixStore.load(activity).enabled)
+        } finally {
+            ThemeManager.setUiStyle(activity, estiloOriginal)
+            MiuixStore.save(activity, miuixOriginal)
+        }
+    }
+
+    @Test
+    fun aplicarEstiloConservaLaSeccionActualSinVolverAlPrincipio() {
+        val activity = rule.activity
+        val lista = rule.onNodeWithTag("theme_list")
+        val estiloOriginal = ThemeManager.getUiStyle(activity)
+        val miuixOriginal = MiuixStore.load(activity)
+        try {
+            val tagMiuix = "ui_style_apply_${ThemeManager.STYLE_MIUIX}"
+            lista.performScrollToNode(hasTestTag(tagMiuix))
+            rule.onNodeWithTag(tagMiuix).performClick()
+            rule.waitForIdle()
+
+            // El botón sigue formando parte de la lista y la cabecera del
+            // inicio ya no está compuesta: no hemos vuelto al principio.
+            rule.onNodeWithTag(tagMiuix).assertExists()
+            rule.onNodeWithText(activity.getString(R.string.theme_title))
+                .assertDoesNotExist()
+        } finally {
+            ThemeManager.setUiStyle(activity, estiloOriginal)
+            MiuixStore.save(activity, miuixOriginal)
+        }
+    }
+
+    @Test
+    fun estiloDeInterfazOrganizaTodasLasFuncionesEnUnaSolaSeccion() {
+        val lista = rule.onNodeWithTag("theme_list")
+        lista.performScrollToNode(hasText(activityText(R.string.ui_style_card)))
+        for (texto in listOf(
+            "01 · ESTILO DE INTERFAZ",
+            "CONFIGURACIÓN POR ESTILO",
+            "BARRAS DE NAVEGACIÓN",
+            "BARRAS DE HERRAMIENTAS",
+            "BARRAS DE PROGRESO",
+            "BOTONES Y CONTROLES",
+            "MENÚS Y SUBMENÚS",
+            "DIÁLOGOS Y VENTANAS",
+            "FONDOS, SUPERFICIES Y CONTORNOS"
+        )) {
+            lista.performScrollToNode(hasText(texto))
+            rule.onNodeWithText(texto).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun configurarBotonesRectosGuardaLaPreferenciaDelEstiloActivo() {
+        val activity = rule.activity
+        val estilo = ThemeManager.getUiStyle(activity)
+        val original = StyleConfigStore.forStyle(activity, estilo)
+        try {
+            val lista = rule.onNodeWithTag("theme_list")
+            lista.performScrollToNode(hasText("RECTOS"))
+            // El chip vive en una fila con desplazamiento horizontal: se
+            // invoca su acción de clic para no depender de la posición
+            // exacta en pantalla.
+            rule.onNodeWithText("RECTOS")
+                .performSemanticsAction(SemanticsActions.OnClick)
+            rule.waitForIdle()
+            assertEquals(
+                StyleVisuals.CONTROL_SQUARE,
+                StyleConfigStore.forStyle(activity, estilo).controls
+            )
+        } finally {
+            StyleConfigStore.save(activity, estilo, original)
+            StyleConfigStore.aplicar(activity, estilo)
+        }
+    }
+
+    private fun activityText(id: Int): String = rule.activity.getString(id)
 
     @Test
     fun cabeceraReutilizaElIconoNeonAnimadoDelLaboratorio() {

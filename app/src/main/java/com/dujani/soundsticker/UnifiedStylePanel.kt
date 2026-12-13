@@ -1,0 +1,487 @@
+package com.dujani.soundsticker
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.Text
+
+/**
+ * Configuración del estilo de interfaz agrupada por función.
+ *
+ * Se dibuja dentro de la única tarjeta «ESTILO DE INTERFAZ» de Temas. La
+ * selección global (Material 3 / Liquid Glass / MIUIX) está justo encima; aquí
+ * se editan las barras, controles, menús, diálogos y superficies de cada
+ * estilo. Cada estilo conserva su propia copia y MIUIX añade su panel real.
+ */
+@Composable
+fun UnifiedStylePanel(
+    palette: ThemeManager.Palette,
+    uiStyle: Int,
+    miuix: MiuixSettings,
+    visuals: Map<Int, StyleVisuals>,
+    editingStyle: Int,
+    onEditingStyle: (Int) -> Unit,
+    onUiStyle: (Int) -> Unit,
+    onVisuals: (Int, StyleVisuals) -> Unit,
+    onMiuixCambio: ((MiuixSettings) -> MiuixSettings) -> Unit,
+    onMiuixAplicar: () -> Unit,
+    onMiuixDesactivar: () -> Unit
+) {
+    val nombres = arrayOf("MATERIAL 3", "LIQUID GLASS", "MIUIX")
+    val actual = visuals[editingStyle] ?: StyleVisuals()
+    val esActivo = editingStyle == uiStyle
+
+    // ---------------------------------------------------------------- 01
+    // Selección global. Es la única entrada: no hay otra pantalla ni otro
+    // estado para elegir el estilo de interfaz.
+    LabSectionLabel("01 · ESTILO DE INTERFAZ", palette)
+    Spacer(Modifier.height(6.dp))
+    listOf(
+        Triple(
+            ThemeManager.STYLE_M3,
+            "Superficies Material 3, menús de panel y barras sólidas. " +
+                "Mantiene los colores, la tipografía y los contornos del tema.",
+            "MATERIAL 3"
+        ),
+        Triple(
+            ThemeManager.STYLE_GLASS,
+            "Cristal translúcido, desenfoque y bordes luminosos. Sus " +
+                "controles y diálogos son propios de Liquid Glass.",
+            "LIQUID GLASS"
+        ),
+        Triple(
+            ThemeManager.STYLE_MIUIX,
+            "MiuixTheme, Card, Button, Switch, Slider, BasicComponent, " +
+                "TextField y diálogos reales de MIUIX.",
+            "MIUIX"
+        )
+    ).forEach { (valor, descripcion, nombre) ->
+        val activo = uiStyle == valor
+        val shape = RoundedCornerShape(14.dp)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(
+                    if (activo) {
+                        Color(palette.accent).copy(alpha = 0.10f)
+                    } else {
+                        Color.Transparent
+                    }
+                )
+                .then(
+                    labBorder(
+                        if (activo) Color(palette.accent) else Color(palette.stroke),
+                        shape
+                    )
+                )
+                .padding(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        nombre,
+                        color = Color(palette.text),
+                        fontSize = fsp(11f),
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = appFontFamily()
+                    )
+                    Text(
+                        descripcion,
+                        color = Color(palette.muted),
+                        fontSize = fsp(8f),
+                        lineHeight = fsp(11f)
+                    )
+                }
+                if (activo) {
+                    Text(
+                        "● ACTIVO",
+                        color = Color(palette.green),
+                        fontSize = fsp(8f),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (valor == ThemeManager.STYLE_MIUIX) {
+                MiuixStylePreview(
+                    palette = palette,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                val previewShape = RoundedCornerShape(
+                    if (valor == ThemeManager.STYLE_M3) 8.dp else 14.dp
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(64.dp, 34.dp)
+                            .clip(previewShape)
+                            .background(
+                                if (valor == ThemeManager.STYLE_GLASS) {
+                                    Color(palette.card).copy(alpha = 0.55f)
+                                } else {
+                                    Color(palette.card)
+                                }
+                            )
+                            .then(
+                                labBorder(
+                                    if (valor == ThemeManager.STYLE_GLASS) {
+                                        Color(palette.accent).copy(alpha = 0.7f)
+                                    } else {
+                                        Color(palette.stroke)
+                                    },
+                                    previewShape
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "Aa",
+                            color = Color(palette.accent),
+                            fontSize = fsp(10f),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        if (valor == ThemeManager.STYLE_M3) {
+                            "OPACO · ESQUINAS 8 DP"
+                        } else {
+                            "CRISTAL · DESENFOQUE + BORDE"
+                        },
+                        color = Color(palette.muted),
+                        fontSize = fsp(7.5f)
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            LabAction(
+                if (activo) "ESTILO ACTIVO" else "APLICAR $nombre",
+                if (activo) LabActionStyle.OUTLINE_GREEN
+                else LabActionStyle.FILLED_ACCENT,
+                palette,
+                { if (!activo) onUiStyle(valor) },
+                enabled = !activo,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ui_style_apply_$valor")
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+
+    Text(
+        if (miuix.enabled) {
+            "MIUIX activo · redondeo ${miuix.cornerPercent}% · " +
+                "opacidad ${Math.round(miuix.cardOpacity / 255f * 100f)}% · " +
+                "desenfoque ${miuix.blur}"
+        } else {
+            "Cada estilo conserva su propia configuración de barras, " +
+                "controles, menús y superficies."
+        },
+        color = Color(if (miuix.enabled) palette.green else palette.muted),
+        fontSize = fsp(8f),
+        lineHeight = fsp(11f)
+    )
+
+    Spacer(Modifier.height(14.dp))
+    LabSectionLabel("CONFIGURACIÓN POR ESTILO", palette)
+    Spacer(Modifier.height(4.dp))
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.horizontalScroll(rememberScrollState())
+    ) {
+        for (estilo in ThemeManager.STYLE_M3..ThemeManager.STYLE_MIUIX) {
+            LabChip(
+                nombres[estilo],
+                editingStyle == estilo,
+                palette,
+                Color(palette.accent)
+            ) { onEditingStyle(estilo) }
+        }
+    }
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "Editando: ${nombres[editingStyle]}" +
+            if (esActivo) " · se aplica al instante" else
+                " · se guardará para cuando lo actives",
+        color = Color(if (esActivo) palette.green else palette.amber),
+        fontSize = fsp(8f)
+    )
+
+    CategoriaChips(
+        "BARRAS DE NAVEGACIÓN",
+        listOf(
+            "AUTOMÁTICA" to StyleVisuals.NAV_AUTO,
+            "SÓLIDA" to StyleVisuals.NAV_SOLID,
+            "ACENTO" to StyleVisuals.NAV_ACCENT
+        ),
+        actual.navBar, palette, Color(palette.accent)
+    ) { valor -> onVisuals(editingStyle, actual.copy(navBar = valor)) }
+
+    CategoriaChips(
+        "BARRAS DE HERRAMIENTAS",
+        listOf(
+            "ESTÁNDAR" to StyleVisuals.TOOLBAR_STANDARD,
+            "COMPACTA" to StyleVisuals.TOOLBAR_COMPACT
+        ),
+        actual.toolbar, palette, Color(palette.green)
+    ) { valor -> onVisuals(editingStyle, actual.copy(toolbar = valor)) }
+
+    CategoriaChips(
+        "BARRAS DE PROGRESO",
+        listOf(
+            "LÍNEA" to StyleVisuals.PROGRESS_LINE,
+            "SEGMENTOS" to StyleVisuals.PROGRESS_SEGMENTS,
+            "NEÓN" to StyleVisuals.PROGRESS_NEON
+        ),
+        actual.progress, palette, Color(palette.amber)
+    ) { valor -> onVisuals(editingStyle, actual.copy(progress = valor)) }
+
+    CategoriaChips(
+        "BOTONES Y CONTROLES",
+        listOf(
+            "SUAVES" to StyleVisuals.CONTROL_SOFT,
+            "PÍLDORA" to StyleVisuals.CONTROL_PILL,
+            "RECTOS" to StyleVisuals.CONTROL_SQUARE
+        ),
+        actual.controls, palette, Color(palette.accent)
+    ) { valor -> onVisuals(editingStyle, actual.copy(controls = valor)) }
+
+    CategoriaChips(
+        "MENÚS Y SUBMENÚS",
+        listOf(
+            "PANEL" to StyleVisuals.MENU_PANEL,
+            "HOJA" to StyleVisuals.MENU_SHEET,
+            "NEÓN" to StyleVisuals.MENU_NEON
+        ),
+        actual.menus, palette, Color(palette.green)
+    ) { valor -> onVisuals(editingStyle, actual.copy(menus = valor)) }
+
+    CategoriaChips(
+        "DIÁLOGOS Y VENTANAS",
+        listOf(
+            "PANEL" to StyleVisuals.DIALOG_PANEL,
+            "HOJA" to StyleVisuals.DIALOG_SHEET,
+            "NEÓN" to StyleVisuals.DIALOG_NEON
+        ),
+        actual.dialogs, palette, Color(palette.amber)
+    ) { valor -> onVisuals(editingStyle, actual.copy(dialogs = valor)) }
+
+    CategoriaChips(
+        "FONDOS, SUPERFICIES Y CONTORNOS",
+        listOf(
+            "DEL TEMA" to StyleVisuals.SURFACE_THEME,
+            "ELEVADAS" to StyleVisuals.SURFACE_ELEVATED,
+            "PLANAS" to StyleVisuals.SURFACE_FLAT
+        ),
+        actual.surfaces, palette, Color(palette.red)
+    ) { valor -> onVisuals(editingStyle, actual.copy(surfaces = valor)) }
+
+    if (editingStyle != ThemeManager.STYLE_MIUIX) {
+        LabSlider(
+            "REDONDEO DE CONTORNOS", actual.cornerPercent.toFloat(),
+            1f..100f, palette,
+            formato = { "${it.toInt()}%" }
+        ) { valor ->
+            onVisuals(editingStyle, actual.copy(cornerPercent = valor.toInt()))
+        }
+        LabSlider(
+            "OPACIDAD DE TARJETAS", actual.cardOpacity.toFloat(),
+            30f..255f, palette,
+            formato = { "${Math.round(it / 255f * 100f)}%" }
+        ) { valor ->
+            onVisuals(editingStyle, actual.copy(cardOpacity = valor.toInt()))
+        }
+        LabSlider(
+            "DESENFOQUE DE FONDO", actual.blur.toFloat(),
+            0f..30f, palette,
+            formato = { it.toInt().toString() }
+        ) { valor ->
+            onVisuals(editingStyle, actual.copy(blur = valor.toInt()))
+        }
+        CategoriaChips(
+            "BARRA INFERIOR",
+            listOf(
+                "CRISTAL" to ThemeManager.BOTTOM_GLASS,
+                "SÓLIDA" to ThemeManager.BOTTOM_SOLID,
+                "MÍNIMA" to ThemeManager.BOTTOM_MINIMAL
+            ),
+            actual.bottomStyle, palette, Color(palette.accent)
+        ) { valor -> onVisuals(editingStyle, actual.copy(bottomStyle = valor)) }
+    }
+
+    if (editingStyle == ThemeManager.STYLE_MIUIX) {
+        Spacer(Modifier.height(12.dp))
+        MiuixSettingsPanel(
+            ajustes = miuix,
+            palette = palette,
+            onCambio = onMiuixCambio,
+            onAplicar = onMiuixAplicar,
+            onDesactivar = onMiuixDesactivar
+        )
+    }
+}
+
+@Composable
+private fun CategoriaChips(
+    titulo: String,
+    opciones: List<Pair<String, Int>>,
+    seleccionado: Int,
+    palette: ThemeManager.Palette,
+    color: Color,
+    onElegir: (Int) -> Unit
+) {
+    Spacer(Modifier.height(10.dp))
+    LabSectionLabel(titulo, palette)
+    Spacer(Modifier.height(4.dp))
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier.horizontalScroll(rememberScrollState())
+    ) {
+        opciones.forEach { (etiqueta, valor) ->
+            LabChip(etiqueta, seleccionado == valor, palette, color) {
+                onElegir(valor)
+            }
+        }
+    }
+}
+
+/** Editor de un color con formato y canales propios (Combinación infinita). */
+@Composable
+fun ColorChannelEditor(
+    titulo: String,
+    color: ColorValue,
+    formato: ColorFormat,
+    onFormato: (ColorFormat) -> Unit,
+    onColor: (ColorValue) -> Unit,
+    palette: ThemeManager.Palette
+) {
+    val canales = formato.channelsOf(color)
+    var texto by remember(color, formato) {
+        mutableStateOf(formato.format(color))
+    }
+    var error by remember(formato) { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                titulo,
+                color = Color(palette.text),
+                fontSize = fsp(9f),
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                Modifier
+                    .size(28.dp, 20.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(color.toArgb()))
+                    .then(labBorder(Color(palette.stroke), RoundedCornerShape(6.dp)))
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            ColorFormat.values().forEach { opcion ->
+                LabChip(opcion.label, opcion == formato, palette, Color(palette.accent)) {
+                    onFormato(opcion)
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        val shape = RoundedCornerShape(8.dp)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(Color(palette.bg), shape)
+                .then(labBorder(Color(palette.stroke), shape))
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            BasicTextField(
+                value = texto,
+                onValueChange = { nuevo ->
+                    texto = nuevo
+                    val parseado = formato.parse(nuevo)
+                    if (parseado != null) {
+                        error = null
+                        onColor(parseado)
+                    } else {
+                        error = "Valor no válido para ${formato.label}"
+                    }
+                },
+                singleLine = true,
+                textStyle = TextStyle(
+                    color = Color(palette.text),
+                    fontSize = fsp(9f)
+                ),
+                cursorBrush = SolidColor(Color(palette.accent)),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        error?.let {
+            Text(it, color = Color(palette.red), fontSize = fsp(7.5f))
+        }
+        if (formato.channels.isNotEmpty()) {
+            formato.channels.forEachIndexed { index, canal ->
+                val valor = canales.getOrElse(index) { canal.min }
+                LabSlider(
+                    canal.label,
+                    valor,
+                    canal.min..canal.max,
+                    palette,
+                    formato = {
+                        val textoValor = if (canal.decimals == 0) {
+                            it.toInt().toString()
+                        } else {
+                            String.format(java.util.Locale.US, "%.${canal.decimals}f", it)
+                        }
+                        textoValor + canal.suffix
+                    }
+                ) { nuevo ->
+                    val lista = canales.toMutableList()
+                    while (lista.size <= index) lista.add(0f)
+                    lista[index] = nuevo
+                    onColor(formato.fromChannels(lista))
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "TODOS LOS FORMATOS: " + ColorFormat.allFormats(color)
+                .entries.joinToString("  ") { "${it.key.label}=${it.value}" },
+            color = Color(palette.muted),
+            fontSize = fsp(6.5f),
+            lineHeight = fsp(9f)
+        )
+    }
+}

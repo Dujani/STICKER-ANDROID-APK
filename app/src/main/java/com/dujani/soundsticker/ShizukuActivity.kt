@@ -49,8 +49,7 @@ class ShizukuActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AppearanceStore.iniciar(this)
         val palette = ThemeManager.load(this)
-        window.statusBarColor = palette.bg
-        window.navigationBarColor = palette.bg
+        StyleConfigStore.aplicarBarrasDeEstilo(this)
         setContentView(construirUi(palette))
         firmaTema = firmaTema()
         AppearanceStore.escalar(findViewById(android.R.id.content))
@@ -63,6 +62,7 @@ class ShizukuActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        StyleConfigStore.aplicarBarrasDeEstilo(this)
         if (firmaTema() != firmaTema) {
             firmaTema = firmaTema()
             recreate()

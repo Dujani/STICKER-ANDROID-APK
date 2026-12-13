@@ -61,7 +61,7 @@ class SourceDurationActivity : ComponentActivity() {
         val palette = ThemeManager.load(this)
         setContent {
             AppTypographyScope {
-                LabTheme(palette) {
+                MiuixAppTheme(palette = palette) {
                     SourceDurationScreen(onClose = { finish() })
                 }
             }

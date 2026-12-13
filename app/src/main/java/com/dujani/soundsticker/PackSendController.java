@@ -1109,8 +1109,9 @@ public final class PackSendController {
         GradientDrawable background = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{palette.card, palette.bg});
-        background.setCornerRadius(dp((ThemeManager.getUiStyle(activity)
-                == ThemeManager.STYLE_MIUIX ? 30 : 22)
+        background.setCornerRadius(dp(StyleConfigStore.INSTANCE.dialogRadius(
+                activity, ThemeManager.getUiStyle(activity)
+                        == ThemeManager.STYLE_MIUIX ? 30 : 22)
                 * ThemeManager.cornerScale(activity)));
         // El contorno del panel obedece a la intensidad global 0–100.
         float grosor = OutlineIntensity.ancho(1f);
@@ -1178,7 +1179,8 @@ public final class PackSendController {
         int c2 = style.custom ? style.color2 : (color & 0x00FFFFFF) | 0x33000000;
         int stroke = style.custom ? style.stroke : color;
         boolean miuix = ThemeManager.getUiStyle(activity) == ThemeManager.STYLE_MIUIX;
-        float radius = miuix ? 24 : 14;
+        float radius = StyleConfigStore.INSTANCE.controlRadius(
+                activity, miuix ? 24 : 14);
         GradientDrawable normal;
         int textColor;
         if (style.mode == ThemeManager.OPTION_SOLID) {
@@ -1247,8 +1249,9 @@ public final class PackSendController {
     private GradientDrawable optionShape(int fill, int stroke, float strokeDp) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(fill);
-        shape.setCornerRadius(dp((ThemeManager.getUiStyle(activity)
-                == ThemeManager.STYLE_MIUIX ? 24 : 14)
+        shape.setCornerRadius(dp(StyleConfigStore.INSTANCE.controlRadius(
+                activity, ThemeManager.getUiStyle(activity)
+                        == ThemeManager.STYLE_MIUIX ? 24 : 14)
                 * ThemeManager.cornerScale(activity)));
         if (strokeDp > 0) {
             // Intensidad global 0–100 compartida con toda la app.

@@ -95,8 +95,6 @@ public class MainActivity extends Activity {
     private Runnable pendienteContactos;
     private static final int REQUEST_ADD_PACK = 2001;
     private static final int REQUEST_THEME_PRESET = 2002;
-    /** Pantalla MIUIX: al volver se reabre Estilo de interfaz, no la portada. */
-    private static final int REQUEST_MIUIX = 2003;
     private static final int PICK_STICKER_FILE = 1003;
     private static final int REQUEST_SAVE_DOCUMENT = 3001;
 
@@ -241,6 +239,7 @@ public class MainActivity extends Activity {
         AppearanceStore.cargarBloqueante(this);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         applyPalette(ThemeManager.load(this));
+        InterfaceStyleStore.INSTANCE.cargarBloqueante(this);
         themeSignature = themeSignature();
         configureWindow();
         restoreState();
@@ -974,16 +973,30 @@ public class MainActivity extends Activity {
 
     private void configureWindow() {
         Window window = getWindow();
+        // La barra de navegación pertenece al estilo activo: automática,
+        // sólida o teñida con el acento (TEMAS → ESTILO DE INTERFAZ).
+        int navColor = StyleConfigStore.INSTANCE.navBarColor(
+                this, ThemeManager.load(this));
+        int bottomStyle = StyleConfigStore.INSTANCE.actual(this).getBottomStyle();
+        int navFinal = bottomStyle == ThemeManager.BOTTOM_MINIMAL
+                ? Color.TRANSPARENT : navColor;
         window.setStatusBarColor(BG);
-        window.setNavigationBarColor(BG);
+        window.setNavigationBarColor(navFinal);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.setNavigationBarDividerColor(
+                    bottomStyle == ThemeManager.BOTTOM_GLASS
+                            ? withAlpha(ACCENT, 0x70) : Color.TRANSPARENT);
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.setStatusBarContrastEnforced(false);
             window.setNavigationBarContrastEnforced(false);
         }
         window.setBackgroundDrawable(new ColorDrawable(BG));
-        int flags = luminance(BG) > 0.5
-                ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-                : 0;
+        int flags = 0;
+        if (luminance(BG) > 0.5) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (luminance(navFinal) > 0.5) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
         window.getDecorView().setSystemUiVisibility(flags);
     }
 
@@ -1007,6 +1020,10 @@ public class MainActivity extends Activity {
         // valor recién elegido, sin reiniciar la app.
         firma = firma * 31 + AppearanceStore.INSTANCE.intensidadContorno();
         firma = firma * 31 + AppearanceStore.INSTANCE.grosorContorno();
+        // Barras, controles, menús, diálogos y superficies de cada estilo
+        // forman parte de la firma: al cambiarlos en Temas la pantalla se
+        // reconstruye sin reiniciar y sin perder la sección.
+        firma = firma * 31 + StyleConfigStore.INSTANCE.signature(this);
         return firma;
     }
 
@@ -1116,6 +1133,9 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(20), dp(20), dp(20), dp(28));
         boolean dark = luminance(BG) < 0.5;
+        // La barra de herramientas puede ser estándar o compacta según el
+        // estilo activo; el resto de la composición no se altera.
+        boolean compactToolbar = StyleConfigStore.INSTANCE.toolbarCompact(this);
         // El fondo animado global vive en una capa propia detrás del
         // contenido. El contenedor debe ser transparente para no taparlo.
         root.setBackgroundColor(Color.TRANSPARENT);
@@ -1125,6 +1145,9 @@ public class MainActivity extends Activity {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         root.addView(header, lpMatchWrap());
+        if (compactToolbar) {
+            root.setPadding(dp(20), dp(10), dp(20), dp(28));
+        }
 
         updateBanner = new LinearLayout(this);
         updateBanner.setOrientation(LinearLayout.VERTICAL);
@@ -1145,7 +1168,8 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(
                 dp(40), dp(40), Gravity.CENTER);
         logoBox.addView(logo, logoLp);
-        header.addView(logoBox, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        int logoSize = compactToolbar ? 40 : 48;
+        header.addView(logoBox, new LinearLayout.LayoutParams(dp(logoSize), dp(logoSize)));
 
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
@@ -1155,7 +1179,7 @@ public class MainActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText("LABORATORIO");
-        title.setTextSize(20);
+        title.setTextSize(compactToolbar ? 17 : 20);
         title.setMaxLines(1);
         title.setLetterSpacing(0.1f);
         title.setTextColor(TEXT);
@@ -1169,7 +1193,7 @@ public class MainActivity extends Activity {
         TextView subtitle = new TextView(this);
         subtitle.setText("de stickers");
         subtitle.setTag(UiText.LITERAL);
-        subtitle.setTextSize(10);
+        subtitle.setTextSize(compactToolbar ? 9 : 10);
         subtitle.setLetterSpacing(0.22f);
         subtitle.setTextColor(ACCENT);
         titles.addView(subtitle);
@@ -1591,10 +1615,13 @@ public class MainActivity extends Activity {
         progressBox.addView(progressHeader);
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
-        progress.setProgressTintList(ColorStateList.valueOf(ACCENT));
-        progress.setProgressBackgroundTintList(ColorStateList.valueOf(STROKE));
+        int progressMode = StyleConfigStore.INSTANCE.progressStyle(this);
+        progress.setProgressDrawable(new StyleProgressDrawable(
+                progressMode, ACCENT, STROKE,
+                getResources().getDisplayMetrics().density));
+        int progressHeight = progressMode == StyleVisuals.PROGRESS_LINE ? 6 : 11;
         LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(6));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(progressHeight));
         progressLp.topMargin = dp(8);
         progressBox.addView(progress, progressLp);
         card2.addView(progressBox, lpMatchWrapTop(dp(14)));
@@ -2964,6 +2991,13 @@ public class MainActivity extends Activity {
 
     private GradientDrawable surface() {
         int uiStyle = ThemeManager.getUiStyle(this);
+        // Superficie plana: la tarjeta usa el fondo del tema en vez de una
+        // capa elevada. Es una decisión de ESTILO DE INTERFAZ, no un color
+        // fijo de la pantalla.
+        if (StyleConfigStore.INSTANCE.actual(this).getSurfaces()
+                == StyleVisuals.SURFACE_FLAT) {
+            return animatedRound(BG, 20, STROKE, 1f);
+        }
         if (uiStyle == ThemeManager.STYLE_MIUIX) {
             return animatedGradient(new int[]{blend(CARD, 0xFFFFFFFF, 0.04f),
                             blend(CARD, BG, 0.10f)}, 30,
@@ -3011,7 +3045,8 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
         card.setBackground(surface());
-        card.setElevation(dp(ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX ? 6 : 2));
+        card.setElevation(dp(StyleConfigStore.INSTANCE.cardElevation(
+                this, ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX ? 6 : 2)));
         return card;
     }
 
@@ -3024,24 +3059,32 @@ public class MainActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(20), dp(18), dp(20), dp(18));
+        StyleVisuals visuales = StyleConfigStore.INSTANCE.actual(this);
+        boolean neon = visuales.getMenus() == StyleVisuals.MENU_NEON
+                || visuales.getDialogs() == StyleVisuals.DIALOG_NEON;
+        float strokeWidth = neon ? 2f : 1f;
+        int strokeColor = neon ? ACCENT
+                : withAlpha(blend(ACCENT, TEXT, 0.35f), 0x77);
         GradientDrawable background;
         if (glassStyle) {
             background = new GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
                     new int[]{withAlpha(CARD, Math.min(245, cardOpacity + 20)),
                             withAlpha(BG, Math.min(245, cardOpacity + 10))});
-            background.setStroke(dp(OutlineIntensity.ancho(1f)),
-                    OutlineIntensity.color(withAlpha(blend(ACCENT, TEXT, 0.35f), 0x77), 0x77));
+            background.setStroke(dp(OutlineIntensity.ancho(strokeWidth)),
+                    OutlineIntensity.color(strokeColor, 0x77));
         } else {
             background = new GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
                     new int[]{CARD, BG});
-            background.setStroke(dp(OutlineIntensity.ancho(1f)),
-                    OutlineIntensity.color(withAlpha(ACCENT, 0x55), 0x55));
+            background.setStroke(dp(OutlineIntensity.ancho(strokeWidth)),
+                    OutlineIntensity.color(
+                            neon ? ACCENT : withAlpha(ACCENT, 0x55), 0x55));
         }
-        background.setCornerRadius(dp((ThemeManager.getUiStyle(this)
-                == ThemeManager.STYLE_MIUIX ? 30 : 22)
-                * ThemeManager.cornerScale(this)));
+        float dialogBase = ThemeManager.getUiStyle(this)
+                == ThemeManager.STYLE_MIUIX ? 30 : 22;
+        background.setCornerRadius(dp(StyleConfigStore.INSTANCE.dialogRadius(
+                this, dialogBase) * ThemeManager.cornerScale(this)));
         panel.setBackground(background);
         return panel;
     }
@@ -3166,20 +3209,13 @@ public class MainActivity extends Activity {
         });
         content.addView(randomThemeButton, lpMatchWrapTop(dp(10)));
 
-        Button themesButton = action("TEMAS Y FONDOS", false, 0, ACCENT);
+        Button themesButton = action("TEMAS, FONDOS Y ESTILO", false, 0, ACCENT);
         themesButton.setOnClickListener(v -> {
             dialog.dismiss();
             startActivityForResult(new android.content.Intent(
                     this, ThemePresetActivity.class), REQUEST_THEME_PRESET);
         });
         content.addView(themesButton, lpMatchWrapTop(dp(8)));
-
-        Button styleButton = action("ESTILO DE INTERFAZ Y BARRAS", false, 0, ACCENT);
-        styleButton.setOnClickListener(v -> {
-            dialog.dismiss();
-            showUiStyleDialog();
-        });
-        content.addView(styleButton, lpMatchWrapTop(dp(10)));
 
         Button optionsButton = action("FONDOS DE LAS OPCIONES", false, 0, ACCENT);
         optionsButton.setOnClickListener(v -> {
@@ -3226,75 +3262,10 @@ public class MainActivity extends Activity {
             actions.addView(reset, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));        }
 
-        TextView cornerLabel = sectionLabel("CONTORNOS");
-        content.addView(cornerLabel, lpMatchWrapTop(dp(14)));
-        final TextView cornerValue = new TextView(this);
-        cornerValue.setText("REDONDEO DE CONTORNOS · " + ThemeManager.getCornerPercent(this) + "%");
-        cornerValue.setTextSize(10);
-        cornerValue.setTextColor(TEXT);
-        content.addView(cornerValue, lpMatchWrapTop(dp(4)));
-        final android.widget.SeekBar cornerBar = new android.widget.SeekBar(this);
-        cornerBar.setMax(100);
-        cornerBar.setMin(1);
-        cornerBar.setProgress(ThemeManager.getCornerPercent(this));
-        cornerBar.setProgressTintList(ColorStateList.valueOf(ACCENT));
-        cornerBar.setProgressBackgroundTintList(ColorStateList.valueOf(STROKE));
-        content.addView(cornerBar, lpMatchWrapTop(dp(2)));
-        cornerBar.setOnSeekBarChangeListener(
-                new android.widget.SeekBar.OnSeekBarChangeListener() {
-                    @Override
-                    public void onProgressChanged(android.widget.SeekBar seekBar, int progress,
-                                                  boolean fromUser) {
-                        cornerValue.setText("REDONDEO DE CONTORNOS · " + progress + "%");
-                    }
-
-                    @Override
-                    public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
-                    }
-
-                    @Override
-                    public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
-                        ThemeManager.setCornerPercent(MainActivity.this,
-                                seekBar.getProgress());
-                        repintarTema(dialog);
-                    }
-                });
-        // Cuatro opciones en una cuadrícula 2x2 de celdas iguales: todas
-        // comparten ancho, alto y separación, sin que el nombre más largo
-        // desplace al resto. El porcentaje va en una segunda línea centrada.
-        LinearLayout presets = new LinearLayout(this);
-        presets.setOrientation(LinearLayout.VERTICAL);
-        content.addView(presets, lpMatchWrapTop(dp(6)));
-        String[] names = {"CUADRADO", "SUAVE", "REDONDO", "PÍLDORA"};
-        String[] percents = {"1%", "25%", "50%", "100%"};
-        int[] values = {1, 25, 50, 100};
-        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
-            LinearLayout presetRow = new LinearLayout(this);
-            presetRow.setOrientation(LinearLayout.HORIZONTAL);
-            presetRow.setBaselineAligned(false);
-            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            if (rowIndex > 0) rowLp.topMargin = dp(6);
-            presets.addView(presetRow, rowLp);
-            for (int col = 0; col < 2; col++) {
-                final int index = rowIndex * 2 + col;
-                final int value = values[index];
-                Button preset = action(names[index] + "\n" + percents[index], false, 0, ACCENT);
-                preset.setTextSize(9);
-                preset.setLineSpacing(0f, 1.05f);
-                preset.setGravity(Gravity.CENTER);
-                preset.setOnClickListener(v -> {
-                    ThemeManager.setCornerPercent(this, value);
-                    repintarTema(dialog);
-                });
-                LinearLayout.LayoutParams presetLp = new LinearLayout.LayoutParams(
-                        0, dp(52), 1f);
-                if (col > 0) presetLp.leftMargin = dp(6);
-                presetRow.addView(preset, presetLp);
-            }
-        }
-
+        // «Redondeo de contornos» vive ahora en Temas → Temas y fondos,
+        // dentro de ContourCard, justo debajo de «Contornos globales». Aquí
+        // solo queda el resto del editor de tema para no duplicar el control
+        // ni mantener dos fuentes de verdad para el mismo valor persistido.
         ScrollView themeScroll = new ScrollView(this);
         themeScroll.addView(content);
         LinearLayout.LayoutParams themeScrollLp = new LinearLayout.LayoutParams(
@@ -3491,273 +3462,6 @@ public class MainActivity extends Activity {
         actions.addView(apply, applyLp);
 
         showDialogWindow(dialog, panel);
-    }
-
-    private void showUiStyleDialog() {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        showDialogWindow(dialog, buildUiStylePanel(dialog));
-    }
-
-    /** Reaplica el estilo sin cerrar ESTILO DE INTERFAZ. */
-    private void repintarEstilo(Dialog dialog) {
-        applyThemeLive();
-        refreshDialogContent(dialog, buildUiStylePanel(dialog));
-    }
-
-    private void abrirMiuix() {
-        startActivityForResult(new android.content.Intent(
-                this, MiuixStyleActivity.class), REQUEST_MIUIX);
-    }
-
-    private LinearLayout buildUiStylePanel(Dialog dialog) {
-        LinearLayout panel = dialogPanel();
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this);
-        title.setText("ESTILO DE INTERFAZ");
-        title.setTextSize(14);
-        title.setLetterSpacing(0.12f);
-        title.setTextColor(ACCENT);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        header.addView(title, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView close = new TextView(this);
-        close.setText("×");
-        close.setTextSize(22);
-        close.setTextColor(MUTED);
-        close.setGravity(Gravity.CENTER);
-        close.setBackground(panelStroke(10));
-        close.setOnClickListener(v -> dialog.dismiss());
-        header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
-        panel.addView(header);
-
-        final int[] style = {ThemeManager.getUiStyle(this)};
-        TextView styleLabel = sectionLabel("ESTILO VISUAL");
-        panel.addView(styleLabel, lpMatchWrapTop(dp(6)));
-        LinearLayout styleRow = new LinearLayout(this);
-        styleRow.setOrientation(LinearLayout.HORIZONTAL);
-        panel.addView(styleRow, lpMatchWrapTop(dp(6)));
-        TextView m3Chip = new TextView(this);
-        TextView glassChip = new TextView(this);
-        TextView miuixChip = new TextView(this);
-        final Runnable refreshStyle = () -> {
-            boolean m3 = style[0] == ThemeManager.STYLE_M3;
-            boolean glass = style[0] == ThemeManager.STYLE_GLASS;
-            boolean miuix = style[0] == ThemeManager.STYLE_MIUIX;
-            m3Chip.setText((m3 ? "● " : "○ ") + "MATERIAL 3");
-            m3Chip.setTextColor(m3 ? contrastText(ACCENT) : ACCENT);
-            m3Chip.setBackground(m3 ? selectedOption(12) : panelStroke(12));
-            glassChip.setText((glass ? "● " : "○ ") + "LIQUID GLASS");
-            glassChip.setTextColor(glass ? contrastText(ACCENT) : ACCENT);
-            glassChip.setBackground(glass ? selectedOption(12) : panelStroke(12));
-            miuixChip.setText((miuix ? "● " : "○ ") + "MIUIX");
-            miuixChip.setTextColor(miuix ? contrastText(ACCENT) : ACCENT);
-            miuixChip.setBackground(miuix ? selectedOption(12) : panelStroke(12));
-        };
-        for (int i = 0; i < 3; i++) {
-            TextView chip = i == 0 ? m3Chip : i == 1 ? glassChip : miuixChip;
-            chip.setTextSize(10);
-            chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(6), dp(10), dp(6), dp(10));
-            final int value = i;
-            chip.setOnClickListener(v -> {
-                style[0] = value;
-                refreshStyle.run();
-                if (value == ThemeManager.STYLE_MIUIX) {
-                    // MIUIX no es solo un redondeo: abre su pantalla real de
-                    // componentes Miuix, manteniendo este submenú detrás.
-                    ThemeManager.setUiStyle(this, ThemeManager.STYLE_MIUIX);
-                    dialog.dismiss();
-                    abrirMiuix();
-                }
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) lp.leftMargin = dp(6);
-            styleRow.addView(chip, lp);
-        }
-        refreshStyle.run();
-        TextView styleDesc = new TextView(this);
-        styleDesc.setText("Liquid Glass: tarjetas translúcidas y fondo desenfocado. "
-                + "MIUIX: componentes reales Miuix (MiuixTheme, Card, Button, "
-                + "Switch, Slider) con vista previa y persistencia. "
-                + "Material 3: opaco.");
-        styleDesc.setTextSize(9);
-        styleDesc.setTextColor(MUTED);
-        styleDesc.setPadding(0, dp(6), 0, 0);
-        panel.addView(styleDesc);
-
-        Button miuixButton = action("MIUIX · ABRIR COMPONENTES REALES", false, 0, ACCENT);
-        miuixButton.setOnClickListener(v -> {
-            ThemeManager.setUiStyle(this, ThemeManager.STYLE_MIUIX);
-            dialog.dismiss();
-            abrirMiuix();
-        });
-        panel.addView(miuixButton, lpMatchWrapTop(dp(8)));
-
-        int initialOpacity = Math.max(30, Math.round(
-                ThemeManager.getCardOpacity(this) * 100f / 255f));
-        final int[] opacity = {initialOpacity};
-        TextView opacityLabel = sectionLabel("OPACIDAD DE TARJETAS · " + initialOpacity + "%");
-        panel.addView(opacityLabel, lpMatchWrapTop(dp(12)));
-        android.widget.SeekBar opacityBar = new android.widget.SeekBar(this);
-        opacityBar.setMax(100);
-        opacityBar.setProgress(initialOpacity);
-        opacityBar.setProgressTintList(ColorStateList.valueOf(ACCENT));
-        opacityBar.setProgressBackgroundTintList(ColorStateList.valueOf(STROKE));
-        opacityBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(android.widget.SeekBar seekBar, int value,
-                                          boolean fromUser) {
-                opacity[0] = Math.max(30, value);
-                opacityLabel.setText("OPACIDAD DE TARJETAS · " + opacity[0] + "%");
-            }
-
-            @Override
-            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
-            }
-        });
-        panel.addView(opacityBar, lpMatchWrapTop(dp(4)));
-
-        final int[] blur = {ThemeManager.getGlassBlur(this)};
-        TextView blurLabel = sectionLabel("DESENFOQUE DE FONDO · " + blur[0]);
-        panel.addView(blurLabel, lpMatchWrapTop(dp(10)));
-        android.widget.SeekBar blurBar = new android.widget.SeekBar(this);
-        blurBar.setMax(30);
-        blurBar.setProgress(blur[0]);
-        blurBar.setProgressTintList(ColorStateList.valueOf(ACCENT));
-        blurBar.setProgressBackgroundTintList(ColorStateList.valueOf(STROKE));
-        blurBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(android.widget.SeekBar seekBar, int value,
-                                          boolean fromUser) {
-                blur[0] = value;
-                blurLabel.setText("DESENFOQUE DE FONDO · " + value);
-            }
-
-            @Override
-            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
-            }
-        });
-        panel.addView(blurBar, lpMatchWrapTop(dp(4)));
-
-        final int[] bottom = {ThemeManager.getBottomStyle(this)};
-        TextView bottomLabel = sectionLabel("BARRA DE NAVEGACIÓN INFERIOR");
-        panel.addView(bottomLabel, lpMatchWrapTop(dp(12)));
-        LinearLayout bottomRow = new LinearLayout(this);
-        bottomRow.setOrientation(LinearLayout.HORIZONTAL);
-        panel.addView(bottomRow, lpMatchWrapTop(dp(6)));
-        String[] bottoms = {"CRISTAL", "SÓLIDA", "MÍNIMA"};
-        TextView[] chips = new TextView[3];
-        for (int i = 0; i < 3; i++) {
-            final int value = i;
-            TextView chip = new TextView(this);
-            chip.setText(bottoms[i]);
-            chip.setTextSize(10);
-            chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(6), dp(10), dp(6), dp(10));
-            chips[i] = chip;
-            chip.setOnClickListener(v -> {
-                bottom[0] = value;
-                for (int j = 0; j < 3; j++) {
-                    boolean selected = j == value;
-                    chips[j].setTextColor(selected ? contrastText(ACCENT) : ACCENT);
-                    chips[j].setBackground(selected ? selectedOption(12)
-                            : panelStroke(12));
-                }
-            });
-            boolean selected = i == bottom[0];
-            chip.setTextColor(selected ? contrastText(ACCENT) : ACCENT);
-            chip.setBackground(selected ? selectedOption(12)
-                    : panelStroke(12));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) lp.leftMargin = dp(6);
-            bottomRow.addView(chip, lp);
-        }
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        panel.addView(actions, lpMatchWrapTop(dp(14)));
-        Button cancel = action("CANCELAR", false, 0, MUTED);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        actions.addView(cancel, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        Button apply = action("APLICAR", true, ACCENT, contrastText(ACCENT));
-        apply.setOnClickListener(v -> {
-            ThemeManager.setUiStyle(this, style[0]);
-            ThemeManager.setCardOpacity(this, Math.round(opacity[0] * 255f / 100f));
-            ThemeManager.setGlassBlur(this, blur[0]);
-            ThemeManager.setBottomStyle(this, bottom[0]);
-            repintarEstilo(dialog);
-        });
-        LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        applyLp.leftMargin = dp(8);
-        actions.addView(apply, applyLp);
-
-        return panel;
-    }
-
-    private TextView sectionLabel(String text) {
-        TextView label = new TextView(this);
-        label.setText(text);
-        label.setTextSize(9);
-        label.setLetterSpacing(0.12f);
-        label.setTextColor(MUTED);
-        return label;
-    }
-
-    private void addStyleChoiceRow(LinearLayout parent, String name, String description,
-                                   boolean selected, Runnable action) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(dp(14), dp(10), dp(14), dp(10));
-        row.setBackground(selected ? roundStroke(withAlpha(ACCENT, 0x22), 12, ACCENT)
-                : roundStroke(CARD, 12, STROKE));
-        parent.addView(row, lpMatchWrapTop(dp(6)));
-        TextView title = new TextView(this);
-        title.setText((selected ? "● " : "○ ") + name);
-        title.setTextSize(12);
-        title.setTextColor(selected ? ACCENT : TEXT);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        row.addView(title);
-        TextView desc = new TextView(this);
-        desc.setText(description);
-        desc.setTextSize(10);
-        desc.setTextColor(MUTED);
-        row.addView(desc);
-        row.setOnClickListener(v -> {
-            action.run();
-            row.setBackground(roundStroke(withAlpha(ACCENT, 0x22), 12, ACCENT));
-            title.setText("● " + name);
-            title.setTextColor(ACCENT);
-        });
-    }
-
-    private String optionModeName(int mode) {
-        switch (mode) {
-            case ThemeManager.OPTION_SOLID:
-                return "SÓLIDO";
-            case ThemeManager.OPTION_GRADIENT:
-                return "DEGRADADO";
-            case ThemeManager.OPTION_TRANSPARENT:
-                return "SIN FONDO";
-            case ThemeManager.OPTION_OUTLINE:
-            default:
-                return "CONTORNO";
-        }
     }
 
     private void showOptionBackgroundsDialog() {
@@ -4435,7 +4139,9 @@ public class MainActivity extends Activity {
         int stroke = style.custom ? style.stroke : callerColor;
         GradientDrawable shape;
         boolean miuix = ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX;
-        float radius = miuix ? 24 : 14;
+        // Botones y controles: suaves, píldora o rectos según el estilo.
+        float radius = StyleConfigStore.INSTANCE.controlRadius(
+                this, miuix ? 24 : 14);
         int textColorFinal;
         int contour = style.outline ? stroke
                 : withAlpha(blend(c1, TEXT, 0.35f), 0x66);
@@ -4536,6 +4242,29 @@ public class MainActivity extends Activity {
     private GradientDrawable selectedOption(float radiusDp) {
         return roundStroke(ACCENT, radiusDp,
                 withAlpha(blend(ACCENT, TEXT, 0.30f), 0xCC));
+    }
+
+    private TextView sectionLabel(String text) {
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextSize(9);
+        label.setLetterSpacing(0.12f);
+        label.setTextColor(MUTED);
+        return label;
+    }
+
+    private String optionModeName(int mode) {
+        switch (mode) {
+            case ThemeManager.OPTION_SOLID:
+                return "SÓLIDO";
+            case ThemeManager.OPTION_GRADIENT:
+                return "DEGRADADO";
+            case ThemeManager.OPTION_TRANSPARENT:
+                return "SIN FONDO";
+            case ThemeManager.OPTION_OUTLINE:
+            default:
+                return "CONTORNO";
+        }
     }
 
     /** Cualquier superficie/opción con contorno derivado del tema. */
@@ -4645,14 +4374,6 @@ public class MainActivity extends Activity {
 
         if (requestCode == REQUEST_THEME_PRESET) {
             if (resultCode == RESULT_OK) applyThemeLive();
-            return;
-        }
-
-        if (requestCode == REQUEST_MIUIX) {
-            // Volver de MIUIX devuelve al submenú ESTILO DE INTERFAZ, nunca a
-            // la portada: la jerarquía Temas → Estilo → MIUIX se conserva.
-            applyThemeLive();
-            showUiStyleDialog();
             return;
         }
 
@@ -6431,15 +6152,17 @@ public class MainActivity extends Activity {
                 + "y grupos y buscar por nombre, número o JID.\n\n"
                 + "El envío es en serie, respeta el ritmo de WhatsApp y muestra un "
                 + "resultado por destinatario. Un fallo en uno no detiene a los demás.\n\n"
-                + "NATIVO EXPERIMENTAL: un solo audioStickerMessage por sticker. "
-                + "Desmarcado: sticker + nota de voz (garantizado).");
+                + "AUDIO INTEGRADO (NATIVO, PREDETERMINADO): un solo "
+                + "audioStickerMessage por sticker, con el Ogg completo y su "
+                + "duración. La reproducción la decide el cliente de WhatsApp.\n\n"
+                + "Desmarcado: sticker + nota de voz (separado), como alternativa.");
         note.setTextSize(9);
         note.setTextColor(MUTED);
         note.setPadding(0, dp(6), 0, dp(6));
         panel.addView(note);
 
         final CheckBox modoNativo = new CheckBox(this);
-        modoNativo.setText("Sonido de sticker experimental (nativo)");
+        modoNativo.setText("Audio integrado en el sticker (nativo)");
         modoNativo.setTextSize(9);
         modoNativo.setTextColor(TEXT);
         modoNativo.setChecked(ExperimentalAudio.INSTANCE.activo(this));
@@ -6503,7 +6226,9 @@ public class MainActivity extends Activity {
                 return;
             }
             dialog.dismiss();
-            boolean nativo = false;
+            // Si la casilla no está disponible se respeta el modo persistido;
+            // el flujo principal es nativo desde esta versión.
+            boolean nativo = ExperimentalAudio.INSTANCE.activo(this);
             try {
                 nativo = modoNativo.isChecked();
             } catch (RuntimeException ignored) {
@@ -6807,7 +6532,7 @@ public class MainActivity extends Activity {
         } else if (video != null) {
             File pares = new File(getCacheDir(), "envio_pares_" + sello);
             guion = SoundStickerSendFlow.INSTANCE.guionSeleccionDesdeVideo(
-                    destinosArchivo, video, Math.min(10, segundos),
+                    destinosArchivo, video, Math.max(1, Math.min(30, segundos)),
                     Math.max(1, cantidad), pares, nombresArchivo, resultado, modo);
         } else {
             showEnvioError("No se encontró un WebP o un vídeo para enviar este pack.");

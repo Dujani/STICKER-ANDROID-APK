@@ -143,6 +143,10 @@ fun LabHeader(
     subtitle: String,
     onBack: (() -> Unit)? = null
 ) {
+    if (LocalMiuixActive.current) {
+        MiuixLabHeader(palette, title, subtitle, onBack)
+        return
+    }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Misma implementación y mismos parámetros que el icono animado de
@@ -230,12 +234,21 @@ fun LabCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    if (LocalMiuixActive.current) {
+        MiuixLabCard(palette, number, title, sectionColor, modifier, content)
+        return
+    }
+    val context = LocalContext.current
+    // El radio y la superficie siguen al estilo activo; no son valores fijos
+    // de Material que ignoren la configuración de TEMAS.
+    val shape = RoundedCornerShape(
+        (20f * ThemeManager.cornerScale(context)).dp
+    )
     Column(
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(palette.card))
+            .background(Color(StyleConfigStore.surfaceColor(context, palette)))
             .then(labBorder(Color(palette.stroke), shape))
             .padding(16.dp)
     ) {
@@ -270,6 +283,10 @@ fun LabCard(
 
 @Composable
 fun LabSectionLabel(text: String, palette: ThemeManager.Palette) {
+    if (LocalMiuixActive.current) {
+        MiuixLabSectionLabel(text, palette)
+        return
+    }
     Text(
         text,
         color = Color(palette.muted),
@@ -288,6 +305,10 @@ fun LabAction(
     compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    if (LocalMiuixActive.current) {
+        MiuixLabAction(label, style, palette, onClick, enabled, compact, modifier)
+        return
+    }
     val color = when (style) {
         LabActionStyle.FILLED_ACCENT, LabActionStyle.OUTLINE_ACCENT -> palette.accent
         LabActionStyle.OUTLINE_GREEN, LabActionStyle.FILLED_GREEN -> palette.green
@@ -301,7 +322,11 @@ fun LabAction(
         style == LabActionStyle.FILLED_RED
     val content = if (filled) labContrast(Color(color)) else Color(color)
     val alpha = if (enabled) 1f else 0.35f
-    val shape = RoundedCornerShape(14.dp)
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(
+        StyleConfigStore.controlRadius(context, 14f)
+            .times(ThemeManager.cornerScale(context)).dp
+    )
     Box(
         modifier
             .heightIn(min = if (compact) 40.dp else 46.dp)
@@ -342,7 +367,15 @@ fun LabChip(
     hint: String? = null,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    if (LocalMiuixActive.current) {
+        MiuixLabChip(label, selected, palette, color, enabled, hint, onClick)
+        return
+    }
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(
+        StyleConfigStore.controlRadius(context, 10f)
+            .times(ThemeManager.cornerScale(context)).dp
+    )
     Box(
         Modifier
             .alpha(if (enabled) 1f else 0.35f)
@@ -378,6 +411,10 @@ fun LabSlider(
     steps: Int = 0,
     onChange: (Float) -> Unit
 ) {
+    if (LocalMiuixActive.current) {
+        MiuixLabSlider(label, value, range, palette, formato, steps, onChange)
+        return
+    }
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth(),
@@ -421,7 +458,15 @@ fun LabTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    if (LocalMiuixActive.current) {
+        MiuixLabTextField(value, onValueChange, hint, keyboardType, modifier)
+        return
+    }
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(
+        StyleConfigStore.controlRadius(context, 10f)
+            .times(ThemeManager.cornerScale(context)).dp
+    )
     Box(
         modifier
             .fillMaxWidth()
@@ -458,6 +503,10 @@ fun LabMessage(
     color: Color,
     onDismiss: () -> Unit
 ) {
+    if (LocalMiuixActive.current) {
+        MiuixLabMessage(text, palette, color, onDismiss)
+        return
+    }
     val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier
@@ -495,6 +544,10 @@ fun LabDialog(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    if (LocalMiuixActive.current) {
+        MiuixLabDialog(title, palette, onDismiss, content)
+        return
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -519,12 +572,16 @@ fun LabDialog(
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.30f))
             )
-            val shape = RoundedCornerShape(22.dp)
+            val context = LocalContext.current
+            val shape = RoundedCornerShape(
+                StyleConfigStore.dialogRadius(context, 22f)
+                    .times(ThemeManager.cornerScale(context)).dp
+            )
             Column(
                 Modifier
                     .fillMaxWidth()
                     .clip(shape)
-                    .background(Color(palette.card))
+                    .background(Color(StyleConfigStore.surfaceColor(context, palette)))
                     .then(
                         labBorder(
                             Color(palette.accent).copy(alpha = 0.45f),

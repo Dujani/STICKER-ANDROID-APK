@@ -1,9 +1,12 @@
 package com.dujani.soundsticker
 
-import android.animation.ValueAnimator
 import android.content.Context
+import android.database.ContentObserver
 import android.graphics.Canvas
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.View
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,8 +25,10 @@ class GlobalBackgroundView(
 ) : View(context) {
 
     private val renderizador = BackgroundRenderer()
-    private val reducido = !ValueAnimator.areAnimatorsEnabled()
+    @Volatile
+    private var reducido = !animacionesActivas(context)
     private var alcance: CoroutineScope? = null
+    private var observadorMovimiento: ContentObserver? = null
 
     private var ajustes = BackgroundSettings()
     private var efectivo = BackgroundCatalog.PREDETERMINADO
@@ -59,6 +64,24 @@ class GlobalBackgroundView(
                 }
             }
         }
+        // «Reducir movimiento» puede cambiar mientras la vista está viva:
+        // se observa el ajuste del sistema, no solo se lee al construir.
+        observadorMovimiento?.let {
+            runCatching { context.contentResolver.unregisterContentObserver(it) }
+        }
+        observadorMovimiento = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reducido = !animacionesActivas(context)
+                if (!reducido && visible) postInvalidateOnAnimation()
+            }
+        }.also { observador ->
+            context.contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+                false,
+                observador
+            )
+        }
+        reducido = !animacionesActivas(context)
         corriendo = true
         visible = isShown
         ultimo = SystemClock.elapsedRealtime()
@@ -68,6 +91,10 @@ class GlobalBackgroundView(
     override fun onDetachedFromWindow() {
         corriendo = false
         visible = false
+        observadorMovimiento?.let {
+            runCatching { context.contentResolver.unregisterContentObserver(it) }
+        }
+        observadorMovimiento = null
         alcance?.cancel()
         alcance = null
         super.onDetachedFromWindow()

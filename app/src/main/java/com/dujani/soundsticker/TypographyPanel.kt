@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -56,8 +58,8 @@ fun TypographyCard(palette: ThemeManager.Palette) {
     var categoria by remember { mutableStateOf<String?>(null) }
     var soloFavoritos by remember { mutableStateOf(false) }
     var mensaje by remember { mutableStateOf<String?>(null) }
-    var descargando by remember { mutableStateOf<String?>(null) }
     var recarga by remember { mutableIntStateOf(0) }
+    val fuentes by AppearanceStore.fuentes.collectAsStateWithLifecycle()
 
     val catalogo = remember(recarga) { AppearanceStore.Catalogo.cargar(context) }
     val categorias = remember(recarga) { AppearanceStore.Catalogo.categorias(context) }
@@ -441,7 +443,9 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                         tipografia = tipografia,
                         palette = palette,
                         recarga = recarga,
-                        descargando = descargando,
+                        estado = fuentes[AppearanceStore.claveVariante(
+                            info.family, tipografia.weight, tipografia.italic
+                        )],
                         onApply = { peso, cursiva ->
                             aplicarFamilia(
                                 context, info, tipografia, peso, cursiva,
@@ -450,14 +454,12 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             recarga += 1
                         },
                         onDownload = {
-                            descargando = info.family
                             AppearanceStore.descargarFuente(
                                 context,
                                 info.family,
                                 tipografia.weight,
                                 tipografia.italic
                             ) { ok, motivo ->
-                                descargando = null
                                 recarga += 1
                                 mensaje = if (ok) {
                                     context.getString(R.string.typography_download_ok)
@@ -513,7 +515,7 @@ private fun FontRow(
     tipografia: AppTypography,
     palette: ThemeManager.Palette,
     recarga: Int,
-    descargando: String?,
+    estado: FuenteDescarga?,
     onApply: (Int, Boolean) -> Unit,
     onDownload: () -> Unit,
     onFavorite: () -> Unit
@@ -522,9 +524,13 @@ private fun FontRow(
     val seleccionada = tipografia.family == info.family
     val favorita = AppearanceStore.actual().favorites.contains(info.family)
     val sistema = AppearanceStore.esFamiliaSistema(info.family)
-    val descargada = AppearanceStore.tieneFuenteDescargada(
-        context, info.family, tipografia.weight, tipografia.italic
-    )
+    val estadoReal = estado ?: if (sistema) {
+        FuenteDescarga(EstadoFuente.DISPONIBLE)
+    } else {
+        AppearanceStore.estadoFuente(
+            context, info.family, tipografia.weight, tipografia.italic
+        )
+    }
     val shape = RoundedCornerShape(10.dp)
     Row(
         Modifier
@@ -569,29 +575,81 @@ private fun FontRow(
                 .clickable { onFavorite() }
                 .padding(horizontal = 6.dp, vertical = 2.dp)
         )
-        when {
-            sistema -> Text(
-                "●",
-                color = Color(palette.green),
-                fontSize = fsp(9f)
-            )
-            descargada -> Text(
-                "●",
-                color = Color(palette.green),
-                fontSize = fsp(9f)
-            )
-            descargando == info.family -> Text(
-                "…",
-                color = Color(palette.amber),
-                fontSize = fsp(11f)
-            )
-            else -> Text(
-                "↓",
+        EstadoFuenteEtiqueta(
+            estado = estadoReal,
+            sistema = sistema,
+            palette = palette,
+            onRetry = onDownload
+        )
+    }
+}
+
+/**
+ * Etiqueta de estado real por variante. No hay un «…» genérico: se muestra el
+ * porcentaje de bytes, la verificación, el archivo listo o el fallo con una
+ * acción de reintento explícita.
+ */
+@Composable
+private fun EstadoFuenteEtiqueta(
+    estado: FuenteDescarga,
+    sistema: Boolean,
+    palette: ThemeManager.Palette,
+    onRetry: () -> Unit
+) {
+    val color = when {
+        sistema || estado.estado == EstadoFuente.DESCARGADA -> Color(palette.green)
+        estado.estado == EstadoFuente.ERROR ||
+            estado.estado == EstadoFuente.INCOMPATIBLE -> Color(palette.red)
+        estado.estado == EstadoFuente.DESCARGANDO ||
+            estado.estado == EstadoFuente.VERIFICANDO -> Color(palette.amber)
+        else -> Color(palette.accent)
+    }
+    val reintentable = estado.estado == EstadoFuente.ERROR ||
+        estado.estado == EstadoFuente.INCOMPATIBLE
+    Column(
+        modifier = Modifier
+            .widthIn(min = 66.dp)
+            .clickable(enabled = reintentable) { onRetry() }
+            .padding(start = 4.dp),
+        horizontalAlignment = Alignment.End
+    ) {
+        val etiqueta = when {
+            sistema -> "SISTEMA"
+            estado.estado == EstadoFuente.DESCARGADA -> "● DESCARGADA"
+            estado.estado == EstadoFuente.DESCARGANDO ->
+                "DESCARGANDO ${(estado.progreso * 100).toInt()}%"
+            estado.estado == EstadoFuente.VERIFICANDO -> "VERIFICANDO…"
+            estado.estado == EstadoFuente.INCOMPATIBLE -> "INCOMPATIBLE"
+            estado.estado == EstadoFuente.ERROR -> "ERROR"
+            else -> "DISPONIBLE ↓"
+        }
+        Text(
+            etiqueta,
+            color = color,
+            fontSize = fsp(7f),
+            maxLines = 1
+        )
+        if (estado.estado == EstadoFuente.DESCARGANDO) {
+            Spacer(Modifier.height(3.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(Color(palette.stroke), RoundedCornerShape(2.dp))
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(estado.progreso.coerceIn(0f, 1f))
+                        .background(Color(palette.green), RoundedCornerShape(2.dp))
+                )
+            }
+        } else if (reintentable) {
+            Text(
+                "REINTENTAR",
                 color = Color(palette.accent),
-                fontSize = fsp(14f),
-                modifier = Modifier
-                    .clickable { onDownload() }
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                fontSize = fsp(6.5f),
+                maxLines = 1
             )
         }
     }
@@ -601,23 +659,29 @@ private fun FontRow(
 private fun ValidadorTipografia(tipografia: AppTypography, recarga: Int) {
     // Mantiene vivo el preview cuando cambia la fuente descargada.
     val contexto = LocalContext.current
-    val archivo = AppearanceStore.archivoFuente(
+    val estado = AppearanceStore.estadoFuente(
         contexto, tipografia.family, tipografia.weight, tipografia.italic
     )
-    if (archivo != null && archivo.isFile && archivo.length() > 0) {
-        Text(
-            androidx.compose.ui.res.stringResource(R.string.typography_downloaded) +
-                " · " + tipografia.family,
-            color = Color(ThemeManager.load(contexto).green),
-            fontSize = fsp(7.5f),
-        )
-    } else {
-        Text(
-            tipografia.catalogName,
-            color = Color(ThemeManager.load(contexto).muted),
-            fontSize = fsp(7.5f),
-        )
+    val palette = ThemeManager.load(contexto)
+    val (texto, color) = when (estado.estado) {
+        EstadoFuente.DESCARGADA ->
+            "DESCARGADA Y VERIFICADA · ${tipografia.family}" to Color(palette.green)
+        EstadoFuente.DESCARGANDO ->
+            "DESCARGANDO · ${(estado.progreso * 100).toInt()}%" to Color(palette.amber)
+        EstadoFuente.VERIFICANDO ->
+            "VERIFICANDO ARCHIVO TTF…" to Color(palette.amber)
+        EstadoFuente.INCOMPATIBLE ->
+            "INCOMPATIBLE · ${estado.detalle}" to Color(palette.red)
+        EstadoFuente.ERROR ->
+            "ERROR · ${estado.detalle}" to Color(palette.red)
+        EstadoFuente.DISPONIBLE -> tipografia.catalogName to Color(palette.muted)
     }
+    Text(
+        texto,
+        color = color,
+        fontSize = fsp(7.5f),
+        maxLines = 2,
+    )
 }
 
 @Composable
@@ -761,15 +825,16 @@ fun ContourCard(palette: ThemeManager.Palette) {
                 ) { AppearanceStore.setGrosor(context, valor) }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                LabActionStyle.OUTLINE_ACCENT to "OPCIÓN",
-                LabActionStyle.FILLED_GREEN to "ACCIÓN",
-                LabActionStyle.OUTLINE_RED to "AVISO"
-            ).forEach { (estilo, texto) ->
-                LabAction(texto, estilo, palette, {}, compact = true)
-            }
-        }
+        Spacer(Modifier.height(14.dp))
+        // El redondeo de esquinas ya no se edita aquí: vive una sola vez en
+        // TEMAS → ESTILO DE INTERFAZ, con una copia por estilo. Duplicarlo en
+        // esta tarjeta creaba dos controles para el mismo valor.
+        Text(
+            "El redondeo de esquinas se configura por estilo en " +
+                "ESTILO DE INTERFAZ (tarjeta 07).",
+            color = Color(palette.muted),
+            fontSize = fsp(8.5f),
+            lineHeight = fsp(12f)
+        )
     }
 }

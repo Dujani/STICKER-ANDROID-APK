@@ -29,8 +29,14 @@ class ExperimentalAudioTest {
     }
 
     @Test
-    fun valorPorDefectoDesmarcado() {
-        assertFalse(ExperimentalAudio.activo(context))
+    fun valorPorDefectoEsAudioIntegrado() {
+        // Sin preferencia guardada el flujo principal es nativo; el modo
+        // separado sigue disponible marcando explícitamente false.
+        context.getSharedPreferences("sound_sticker", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .remove(ExperimentalAudio.PREF_KEY)
+            .commit()
+        assertTrue(ExperimentalAudio.activo(context))
     }
 
     @Test

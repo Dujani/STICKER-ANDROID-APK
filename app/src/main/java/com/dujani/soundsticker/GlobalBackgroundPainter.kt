@@ -148,6 +148,42 @@ object BackgroundSceneFactory {
                 agregar(10, 30f, 60f, variante = 1, yMin = 0f, yMax = 0.18f, colorMax = 3)
                 agregar(28, 1.4f, 3.6f, variante = 2, colorMax = 3)
             }
+            "espacio" -> {
+                agregar(170, 0.8f, 3.2f, profMin = 0.25f, profMax = 1.15f)
+                agregar(1, 96f, 132f, variante = 1, yMin = 0.12f, yMax = 0.28f)
+                agregar(5, 22f, 46f, variante = 2, yMin = 0.2f, yMax = 0.9f)
+                agregar(10, 1.2f, 2.8f, variante = 3, colorMax = 3)
+            }
+            "cyberpunk" -> {
+                agregar(95, 1.4f, 4.2f, profMin = 0.3f, profMax = 1.2f)
+                agregar(20, 3f, 8f, variante = 1, colorMax = 4)
+                agregar(12, 18f, 44f, variante = 2, colorMax = 4)
+                agregar(8, 2f, 5f, variante = 3, colorMax = 3)
+            }
+            "fuego" -> {
+                agregar(95, 1.4f, 4.8f, colorMax = 4, profMin = 0.2f, profMax = 1.2f)
+                agregar(18, 26f, 64f, variante = 1, yMin = 0.55f, yMax = 1f, colorMax = 4)
+                agregar(30, 1f, 3.2f, variante = 2, colorMax = 3)
+                agregar(8, 3f, 6f, variante = 3, yMin = 0.7f, yMax = 1f, colorMax = 2)
+            }
+            "oceano" -> {
+                agregar(80, 1.2f, 4.2f, profMin = 0.2f, profMax = 1.1f)
+                agregar(7, 70f, 150f, variante = 1, yMin = 0.55f, yMax = 0.95f, colorMax = 4)
+                agregar(18, 12f, 30f, variante = 2, colorMax = 3)
+                agregar(26, 1.2f, 3.4f, variante = 3, colorMax = 3)
+            }
+            "naturaleza" -> {
+                agregar(26, 10f, 26f, variante = 0, colorMax = 5)
+                agregar(44, 2.2f, 5.6f, variante = 1, colorMax = 4)
+                agregar(26, 1f, 2.7f, variante = 2, colorMax = 2)
+                agregar(12, 2.4f, 5f, variante = 3, colorMax = 2)
+            }
+            "aurora" -> {
+                agregar(130, 0.8f, 2.6f, profMin = 0.2f, profMax = 1f)
+                agregar(10, 90f, 190f, variante = 1, colorMax = 5)
+                agregar(7, 120f, 240f, variante = 2, colorMax = 4)
+                agregar(16, 1.4f, 3.4f, variante = 3, colorMax = 3)
+            }
             else -> agregar(32, 1.2f, 4.2f)
         }
 
@@ -233,6 +269,12 @@ class BackgroundRenderer {
             "san_patricio" -> sanPatricio(canvas, ancho, alto, t, escena)
             "pascua" -> pascua(canvas, ancho, alto, t, escena)
             "independencia_mx" -> independencia(canvas, ancho, alto, t, escena)
+            "espacio" -> espacio(canvas, ancho, alto, t, escena)
+            "cyberpunk" -> cyberpunk(canvas, ancho, alto, t, escena)
+            "fuego" -> fuego(canvas, ancho, alto, t, escena)
+            "oceano" -> oceano(canvas, ancho, alto, t, escena)
+            "naturaleza" -> naturaleza(canvas, ancho, alto, t, escena)
+            "aurora" -> aurora(canvas, ancho, alto, t, escena)
             else -> malla(canvas, ancho, alto, t, escena)
         }
     }
@@ -506,6 +548,408 @@ class BackgroundRenderer {
             trazo.strokeWidth = (1.2f + el.profundidad) * densidadPx
             canvas.drawPath(camino, trazo)
         }
+    }
+
+    // ------------------------------------------------------ efectos visuales
+
+    /**
+     * Espacio: campo de estrellas con parpadeo, planeta con anillo y una
+     * estrella fugaz periódica. Todo se mueve con el mismo reloj que el resto
+     * de fondos; no hay fotogramas congelados.
+     */
+    private fun espacio(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        p.style = Paint.Style.FILL
+        val planeta = e.elements.firstOrNull { it.variante == 1 }
+        if (planeta != null) {
+            val px = planeta.x * w
+            val py = planeta.y * h
+            val radio = planeta.tamano * densidadPx * escalaTamano * 0.55f
+            p.shader = RadialGradient(
+                px - radio * 0.35f, py - radio * 0.40f, radio * 1.65f,
+                intArrayOf(
+                    conAlfa(primario, 0.52f),
+                    conAlfa(secundario, 0.20f),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.62f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(px, py, radio, p)
+            p.shader = null
+            trazo.color = conAlfa(primario, 0.34f)
+            trazo.strokeWidth = 1.8f * densidadPx
+            rect.set(
+                px - radio * 1.75f, py - radio * 0.42f,
+                px + radio * 1.75f, py + radio * 0.42f
+            )
+            canvas.drawOval(rect, trazo)
+            trazo.color = conAlfa(secundario, 0.22f)
+            rect.set(
+                px - radio * 1.42f, py - radio * 0.30f,
+                px + radio * 1.42f, py + radio * 0.30f
+            )
+            canvas.drawOval(rect, trazo)
+        }
+        for (el in e.elements) {
+            when (el.variante) {
+                1 -> Unit
+                2 -> {
+                    val px = envolver(el.x + t * el.velocidad * 0.003f) * w
+                    val py = el.y * h
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(primario, 0.18f + 0.25f * el.profundidad)
+                    canvas.drawCircle(px, py, el.tamano * densidadPx * 0.35f, p)
+                }
+                else -> {
+                    val px = el.x * w
+                    val py = envolver(
+                        el.y + t * el.velocidad * 0.004f * signoY()
+                    ) * h
+                    val brillo = 0.35f + 0.65f * abs(sin(t * 1.4f + el.fase))
+                    p.color = conAlfa(Color.WHITE, brillo * (0.35f + 0.55f * el.profundidad))
+                    canvas.drawCircle(px, py, el.tamano * densidadPx * 0.55f, p)
+                }
+            }
+        }
+        // Estrella fugaz: aparece y cruza en diagonal cada ~14 s.
+        val fase = envolver(t * 0.07f + 0.34f)
+        if (fase < 0.22f) {
+            val avance = fase / 0.22f
+            val sx = w * (0.10f + avance * 0.72f)
+            val sy = h * (0.10f + avance * 0.26f)
+            trazo.strokeWidth = 2f * densidadPx
+            for (i in 0 until 8) {
+                val f = i / 8f
+                trazo.color = conAlfa(Color.WHITE, (1f - f) * 0.65f)
+                canvas.drawLine(
+                    sx - i * 9f * densidadPx, sy + i * 3.4f * densidadPx,
+                    sx - (i + 1) * 9f * densidadPx, sy + (i + 1) * 3.4f * densidadPx,
+                    trazo
+                )
+            }
+        }
+    }
+
+    /**
+     * Cyberpunk: sol retro con franjas, rejilla en perspectiva, skyline neón y
+     * partículas que suben. La rejilla avanza con t para que el horizonte no
+     * sea una imagen fija.
+     */
+    private fun cyberpunk(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        val horizonte = h * 0.62f
+        val solX = w * 0.50f
+        val solY = h * 0.38f
+        val solR = min(w, h) * 0.19f
+        p.style = Paint.Style.FILL
+        p.shader = RadialGradient(
+            solX, solY, solR * 1.7f,
+            intArrayOf(conAlfa(primario, 0.48f), conAlfa(secundario, 0.12f), Color.TRANSPARENT),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(solX, solY, solR * 1.7f, p)
+        p.shader = null
+        p.color = conAlfa(primario, 0.42f)
+        canvas.drawCircle(solX, solY, solR, p)
+        p.color = conAlfa(paleta.bg, 0.92f)
+        for (i in 0 until 7) {
+            val y = solY - solR * 0.55f + i * solR * 0.17f
+            canvas.drawRect(solX - solR, y, solX + solR, y + solR * 0.055f, p)
+        }
+        // Rejilla del suelo en perspectiva.
+        trazo.color = conAlfa(primario, 0.24f)
+        trazo.strokeWidth = 1.2f * densidadPx
+        for (i in 0..14) {
+            val x = w * i / 14f
+            canvas.drawLine(solX, horizonte, x, h, trazo)
+        }
+        val avance = (t * 0.18f) % 1f
+        for (i in 0 until 12) {
+            val f = (i + avance) / 12f
+            val y = horizonte + (h - horizonte) * f * f
+            trazo.color = conAlfa(secundario, 0.10f + 0.24f * f)
+            canvas.drawLine(0f, y, w, y, trazo)
+        }
+        // Skyline: bloques con ventanas que parpadean.
+        for (el in e.elements) {
+            if (el.variante != 2) continue
+            val bw = el.tamano * densidadPx * escalaTamano * 0.55f
+            val bh = el.tamano * densidadPx * escalaTamano * (0.8f + el.profundidad)
+            val bx = el.x * w
+            p.style = Paint.Style.FILL
+            p.color = conAlfa(mezclar(paleta.card, Color.BLACK, 0.25f), 0.72f)
+            canvas.drawRect(bx, horizonte - bh, bx + bw, horizonte, p)
+            val encendida = sin(t * 0.9f + el.fase) > -0.35f
+            p.color = conAlfa(
+                if (encendida) primario else secundario,
+                0.30f + 0.35f * el.profundidad
+            )
+            canvas.drawRect(
+                bx + bw * 0.18f, horizonte - bh * 0.82f,
+                bx + bw * 0.36f, horizonte - bh * 0.68f, p
+            )
+            canvas.drawRect(
+                bx + bw * 0.62f, horizonte - bh * 0.52f,
+                bx + bw * 0.80f, horizonte - bh * 0.38f, p
+            )
+        }
+        // Partículas verticales y línea de escaneo.
+        for (el in e.elements) {
+            if (el.variante == 2) continue
+            val px = el.x * w
+            val py = envolver(el.y - t * el.velocidad * 0.035f) * h
+            p.color = conAlfa(
+                if (el.variante == 1) secundario else primario,
+                0.20f + 0.45f * el.profundidad
+            )
+            canvas.drawCircle(px, py, el.tamano * densidadPx * 0.30f, p)
+        }
+        val scan = envolver(t * 0.06f) * h
+        trazo.color = conAlfa(primario, 0.30f)
+        trazo.strokeWidth = 2f * densidadPx
+        canvas.drawLine(0f, scan, w, scan, trazo)
+    }
+
+    /**
+     * Fuego: resplandor inferior palpitante, lenguas de llama y ascuas que
+     * suben con oscilación. La intensidad del brillo depende de sin(t).
+     */
+    private fun fuego(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        val pulso = 0.80f + 0.20f * sin(t * 1.7f)
+        for (i in 0 until 3) {
+            val cx = w * (0.22f + i * 0.28f)
+            val radio = min(w, h) * (0.24f + i * 0.04f)
+            p.style = Paint.Style.FILL
+            p.shader = RadialGradient(
+                cx, h * 1.02f, radio * pulso,
+                intArrayOf(conAlfa(primario, 0.34f), conAlfa(secundario, 0.10f), Color.TRANSPARENT),
+                null, Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, h * 1.02f, radio, p)
+            p.shader = null
+        }
+        // Lenguas de llama dibujadas como curvas cerradas.
+        for (i in 0 until 5) {
+            val baseX = w * (0.06f + i * 0.22f)
+            val alto = h * (0.10f + 0.05f * sin(t * 1.3f + i))
+            val ancho = w * 0.055f
+            camino.reset()
+            camino.moveTo(baseX - ancho, h)
+            camino.cubicTo(
+                baseX - ancho * 0.7f, h - alto * 0.45f,
+                baseX - ancho * 0.15f, h - alto * 0.72f,
+                baseX + sin(t * 2.1f + i) * ancho * 0.35f, h - alto
+            )
+            camino.cubicTo(
+                baseX + ancho * 0.35f, h - alto * 0.62f,
+                baseX + ancho * 0.8f, h - alto * 0.35f,
+                baseX + ancho, h
+            )
+            camino.close()
+            p.style = Paint.Style.FILL
+            p.shader = LinearGradient(
+                baseX, h, baseX, h - alto,
+                intArrayOf(conAlfa(primario, 0.38f), conAlfa(secundario, 0.05f)),
+                null, Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(camino, p)
+            p.shader = null
+        }
+        // Ascuas: suben y se mecen.
+        for (el in e.elements) {
+            val px = envolver(
+                el.x + sin(t * 0.9f + el.fase) * 0.035f
+            ) * w
+            val py = envolver(el.y - t * el.velocidad * 0.055f * (0.6f + el.profundidad)) * h
+            val radio = el.tamano * densidadPx * escalaTamano * 0.38f
+            p.style = Paint.Style.FILL
+            p.color = conAlfa(
+                if (el.variante % 2 == 0) primario else secundario,
+                (0.25f + 0.55f * el.profundidad) *
+                    (0.65f + 0.35f * abs(sin(t * 2.3f + el.fase)))
+            )
+            canvas.drawCircle(px, py, radio, p)
+        }
+    }
+
+    /**
+     * Océano: capas de olas sinusoidales, luz de superficie y burbujas que
+     * ascienden. Cada capa se desplaza a distinta velocidad para dar
+     * profundidad real.
+     */
+    private fun oceano(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        p.style = Paint.Style.FILL
+        p.shader = RadialGradient(
+            w * 0.76f, h * 0.12f, min(w, h) * 0.42f,
+            intArrayOf(conAlfa(Color.WHITE, 0.16f), Color.TRANSPARENT),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(w * 0.76f, h * 0.12f, min(w, h) * 0.42f, p)
+        p.shader = null
+        val capas = 5
+        for (capa in 0 until capas) {
+            val baseY = h * (0.42f + capa * 0.13f)
+            val amplitud = h * (0.028f + capa * 0.006f)
+            val frecuencia = 1.4f + capa * 0.55f
+            val velocidad = 0.22f + capa * 0.08f
+            camino.reset()
+            camino.moveTo(0f, h)
+            var x = 0f
+            while (x <= w) {
+                val y = baseY + sin(
+                    x / w * 6.2831855f * frecuencia + t * velocidad
+                ) * amplitud
+                camino.lineTo(x, y)
+                x += w / 48f
+            }
+            camino.lineTo(w, h)
+            camino.close()
+            val color = if (capa % 2 == 0) primario else secundario
+            p.color = conAlfa(color, 0.10f + capa * 0.035f)
+            canvas.drawPath(camino, p)
+            trazo.color = conAlfa(Color.WHITE, 0.10f + capa * 0.03f)
+            trazo.strokeWidth = 1.2f * densidadPx
+            var linea = 0f
+            while (linea <= w) {
+                val y = baseY + sin(
+                    linea / w * 6.2831855f * frecuencia + t * velocidad
+                ) * amplitud
+                canvas.drawPoint(linea, y, trazo)
+                linea += w / 24f
+            }
+        }
+        for (el in e.elements) {
+            val px = envolver(
+                el.x + sin(t * 0.55f + el.fase) * 0.02f
+            ) * w
+            val py = envolver(el.y - t * el.velocidad * 0.030f) * h
+            val radio = el.tamano * densidadPx * escalaTamano * 0.32f
+            p.style = Paint.Style.STROKE
+            p.color = conAlfa(Color.WHITE, 0.14f + 0.30f * el.profundidad)
+            p.strokeWidth = 1.2f * densidadPx
+            canvas.drawCircle(px, py, radio, p)
+        }
+        p.style = Paint.Style.FILL
+    }
+
+    /**
+     * Naturaleza: hierba que se mece, hojas que vuelan y luciérnagas. No es
+     * una imagen estática: las briznas y las hojas cambian con t.
+     */
+    private fun naturaleza(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        val suelo = h * 0.88f
+        p.style = Paint.Style.FILL
+        p.shader = RadialGradient(
+            w * 0.22f, h * 0.18f, min(w, h) * 0.55f,
+            intArrayOf(conAlfa(secundario, 0.18f), Color.TRANSPARENT),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(w * 0.22f, h * 0.18f, min(w, h) * 0.55f, p)
+        p.shader = null
+        // Hierba: 70 briznas con viento sinusoidal.
+        trazo.strokeWidth = 1.8f * densidadPx
+        for (i in 0 until 70) {
+            val x = w * i / 69f
+            val alto = h * (0.035f + 0.045f * abs(sin(i * 1.7f + 0.4f)))
+            val viento = sin(t * 1.1f + i * 0.23f) * w * 0.012f
+            trazo.color = conAlfa(secundario, 0.22f + 0.18f * (i % 3) / 2f)
+            canvas.drawLine(x, suelo, x + viento, suelo - alto, trazo)
+        }
+        // Hojas y luciérnagas.
+        for (el in e.elements) {
+            val px = envolver(el.x + t * el.velocidad * 0.018f) * w
+            val py = envolver(
+                el.y + sin(t * 0.8f + el.fase) * 0.04f +
+                    t * el.velocidad * 0.012f * signoY()
+            ) * h
+            when (el.variante) {
+                0 -> hoja(
+                    canvas, px, py,
+                    el.tamano * densidadPx * escalaTamano * 0.55f,
+                    el.giro + t * 40f, conAlfa(colorOtono(el.color), 0.55f)
+                )
+                1 -> {
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(
+                        Color.WHITE,
+                        (0.28f + 0.55f * el.profundidad) *
+                            (0.45f + 0.55f * abs(sin(t * 2.4f + el.fase)))
+                    )
+                    canvas.drawCircle(px, py, el.tamano * densidadPx * 0.45f, p)
+                }
+                else -> {
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(colorElemento(el.color), 0.14f + 0.22f * el.profundidad)
+                    canvas.drawCircle(px, py, el.tamano * densidadPx * 0.7f, p)
+                }
+            }
+        }
+    }
+
+    /**
+     * Aurora: cortinas verticales translúcidas que ondulan a distintas
+     * velocidades sobre un cielo estrellado. El degradado no se repinta por
+     * fotograma fuera del área de cada cortina.
+     */
+    private fun aurora(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
+        p.style = Paint.Style.FILL
+        for (el in e.elements) {
+            if (el.variante >= 1) continue
+            val px = el.x * w
+            val py = el.y * h
+            val brillo = 0.30f + 0.70f * abs(sin(t * 1.1f + el.fase))
+            p.color = conAlfa(Color.WHITE, brillo * 0.65f)
+            canvas.drawCircle(px, py, el.tamano * densidadPx * 0.50f, p)
+        }
+        val cortinas = 4
+        for (i in 0 until cortinas) {
+            val centro = w * (0.18f + i * 0.22f)
+            val ancho = w * (0.11f + 0.025f * sin(t * 0.30f + i))
+            val faseCortina = t * 0.35f + i * 1.3f
+            camino.reset()
+            var paso = 0
+            while (paso <= 14) {
+                val y = h * paso / 14f
+                val dx = sin(faseCortina + y / h * 5.0f) * w * 0.045f +
+                    sin(faseCortina * 0.5f + y / h * 2.0f) * w * 0.018f
+                if (paso == 0) camino.moveTo(centro + dx, y)
+                else camino.lineTo(centro + dx, y)
+                paso++
+            }
+            while (paso >= 0) {
+                val y = h * paso / 14f
+                val dx = sin(faseCortina + y / h * 5.0f + 0.8f) * w * 0.045f +
+                    sin(faseCortina * 0.5f + y / h * 2.0f + 0.8f) * w * 0.018f
+                camino.lineTo(centro + ancho + dx, y)
+                paso--
+            }
+            camino.close()
+            val color = when (i % 3) {
+                0 -> secundario
+                1 -> primario
+                else -> colorFiesta(i)
+            }
+            p.shader = LinearGradient(
+                centro, 0f, centro + ancho, h,
+                intArrayOf(
+                    conAlfa(color, 0f),
+                    conAlfa(color, 0.22f),
+                    conAlfa(color, 0.10f),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.30f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(camino, p)
+            p.shader = null
+        }
+        // Resplandor del horizonte.
+        p.shader = LinearGradient(
+            0f, h * 0.70f, 0f, h,
+            intArrayOf(Color.TRANSPARENT, conAlfa(secundario, 0.09f)),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, h * 0.70f, w, h, p)
+        p.shader = null
     }
 
     // --------------------------------------------------------- festividades

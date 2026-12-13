@@ -92,7 +92,7 @@ class MiuixStoreTest {
     }
 
     @Test
-    fun laPantallaMiuixSobreviveALaRecreacionSinPerderAjustes() {
+    fun laPantallaDeTemasSobreviveALaRecreacionSinPerderAjustes() {
         val prueba = previo.copy(
             enabled = true,
             variant = 2,
@@ -103,7 +103,7 @@ class MiuixStoreTest {
         )
         MiuixStore.save(context, prueba, applied = true)
 
-        ActivityScenario.launch(MiuixStyleActivity::class.java).use { escenario ->
+        ActivityScenario.launch(ThemePresetActivity::class.java).use { escenario ->
             escenario.recreate()
             escenario.onActivity { actividad ->
                 assertEquals(false, actividad.isFinishing)

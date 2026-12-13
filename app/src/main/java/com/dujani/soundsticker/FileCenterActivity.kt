@@ -79,10 +79,12 @@ class FileCenterActivity : ComponentActivity() {
         AppearanceStore.iniciar(this)
         setContent {
             AppTypographyScope {
-                FileCenterScreen(
-                    onBack = { finish() },
-                    vm = fileCenterViewModel
-                )
+                MiuixAppTheme() {
+                    FileCenterScreen(
+                        onBack = { finish() },
+                        vm = fileCenterViewModel
+                    )
+                }
             }
         }
     }

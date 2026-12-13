@@ -4,12 +4,13 @@ import android.content.Context
 import android.util.Log
 
 /**
- * Preferencia aislada del «sonido de sticker experimental».
+ * Preferencia del audio integrado en el sticker (`audioStickerMessage`).
  *
- * Cambiar la casilla solo lee/escribe un booleano en SharedPreferences. No
- * inicializa FFmpeg, Baileys, reproductores ni servicios, que es lo que puede
- * tumbar la pantalla si se hace en el hilo principal o si un recurso todavía
- * no existe. El valor se conserva entre pantallas y reinicios.
+ * El valor predeterminado es `true`: un solo mensaje con el Ogg completo
+ * dentro del campo 134. La casilla permite volver al modo separado
+ * (sticker + nota de voz) como alternativa, pero el flujo principal ya no
+ * depende de activar nada. Cambiarla solo lee/escribe un booleano; no
+ * inicializa FFmpeg, Baileys ni servicios.
  */
 object ExperimentalAudio {
 
@@ -18,13 +19,13 @@ object ExperimentalAudio {
     private const val TAG = "SoundStickerStudio"
 
     fun activo(context: Context): Boolean {
-        if (context == null) return false
+        if (context == null) return true
         return try {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getBoolean(PREF_KEY, false)
+                .getBoolean(PREF_KEY, true)
         } catch (e: RuntimeException) {
-            Log.w(TAG, "No se pudo leer la preferencia experimental", e)
-            false
+            Log.w(TAG, "No se pudo leer la preferencia de audio integrado", e)
+            true
         }
     }
 

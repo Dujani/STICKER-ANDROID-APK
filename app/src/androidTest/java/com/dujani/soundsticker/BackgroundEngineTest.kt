@@ -53,7 +53,7 @@ class BackgroundEngineTest {
         val mapa = Bitmap.createBitmap(360, 720, Bitmap.Config.ARGB_8888)
         val lienzo = Canvas(mapa)
         val renderizador = BackgroundRenderer()
-        assertEquals(22, BackgroundCatalog.themes.size)
+        assertEquals(28, BackgroundCatalog.themes.size)
         for (tema in BackgroundCatalog.themes) {
             mapa.eraseColor(0)
             val ajustesTema = ajustes(tema.id)
@@ -77,6 +77,44 @@ class BackgroundEngineTest {
             )
         }
         mapa.recycle()
+    }
+
+    @Test
+    fun todosLosEfectosCambianEntreFotogramas() {
+        val palette = ThemeManager.load(context)
+        val antes = Bitmap.createBitmap(360, 720, Bitmap.Config.ARGB_8888)
+        val despues = Bitmap.createBitmap(360, 720, Bitmap.Config.ARGB_8888)
+        val lienzoAntes = Canvas(antes)
+        val lienzoDespues = Canvas(despues)
+        val renderizador = BackgroundRenderer()
+        for (tema in BackgroundCatalog.themes) {
+            val configuracion = ajustes(tema.id)
+            val escena = BackgroundSceneFactory.crear(configuracion)
+            antes.eraseColor(0)
+            despues.eraseColor(0)
+            renderizador.dibujar(
+                lienzoAntes, 360f, 720f, 3.0f, configuracion, palette, escena, 2.75f
+            )
+            renderizador.dibujar(
+                lienzoDespues, 360f, 720f, 4.4f, configuracion, palette, escena, 2.75f
+            )
+            var cambios = 0
+            var x = 0
+            while (x < 360) {
+                var y = 0
+                while (y < 720) {
+                    if (antes.getPixel(x, y) != despues.getPixel(x, y)) cambios++
+                    y += 8
+                }
+                x += 8
+            }
+            assertTrue(
+                "El efecto ${tema.id} no cambió entre dos tiempos: parece estático",
+                cambios > 2
+            )
+        }
+        antes.recycle()
+        despues.recycle()
     }
 
     @Test

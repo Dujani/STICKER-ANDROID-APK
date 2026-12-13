@@ -69,6 +69,28 @@ data class AppearanceState(
     val favorites: Set<String> = emptySet()
 )
 
+/**
+ * Estado real de una variante tipográfica (familia + peso + cursiva).
+ *
+ * La interfaz no inventa «descargada» por pulsar un botón: cada estado se
+ * publica cuando el archivo existe, se está copiando, se verifica como TTF
+ * cargable o falló. [progreso] solo avanza con bytes recibidos de la red.
+ */
+enum class EstadoFuente {
+    DISPONIBLE,
+    DESCARGANDO,
+    VERIFICANDO,
+    DESCARGADA,
+    ERROR,
+    INCOMPATIBLE
+}
+
+data class FuenteDescarga(
+    val estado: EstadoFuente,
+    val progreso: Float = 0f,
+    val detalle: String = ""
+)
+
 private val Context.aparienciaDataStore by preferencesDataStore(name = "apariencia")
 
 private object ClavesApariencia {
@@ -126,6 +148,18 @@ object AppearanceStore {
     private val iniciado = AtomicBoolean(false)
     private val _estado = MutableStateFlow(AppearanceState())
     val estado: StateFlow<AppearanceState> = _estado.asStateFlow()
+
+    /**
+     * Estado por variante tipográfica. Es la única fuente que consulta la
+     * lista de fuentes; no se usa un booleano global que mezclaría descargas
+     * simultáneas de familias distintas.
+     */
+    private val _fuentes = MutableStateFlow<Map<String, FuenteDescarga>>(emptyMap())
+    val fuentes: StateFlow<Map<String, FuenteDescarga>> = _fuentes.asStateFlow()
+
+    /** Variantes con una descarga viva. Evita dos escrituras al mismo archivo. */
+    private val descargasEnCurso =
+        java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     @Volatile
     private var cargado = false
@@ -608,11 +642,53 @@ object AppearanceStore {
         return "${limpio}_${weight}_${if (italic) "i" else "n"}"
     }
 
+    /** Clave estable de una variante, para consultar [fuentes] desde Compose. */
+    @JvmStatic
+    fun claveVariante(family: String, weight: Int, italic: Boolean): String =
+        claveFuente(family, weight, italic)
+
+    private fun publicarFuente(clave: String, valor: FuenteDescarga) {
+        _fuentes.value = _fuentes.value.toMutableMap().apply { put(clave, valor) }
+    }
+
+    /**
+     * Estado real de la variante sin fingir nada: un archivo en disco es
+     * DESCARGADA aunque el proceso se haya reiniciado; una descarga viva
+     * conserva su progreso; un fallo conserva ERROR/INCOMPATIBLE con reintento.
+     */
+    @JvmStatic
+    fun estadoFuente(
+        context: Context?,
+        family: String,
+        weight: Int,
+        italic: Boolean
+    ): FuenteDescarga {
+        val clave = claveVariante(family, weight, italic)
+        _fuentes.value[clave]?.let { return it }
+        return when {
+            esFamiliaSistema(family) -> FuenteDescarga(EstadoFuente.DISPONIBLE)
+            tieneFuenteDescargada(context, family, weight, italic) ->
+                FuenteDescarga(EstadoFuente.DESCARGADA, 1f)
+            else -> FuenteDescarga(EstadoFuente.DISPONIBLE)
+        }
+    }
+
+    private data class ResultadoDescarga(
+        val ok: Boolean,
+        val mensaje: String,
+        val incompatible: Boolean = false
+    )
+
     /**
      * Descarga la variante TTF real desde Google Fonts y la deja en caché.
-     * Se usa la API CSS con un agente que negocia `format('truetype')`; el
-     * archivo resultante se carga con [Typeface.Builder]. Si no hay red o la
-     * familia no existe, el callback recibe el motivo y no se finge éxito.
+     *
+     * · Publica DESCARGANDO con el progreso real de bytes (no simulado).
+     * · Antes de aceptar el archivo comprueba la firma TTF y que
+     *   [Typeface.Builder] pueda cargarlo; si no, INCOMPATIBLE.
+     * · Usa un temporal único y rechaza descargas simultáneas de la misma
+     *   variante para no corromper el archivo destino.
+     * · Al terminar invalida la caché del Typeface; la fuente queda disponible
+     *   sin conexión en el siguiente arranque.
      */
     @JvmStatic
     fun descargarFuente(
@@ -622,24 +698,53 @@ object AppearanceStore {
         italic: Boolean,
         callback: (Boolean, String) -> Unit
     ) {
+        val clave = claveVariante(family, weight, italic)
         val destino = archivoFuente(context, family, weight, italic)
         if (destino != null && destino.isFile && destino.length() > 0) {
-            callback(true, "Fuente ya disponible sin conexión")
+            // Un archivo antiguo o truncado no se declara DESCARGADA: se
+            // valida la firma y la carga real antes de reutilizarlo.
+            if (ttfCargable(destino, weight, italic)) {
+                publicarFuente(clave, FuenteDescarga(EstadoFuente.DESCARGADA, 1f))
+                callback(true, "Fuente ya disponible sin conexión")
+                return
+            }
+            destino.delete()
+        }
+        if (descargasEnCurso.putIfAbsent(clave, true) != null) {
+            callback(false, "Ya hay una descarga en curso para esta variante")
             return
         }
+        publicarFuente(clave, FuenteDescarga(EstadoFuente.DESCARGANDO, 0f, "Conectando…"))
         alcance.launch {
             val resultado = withContext(Dispatchers.IO) {
-                descargarFuenteBloqueante(context, family, weight, italic, destino)
+                descargarFuenteBloqueante(context, family, weight, italic, destino) { progreso ->
+                    publicarFuente(
+                        clave,
+                        FuenteDescarga(EstadoFuente.DESCARGANDO, progreso, "Descargando…")
+                    )
+                }
             }
             withContext(Dispatchers.Main) {
-                if (resultado.first && destino != null) {
+                descargasEnCurso.remove(clave)
+                if (resultado.ok && destino != null) {
                     // Actualiza el typeface activo si la familia elegida es esta.
                     invalidarFuenteCache()
+                    publicarFuente(clave, FuenteDescarga(EstadoFuente.DESCARGADA, 1f))
                     if (_estado.value.typography.family == family) {
                         _estado.value = _estado.value.copy(typography = _estado.value.typography)
                     }
+                } else {
+                    publicarFuente(
+                        clave,
+                        FuenteDescarga(
+                            if (resultado.incompatible) EstadoFuente.INCOMPATIBLE
+                            else EstadoFuente.ERROR,
+                            0f,
+                            resultado.mensaje
+                        )
+                    )
                 }
-                callback(resultado.first, resultado.second)
+                callback(resultado.ok, resultado.mensaje)
             }
         }
     }
@@ -649,10 +754,21 @@ object AppearanceStore {
         family: String,
         weight: Int,
         italic: Boolean,
-        destino: File?
-    ): Pair<Boolean, String> {
-        if (destino == null) return false to "No se pudo preparar la carpeta de fuentes"
-        var conexion: HttpURLConnection? = null
+        destino: File?,
+        onProgreso: (Float) -> Unit = {}
+    ): ResultadoDescarga {
+        if (destino == null) {
+            return ResultadoDescarga(false, "No se pudo preparar la carpeta de fuentes")
+        }
+        val archivoFinal: File = destino
+        val carpetaFinal = archivoFinal.parentFile
+            ?: return ResultadoDescarga(false, "No se pudo preparar la carpeta de fuentes")
+        if (!carpetaFinal.isDirectory && !carpetaFinal.mkdirs()) {
+            return ResultadoDescarga(false, "No se pudo crear la carpeta de fuentes")
+        }
+        var conexionCss: HttpURLConnection? = null
+        var conexionTtf: HttpURLConnection? = null
+        var temporal: File? = null
         return try {
             val consulta = buildString {
                 append(URLEncoder.encode(family, "UTF-8").replace("+", "%20"))
@@ -667,43 +783,141 @@ object AppearanceStore {
                 append(eje)
             }
             val url = URL("https://fonts.googleapis.com/css?family=$consulta")
-            conexion = (url.openConnection() as HttpURLConnection).apply {
+            conexionCss = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 20_000
                 setRequestProperty("User-Agent", "curl/7.64.1")
             }
-            if (conexion.responseCode !in 200..299) {
-                return false to "Google Fonts respondió ${conexion.responseCode}"
+            val codigoCss = conexionCss.responseCode
+            if (codigoCss !in 200..299) {
+                return ResultadoDescarga(
+                    false,
+                    "Google Fonts respondió $codigoCss",
+                    incompatible = codigoCss in 400..499
+                )
             }
-            val css = conexion.inputStream.bufferedReader().use { it.readText() }
+            val css = conexionCss.inputStream.bufferedReader().use { it.readText() }
             val coincidencia = Regex("url\\((https://[^)]+\\.ttf)\\)").find(css)
-                ?: return false to "La familia «$family» no ofrece TTF descargable"
+                ?: return ResultadoDescarga(
+                    false,
+                    "La familia «$family» no ofrece TTF descargable",
+                    incompatible = true
+                )
             val ttf = URL(coincidencia.groupValues[1])
-            val descarga = (ttf.openConnection() as HttpURLConnection).apply {
+            conexionTtf = (ttf.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
                 readTimeout = 30_000
                 setRequestProperty("User-Agent", "curl/7.64.1")
             }
-            if (descarga.responseCode !in 200..299) {
-                return false to "No se pudo descargar el TTF (${descarga.responseCode})"
+            val codigoTtf = conexionTtf.responseCode
+            if (codigoTtf !in 200..299) {
+                return ResultadoDescarga(
+                    false,
+                    "No se pudo descargar el TTF ($codigoTtf)",
+                    incompatible = codigoTtf in 400..499
+                )
             }
-            val temporal = File(destino.parentFile, destino.name + ".tmp")
-            descarga.inputStream.use { entrada ->
-                temporal.outputStream().use { salida -> entrada.copyTo(salida) }
+            // Nombre único: dos descargas de familias distintas comparten
+            // carpeta y nunca deben escribir el mismo temporal.
+            temporal = File(
+                destino.parentFile,
+                destino.name + "." + System.nanoTime() + ".tmp"
+            )
+            val total = conexionTtf.contentLengthLong
+            var recibidos = 0L
+            var ultimoInformado = -1f
+            conexionTtf.inputStream.use { entrada ->
+                temporal.outputStream().use { salida ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val leidos = entrada.read(buffer)
+                        if (leidos < 0) break
+                        salida.write(buffer, 0, leidos)
+                        recibidos += leidos
+                        if (total > 0L) {
+                            val progreso = (recibidos.toFloat() / total).coerceIn(0f, 1f)
+                            if (progreso >= 1f || progreso - ultimoInformado >= 0.01f) {
+                                ultimoInformado = progreso
+                                onProgreso(progreso)
+                            }
+                        }
+                    }
+                    salida.flush()
+                }
             }
-            if (temporal.length() < 1024) {
-                temporal.delete()
-                return false to "El archivo descargado está vacío"
+            if (temporal.length() < 1024L) {
+                return ResultadoDescarga(
+                    false,
+                    "El archivo descargado está vacío",
+                    incompatible = true
+                )
+            }
+            publicarFuente(
+                claveVariante(family, weight, italic),
+                FuenteDescarga(EstadoFuente.VERIFICANDO, 1f, "Verificando archivo…")
+            )
+            if (!ttfCargable(temporal, weight, italic)) {
+                return ResultadoDescarga(
+                    false,
+                    "El archivo no es un TTF cargable",
+                    incompatible = true
+                )
             }
             if (!temporal.renameTo(destino)) {
                 temporal.copyTo(destino, overwrite = true)
                 temporal.delete()
             }
-            true to "Fuente descargada y aplicada"
+            ResultadoDescarga(true, "Fuente descargada, verificada y aplicada")
         } catch (e: Exception) {
-            false to (e.message ?: e.javaClass.simpleName)
+            ResultadoDescarga(false, e.message ?: e.javaClass.simpleName)
         } finally {
-            conexion?.disconnect()
+            try {
+                conexionCss?.disconnect()
+            } catch (_: RuntimeException) {
+            }
+            try {
+                conexionTtf?.disconnect()
+            } catch (_: RuntimeException) {
+            }
+            // Un temporal fallido nunca queda como archivo válido ni ocupa
+            // espacio: el destino solo aparece tras la verificación completa.
+            if (temporal != null && temporal.exists() && temporal != destino &&
+                (!destino.exists() || destino.length() == 0L)
+            ) {
+                temporal.delete()
+            }
+        }
+    }
+
+    /**
+     * Comprueba la firma del contenedor (TrueType/OpenType/Colección) y que
+     * Android pueda construir un [Typeface] real con esa variante. Un archivo
+     * corrupto o un HTML de error nunca se declara DESCARGADA.
+     */
+    private fun ttfCargable(archivo: File, weight: Int, italic: Boolean): Boolean {
+        if (!archivo.isFile || archivo.length() < 1024L) return false
+        val firma = try {
+            java.io.FileInputStream(archivo).use { entrada ->
+                val cabecera = ByteArray(4)
+                if (entrada.read(cabecera) != 4) return false
+                ((cabecera[0].toInt() and 0xFF) shl 24) or
+                    ((cabecera[1].toInt() and 0xFF) shl 16) or
+                    ((cabecera[2].toInt() and 0xFF) shl 8) or
+                    (cabecera[3].toInt() and 0xFF)
+            }
+        } catch (_: Exception) {
+            return false
+        }
+        val contenedorValido = firma == 0x00010000 || firma == 0x74727565 ||
+            firma == 0x4F54544F || firma == 0x74746366
+        if (!contenedorValido) return false
+        return try {
+            Typeface.Builder(archivo)
+                .setWeight(weight.coerceIn(100, 900))
+                .setItalic(italic)
+                .build() != null
+        } catch (_: RuntimeException) {
+            false
         }
     }
 
@@ -950,6 +1164,11 @@ private fun fuenteCompose(
 @androidx.compose.runtime.Composable
 fun AppTypographyScope(content: @androidx.compose.runtime.Composable () -> Unit) {
     val estado = AppearanceStore.estado.collectAsState().value
+    // La selección global y su configuración por estilo también se observan
+    // aquí: al cambiar barras/estilo en Temas, esta pantalla se actualiza
+    // sin reiniciar ni salir de la sección.
+    val estiloActivo = InterfaceStyleStore.estado.collectAsState().value
+    val configEstilos = StyleConfigStore.estado.collectAsState().value
     val contexto = androidx.compose.ui.platform.LocalContext.current
     val familia = familiaTipografica(contexto, estado.typography)
     val peso = androidx.compose.ui.text.font.FontWeight(estado.typography.weight)
@@ -997,19 +1216,27 @@ fun AppTypographyScope(content: @androidx.compose.runtime.Composable () -> Unit)
         labelSmall = aplicar(baseM3.labelSmall)
     )
     val palette = rememberLabPalette()
-    // Barras del sistema dentro del mismo proveedor: cualquier pantalla Compose
-    // hereda el color del tema y sus iconos contrastan automáticamente.
+    // Barras del sistema dentro del mismo proveedor: siguen la configuración
+    // del estilo activo (TEMAS → ESTILO DE INTERFAZ), no solo el fondo del
+    // tema. Antes aquí se sobrescribía la barra de navegación con palette.bg
+    // y el ajuste por estilo (automática/sólida/acento/mínima) se perdía en
+    // todas las pantallas Compose.
     val actividad = contexto as? android.app.Activity
-    androidx.compose.runtime.LaunchedEffect(palette.bg, palette.text) {
+    androidx.compose.runtime.LaunchedEffect(
+        palette.bg, palette.text, estiloActivo, configEstilos
+    ) {
         if (actividad != null) {
-            actividad.window.statusBarColor = palette.bg
-            actividad.window.navigationBarColor = palette.bg
-            val claro = androidx.compose.ui.graphics.Color(palette.bg).luminance() > 0.5f
+            StyleConfigStore.aplicarBarrasDeEstilo(actividad)
+            val claroEstado =
+                androidx.compose.ui.graphics.Color(palette.bg).luminance() > 0.5f
+            val colorNav = actividad.window.navigationBarColor
+            val claroNav = colorNav != android.graphics.Color.TRANSPARENT &&
+                androidx.compose.ui.graphics.Color(colorNav).luminance() > 0.5f
             androidx.core.view.WindowCompat.getInsetsController(
                 actividad.window, actividad.window.decorView
             ).apply {
-                isAppearanceLightStatusBars = claro
-                isAppearanceLightNavigationBars = claro
+                isAppearanceLightStatusBars = claroEstado
+                isAppearanceLightNavigationBars = claroNav
             }
         }
     }

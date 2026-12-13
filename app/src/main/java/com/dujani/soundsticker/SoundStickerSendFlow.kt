@@ -428,7 +428,7 @@ object SoundStickerSendFlow {
         resultado: File,
         destinoNombre: String = "",
         destinoTipo: String = "",
-        modo: String = "separado"
+        modo: String = "nativo"
     ): String {
         val extra = datosDestino(destinoNombre, destinoTipo)
         return buildString {
@@ -469,7 +469,7 @@ object SoundStickerSendFlow {
         resultado: File,
         destinoNombre: String = "",
         destinoTipo: String = "",
-        modo: String = "separado"
+        modo: String = "nativo"
     ): String {
         val extra = datosDestino(destinoNombre, destinoTipo)
         return buildString {
@@ -513,7 +513,7 @@ object SoundStickerSendFlow {
         resultado: File,
         destinoNombre: String = "",
         destinoTipo: String = "",
-        modo: String = "separado"
+        modo: String = "nativo"
     ): String {
         val extra = datosDestino(destinoNombre, destinoTipo)
         return buildString {
@@ -561,7 +561,7 @@ object SoundStickerSendFlow {
         resultado: File,
         destinoNombre: String = "",
         destinoTipo: String = "",
-        modo: String = "separado"
+        modo: String = "nativo"
     ): String {
         val extra = datosDestino(destinoNombre, destinoTipo)
         return buildString {
@@ -595,7 +595,7 @@ object SoundStickerSendFlow {
         pares: File,
         nombres: File? = null,
         resultado: File,
-        modo: String = "separado"
+        modo: String = "nativo"
     ): String = guionSeleccionBase(
         destinos, "--pares ${citar(pares.absolutePath)}", nombres, resultado, modo
     )
@@ -608,7 +608,7 @@ object SoundStickerSendFlow {
         ogg: File? = null,
         nombres: File? = null,
         resultado: File,
-        modo: String = "separado"
+        modo: String = "nativo"
     ): String {
         val media = buildString {
             append("--webp ").append(citar(webp.absolutePath))
@@ -631,7 +631,7 @@ object SoundStickerSendFlow {
         carpetaPares: File,
         nombres: File? = null,
         resultado: File,
-        modo: String = "separado"
+        modo: String = "nativo"
     ): String = buildString {
         appendLine("#!/system/bin/sh")
         appendLine("sticker() { /system/bin/sh \"\$STICKER_HOME/bin/sticker.sh\" \"\$@\"; }")

@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 
 /**
  * Pantalla global de temas y fondos. Ya no existe una lista de temas
@@ -52,8 +55,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
  * cada vez. También permite fijar el fondo animado y el idioma.
  */
 class ThemePresetActivity : ComponentActivity() {
+    /** Fuerza a releer estilo y ajustes MIUIX al volver de su pantalla. */
+    private var refreshTick by mutableIntStateOf(0)
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleManager.wrap(newBase))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshTick += 1
+        // Las barras del sistema también siguen el estilo activo.
+        StyleConfigStore.aplicarBarrasDeEstilo(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,19 +83,183 @@ class ThemePresetActivity : ComponentActivity() {
                 BackgroundStore.iniciar(activity)
                 BackgroundStore.preparar(activity)
             }
+            val tick = refreshTick
             var generation by remember { mutableIntStateOf(0) }
             var corners by remember { mutableIntStateOf(ThemeManager.getCornerPercent(activity)) }
-            var uiStyle by remember { mutableIntStateOf(ThemeManager.getUiStyle(activity)) }
+            var uiStyle by remember(tick) {
+                mutableIntStateOf(ThemeManager.getUiStyle(activity))
+            }
+            var miuix by remember(tick) { mutableStateOf(MiuixStore.load(activity)) }
             var message by remember { mutableStateOf<String?>(null) }
             var messageIsError by remember { mutableStateOf(false) }
             var confirmReset by remember { mutableStateOf(false) }
+            var styleVisuals by remember(tick) { mutableStateOf(StyleConfigStore.current(activity)) }
+            var editingStyle by remember(tick) {
+                mutableIntStateOf(ThemeManager.getUiStyle(activity))
+            }
+            var labState by remember { mutableStateOf(InfiniteThemeLab.load(activity)) }
+            var combinacion by remember { mutableStateOf(labState.last) }
+            var autoActiva by remember { mutableStateOf(false) }
+            var autoPausada by remember { mutableStateOf(false) }
+            val combinacionActual by rememberUpdatedState(combinacion)
+            // La posición de la lista se recuerda FUERA del wrapper de tema:
+            // al pasar de Material a MIUIX el subárbol cambia de rama y, si el
+            // estado viviera dentro, la sección volvería al principio.
+            val listState = rememberLazyListState()
 
             fun recargarTema() {
                 palette = ThemeManager.load(activity)
                 corners = ThemeManager.getCornerPercent(activity)
                 uiStyle = ThemeManager.getUiStyle(activity)
+                miuix = MiuixStore.load(activity)
                 AppearanceStore.guardarTema(activity)
                 generation += 1
+            }
+
+            /**
+             * Aplica un estilo de verdad: escribe la fuente de verdad
+             * (InterfaceStyleStore/DataStore), materializa los ajustes MIUIX
+             * que correspondan y pide a MainActivity que reconstruya su
+             * interfaz al volver. No cierra esta pantalla ni la navegación.
+             */
+            fun aplicarEstilo(estilo: Int) {
+                val anterior = ThemeManager.getUiStyle(activity)
+                val actual = MiuixStore.load(activity)
+                val nuevo = actual.copy(
+                    enabled = estilo == ThemeManager.STYLE_MIUIX,
+                    previousStyle = if (anterior != ThemeManager.STYLE_MIUIX) {
+                        anterior
+                    } else {
+                        actual.previousStyle
+                    }
+                )
+                MiuixStore.save(activity, nuevo, applied = estilo == ThemeManager.STYLE_MIUIX)
+                // Una sola selección global: DataStore + configuración propia
+                // del estilo. No hay dos valores ni dos pantallas.
+                InterfaceStyleStore.set(activity, estilo)
+                StyleConfigStore.aplicar(activity, estilo)
+                miuix = MiuixStore.load(activity)
+                uiStyle = estilo
+                editingStyle = estilo
+                styleVisuals = StyleConfigStore.current(activity)
+                corners = ThemeManager.getCornerPercent(activity)
+                generation += 1
+                activity.setResult(RESULT_OK)
+            }
+
+            fun registrar(combinacionNueva: ThemeCombination) {
+                combinacion = combinacionNueva
+                labState = InfiniteThemeLab.record(activity, combinacionNueva)
+                generation += 1
+            }
+
+            fun aplicarCombinacion(
+                combinacionNueva: ThemeCombination,
+                registrarEnHistorial: Boolean = true
+            ) {
+                InfiniteThemeLab.apply(activity, combinacionNueva)
+                combinacion = combinacionNueva
+                labState = if (registrarEnHistorial) {
+                    InfiniteThemeLab.record(activity, combinacionNueva)
+                } else {
+                    InfiniteThemeLab.load(activity).copy(last = combinacionNueva)
+                }
+                palette = ThemeManager.load(activity)
+                miuix = MiuixStore.load(activity)
+                styleVisuals = StyleConfigStore.current(activity)
+                corners = ThemeManager.getCornerPercent(activity)
+                generation += 1
+                activity.setResult(RESULT_OK)
+            }
+
+            fun generarCombinacion(semilla: Long) {
+                val nueva = InfiniteThemeLab.generate(
+                    semilla, labState.settings, combinacion, combinacion
+                )
+                registrar(nueva)
+                if (labState.settings.autoApply) {
+                    aplicarCombinacion(nueva, registrarEnHistorial = false)
+                }
+            }
+
+            fun regenerarCombinacion(parte: String) {
+                val actualCombinacion = combinacion ?: InfiniteThemeLab.fromCurrent(activity)
+                val nueva = InfiniteThemeLab.generate(
+                    System.nanoTime(), labState.settings,
+                    actualCombinacion, actualCombinacion
+                )
+                val ajustada = when (parte) {
+                    "colores" -> actualCombinacion.copy(
+                        bg = nueva.bg, card = nueva.card, stroke = nueva.stroke,
+                        text = nueva.text, muted = nueva.muted,
+                        accent = nueva.accent, green = nueva.green,
+                        amber = nueva.amber, red = nueva.red,
+                        sec1 = nueva.sec1, sec2 = nueva.sec2,
+                        sec3 = nueva.sec3, sec4 = nueva.sec4,
+                        harmony = nueva.harmony
+                    )
+                    "fondos" -> {
+                        // Recorre el catálogo completo (28 fondos) y conserva
+                        // el índice legado para los temas antiguos.
+                        val posicion = BackgroundCatalog.themes
+                            .indexOfFirst { it.id == actualCombinacion.bgEffect }
+                        val siguiente = BackgroundCatalog.themes[
+                            ((if (posicion < 0) 0 else posicion) + 1 +
+                                (System.nanoTime() % 5).toInt()) %
+                                BackgroundCatalog.themes.size
+                        ]
+                        actualCombinacion.copy(
+                            bgEffect = siguiente.id,
+                            bgStyle = BackgroundCatalog.indiceLegado(siguiente.id)
+                                ?: actualCombinacion.bgStyle
+                        )
+                    }
+                    "contornos" -> actualCombinacion.copy(
+                        cornerPercent = nueva.cornerPercent,
+                        outlineIntensity = nueva.outlineIntensity
+                    )
+                    "gradientes" -> actualCombinacion.copy(
+                        optionMode = nueva.optionMode
+                    )
+                    else -> actualCombinacion.copy(
+                        blur = nueva.blur, cardOpacity = nueva.cardOpacity,
+                        navBar = nueva.navBar, toolbar = nueva.toolbar,
+                        progress = nueva.progress, controls = nueva.controls,
+                        menus = nueva.menus, dialogs = nueva.dialogs,
+                        surfaces = nueva.surfaces
+                    )
+                }
+                registrar(ajustada)
+                if (labState.settings.autoApply) {
+                    aplicarCombinacion(ajustada, registrarEnHistorial = false)
+                }
+            }
+
+            // Generación automática real: se detiene al desactivarla o al
+            // salir de la pantalla; en pausa no ejecuta ningún ciclo.
+            LaunchedEffect(
+                autoActiva, autoPausada, labState.settings.intervalSec,
+                labState.settings.autoApply
+            ) {
+                if (!autoActiva || autoPausada) return@LaunchedEffect
+                while (true) {
+                    delay((labState.settings.intervalSec * 1000L).coerceAtLeast(500L))
+                    val base = combinacionActual
+                    val nueva = InfiniteThemeLab.generate(
+                        System.nanoTime(), labState.settings, base, base
+                    )
+                    combinacion = nueva
+                    labState = InfiniteThemeLab.record(activity, nueva)
+                    if (labState.settings.autoApply) {
+                        InfiniteThemeLab.apply(activity, nueva)
+                        palette = ThemeManager.load(activity)
+                        miuix = MiuixStore.load(activity)
+                        styleVisuals = StyleConfigStore.current(activity)
+                        corners = ThemeManager.getCornerPercent(activity)
+                        generation += 1
+                        activity.setResult(RESULT_OK)
+                    }
+                }
             }
 
             val guardar = rememberLauncherForActivityResult(
@@ -116,12 +293,30 @@ class ThemePresetActivity : ComponentActivity() {
                 }
             }
 
+            MiuixAppTheme(palette = palette) {
             ThemePresetScreen(
                 palette = palette,
                 ajustes = ajustes,
                 generation = generation,
                 corners = corners,
                 uiStyle = uiStyle,
+                miuix = miuix,
+                listState = listState,
+                labState = labState,
+                combinacion = combinacion,
+                autoActiva = autoActiva,
+                autoPausada = autoPausada,
+                styleVisuals = styleVisuals,
+                editingStyle = editingStyle,
+                onEditingStyle = { editingStyle = it },
+                onVisuals = { estilo, visuales ->
+                    StyleConfigStore.save(activity, estilo, visuales)
+                    styleVisuals = StyleConfigStore.current(activity)
+                    miuix = MiuixStore.load(activity)
+                    corners = ThemeManager.getCornerPercent(activity)
+                    generation += 1
+                    activity.setResult(RESULT_OK)
+                },
                 currentLanguage = currentLanguage,
                 followSystem = followSystem,
                 message = message,
@@ -134,18 +329,86 @@ class ThemePresetActivity : ComponentActivity() {
                         ThemeManager.setBackgroundStyle(activity, indice)
                     }
                 },
-                onRandom = {
-                    ThemeManager.randomTheme(activity)
-                    BackgroundStore.actualizar(activity) { actual ->
-                        actual.copy(
-                            effect = BackgroundCatalog.desdeLegado(
-                                ThemeManager.getBackgroundStyle(activity)
-                            )
+                onLabGenerar = { generarCombinacion(System.nanoTime()) },
+                onLabMultiples = {
+                    repeat(labState.settings.multiCount) { indice ->
+                        val nueva = InfiniteThemeLab.generate(
+                            System.nanoTime() + indice, labState.settings,
+                            combinacion, combinacion
+                        )
+                        registrar(nueva)
+                    }
+                },
+                onLabAplicar = { c -> aplicarCombinacion(c) },
+                onLabAutoIniciar = {
+                    autoActiva = true
+                    autoPausada = false
+                    generarCombinacion(System.nanoTime())
+                },
+                onLabAutoPausar = { autoPausada = true },
+                onLabAutoReanudar = { autoPausada = false },
+                onLabAutoDetener = {
+                    autoActiva = false
+                    autoPausada = false
+                },
+                onLabRegenerar = { parte -> regenerarCombinacion(parte) },
+                onLabBloqueo = { clave ->
+                    labState = InfiniteThemeLab.actualizarAjustes(activity) { s ->
+                        s.copy(
+                            locks = if (clave in s.locks) {
+                                s.locks - clave
+                            } else {
+                                s.locks + clave
+                            }
                         )
                     }
-                    recargarTema()
-                    // MainActivity aplica el tema al volver de esta pantalla.
-                    activity.setResult(RESULT_OK)
+                },
+                onLabAjustes = { transformar ->
+                    labState = InfiniteThemeLab.actualizarAjustes(activity, transformar)
+                },
+                onLabFavorito = { c ->
+                    labState = InfiniteThemeLab.favorito(activity, c)
+                },
+                onLabQuitarFavorito = { semilla ->
+                    labState = InfiniteThemeLab.quitarFavorito(activity, semilla)
+                },
+                onLabAnterior = {
+                    val previa = labState.history.getOrNull(1)
+                    if (previa != null) aplicarCombinacion(previa)
+                },
+                onLabDuplicar = {
+                    combinacion?.let { c ->
+                        val copia = c.copyWith(
+                            seed = System.nanoTime(),
+                            name = c.name + " · COPIA"
+                        )
+                        // Una copia es una combinación independiente: entra
+                        // en el historial y queda disponible como favorita.
+                        labState = InfiniteThemeLab.record(activity, copia)
+                        labState = InfiniteThemeLab.favorito(activity, copia)
+                        combinacion = copia
+                        generation += 1
+                    }
+                },
+                onLabEditar = { c ->
+                    aplicarCombinacion(c, registrarEnHistorial = false)
+                },
+                onLabGuardar = {
+                    combinacion?.let { aplicarCombinacion(it) }
+                    guardar.launch(ThemeArchive.nombreSugerido())
+                },
+                onLabExportar = {
+                    combinacion?.let { aplicarCombinacion(it) }
+                    guardar.launch(ThemeArchive.nombreSugerido())
+                },
+                onLabImportar = {
+                    restaurar.launch(
+                        arrayOf(
+                            ThemeArchive.MIME,
+                            "application/x-zip-compressed",
+                            "application/octet-stream"
+                        )
+                    )
                 },
                 onSave = { guardar.launch(ThemeArchive.nombreSugerido()) },
                 onRestore = {
@@ -158,6 +421,35 @@ class ThemePresetActivity : ComponentActivity() {
                     )
                 },
                 onReset = { confirmReset = true },
+                onUiStyle = { estilo -> aplicarEstilo(estilo) },
+                onMiuixCambio = { transformar ->
+                    val nuevo = transformar(MiuixStore.load(activity))
+                    MiuixStore.save(activity, nuevo)
+                    // La copia por estilo conserva estos valores al cambiar a
+                    // Material 3 y volver a MIUIX.
+                    StyleConfigStore.saveFromMiuix(activity, nuevo)
+                    if (nuevo.enabled) {
+                        ThemeManager.setCornerPercent(activity, nuevo.cornerPercent)
+                        ThemeManager.setCardOpacity(activity, nuevo.cardOpacity)
+                        ThemeManager.setGlassBlur(activity, nuevo.blur)
+                        ThemeManager.setBottomStyle(activity, nuevo.bottomStyle)
+                    }
+                    miuix = nuevo
+                    styleVisuals = StyleConfigStore.current(activity)
+                    corners = ThemeManager.getCornerPercent(activity)
+                    generation += 1
+                },
+                onMiuixAplicar = { aplicarEstilo(ThemeManager.STYLE_MIUIX) },
+                onMiuixDesactivar = {
+                    val previo = MiuixStore.load(activity).previousStyle
+                    aplicarEstilo(
+                        if (previo == ThemeManager.STYLE_MIUIX) {
+                            ThemeManager.STYLE_M3
+                        } else {
+                            previo
+                        }
+                    )
+                },
                 onLanguage = { language ->
                     LocaleManager.set(activity, language)
                     activity.recreate()
@@ -214,6 +506,7 @@ class ThemePresetActivity : ComponentActivity() {
                 }
             }
             }
+            }
         }
     }
     override fun onPause() {
@@ -231,23 +524,53 @@ private fun ThemePresetScreen(
     generation: Int,
     corners: Int,
     uiStyle: Int,
+    miuix: MiuixSettings,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    labState: ThemeLabState,
+    combinacion: ThemeCombination?,
+    autoActiva: Boolean,
+    autoPausada: Boolean,
+    styleVisuals: Map<Int, StyleVisuals>,
+    editingStyle: Int,
+    onEditingStyle: (Int) -> Unit,
+    onVisuals: (Int, StyleVisuals) -> Unit,
     currentLanguage: AppLanguage,
     followSystem: Boolean,
     message: String?,
     messageIsError: Boolean,
     onDismissMessage: () -> Unit,
     onAjustes: ((BackgroundSettings) -> BackgroundSettings) -> Unit,
-    onRandom: () -> Unit,
+    onLabGenerar: () -> Unit,
+    onLabMultiples: () -> Unit,
+    onLabAplicar: (ThemeCombination) -> Unit,
+    onLabAutoIniciar: () -> Unit,
+    onLabAutoPausar: () -> Unit,
+    onLabAutoReanudar: () -> Unit,
+    onLabAutoDetener: () -> Unit,
+    onLabRegenerar: (String) -> Unit,
+    onLabBloqueo: (String) -> Unit,
+    onLabAjustes: ((ThemeLabSettings) -> ThemeLabSettings) -> Unit,
+    onLabFavorito: (ThemeCombination) -> Unit,
+    onLabQuitarFavorito: (Long) -> Unit,
+    onLabAnterior: () -> Unit,
+    onLabDuplicar: () -> Unit,
+    onLabEditar: (ThemeCombination) -> Unit,
+    onLabGuardar: () -> Unit,
+    onLabExportar: () -> Unit,
+    onLabImportar: () -> Unit,
     onSave: () -> Unit,
     onRestore: () -> Unit,
     onReset: () -> Unit,
+    onUiStyle: (Int) -> Unit,
+    onMiuixCambio: ((MiuixSettings) -> MiuixSettings) -> Unit,
+    onMiuixAplicar: () -> Unit,
+    onMiuixDesactivar: () -> Unit,
     onLanguage: (AppLanguage?) -> Unit,
     onBack: () -> Unit
 ) {
     val uiNames = arrayOf("MATERIAL 3", "LIQUID GLASS", "MIUIX")
-    // rememberSaveable (interno de rememberLazyListState): rotación,
-    // recreación y cambios de tema conservan la posición exacta de la lista.
-    val listState = rememberLazyListState()
+    // La posición llega ya recordada desde la Activity para sobrevivir al
+    // cambio de estilo sin volver al inicio de Temas.
     Box(Modifier.fillMaxSize()) {
         GlobalAnimatedBackground(palette)
         LazyColumn(
@@ -280,39 +603,37 @@ private fun ThemePresetScreen(
                         fontSize = fsp(9.5f),
                         lineHeight = fsp(14f)
                     )
-                    Spacer(Modifier.height(12.dp))
-                    LabAction(
-                        stringResource(R.string.theme_random) + " · ∞",
-                        LabActionStyle.FILLED_ACCENT,
-                        palette,
-                        onRandom,
-                        modifier = Modifier.fillMaxWidth()
+                    Spacer(Modifier.height(10.dp))
+                    InfiniteThemePanel(
+                        palette = palette,
+                        estado = labState,
+                        combinacion = combinacion,
+                        autoActiva = autoActiva,
+                        autoPausada = autoPausada,
+                        onGenerar = onLabGenerar,
+                        onGenerarMultiples = onLabMultiples,
+                        onAplicar = onLabAplicar,
+                        onAutoIniciar = onLabAutoIniciar,
+                        onAutoPausar = onLabAutoPausar,
+                        onAutoReanudar = onLabAutoReanudar,
+                        onAutoDetener = onLabAutoDetener,
+                        onRegenerar = onLabRegenerar,
+                        onBloqueo = onLabBloqueo,
+                        onAjustes = onLabAjustes,
+                        onFavorito = onLabFavorito,
+                        onQuitarFavorito = onLabQuitarFavorito,
+                        onAnterior = onLabAnterior,
+                        onDuplicar = onLabDuplicar,
+                        onEditar = onLabEditar,
+                        onGuardarTema = onLabGuardar,
+                        onExportar = onLabExportar,
+                        onImportar = onLabImportar
                     )
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(palette.accent, palette.green, palette.amber, palette.red)
-                            .forEach { color ->
-                                Box(
-                                    Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(color))
-                                        .then(labBorder(Color(palette.stroke), CircleShape))
-                                )
-                            }
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            "#${generation.toString().padStart(4, '0')}",
-                            color = Color(palette.muted),
-                            fontSize = fsp(8f),
-                            modifier = Modifier.align(Alignment.CenterVertically)
-                        )
-                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "FONDO ${BackgroundCatalog.etiqueta(ajustes.effect)} · " +
-                            "CONTORNOS $corners% · " +
-                            uiNames.getOrElse(uiStyle) { "?" } + "\n" +
+                            "CONTORNOS $corners% · ESTILO " +
+                            uiNames.getOrElse(uiStyle) { "?" } + " · " +
                             "BG ${hex(palette.bg)} · ACENTO ${hex(palette.accent)}",
                         color = Color(palette.muted),
                         fontSize = fsp(7.5f),
@@ -676,6 +997,31 @@ private fun ThemePresetScreen(
             item { TypographyCard(palette) }
 
             item { ContourCard(palette) }
+
+            item {
+                LabCard(
+                    palette = palette,
+                    number = "07",
+                    title = stringResource(R.string.ui_style_card),
+                    sectionColor = Color(palette.accent)
+                ) {
+                    // Sin estado sombra: el estilo en edición es el mismo que
+                    // mantiene la pantalla y sigue al recién aplicado.
+                    UnifiedStylePanel(
+                        palette = palette,
+                        uiStyle = uiStyle,
+                        miuix = miuix,
+                        visuals = styleVisuals,
+                        editingStyle = editingStyle,
+                        onEditingStyle = onEditingStyle,
+                        onUiStyle = onUiStyle,
+                        onVisuals = onVisuals,
+                        onMiuixCambio = onMiuixCambio,
+                        onMiuixAplicar = onMiuixAplicar,
+                        onMiuixDesactivar = onMiuixDesactivar
+                    )
+                }
+            }
 
             item {
                 Text(

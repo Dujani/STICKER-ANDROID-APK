@@ -52,7 +52,7 @@ class Mp4ResultActivity : ComponentActivity() {
         val palette = ThemeManager.load(this)
         setContent {
             AppTypographyScope {
-                LabTheme(palette) {
+                MiuixAppTheme(palette = palette) {
                     Mp4ResultScreen(paths)
                 }
             }

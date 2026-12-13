@@ -33,14 +33,20 @@ class ThemeArchiveTest {
     private val prefs =
         context.getSharedPreferences("theme", Context.MODE_PRIVATE)
     private var saved: Map<String, *> = emptyMap<String, Any?>()
+    private var savedStyle: Int = ThemeManager.STYLE_M3
+    private var savedMiuix: MiuixSettings = MiuixSettings()
 
     @Before
     fun snapshot() {
         saved = HashMap(prefs.all)
+        savedStyle = ThemeManager.getUiStyle(context)
+        savedMiuix = MiuixStore.load(context)
     }
 
     @After
     fun restore() {
+        ThemeManager.setUiStyle(context, savedStyle)
+        MiuixStore.save(context, savedMiuix)
         val editor = prefs.edit().clear()
         for ((key, value) in saved) {
             when (value) {
@@ -62,6 +68,7 @@ class ThemeArchiveTest {
     fun idaYVueltaConservaTodoElTema() {
         ThemeManager.randomTheme(context)
         ThemeManager.setCornerPercent(context, 37)
+        val estiloAntes = ThemeManager.getUiStyle(context)
         // `preset_index` es una clave muerta de los presets anteriores y el
         // ZIP no la incluye; se compara el resto del tema.
         val antes = HashMap(prefs.all).filterKeys { it != "preset_index" }
@@ -81,6 +88,7 @@ class ThemeArchiveTest {
 
         assertEquals(antes, HashMap(prefs.all))
         assertEquals(37, ThemeManager.getCornerPercent(context))
+        assertEquals(estiloAntes, ThemeManager.getUiStyle(context))
         assertEquals(
             ThemeManager.getBackgroundStyle(context),
             prefs.getInt("bg_style", -1)

@@ -2786,10 +2786,10 @@ async function enviar() {
   const archivo = parametro('--archivo')
   const texto = parametro('--texto')
   const audio = parametro('--audio')
-  const modo = (parametro('--modo') || 'separado').toLowerCase()
+  const modo = (parametro('--modo') || 'nativo').toLowerCase()
 
   if (audio && modo !== 'separado' && modo !== 'nativo') {
-    error('--modo debe ser "separado" (garantizado) o "nativo" (experimental).')
+    error('--modo debe ser "nativo" (audio integrado) o "separado" (sticker + nota de voz).')
     return SALIDA_USO
   }
   if ([chat, grupo, jidDestino].filter(Boolean).length !== 1) {
@@ -3044,10 +3044,10 @@ async function enviarAudio() {
   const esperarMs = Number(parametro('--esperar-entrega') || 8000)
   const webp = parametro('--webp')
   const ogg = parametro('--ogg')
-  const modo = (parametro('--modo') || 'separado').toLowerCase()
+  const modo = (parametro('--modo') || 'nativo').toLowerCase()
 
   if (modo !== 'separado' && modo !== 'nativo') {
-    error('--modo debe ser "separado" (garantizado) o "nativo" (experimental).')
+    error('--modo debe ser "nativo" (audio integrado) o "separado" (sticker + nota de voz).')
     return SALIDA_USO
   }
   if ([chat, grupo, jidDestino].filter(Boolean).length !== 1) {
@@ -3309,7 +3309,7 @@ async function enviarSeleccion() {
   const paresDir = parametro('--pares')
   const webpRuta = parametro('--webp')
   const oggRuta = parametro('--ogg')
-  const modo = (parametro('--modo') || 'separado').toLowerCase()
+  const modo = (parametro('--modo') || 'nativo').toLowerCase()
   const esperarMs = Number(parametro('--esperar-entrega') || 1500)
   let nombres = (parametro('--nombres') || '')
     .split('|')
@@ -3330,7 +3330,7 @@ async function enviarSeleccion() {
     return SALIDA_USO
   }
   if (modo !== 'separado' && modo !== 'nativo') {
-    error('--modo debe ser "separado" (garantizado) o "nativo" (experimental).')
+    error('--modo debe ser "nativo" (audio integrado) o "separado" (sticker + nota de voz).')
     return SALIDA_USO
   }
   if (!!paresDir === !!webpRuta) {
@@ -3603,13 +3603,13 @@ async function enviarLote() {
   const nombreDestino = parametro('--destino-nombre')
   const tipoDestino = parametro('--destino-tipo')
   const esperarMs = Number(parametro('--esperar-entrega') || 1500)
-  const modo = (parametro('--modo') || 'separado').toLowerCase()
+  const modo = (parametro('--modo') || 'nativo').toLowerCase()
   const nombres = (parametro('--nombres') || '')
     .split('|')
     .map((n) => n.trim())
 
   if (modo !== 'separado' && modo !== 'nativo') {
-    error('--modo debe ser "separado" (garantizado) o "nativo" (experimental).')
+    error('--modo debe ser "nativo" (audio integrado) o "separado" (sticker + nota de voz).')
     return SALIDA_USO
   }
   if ([chat, grupo, jidDestino].filter(Boolean).length !== 1) {

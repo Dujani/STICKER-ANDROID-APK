@@ -792,16 +792,17 @@ sticker whatsapp — sesión de WhatsApp (Baileys)
       Genera el WebP animado 512×512 y el OGG/Opus con el FFmpeg interno.
       No crea ni envía ningún ZIP. El audio se alinea a la animación.
 
-      --modo separado (predeterminado y garantizado):
+      --modo nativo (predeterminado · audio integrado):
+        envía UN mensaje audioStickerMessage (campo 134) con el audio
+        incrustado y su duración completa. Meta despliega esta función desde
+        el servidor; si el receptor no la tiene, el sticker puede verse sin
+        sonido. El resultado declara «audioIntegrado: true».
+
+      --modo separado (alternativa garantizada):
         envía DOS mensajes: el sticker animado y una nota de voz Ogg/Opus
         que cita al sticker. La nota suena con los controles normales de
         WhatsApp aunque el receptor no tenga habilitados los sound stickers.
         El resultado declara «separado: true» y el identificador de operación.
-
-      --modo nativo (experimental):
-        envía UN mensaje audioStickerMessage (campo 134) con el audio
-        incrustado. Meta despliega esta función desde el servidor; si el
-        receptor no la tiene, el sticker puede verse sin sonido.
 
   sticker whatsapp enviar-lote --destino <dir> --chat <número> [--modo ...]
   sticker whatsapp enviar-lote --destino <dir> --grupo <nombre> [--modo ...]

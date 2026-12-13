@@ -49,7 +49,7 @@
     <string name="finder_import_summary">%1$d/%2$d archivo(s) importados correctamente.</string>
     <string name="finder_root_folder">carpeta</string>
     <string name="theme_title">TEMAS Y FONDOS</string>
-    <string name="theme_subtitle">COMBINACIONES INFINITAS · 22 FONDOS · CAMBIO GLOBAL</string>
+    <string name="theme_subtitle">COMBINACIONES INFINITAS · 28 FONDOS · CAMBIO GLOBAL</string>
     <string name="theme_card_global">TEMA GLOBAL</string>
     <string name="theme_card_random">TEMA ALEATORIO</string>
     <string name="theme_global_help">Cada toque crea una combinación nueva e irrepetible de colores, fondo, contornos y estilo. No hay temas predefinidos: se combinan todas las posibilidades existentes.</string>
@@ -88,7 +88,7 @@
     <string name="typography_italic">CURSIVA</string>
     <string name="typography_bold_italic">NEGRITA CURSIVA</string>
     <string name="typography_download">DESCARGAR</string>
-    <string name="typography_downloaded">INSTALADA</string>
+    <string name="typography_downloaded">DESCARGADA</string>
     <string name="typography_downloading">DESCARGANDO…</string>
     <string name="typography_download_ok">Tipografía descargada y aplicada.</string>
     <string name="typography_download_error">No se pudo descargar: %1$s</string>
@@ -104,6 +104,13 @@
     <string name="typography_contour_help">Contornos globales para menús, submenús, opciones, botones, diálogos, avisos y ajustes. La intensidad controla el brillo (0 los oculta) y el grosor fija el trazo de 0 a 10 en toda la interfaz.</string>
     <string name="typography_contour">INTENSIDAD DEL CONTORNO</string>
     <string name="typography_contour_thickness">GROSOR DEL CONTORNO</string>
+    <string name="typography_corner_title">REDONDEO DE CONTORNOS</string>
+    <string name="typography_corner_help" formatted="false">Un único porcentaje redondea tarjetas, diálogos, botones y controles de toda la app. 1 % es cuadrado y 100 % es píldora; se guarda con el tema y no duplica el control de contornos.</string>
+    <string name="ui_style_card">ESTILO DE INTERFAZ</string>
+    <string name="ui_style_help">MATERIAL 3, LIQUID GLASS y MIUIX usan el mismo ThemeManager. MIUIX abre sus componentes reales (MiuixTheme, Card, Button, Switch, Slider) sin sobrescribir la tipografía ni los colores del tema activo.</string>
+    <string name="ui_style_open_miuix">ABRIR AJUSTES MIUIX</string>
+    <string name="ui_style_miuix_active">MIUIX ACTIVO · esquinas %1$d %% · opacidad %2$d %% · desenfoque %3$d</string>
+    <string name="ui_style_miuix_inactive">MIUIX INACTIVO · se aplica con sus ajustes reales</string>
     <string name="language_card">IDIOMA DE LA APP</string>
     <string name="language_help">Se aplica a toda la interfaz. La pantalla se reinicia al cambiar.</string>
     <string name="language_system">SISTEMA</string>

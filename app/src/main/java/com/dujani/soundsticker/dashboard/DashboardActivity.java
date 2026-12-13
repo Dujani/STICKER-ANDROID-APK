@@ -5,6 +5,7 @@ import com.dujani.soundsticker.OutlineIntensity;
 import com.dujani.soundsticker.AppearanceStore;
 import com.dujani.soundsticker.GlobalBackgroundView;
 import com.dujani.soundsticker.LocaleManager;
+import com.dujani.soundsticker.StyleConfigStore;
 import com.dujani.soundsticker.ThemeManager;
 
 import android.animation.ObjectAnimator;
@@ -685,6 +686,8 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
     @Override
     protected void onResume() {
         super.onResume();
+        // Las barras del sistema siguen el estilo activo unificado.
+        StyleConfigStore.aplicarBarrasDeEstilo(this);
         DashboardTheme.Scheme current = DashboardTheme.scheme(this);
         if (scheme != null && !current.signature.equals(themeSignature)) {
             recreate();

@@ -245,21 +245,22 @@ class SoundStickerSendFlowTest {
     }
 
     @Test
-    fun elGuionDeclaraElModoGarantizadoPorDefecto() {
+    fun elGuionUsaAudioIntegradoPorDefectoYSeparadoComoAlternativa() {
         val webp = File(context.cacheDir, "modo.webp")
         val ogg = File(context.cacheDir, "modo.ogg")
         val resultado = File(context.cacheDir, "modo.json")
-        val separado = SoundStickerSendFlow.guionIndividual(
+        val nativo = SoundStickerSendFlow.guionIndividual(
             "120363000000000000@g.us", webp, ogg, resultado
+        )
+        assertTrue(nativo, nativo.contains("--modo 'nativo'"))
+        assertFalse(nativo, nativo.contains("--modo 'separado'"))
+
+        val separado = SoundStickerSendFlow.guionIndividual(
+            "120363000000000000@g.us", webp, ogg, resultado,
+            "", "", "separado"
         )
         assertTrue(separado, separado.contains("--modo 'separado'"))
         assertFalse(separado, separado.contains("--modo 'nativo'"))
-
-        val nativo = SoundStickerSendFlow.guionIndividual(
-            "120363000000000000@g.us", webp, ogg, resultado,
-            "", "", "nativo"
-        )
-        assertTrue(nativo, nativo.contains("--modo 'nativo'"))
     }
 
     @Test

@@ -69,7 +69,9 @@ class DiagnosticoActivity : ComponentActivity() {
         AppearanceStore.iniciar(this)
         setContent {
             AppTypographyScope {
-                PanelDiagnostico(onBack = { finish() })
+                MiuixAppTheme() {
+                    PanelDiagnostico(onBack = { finish() })
+                }
             }
         }
     }
