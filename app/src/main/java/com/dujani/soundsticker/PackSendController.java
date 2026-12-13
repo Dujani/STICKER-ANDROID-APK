@@ -1108,7 +1108,8 @@ public final class PackSendController {
         panel.setPadding(dp(18), dp(16), dp(18), dp(16));
         GradientDrawable background = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{palette.card, palette.bg});
+                new int[]{StyleConfigStore.conOpacidadTarjeta(activity, palette.card),
+                        StyleConfigStore.conOpacidadTarjeta(activity, palette.bg)});
         background.setCornerRadius(dp(StyleConfigStore.INSTANCE.dialogRadius(
                 activity, ThemeManager.getUiStyle(activity)
                         == ThemeManager.STYLE_MIUIX ? 30 : 22)
@@ -1148,13 +1149,7 @@ public final class PackSendController {
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            if (ThemeManager.getUiStyle(activity) == ThemeManager.STYLE_GLASS) {
-                try {
-                    window.setBackgroundBlurRadius(dp(
-                            ThemeManager.getGlassBlur(activity)));
-                } catch (RuntimeException ignored) {
-                }
-            }
+            StyleConfigStore.aplicarDesenfoqueVentana(window, activity);
             WindowManager.LayoutParams params = window.getAttributes();
             params.dimAmount = 0.7f;
             params.width = (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.92f);
@@ -1170,7 +1165,7 @@ public final class PackSendController {
         button.setAllCaps(false);
         button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, UiText.FUNCTION_SP);
         button.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
-        button.setMinHeight(dp(46));
+        button.setMinHeight(dp(StyleConfigStore.controlHeightDp(activity, 46)));
         button.setPadding(dp(12), dp(8), dp(12), dp(8));
         button.setStateListAnimator(null);
 

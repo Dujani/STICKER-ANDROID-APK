@@ -62,7 +62,7 @@ internal fun MiuixLabHeader(
                 },
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape((14f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
             )
             Column(
                 Modifier
@@ -86,8 +86,12 @@ internal fun MiuixLabHeader(
             if (onBack != null) {
                 Button(
                     onClick = onBack,
-                    cornerRadius = 12.dp,
-                    minHeight = 38.dp,
+                    cornerRadius = (12f * ThemeManager.cornerScale(
+                        androidx.compose.ui.platform.LocalContext.current
+                    )).dp,
+                    minHeight = StyleConfigStore.controlHeightDp(
+                        androidx.compose.ui.platform.LocalContext.current, 40
+                    ).dp,
                     colors = ButtonDefaults.buttonColors()
                 ) { Text("✕", fontSize = fsp(14f)) }
             }
@@ -119,13 +123,14 @@ internal fun MiuixLabCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val contexto = androidx.compose.ui.platform.LocalContext.current
-    val ajustes = MiuixStore.load(contexto)
-    val radius = (8 + ajustes.cornerPercent * 0.24f).dp
+    // Radio, superficie y opacidad son los elegidos en TEMAS, iguales que en
+    // el resto de pantallas; la tarjeta MIUIX no usa valores propios.
+    val radius = (20f * ThemeManager.cornerScale(contexto)).dp
     Card(
         modifier = modifier.fillMaxWidth(),
         cornerRadius = radius,
         colors = CardDefaults.defaultColors(
-            color = Color(palette.card),
+            color = Color(StyleConfigStore.surfaceColor(contexto, palette)),
             contentColor = Color(palette.text)
         )
     ) {
@@ -133,7 +138,7 @@ internal fun MiuixLabCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape((10f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
                         .padding(4.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -156,6 +161,25 @@ internal fun MiuixLabCard(
             Spacer(Modifier.height(10.dp))
             content()
         }
+    }
+}
+
+@Composable
+internal fun MiuixLabSurface(
+    palette: ThemeManager.Palette,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val contexto = androidx.compose.ui.platform.LocalContext.current
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = (20f * ThemeManager.cornerScale(contexto)).dp,
+        colors = CardDefaults.defaultColors(
+            color = Color(StyleConfigStore.surfaceColor(contexto, palette)),
+            contentColor = Color(palette.text)
+        )
+    ) {
+        Column(Modifier.padding(14.dp), content = content)
     }
 }
 
@@ -191,14 +215,13 @@ internal fun MiuixLabAction(
         style == LabActionStyle.FILLED_GREEN ||
         style == LabActionStyle.FILLED_RED
     val context = androidx.compose.ui.platform.LocalContext.current
-    val ajustes = MiuixStore.load(context)
-    val shape = StyleConfigStore.controlRadius(
-        context, 8f + ajustes.cornerPercent * 0.24f
-    ).dp
+    val shape = (StyleConfigStore.controlRadius(context, 24f) *
+        ThemeManager.cornerScale(context)).dp
     // La escala de controles (compacto/normal/amplio) se aplica a todos los
     // botones MIUIX, no solo a la vista previa del panel.
-    val alto = ((if (compact) 40 else 46) +
-        (ajustes.controlScale - 1) * 6).dp
+    val alto = StyleConfigStore.controlHeightDp(
+        context, if (compact) 40 else 46
+    ).dp
     if (filled) {
         Button(
             onClick = onClick,
@@ -246,15 +269,13 @@ internal fun MiuixLabChip(
     onClick: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val ajustes = MiuixStore.load(context)
     TextButton(
         text = if (!enabled && hint != null) label + " · N/D" else label,
         onClick = onClick,
         enabled = enabled,
-        cornerRadius = StyleConfigStore.controlRadius(
-            context, 8f + ajustes.cornerPercent * 0.24f
-        ).dp,
-        minHeight = 32.dp,
+        cornerRadius = (StyleConfigStore.controlRadius(context, 24f) *
+            ThemeManager.cornerScale(context)).dp,
+        minHeight = StyleConfigStore.controlHeightDp(context, 36).dp,
         minWidth = 0.dp,
         colors = ButtonDefaults.textButtonColors(
             textColor = if (selected) color else Color(palette.muted)
@@ -307,11 +328,12 @@ internal fun MiuixLabMessage(
     color: Color,
     onDismiss: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     Card(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 14.dp,
+        cornerRadius = (14f * ThemeManager.cornerScale(context)).dp,
         colors = CardDefaults.defaultColors(
-            color = Color(palette.card),
+            color = Color(StyleConfigStore.surfaceColor(context, palette)),
             contentColor = Color(palette.text)
         )
     ) {
@@ -330,8 +352,8 @@ internal fun MiuixLabMessage(
             TextButton(
                 text = "OK",
                 onClick = onDismiss,
-                cornerRadius = 10.dp,
-                minHeight = 32.dp,
+                cornerRadius = (10f * ThemeManager.cornerScale(context)).dp,
+                minHeight = StyleConfigStore.controlHeightDp(context, 36).dp,
                 minWidth = 0.dp,
                 colors = ButtonDefaults.textButtonColors(textColor = color)
             )
@@ -347,13 +369,15 @@ internal fun MiuixLabTextField(
     keyboardType: KeyboardType,
     modifier: Modifier
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     TextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
         label = hint,
         useLabelAsPlaceholder = true,
-        cornerRadius = 10.dp,
+        cornerRadius = (StyleConfigStore.controlRadius(context, 14f) *
+            ThemeManager.cornerScale(context)).dp,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         textStyle = MiuixTheme.textStyles.main.merge(
             TextStyle(
@@ -373,6 +397,7 @@ internal fun MiuixStylePreview(
     val ajustes = MiuixStore.load(context)
     MiuixTheme(
         controller = controladorMiuix(ajustes, palette),
+        textStyles = textStylesGlobales(),
         smoothRounding = ajustes.smoothRounding
     ) {
         Card(
@@ -388,13 +413,13 @@ internal fun MiuixStylePreview(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Aa", fontWeight = FontWeight.Bold)
+                Text("Aa", fontFamily = appFontFamily(), fontSize = fsp(14f))
                 Button(
                     onClick = { },
                     cornerRadius = (8 + ajustes.cornerPercent * 0.24f).dp,
                     minHeight = 30.dp,
                     colors = ButtonDefaults.buttonColorsPrimary()
-                ) { Text("OK", fontSize = 9.sp) }
+                ) { Text("OK", fontFamily = appFontFamily(), fontSize = fspFuncion()) }
                 Switch(checked = true, onCheckedChange = { })
             }
         }
@@ -415,6 +440,13 @@ internal fun MiuixLabDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        val vistaDialogo = androidx.compose.ui.platform.LocalView.current
+        val contextoDialogo = androidx.compose.ui.platform.LocalContext.current
+        androidx.compose.runtime.SideEffect {
+            val ventana = (vistaDialogo.parent as?
+                androidx.compose.ui.window.DialogWindowProvider)?.window
+            StyleConfigStore.aplicarDesenfoqueVentana(ventana, contextoDialogo)
+        }
         Box(
             Modifier
                 .fillMaxWidth()
@@ -422,12 +454,10 @@ internal fun MiuixLabDialog(
             contentAlignment = Alignment.Center
         ) {
             val context = androidx.compose.ui.platform.LocalContext.current
-            val ajustes = MiuixStore.load(context)
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = StyleConfigStore.dialogRadius(
-                    context, 8f + ajustes.cornerPercent * 0.24f + 10f
-                ).dp,
+                cornerRadius = (StyleConfigStore.dialogRadius(context, 30f) *
+                    ThemeManager.cornerScale(context)).dp,
                 colors = CardDefaults.defaultColors(
                     color = Color(
                         StyleConfigStore.surfaceColor(context, palette)
@@ -448,8 +478,11 @@ internal fun MiuixLabDialog(
                         TextButton(
                             text = "×",
                             onClick = onDismiss,
-                            cornerRadius = 10.dp,
-                            minHeight = 32.dp,
+                            cornerRadius = (10f *
+                                ThemeManager.cornerScale(context)).dp,
+                            minHeight = StyleConfigStore.controlHeightDp(
+                                context, 36
+                            ).dp,
                             minWidth = 0.dp,
                             colors = ButtonDefaults.textButtonColors(
                                 textColor = Color(palette.muted)

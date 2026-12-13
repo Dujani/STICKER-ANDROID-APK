@@ -31,7 +31,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -587,11 +586,7 @@ private fun FileCenterScreen(
             onDismiss = {}
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(
-                    color = Color(palette.accent),
-                    modifier = Modifier.size(26.dp),
-                    strokeWidth = 2.5.dp
-                )
+                LabSpinner(palette, modifier = Modifier.size(26.dp))
                 Spacer(Modifier.width(14.dp))
                 Text(
                     "Generando el archivo con fecha actual y contador propio…",
@@ -990,13 +985,13 @@ private fun SelectableRow(
     accent: Color,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape((10f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
     Row(
         Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(
-                if (selected) accent.copy(alpha = 0.16f) else Color(palette.card)
+                if (selected) accent.copy(alpha = 0.16f) else Color(StyleConfigStore.surfaceColor(androidx.compose.ui.platform.LocalContext.current, palette))
             )
             .then(
                 labBorder(
@@ -1043,12 +1038,12 @@ private fun FileCenterRow(
     onSave: () -> Unit,
     onTrash: () -> Unit
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
     Column(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(palette.card))
+            .background(Color(StyleConfigStore.surfaceColor(androidx.compose.ui.platform.LocalContext.current, palette)))
             .then(labBorder(Color(palette.stroke), shape))
             .padding(10.dp)
     ) {

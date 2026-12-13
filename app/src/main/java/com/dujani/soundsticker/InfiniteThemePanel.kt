@@ -489,9 +489,9 @@ private fun PrevisualizacionCombinacion(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
             .background(Color(p.card))
-            .then(labBorder(Color(p.stroke), RoundedCornerShape(12.dp)))
+            .then(labBorder(Color(p.stroke), RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)))
             .padding(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -521,7 +521,7 @@ private fun PrevisualizacionCombinacion(
                 Modifier
                     .fillMaxWidth()
                     .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp))
+                    .clip(RoundedCornerShape((5f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
                     .background(
                         Brush.linearGradient(
                             colors = listOf(
@@ -553,7 +553,7 @@ private fun PrevisualizacionCombinacion(
             Modifier
                 .fillMaxWidth()
                 .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
+                .clip(RoundedCornerShape((3f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
                 .background(
                     when (c.navBar) {
                         StyleVisuals.NAV_ACCENT -> Color(p.accent)
@@ -585,7 +585,7 @@ private fun PrevisualizacionCombinacion(
                         .background(
                             if (activo) Color(p.accent) else Color(p.card)
                         )
-                        .then(labBorder(Color(p.stroke), RoundedCornerShape(5.dp)))
+                        .then(labBorder(Color(p.stroke), RoundedCornerShape((5f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)))
                 )
             }
         }
@@ -607,15 +607,15 @@ private fun PrevisualizacionCombinacion(
                 Modifier
                     .fillMaxWidth()
                     .height(7.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(RoundedCornerShape((4f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
                     .background(Color(p.accent).copy(alpha = 0.35f))
-                    .then(labBorder(Color(p.accent), RoundedCornerShape(4.dp)))
+                    .then(labBorder(Color(p.accent), RoundedCornerShape((4f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)))
             )
             else -> Box(
                 Modifier
                     .fillMaxWidth()
                     .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(RoundedCornerShape((2f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
                     .background(Color(p.accent))
             )
         }

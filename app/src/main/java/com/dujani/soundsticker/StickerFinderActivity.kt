@@ -33,7 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -292,13 +291,7 @@ private fun StickerFinderScreen(
 
                     if (state.scanning) {
                         Spacer(Modifier.height(10.dp))
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp),
-                            color = Color(palette.accent),
-                            trackColor = Color(palette.stroke).copy(alpha = 0.35f)
-                        )
+                        LabProgress(progress = null, palette = palette)
                         Spacer(Modifier.height(8.dp))
                         Text(
                             if (state.current.isEmpty()) {
@@ -422,7 +415,7 @@ private fun FileRow(
     onToggle: () -> Unit
 ) {
     val context = LocalContext.current
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
     val borderColor =
         if (checked) Color(palette.accent) else Color(palette.stroke)
     Row(
@@ -431,7 +424,7 @@ private fun FileRow(
             .clip(shape)
             .background(
                 if (checked) Color(palette.accent).copy(alpha = 0.14f)
-                else Color(palette.card)
+                else Color(StyleConfigStore.surfaceColor(androidx.compose.ui.platform.LocalContext.current, palette))
             )
             .then(labBorder(borderColor, shape))
             .clickable { onToggle() }
@@ -521,7 +514,7 @@ private fun ImportOutcomesDialog(
             outcomes.forEach { outcome ->
                 val color =
                     if (outcome.ok) Color(palette.green) else Color(palette.red)
-                val shape = RoundedCornerShape(12.dp)
+                val shape = RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
                 Column(
                     Modifier
                         .fillMaxWidth()

@@ -1039,7 +1039,7 @@ public class MainActivity extends Activity {
         RED = palette.red;
         SECTION = palette.section.clone();
         glassStyle = ThemeManager.getUiStyle(this) == ThemeManager.STYLE_GLASS;
-        cardOpacity = Math.max(80, Math.min(255, ThemeManager.getCardOpacity(this)));
+        cardOpacity = Math.max(30, Math.min(255, ThemeManager.getCardOpacity(this)));
         glassBlur = Math.max(0, Math.min(30, ThemeManager.getGlassBlur(this)));
     }
 
@@ -2059,7 +2059,7 @@ public class MainActivity extends Activity {
 
         FrameLayout shell = new FrameLayout(this);
         GlobalBackgroundView fondo = new GlobalBackgroundView(this, ThemeManager.load(this));
-        if (glassStyle && glassBlur > 0) {
+        if (glassBlur > 0) {
             try {
                 fondo.setRenderEffect(RenderEffect.createBlurEffect(
                         dp(glassBlur * 0.8f), dp(glassBlur * 0.8f), Shader.TileMode.CLAMP));
@@ -2971,7 +2971,10 @@ public class MainActivity extends Activity {
     }
 
     private int panelColor() {
-        return glassStyle ? withAlpha(CARD, cardOpacity) : CARD;
+        // La opacidad de tarjetas elegida en TEMAS vale para Material 3,
+        // Liquid Glass y MIUIX; antes solo se aplicaba con Liquid Glass y
+        // con MIUIX las tarjetas de esta pantalla quedaban opacas.
+        return withAlpha(CARD, cardOpacity);
     }
 
     private GradientDrawable panelStroke(float radiusDp) {
@@ -2996,14 +2999,15 @@ public class MainActivity extends Activity {
         // fijo de la pantalla.
         if (StyleConfigStore.INSTANCE.actual(this).getSurfaces()
                 == StyleVisuals.SURFACE_FLAT) {
-            return animatedRound(BG, 20, STROKE, 1f);
+            return animatedRound(withAlpha(BG, cardOpacity), 20, STROKE, 1f);
         }
         if (uiStyle == ThemeManager.STYLE_MIUIX) {
-            return animatedGradient(new int[]{blend(CARD, 0xFFFFFFFF, 0.04f),
-                            blend(CARD, BG, 0.10f)}, 30,
+            return animatedGradient(new int[]{
+                            withAlpha(blend(CARD, 0xFFFFFFFF, 0.04f), cardOpacity),
+                            withAlpha(blend(CARD, BG, 0.10f), cardOpacity)}, 30,
                     withAlpha(blend(ACCENT, TEXT, 0.30f), 0x55), 1f);
         }
-        if (!glassStyle) return animatedRound(CARD, 20, STROKE, 1f);
+        if (!glassStyle) return animatedRound(panelColor(), 20, STROKE, 1f);
         return animatedGradient(new int[]{withAlpha(CARD, cardOpacity),
                         withAlpha(blend(CARD, BG, 0.35f), cardOpacity)}, 22,
                 withAlpha(blend(ACCENT, TEXT, 0.30f), 0x66), 1f);
@@ -3065,22 +3069,13 @@ public class MainActivity extends Activity {
         float strokeWidth = neon ? 2f : 1f;
         int strokeColor = neon ? ACCENT
                 : withAlpha(blend(ACCENT, TEXT, 0.35f), 0x77);
-        GradientDrawable background;
-        if (glassStyle) {
-            background = new GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    new int[]{withAlpha(CARD, Math.min(245, cardOpacity + 20)),
-                            withAlpha(BG, Math.min(245, cardOpacity + 10))});
-            background.setStroke(dp(OutlineIntensity.ancho(strokeWidth)),
-                    OutlineIntensity.color(strokeColor, 0x77));
-        } else {
-            background = new GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    new int[]{CARD, BG});
-            background.setStroke(dp(OutlineIntensity.ancho(strokeWidth)),
-                    OutlineIntensity.color(
-                            neon ? ACCENT : withAlpha(ACCENT, 0x55), 0x55));
-        }
+        // Opacidad elegida también en diálogos, sea cual sea el estilo.
+        GradientDrawable background = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{withAlpha(CARD, Math.min(245, cardOpacity + 20)),
+                        withAlpha(BG, Math.min(245, cardOpacity + 10))});
+        background.setStroke(dp(OutlineIntensity.ancho(strokeWidth)),
+                OutlineIntensity.color(strokeColor, 0x77));
         float dialogBase = ThemeManager.getUiStyle(this)
                 == ThemeManager.STYLE_MIUIX ? 30 : 22;
         background.setCornerRadius(dp(StyleConfigStore.INSTANCE.dialogRadius(
@@ -3122,12 +3117,7 @@ public class MainActivity extends Activity {
             params.height = WindowManager.LayoutParams.WRAP_CONTENT;
             params.gravity = Gravity.CENTER;
             window.setAttributes(params);
-            if (glassStyle && glassBlur > 0) {
-                try {
-                    window.setBackgroundBlurRadius(dp(glassBlur));
-                } catch (RuntimeException ignored) {
-                }
-            }
+            StyleConfigStore.aplicarDesenfoqueVentana(window, this);
         }
     }
 
@@ -3145,6 +3135,7 @@ public class MainActivity extends Activity {
         UiText.INSTANCE.aplicar(content);
         AppearanceStore.INSTANCE.escalar(content);
         dialog.setContentView(content);
+        StyleConfigStore.aplicarDesenfoqueVentana(dialog.getWindow(), this);
     }
 
     private void showThemeDialog() {
@@ -3200,14 +3191,6 @@ public class MainActivity extends Activity {
                 mode == ThemeManager.MODE_LIGHT, ThemeManager.MODE_LIGHT, dialog);
         addThemeModeRow(content, "MATERIAL OSCURO", "Interfaz oscura equilibrada",
                 mode == ThemeManager.MODE_DARK, ThemeManager.MODE_DARK, dialog);
-
-        Button randomThemeButton = action(
-                "ALEATORIO · COMBINACIÓN INFINITA", false, 0, AMBER);
-        randomThemeButton.setOnClickListener(v -> {
-            ThemeManager.randomTheme(this);
-            repintarTema(dialog);
-        });
-        content.addView(randomThemeButton, lpMatchWrapTop(dp(10)));
 
         Button themesButton = action("TEMAS, FONDOS Y ESTILO", false, 0, ACCENT);
         themesButton.setOnClickListener(v -> {
@@ -4171,7 +4154,7 @@ public class MainActivity extends Activity {
         }
         button.setTextColor(textColorFinal);
         button.setPadding(dp(14), dp(10), dp(14), dp(10));
-        button.setMinHeight(dp(46));
+        button.setMinHeight(dp(StyleConfigStore.controlHeightDp(this, 46)));
         button.setStateListAnimator(null);
         int rippleColor = withAlpha(textColorFinal, 0x33);
         RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf(rippleColor),

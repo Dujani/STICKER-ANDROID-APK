@@ -118,17 +118,11 @@ public final class DashboardTheme {
         int bgBottom = light ? blend(palette.bg, palette.accent, 0.10f)
                 : blend(palette.bg, palette.card, 0.55f);
         int uiStyle = ThemeManager.getUiStyle(context);
-        int cardOpacity;
-        if (uiStyle == ThemeManager.STYLE_M3) {
-            cardOpacity = 255;
-        } else if (uiStyle == ThemeManager.STYLE_MIUIX) {
-            cardOpacity = Math.max(210, clamp(ThemeManager.getCardOpacity(context),
-                    120, 255));
-        } else {
-            cardOpacity = clamp(ThemeManager.getCardOpacity(context), 120, 255);
-        }
+        // La opacidad elegida se respeta tal cual en los tres estilos: antes
+        // Material la forzaba a opaca y MIUIX la subía a un mínimo de 210.
+        int cardOpacity = clamp(ThemeManager.getCardOpacity(context), 30, 255);
         int glassStrong = withAlpha(palette.card, cardOpacity);
-        int glass = withAlpha(palette.card, Math.max(100, cardOpacity - 22));
+        int glass = withAlpha(palette.card, Math.max(24, cardOpacity - 22));
         int glassLight = withAlpha(palette.accent, light ? 0x14 : 0x22);
         int stroke = withAlpha(palette.accent, light ? 0x55 : 0x77);
         int strokeSoft = withAlpha(palette.stroke, light ? 0x88 : 0x66);
@@ -138,7 +132,9 @@ public final class DashboardTheme {
                 + ":" + palette.amber + ":" + palette.red + ":" + cardOpacity
                 + ":" + ThemeManager.getUiStyle(context) + ":"
                 + ThemeManager.getCornerPercent(context) + ":"
-                + com.dujani.soundsticker.StyleConfigStore.INSTANCE.signature(context);
+                + com.dujani.soundsticker.StyleConfigStore.INSTANCE.signature(context)
+                + ":" + ThemeManager.getGlassBlur(context)
+                + ":" + ThemeManager.getBottomStyle(context);
         return new Scheme(bgTop, bgBottom, glass, glassStrong, glassLight,
                 stroke, strokeSoft, palette.text, palette.muted, palette.accent,
                 palette.accent, palette.green, palette.amber, palette.red,

@@ -47,11 +47,12 @@ class ShizukuActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AppearanceStore.iniciar(this)
+        AppearanceStore.cargarBloqueante(this)
         val palette = ThemeManager.load(this)
         StyleConfigStore.aplicarBarrasDeEstilo(this)
         setContentView(construirUi(palette))
         firmaTema = firmaTema()
+        UiText.aplicar(findViewById(android.R.id.content))
         AppearanceStore.escalar(findViewById(android.R.id.content))
         Shizuku.addRequestPermissionResultListener(escuchaPermiso)
         actualizarEstado()
@@ -69,6 +70,7 @@ class ShizukuActivity : ComponentActivity() {
             return
         }
         AppearanceStore.iniciar(this)
+        UiText.aplicar(findViewById(android.R.id.content))
         AppearanceStore.escalar(findViewById(android.R.id.content))
     }
 
@@ -81,6 +83,15 @@ class ShizukuActivity : ComponentActivity() {
         )) firma = firma * 31 + color
         firma = firma * 31 + ThemeManager.getUiStyle(this)
         firma = firma * 31 + ThemeManager.getMode(this)
+        // Opciones personalizadas y tipografía: al cambiarlas en TEMAS y
+        // volver, la pantalla se reconstruye con los valores nuevos.
+        firma = firma * 31 + StyleConfigStore.signature(this).hashCode()
+        val tipo = AppearanceStore.estado.value.typography
+        firma = firma * 31 + tipo.sizeSp.hashCode()
+        firma = firma * 31 + tipo.family.hashCode()
+        firma = firma * 31 + tipo.weight
+        firma = firma * 31 + tipo.functionsSp.hashCode()
+        firma = firma * 31 + tipo.descriptionsSp.hashCode()
         return firma
     }
 
@@ -93,11 +104,28 @@ class ShizukuActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun construirUi(palette: ThemeManager.Palette): ScrollView {
+    private fun superficie(palette: ThemeManager.Palette, radio: Float) =
+        android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                StyleConfigStore.conOpacidadTarjeta(this, palette.card),
+                StyleConfigStore.conOpacidadTarjeta(this, palette.bg)
+            )
+        ).apply {
+            cornerRadius = radio * resources.displayMetrics.density *
+                ThemeManager.cornerScale(this@ShizukuActivity)
+            setStroke(
+                (OutlineIntensity.ancho(1f) *
+                    resources.displayMetrics.density).toInt(),
+                OutlineIntensity.color(palette.stroke)
+            )
+        }
+
+    private fun construirUi(palette: ThemeManager.Palette): android.widget.FrameLayout {
         val raiz = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(24))
-            setBackgroundColor(palette.bg)
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = superficie(palette, 20f)
         }
 
         raiz.addView(TextView(this).apply {
@@ -113,6 +141,7 @@ class ShizukuActivity : ComponentActivity() {
             textSize = 13f
             setTextColor(palette.muted)
             setPadding(0, dp(6), 0, dp(14))
+            tag = UiText.DESCRIPCION
         })
 
         estadoView = TextView(this).apply {
@@ -121,7 +150,8 @@ class ShizukuActivity : ComponentActivity() {
             setTextColor(palette.text)
             setTextIsSelectable(true)
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            setBackgroundColor(palette.card)
+            background = superficie(palette, 14f)
+            tag = UiText.DESCRIPCION
         }
         raiz.addView(estadoView, LayoutParamsGrande())
 
@@ -153,11 +183,39 @@ class ShizukuActivity : ComponentActivity() {
             setTextColor(palette.text)
             setTextIsSelectable(true)
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            setBackgroundColor(palette.card)
+            background = superficie(palette, 14f)
         }
         raiz.addView(salidaView, LayoutParamsGrande())
 
-        return ScrollView(this).apply { addView(raiz) }
+        val scroll = ScrollView(this).apply { addView(raiz) }
+        val shell = android.widget.FrameLayout(this)
+        val fondo = GlobalBackgroundView(this, palette)
+        val desenfoque = StyleConfigStore.blurDp(this)
+        if (desenfoque > 0) {
+            runCatching {
+                val px = desenfoque * 0.8f * resources.displayMetrics.density
+                fondo.setRenderEffect(
+                    android.graphics.RenderEffect.createBlurEffect(
+                        px, px, android.graphics.Shader.TileMode.CLAMP
+                    )
+                )
+            }
+        }
+        shell.addView(
+            fondo,
+            android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        shell.addView(
+            scroll,
+            android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(14), dp(14), dp(14), dp(14)) }
+        )
+        return shell
     }
 
     private fun boton(texto: String, accion: () -> Unit): Button =
@@ -166,7 +224,20 @@ class ShizukuActivity : ComponentActivity() {
             isAllCaps = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             val p = ThemeManager.load(this@ShizukuActivity)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(p.accent)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(
+                    StyleConfigStore.conOpacidadTarjeta(
+                        this@ShizukuActivity, p.accent
+                    )
+                )
+                cornerRadius = StyleConfigStore.controlRadius(
+                    this@ShizukuActivity, 14f
+                ) * resources.displayMetrics.density *
+                    ThemeManager.cornerScale(this@ShizukuActivity)
+            }
+            minHeight = dp(StyleConfigStore.controlHeightDp(this@ShizukuActivity, 46))
+            tag = UiText.FUNCION
+            typeface = AppearanceStore.fuenteActual(this@ShizukuActivity)
             setTextColor(if (androidx.core.graphics.ColorUtils.calculateLuminance(p.accent) > 0.5) {
                 android.graphics.Color.BLACK
             } else {

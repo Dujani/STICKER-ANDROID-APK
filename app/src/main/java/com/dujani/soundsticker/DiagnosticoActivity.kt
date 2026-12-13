@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -179,10 +178,9 @@ private fun PanelDiagnostico(onBack: () -> Unit) {
                     )
                     if (cargando) {
                         Spacer(Modifier.height(10.dp))
-                        CircularProgressIndicator(
-                            modifier = Modifier.height(18.dp).width(18.dp),
-                            color = Color(palette.accent),
-                            strokeWidth = 2.dp
+                        LabSpinner(
+                            palette,
+                            modifier = Modifier.height(18.dp).width(18.dp)
                         )
                     }
                 }
@@ -280,7 +278,7 @@ private fun PruebaCard(prueba: DiagnosticoStore.Prueba, palette: ThemeManager.Pa
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape((8f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
                     .background(Color(color).copy(alpha = 0.16f))
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {

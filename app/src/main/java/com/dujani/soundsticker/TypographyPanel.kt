@@ -360,7 +360,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
         ValidadorTipografia(tipografia, recarga)
 
         Spacer(Modifier.height(8.dp))
-        val previewShape = RoundedCornerShape(14.dp)
+        val previewShape = RoundedCornerShape((14f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
         Box(
             Modifier
                 .fillMaxWidth()
@@ -495,7 +495,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
 
 @Composable
 private fun SizeButton(label: String, palette: ThemeManager.Palette, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape((10f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
     Box(
         Modifier
             .size(38.dp)
@@ -531,7 +531,7 @@ private fun FontRow(
             context, info.family, tipografia.weight, tipografia.italic
         )
     }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape((10f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
     Row(
         Modifier
             .fillMaxWidth()
@@ -635,13 +635,13 @@ private fun EstadoFuenteEtiqueta(
                 Modifier
                     .fillMaxWidth()
                     .height(3.dp)
-                    .background(Color(palette.stroke), RoundedCornerShape(2.dp))
+                    .background(Color(palette.stroke), RoundedCornerShape((2f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
             ) {
                 Box(
                     Modifier
                         .fillMaxHeight()
                         .fillMaxWidth(estado.progreso.coerceIn(0f, 1f))
-                        .background(Color(palette.green), RoundedCornerShape(2.dp))
+                        .background(Color(palette.green), RoundedCornerShape((2f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
                 )
             }
         } else if (reintentable) {

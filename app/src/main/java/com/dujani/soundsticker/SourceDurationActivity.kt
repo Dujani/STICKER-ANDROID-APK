@@ -21,19 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -44,7 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.io.File
@@ -103,26 +92,27 @@ fun SourceDurationScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("◈", color = Color(palette.amber), fontSize = fsp(16f))
+                    Text("◈", color = Color(palette.amber), fontSize = fsp(16f), fontFamily = appFontFamily())
                     Spacer(Modifier.width(7.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             "FUENTE Y DURACIÓN",
                             color = Color(palette.accent),
-                            fontSize = fsp(15f),
+                            fontSize = fsp(15f), fontFamily = appFontFamily(),
                             fontWeight = FontWeight.Bold,
                             letterSpacing = fsp(1.3f)
                         )
                         Text(
                             "COMPOSE // STICKER PLAN",
                             color = Color(palette.amber),
-                            fontSize = fsp(7.5f),
+                            fontSize = fsp(7.5f), fontFamily = appFontFamily(),
                             letterSpacing = fsp(1f)
                         )
                     }
-                    TextButton(onClick = onClose) {
-                        Text("CERRAR", fontSize = fsp(8f))
-                    }
+                    LabAction(
+                        "CERRAR", LabActionStyle.OUTLINE_MUTED, palette,
+                        onClick = onClose, compact = true
+                    )
                 }
 
                 SourceCard(
@@ -157,22 +147,13 @@ fun SourceDurationScreen(
                         }
                     )
                 } else {
-                    val forma = RoundedCornerShape(12.dp)
-                    Card(
-                        modifier = Modifier.then(labBorder(
-                            Color(palette.stroke).copy(alpha = 0.85f), forma
-                        )),
-                        colors = CardDefaults.cardColors(
-                            containerColor = Color(palette.card).copy(alpha = 0.78f)
-                        ),
-                        shape = forma
-                    ) {
-                        Column(Modifier.padding(14.dp)) {
+                    LabSurface(palette) {
+                        Column {
                             Text(
                                 "Elige un vídeo para calcular la duración, el plan de " +
                                     "segmentos y los MP4. El motor es el mismo " +
                                     "StickerTranscoder de la app, sin duplicarlo.",
-                                fontSize = fsp(9.5f),
+                                fontSize = fsp(9.5f), fontFamily = appFontFamily(),
                                 color = Color(palette.muted)
                             )
                         }
@@ -180,27 +161,15 @@ fun SourceDurationScreen(
                 }
 
                 state.message?.let { message ->
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = Color(palette.amber).copy(alpha = 0.14f)
-                        )
-                    ) {
-                        Row(
-                            Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(message, modifier = Modifier.weight(1f), fontSize = fsp(9f))
-                            TextButton(onClick = { vm.clearMessage() }) {
-                                Text("OK", fontSize = fsp(8f))
-                            }
-                        }
-                    }
+                    LabMessage(
+                        message, palette, Color(palette.amber)
+                    ) { vm.clearMessage() }
                 }
 
                 Text(
                     "Recorte fino, fotogramas y packs siguen disponibles en " +
                         "Herramientas avanzadas mientras se migran sus diálogos.",
-                    fontSize = fsp(8f),
+                    fontSize = fsp(8f), fontFamily = appFontFamily(),
                     color = Color(palette.muted)
                 )
             }
@@ -215,20 +184,11 @@ private fun SourceCard(
     onPick: () -> Unit,
     onRemove: () -> Unit
 ) {
-    val forma = RoundedCornerShape(14.dp)
-    Card(
-        modifier = Modifier.then(labBorder(
-            Color(palette.accent).copy(alpha = 0.7f), forma
-        )),
-        colors = CardDefaults.cardColors(
-            containerColor = Color(palette.card).copy(alpha = 0.82f)
-        ),
-        shape = forma
-    ) {
-        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    LabSurface(palette) {
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(
                 "01 · FUENTE",
-                fontSize = fsp(9f),
+                fontSize = fsp(9f), fontFamily = appFontFamily(),
                 fontWeight = FontWeight.Bold,
                 color = Color(palette.accent),
                 letterSpacing = fsp(0.8f)
@@ -236,23 +196,17 @@ private fun SourceCard(
             if (state.uri == null) {
                 Text(
                     "Sin vídeo cargado.",
-                    fontSize = fsp(10f),
+                    fontSize = fsp(10f), fontFamily = appFontFamily(),
                     color = Color(palette.muted)
                 )
-                Button(
-                    onClick = onPick,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(palette.accent),
-                        contentColor = Color(palette.bg)
-                    )
-                ) {
-                    Text("ELEGIR VÍDEO", fontSize = fsp(10f))
-                }
+                LabAction(
+                    "ELEGIR VÍDEO", LabActionStyle.FILLED_ACCENT, palette,
+                    onClick = onPick, modifier = Modifier.fillMaxWidth()
+                )
             } else {
                 Text(
                     state.name,
-                    fontSize = fsp(10f),
+                    fontSize = fsp(10f), fontFamily = appFontFamily(),
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -261,16 +215,20 @@ private fun SourceCard(
                     "${formatDuration(state.durationMs)} · " +
                         ShareableFiles.formatSize(state.sizeBytes) +
                         "\nRecorte actual: completo · centrado",
-                    fontSize = fsp(9f),
+                    fontSize = fsp(9f), fontFamily = appFontFamily(),
                     color = Color(palette.muted)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = onPick, modifier = Modifier.weight(1f)) {
-                        Text("CAMBIAR", fontSize = fsp(9f))
-                    }
-                    OutlinedButton(onClick = onRemove, modifier = Modifier.weight(1f)) {
-                        Text("QUITAR", fontSize = fsp(9f))
-                    }
+                    LabAction(
+                        "CAMBIAR", LabActionStyle.OUTLINE_ACCENT, palette,
+                        onClick = onPick, compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    LabAction(
+                        "QUITAR", LabActionStyle.OUTLINE_RED, palette,
+                        onClick = onRemove, compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -284,20 +242,11 @@ private fun DurationCard(
     onToggle: (Int) -> Unit
 ) {
     val plan = state.plan
-    val forma = RoundedCornerShape(14.dp)
-    Card(
-        modifier = Modifier.then(labBorder(
-            Color(palette.stroke).copy(alpha = 0.85f), forma
-        )),
-        colors = CardDefaults.cardColors(
-            containerColor = Color(palette.card).copy(alpha = 0.78f)
-        ),
-        shape = forma
-    ) {
-        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    LabSurface(palette) {
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(
                 "02 · DURACIÓN DE STICKERS",
-                fontSize = fsp(9f),
+                fontSize = fsp(9f), fontFamily = appFontFamily(),
                 fontWeight = FontWeight.Bold,
                 color = Color(palette.green),
                 letterSpacing = fsp(0.8f)
@@ -307,27 +256,20 @@ private fun DurationCard(
                 modifier = Modifier.horizontalScroll(rememberScrollState())
             ) {
                 listOf(3, 5, 10, 20, 30).forEach { seconds ->
-                    FilterChip(
+                    val count = plan?.counts?.get(seconds) ?: 0
+                    LabChip(
+                        label = "$seconds s" + if (count > 0) " · $count" else "",
                         selected = seconds in state.durations,
-                        onClick = { onToggle(seconds) },
-                        label = {
-                            val count = plan?.counts?.get(seconds) ?: 0
-                            Text(
-                                "$seconds s" + if (count > 0) " · $count" else "",
-                                fontSize = fsp(8f)
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(palette.accent).copy(alpha = 0.28f)
-                        )
-                    )
+                        palette = palette,
+                        color = Color(palette.accent)
+                    ) { onToggle(seconds) }
                 }
             }
             Text(
                 if (plan == null) "Cargando plan…"
                 else if (plan.isEmpty) "Selecciona al menos una duración que quepa."
                 else plan.summary(),
-                fontSize = fsp(9f),
+                fontSize = fsp(9f), fontFamily = appFontFamily(),
                 color = Color(palette.muted)
             )
         }
@@ -337,15 +279,11 @@ private fun DurationCard(
 @Composable
 private fun PlanCard(state: SourceDurationState, palette: ThemeManager.Palette) {
     val plan = state.plan ?: return
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = Color(palette.card).copy(alpha = 0.66f)
-        )
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    LabSurface(palette) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 "PLAN",
-                fontSize = fsp(8f),
+                fontSize = fsp(8f), fontFamily = appFontFamily(),
                 letterSpacing = fsp(1f),
                 color = Color(palette.amber)
             )
@@ -353,7 +291,7 @@ private fun PlanCard(state: SourceDurationState, palette: ThemeManager.Palette) 
                 "Original ${formatDuration(plan.originalMs)} · " +
                     "usado ${formatDuration(plan.usedMs)} · " +
                     "sobrante ${formatDuration(plan.leftoverMs)}",
-                fontSize = fsp(8.5f),
+                fontSize = fsp(8.5f), fontFamily = appFontFamily(),
                 color = Color(palette.muted)
             )
             plan.segments.forEach { segment ->
@@ -376,20 +314,11 @@ private fun ExportCard(
     onAdvanced: () -> Unit
 ) {
     val plan = state.plan
-    val forma = RoundedCornerShape(14.dp)
-    Card(
-        modifier = Modifier.then(labBorder(
-            Color(palette.green).copy(alpha = 0.7f), forma
-        )),
-        colors = CardDefaults.cardColors(
-            containerColor = Color(palette.card).copy(alpha = 0.82f)
-        ),
-        shape = forma
-    ) {
-        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    LabSurface(palette) {
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(
                 "03 · GENERAR MP4",
-                fontSize = fsp(9f),
+                fontSize = fsp(9f), fontFamily = appFontFamily(),
                 fontWeight = FontWeight.Bold,
                 color = Color(palette.green),
                 letterSpacing = fsp(0.8f)
@@ -397,47 +326,38 @@ private fun ExportCard(
             Text(
                 "Un MP4 por segmento, H.264 + AAC, 512×512 y timestamps desde 0. " +
                     "Se guarda en la galería.",
-                fontSize = fsp(9f),
+                fontSize = fsp(9f), fontFamily = appFontFamily(),
                 color = Color(palette.muted)
             )
             if (state.exporting) {
-                LinearProgressIndicator(
-                    progress = { state.progress / 100f },
-                    modifier = Modifier.fillMaxWidth(),
+                LabProgress(
+                    progress = state.progress / 100f,
+                    palette = palette,
                     color = Color(palette.accent)
                 )
-                Text(state.stage, fontSize = fsp(8.5f), color = Color(palette.muted))
+                Text(state.stage, fontSize = fsp(8.5f), fontFamily = appFontFamily(), color = Color(palette.muted))
             }
-            Button(
+            LabAction(
+                if (state.exporting) "EXPORTANDO…" else
+                    "GENERAR ${plan?.segments?.size ?: 0} MP4",
+                LabActionStyle.FILLED_GREEN, palette,
                 onClick = onExport,
                 enabled = !state.exporting && plan != null && !plan.isEmpty,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(palette.green),
-                    contentColor = Color(palette.bg)
-                )
-            ) {
-                Text(
-                    if (state.exporting) "EXPORTANDO…" else
-                        "GENERAR ${plan?.segments?.size ?: 0} MP4",
-                    fontSize = fsp(10f)
-                )
-            }
+                modifier = Modifier.fillMaxWidth()
+            )
             if (state.results.isNotEmpty() && !state.exporting) {
-                Button(
-                    onClick = onResults,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(palette.accent),
-                        contentColor = Color(palette.bg)
-                    )
-                ) {
-                    Text("VER ${state.results.size} MP4", fontSize = fsp(10f))
-                }
+                LabAction(
+                    "VER ${state.results.size} MP4",
+                    LabActionStyle.FILLED_ACCENT, palette,
+                    onClick = onResults, modifier = Modifier.fillMaxWidth()
+                )
             }
-            OutlinedButton(onClick = onAdvanced, modifier = Modifier.fillMaxWidth()) {
-                Text("HERRAMIENTAS AVANZADAS (RECORTE/PACKS)", fontSize = fsp(8.5f))
-            }
+            LabAction(
+                "HERRAMIENTAS AVANZADAS (RECORTE/PACKS)",
+                LabActionStyle.OUTLINE_MUTED, palette,
+                onClick = onAdvanced, compact = true,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

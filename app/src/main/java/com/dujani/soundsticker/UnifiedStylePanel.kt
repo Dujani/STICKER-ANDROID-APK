@@ -82,7 +82,7 @@ fun UnifiedStylePanel(
         )
     ).forEach { (valor, descripcion, nombre) ->
         val activo = uiStyle == valor
-        val shape = RoundedCornerShape(14.dp)
+        val shape = RoundedCornerShape((14f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
         Column(
             Modifier
                 .fillMaxWidth()
@@ -146,11 +146,11 @@ fun UnifiedStylePanel(
                             .size(64.dp, 34.dp)
                             .clip(previewShape)
                             .background(
-                                if (valor == ThemeManager.STYLE_GLASS) {
-                                    Color(palette.card).copy(alpha = 0.55f)
-                                } else {
-                                    Color(palette.card)
-                                }
+Color(palette.card).copy(
+                                    alpha = StyleConfigStore.cardAlpha(
+                                        androidx.compose.ui.platform.LocalContext.current
+                                    )
+                                )
                             )
                             .then(
                                 labBorder(
@@ -337,6 +337,15 @@ fun UnifiedStylePanel(
             ),
             actual.bottomStyle, palette, Color(palette.accent)
         ) { valor -> onVisuals(editingStyle, actual.copy(bottomStyle = valor)) }
+        CategoriaChips(
+            "TAMAÑO DE CONTROLES",
+            listOf(
+                "COMPACTO" to 0,
+                "NORMAL" to 1,
+                "AMPLIO" to 2
+            ),
+            actual.controlScale, palette, Color(palette.accent)
+        ) { valor -> onVisuals(editingStyle, actual.copy(controlScale = valor)) }
     }
 
     if (editingStyle == ThemeManager.STYLE_MIUIX) {
@@ -402,9 +411,9 @@ fun ColorChannelEditor(
             Box(
                 Modifier
                     .size(28.dp, 20.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape((6f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
                     .background(Color(color.toArgb()))
-                    .then(labBorder(Color(palette.stroke), RoundedCornerShape(6.dp)))
+                    .then(labBorder(Color(palette.stroke), RoundedCornerShape((6f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)))
             )
         }
         Spacer(Modifier.height(6.dp))
@@ -419,7 +428,7 @@ fun ColorChannelEditor(
             }
         }
         Spacer(Modifier.height(6.dp))
-        val shape = RoundedCornerShape(8.dp)
+        val shape = RoundedCornerShape((8f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
         Box(
             Modifier
                 .fillMaxWidth()

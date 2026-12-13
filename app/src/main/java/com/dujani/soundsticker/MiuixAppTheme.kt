@@ -58,6 +58,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
+import top.yukonga.miuix.kmp.theme.TextStyles
 import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
@@ -319,6 +320,69 @@ internal fun controladorMiuix(
 }
 
 /**
+ * Tipografía de MIUIX construida desde la configuración global de
+ * TEMAS → TIPOGRAFÍA: misma familia, peso, cursiva, ancho y escala que el
+ * resto de la app. Sin esto, `MiuixTheme` imponía sus TextStyles por defecto
+ * y los componentes MIUIX (TextButton, BasicComponent, Slider, Switch…)
+ * ignoraban la fuente elegida aunque el resto de la pantalla la respetara.
+ */
+@Composable
+fun textStylesGlobales(): TextStyles {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val estado = AppearanceStore.estado.collectAsState().value
+    val tipografia = estado.typography
+    val familia = familiaTipografica(context, tipografia)
+    val peso = androidx.compose.ui.text.font.FontWeight(tipografia.weight)
+    val estilo = if (tipografia.italic) {
+        androidx.compose.ui.text.font.FontStyle.Italic
+    } else {
+        androidx.compose.ui.text.font.FontStyle.Normal
+    }
+    val ancho = factorAncho(tipografia.widthStyle)
+    fun texto(base: Float) = androidx.compose.ui.text.TextStyle(
+        fontFamily = familia,
+        fontWeight = peso,
+        fontStyle = estilo,
+        fontSize = fsp(base),
+        lineHeight = fsp(base * 1.35f),
+        textGeometricTransform = androidx.compose.ui.text.style
+            .TextGeometricTransform(scaleX = ancho)
+    )
+    return TextStyles(
+        main = texto(16f),
+        paragraph = texto(16f),
+        body1 = texto(16f),
+        body2 = texto(14f),
+        button = androidx.compose.ui.text.TextStyle(
+            fontFamily = familia,
+            fontWeight = peso,
+            fontStyle = estilo,
+            fontSize = fspFuncion(),
+            lineHeight = fsp(tipografia.functionsSp * 1.35f),
+            textGeometricTransform = androidx.compose.ui.text.style
+                .TextGeometricTransform(scaleX = ancho)
+        ),
+        footnote1 = androidx.compose.ui.text.TextStyle(
+            fontFamily = familia,
+            fontWeight = peso,
+            fontStyle = estilo,
+            fontSize = fspDescripcion(),
+            lineHeight = fsp(tipografia.descriptionsSp * 1.35f),
+            textGeometricTransform = androidx.compose.ui.text.style
+                .TextGeometricTransform(scaleX = ancho)
+        ),
+        footnote2 = texto((tipografia.descriptionsSp - 1f).coerceAtLeast(7f)),
+        headline1 = texto(28f),
+        headline2 = texto(24f),
+        subtitle = texto(14f),
+        title1 = texto(32f),
+        title2 = texto(24f),
+        title3 = texto(20f),
+        title4 = texto(18f)
+    )
+}
+
+/**
  * Envuelve el contenido de una pantalla Compose con el sistema visual activo.
  *
  * - MATERIAL 3 / LIQUID GLASS: conserva el tema Lab de siempre.
@@ -353,6 +417,7 @@ fun MiuixAppTheme(
         CompositionLocalProvider(LocalMiuixActive provides true) {
             MiuixTheme(
                 controller = controller,
+                textStyles = textStylesGlobales(),
                 smoothRounding = ajustes.smoothRounding
             ) {
                 content()

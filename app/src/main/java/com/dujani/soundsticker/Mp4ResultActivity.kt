@@ -15,15 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -33,7 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -83,6 +75,7 @@ private fun Mp4ResultScreen(paths: List<String>) {
                             "MP4 GENERADOS",
                             color = Color(palette.accent),
                             fontSize = fsp(15f),
+                            fontFamily = appFontFamily(),
                             fontWeight = FontWeight.Bold,
                             letterSpacing = fsp(1.3f)
                         )
@@ -90,6 +83,7 @@ private fun Mp4ResultScreen(paths: List<String>) {
                             "${files.size} ARCHIVO(S) · H.264 + AAC",
                             color = Color(palette.amber),
                             fontSize = fsp(7.5f),
+                            fontFamily = appFontFamily(),
                             letterSpacing = fsp(1f)
                         )
                     }
@@ -98,6 +92,7 @@ private fun Mp4ResultScreen(paths: List<String>) {
                     "Cada MP4 conserva la duración elegida en «Duración de stickers», " +
                         "con vídeo y audio sincronizados desde 0.",
                     fontSize = fsp(9.5f),
+                            fontFamily = appFontFamily(),
                     color = Color(palette.muted)
                 )
                 LazyColumn(
@@ -105,20 +100,12 @@ private fun Mp4ResultScreen(paths: List<String>) {
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     items(files, key = { it.absolutePath }) { file ->
-                        val forma = RoundedCornerShape(12.dp)
-                        Card(
-                            modifier = Modifier.then(labBorder(
-                                Color(palette.stroke).copy(alpha = 0.85f), forma
-                            )),
-                            colors = CardDefaults.cardColors(
-                                containerColor = Color(palette.card).copy(alpha = 0.82f)
-                            ),
-                            shape = forma
-                        ) {
-                            Column(Modifier.padding(10.dp)) {
+                        LabSurface(palette) {
+                            Column {
                                 Text(
                                     file.name,
                                     fontSize = fsp(10f),
+                            fontFamily = appFontFamily(),
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
@@ -128,13 +115,17 @@ private fun Mp4ResultScreen(paths: List<String>) {
                                         formatDate(file.lastModified()) +
                                         "\nH.264/AAC · 512×512",
                                     fontSize = fsp(8f),
+                            fontFamily = appFontFamily(),
                                     color = Color(palette.muted)
                                 )
                                 Row(
                                     Modifier.fillMaxWidth().padding(top = 6.dp),
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    TextButton(
+                                    LabAction(
+                                        "COMPARTIR",
+                                        LabActionStyle.OUTLINE_ACCENT,
+                                        palette,
                                         onClick = {
                                             WhatsAppIntegrationManager.shareFileAny(
                                                 context as ComponentActivity,
@@ -142,15 +133,13 @@ private fun Mp4ResultScreen(paths: List<String>) {
                                                 "video/mp4"
                                             )
                                         },
+                                        compact = true,
                                         modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(
-                                            "COMPARTIR",
-                                            fontSize = fsp(7.5f),
-                                            color = Color(palette.accent)
-                                        )
-                                    }
-                                    TextButton(
+                                    )
+                                    LabAction(
+                                        "ABRIR",
+                                        LabActionStyle.OUTLINE_MUTED,
+                                        palette,
                                         onClick = {
                                             WhatsAppIntegrationManager.openFile(
                                                 context as ComponentActivity,
@@ -158,21 +147,19 @@ private fun Mp4ResultScreen(paths: List<String>) {
                                                 "video/mp4"
                                             )
                                         },
+                                        compact = true,
                                         modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(
-                                            "ABRIR",
-                                            fontSize = fsp(7.5f),
-                                            color = Color(palette.muted)
-                                        )
-                                    }
+                                    )
                                 }
                             }
                         }
                     }
                 }
                 if (files.size > 1) {
-                    Button(
+                    LabAction(
+                        "COMPARTIR TODOS LOS MP4",
+                        LabActionStyle.FILLED_GREEN,
+                        palette,
                         onClick = {
                             WhatsAppIntegrationManager.shareFilesAny(
                                 context as ComponentActivity,
@@ -181,37 +168,27 @@ private fun Mp4ResultScreen(paths: List<String>) {
                                 "Compartir MP4"
                             )
                         },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(palette.green),
-                            contentColor = Color(palette.bg)
-                        )
-                    ) {
-                        Text("COMPARTIR TODOS LOS MP4", fontSize = fsp(9f))
-                    }
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-                Button(
+                LabAction(
+                    "ABRIR WHATSAPP",
+                    LabActionStyle.FILLED_ACCENT,
+                    palette,
                     onClick = {
                         WhatsAppIntegrationManager.openWhatsApp(
                             context as ComponentActivity
                         )
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(palette.accent),
-                        contentColor = Color(palette.bg)
-                    )
-                ) {
-                    Text("ABRIR WHATSAPP", fontSize = fsp(9f))
-                }
-                OutlinedButton(
-                    onClick = {
-                        (context as? ComponentActivity)?.finish()
-                    },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("CERRAR", fontSize = fsp(9f))
-                }
+                )
+                LabAction(
+                    "CERRAR",
+                    LabActionStyle.OUTLINE_MUTED,
+                    palette,
+                    onClick = { (context as? ComponentActivity)?.finish() },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

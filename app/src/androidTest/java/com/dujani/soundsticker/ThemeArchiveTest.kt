@@ -36,6 +36,23 @@ class ThemeArchiveTest {
     private var savedStyle: Int = ThemeManager.STYLE_M3
     private var savedMiuix: MiuixSettings = MiuixSettings()
 
+    /**
+     * Tema personalizado completo y determinista para las pruebas del ZIP.
+     * Sustituye al antiguo generador aleatorio, eliminado de la app.
+     */
+    private fun temaPersonalizadoDePrueba() {
+        ThemeManager.setMode(context, ThemeManager.MODE_CUSTOM)
+        ThemeManager.setCustom(context, ThemeManager.KEY_BG, 0xFF101820.toInt())
+        ThemeManager.setCustom(context, ThemeManager.KEY_CARD, 0xFF1B2836.toInt())
+        ThemeManager.setCustom(context, ThemeManager.KEY_ACCENT, 0xFF33CC99.toInt())
+        ThemeManager.setCustom(context, ThemeManager.KEY_TEXT, 0xFFF2F7FA.toInt())
+        ThemeManager.setBackgroundStyle(context, ThemeManager.BG_NEBULA)
+        ThemeManager.setCardOpacity(context, 181)
+        ThemeManager.setGlassBlur(context, 17)
+        ThemeManager.setBottomStyle(context, ThemeManager.BOTTOM_MINIMAL)
+        ThemeManager.setUiStyle(context, ThemeManager.STYLE_MIUIX)
+    }
+
     @Before
     fun snapshot() {
         saved = HashMap(prefs.all)
@@ -66,7 +83,7 @@ class ThemeArchiveTest {
 
     @Test
     fun idaYVueltaConservaTodoElTema() {
-        ThemeManager.randomTheme(context)
+        temaPersonalizadoDePrueba()
         ThemeManager.setCornerPercent(context, 37)
         val estiloAntes = ThemeManager.getUiStyle(context)
         // `preset_index` es una clave muerta de los presets anteriores y el
@@ -97,7 +114,7 @@ class ThemeArchiveTest {
 
     @Test
     fun guardarYRestaurarPorUriRealDeArchivo() {
-        ThemeManager.randomTheme(context)
+        temaPersonalizadoDePrueba()
         ThemeManager.setCornerPercent(context, 63)
         val antes = HashMap(prefs.all).filterKeys { it != "preset_index" }
         val archivo = File(context.cacheDir, "tema-prueba-${System.nanoTime()}.zip")
@@ -121,7 +138,7 @@ class ThemeArchiveTest {
 
     @Test
     fun resetearVuelveALosValoresPorDefecto() {
-        ThemeManager.randomTheme(context)
+        temaPersonalizadoDePrueba()
         assertTrue(prefs.all.isNotEmpty())
 
         val resultado = ThemeArchive.resetear(context)
@@ -140,7 +157,7 @@ class ThemeArchiveTest {
 
     @Test
     fun unZipAjenoSeRechazaSinTocarElTema() {
-        ThemeManager.randomTheme(context)
+        temaPersonalizadoDePrueba()
         val antes = HashMap(prefs.all)
         val zip = zipDe(
             mapOf(
@@ -160,7 +177,7 @@ class ThemeArchiveTest {
 
     @Test
     fun unZipSinTemaSeRechazaSinTocarElTema() {
-        ThemeManager.randomTheme(context)
+        temaPersonalizadoDePrueba()
         val antes = HashMap(prefs.all)
         val zip = zipDe(mapOf("LEEME.txt" to "sin tema"))
 
@@ -175,7 +192,7 @@ class ThemeArchiveTest {
 
     @Test
     fun unaVersionFuturaSeRechazaSinTocarElTema() {
-        ThemeManager.randomTheme(context)
+        temaPersonalizadoDePrueba()
         val antes = HashMap(prefs.all)
         val zip = zipDe(
             mapOf(
@@ -212,7 +229,7 @@ class ThemeArchiveTest {
 
     @Test
     fun unTemaSinAjustesCompatiblesSeRechaza() {
-        ThemeManager.randomTheme(context)
+        temaPersonalizadoDePrueba()
         val antes = HashMap(prefs.all)
         val zip = zipDe(
             mapOf(

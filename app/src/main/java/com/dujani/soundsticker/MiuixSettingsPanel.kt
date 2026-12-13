@@ -51,14 +51,17 @@ fun MiuixSettingsPanel(
     }
     MiuixTheme(
         controller = controller,
+        textStyles = textStylesGlobales(),
         smoothRounding = ajustes.smoothRounding
     ) {
-        val radius = (8 + ajustes.cornerPercent * 0.24f).dp
+        val contexto = androidx.compose.ui.platform.LocalContext.current
+        val radius = (20f * ThemeManager.cornerScale(contexto)).dp
         val opacidad = ajustes.cardOpacity / 255f
         Column(modifier.fillMaxWidth()) {
             Text(
                 "MIUIX · COMPONENTES REALES",
-                fontSize = 12.sp,
+                fontSize = fsp(12f),
+                fontFamily = appFontFamily(),
                 fontWeight = FontWeight.SemiBold,
                 color = MiuixTheme.colorScheme.primary
             )
@@ -67,7 +70,8 @@ fun MiuixSettingsPanel(
                 "MiuixTheme, Card, Button, Switch, Slider y BasicComponent de "
                     + "la biblioteca top.yukonga.miuix.kmp. Los ajustes se "
                     + "aplican al instante y se guardan en DataStore.",
-                fontSize = 10.sp,
+                fontSize = fsp(10f),
+                fontFamily = appFontFamily(),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
             Spacer(Modifier.height(10.dp))
@@ -86,7 +90,8 @@ fun MiuixSettingsPanel(
                     Column(Modifier.padding(14.dp)) {
                         Text(
                             "VISTA PREVIA EN TIEMPO REAL",
-                            fontSize = 10.sp,
+                            fontSize = fsp(10f),
+                fontFamily = appFontFamily(),
                             fontWeight = FontWeight.Medium
                         )
                         Spacer(Modifier.height(8.dp))
@@ -94,14 +99,14 @@ fun MiuixSettingsPanel(
                             Button(
                                 onClick = { },
                                 cornerRadius = radius,
-                                minHeight = (34 + ajustes.controlScale * 8).dp,
+                                minHeight = StyleConfigStore.controlHeightDp(contexto, 40).dp,
                                 colors = ButtonDefaults.buttonColorsPrimary()
                             ) { Text("Botón") }
                             Spacer(Modifier.width(8.dp))
                             Button(
                                 onClick = { },
                                 cornerRadius = radius,
-                                minHeight = (34 + ajustes.controlScale * 8).dp,
+                                minHeight = StyleConfigStore.controlHeightDp(contexto, 40).dp,
                                 colors = ButtonDefaults.buttonColors()
                             ) { Text("Secundario") }
                             Spacer(Modifier.width(8.dp))
@@ -118,7 +123,16 @@ fun MiuixSettingsPanel(
                 Spacer(Modifier.height(10.dp))
             }
 
-            Card(modifier = Modifier.fillMaxWidth(), cornerRadius = radius) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = radius,
+                colors = CardDefaults.defaultColors(
+                    color = MiuixTheme.colorScheme.surfaceContainer.copy(
+                        alpha = opacidad
+                    ),
+                    contentColor = MiuixTheme.colorScheme.onSurfaceContainer
+                )
+            ) {
                 Column {
                     FilaSwitch(
                         title = "Activar MIUIX",
@@ -162,7 +176,8 @@ fun MiuixSettingsPanel(
             Spacer(Modifier.height(12.dp))
             Text(
                 "VARIANTE CROMÁTICA",
-                fontSize = 10.sp,
+                fontSize = fsp(10f),
+                fontFamily = appFontFamily(),
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.primary
             )
@@ -174,28 +189,42 @@ fun MiuixSettingsPanel(
                             onClick = { onCambio { it.copy(variant = index) } },
                             modifier = Modifier.weight(1f),
                             cornerRadius = radius,
+                            minHeight = StyleConfigStore.controlHeightDp(
+                                contexto, 40
+                            ).dp,
                             colors = if (ajustes.variant == index) {
                                 ButtonDefaults.buttonColorsPrimary()
                             } else {
                                 ButtonDefaults.buttonColors()
                             }
-                        ) { Text(nombre, fontSize = 8.sp) }
+                        ) { Text(nombre, fontSize = fspFuncion(), fontFamily = appFontFamily()) }
                     }
             }
 
             Spacer(Modifier.height(12.dp))
             Text(
                 "COLOR Y SUPERFICIES",
-                fontSize = 10.sp,
+                fontSize = fsp(10f),
+                fontFamily = appFontFamily(),
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.primary
             )
             Spacer(Modifier.height(6.dp))
-            Card(modifier = Modifier.fillMaxWidth(), cornerRadius = radius) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = radius,
+                colors = CardDefaults.defaultColors(
+                    color = MiuixTheme.colorScheme.surfaceContainer.copy(
+                        alpha = opacidad
+                    ),
+                    contentColor = MiuixTheme.colorScheme.onSurfaceContainer
+                )
+            ) {
                 Column {
                     Text(
                         "Color semilla",
-                        fontSize = 13.sp,
+                        fontSize = fsp(13f),
+                fontFamily = appFontFamily(),
                         fontWeight = FontWeight.Medium
                     )
                     Spacer(Modifier.height(6.dp))
@@ -206,7 +235,7 @@ fun MiuixSettingsPanel(
                         ).forEach { color ->
                             Button(
                                 onClick = { onCambio { it.copy(seed = color) } },
-                                cornerRadius = 20.dp,
+                                cornerRadius = radius,
                                 colors = ButtonDefaults.buttonColors(
                                     color = Color(color),
                                     contentColor = Color(contraste(color))
@@ -214,7 +243,8 @@ fun MiuixSettingsPanel(
                             ) {
                                 Text(
                                     if (ajustes.seed == color) "✓" else " ",
-                                    fontSize = 13.sp
+                                    fontSize = fsp(13f),
+                fontFamily = appFontFamily()
                                 )
                             }
                         }
@@ -261,7 +291,8 @@ fun MiuixSettingsPanel(
             Spacer(Modifier.height(12.dp))
             Text(
                 "BARRA INFERIOR",
-                fontSize = 10.sp,
+                fontSize = fsp(10f),
+                fontFamily = appFontFamily(),
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.primary
             )
@@ -277,14 +308,15 @@ fun MiuixSettingsPanel(
                         } else {
                             ButtonDefaults.buttonColors()
                         }
-                    ) { Text(nombre, fontSize = 8.sp) }
+                    ) { Text(nombre, fontSize = fspFuncion(), fontFamily = appFontFamily()) }
                 }
             }
 
             Spacer(Modifier.height(12.dp))
             Text(
                 "TAMAÑO DE CONTROLES",
-                fontSize = 10.sp,
+                fontSize = fsp(10f),
+                fontFamily = appFontFamily(),
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.primary
             )
@@ -295,13 +327,13 @@ fun MiuixSettingsPanel(
                         onClick = { onCambio { it.copy(controlScale = index) } },
                         modifier = Modifier.weight(1f),
                         cornerRadius = radius,
-                        minHeight = (34 + index * 8).dp,
+                        minHeight = (StyleConfigStore.controlHeightDp(contexto, 40) + (index - 1) * 6).dp,
                         colors = if (ajustes.controlScale == index) {
                             ButtonDefaults.buttonColorsPrimary()
                         } else {
                             ButtonDefaults.buttonColors()
                         }
-                    ) { Text(nombre, fontSize = 8.sp) }
+                    ) { Text(nombre, fontSize = fspFuncion(), fontFamily = appFontFamily()) }
                 }
             }
 
@@ -311,6 +343,7 @@ fun MiuixSettingsPanel(
                     onClick = onAplicar,
                     modifier = Modifier.weight(1f),
                     cornerRadius = radius,
+                    minHeight = StyleConfigStore.controlHeightDp(contexto, 46).dp,
                     colors = ButtonDefaults.buttonColorsPrimary()
                 ) {
                     Text("APLICAR MIUIX", fontWeight = FontWeight.Medium)
@@ -319,6 +352,7 @@ fun MiuixSettingsPanel(
                     onClick = onDesactivar,
                     modifier = Modifier.weight(1f),
                     cornerRadius = radius,
+                    minHeight = StyleConfigStore.controlHeightDp(contexto, 46).dp,
                     colors = ButtonDefaults.buttonColors()
                 ) {
                     Text("DESACTIVAR", fontWeight = FontWeight.Medium)
@@ -328,7 +362,8 @@ fun MiuixSettingsPanel(
             Text(
                 "APLICAR permanece en esta pantalla: no cierra Temas y no "
                     + "pierde la selección de fondo, fuente ni contornos.",
-                fontSize = 9.sp,
+                fontSize = fsp(9f),
+                fontFamily = appFontFamily(),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
         }

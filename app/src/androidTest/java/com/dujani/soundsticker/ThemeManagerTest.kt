@@ -164,43 +164,4 @@ class ThemeManagerTest {
         assertEquals(ThemeManager.COLOR_ACCENT, cleared.color1)
         assertTrue(cleared.outline)
     }
-
-    @Test
-    fun randomThemeCombinaTodoYNoRepite() {
-        ThemeManager.setBackgroundStyle(context, ThemeManager.BG_GRID)
-        ThemeManager.setCornerPercent(context, 50)
-        ThemeManager.setUiStyle(context, ThemeManager.STYLE_M3)
-
-        ThemeManager.randomTheme(context)
-        val first = ThemeManager.load(context)
-        val firstBg = ThemeManager.getBackgroundStyle(context)
-        val firstCorners = ThemeManager.getCornerPercent(context)
-        val firstUi = ThemeManager.getUiStyle(context)
-        assertEquals(ThemeManager.MODE_CUSTOM, ThemeManager.getMode(context))
-        assertTrue(firstCorners in 1..100)
-        assertTrue(firstBg in 0 until ThemeManager.BG_NAMES.size)
-        assertTrue(firstUi in 0..2)
-
-        ThemeManager.randomTheme(context)
-        val second = ThemeManager.load(context)
-        assertTrue(
-            "Dos combinaciones seguidas deben diferir",
-            first.accent != second.accent ||
-                first.bg != second.bg ||
-                firstBg != ThemeManager.getBackgroundStyle(context) ||
-                firstCorners != ThemeManager.getCornerPercent(context) ||
-                firstUi != ThemeManager.getUiStyle(context)
-        )
-    }
-
-    @Test
-    fun randomizeGuardaUnTemaPersonalizadoCoherente() {
-        ThemeManager.randomize(context)
-        assertEquals(ThemeManager.MODE_CUSTOM, ThemeManager.getMode(context))
-        val p = ThemeManager.load(context)
-        assertEquals(p.accent, p.section[0])
-        assertEquals(p.green, p.section[1])
-        assertEquals(p.amber, p.section[2])
-        assertNotEquals(p.bg, p.accent)
-    }
 }

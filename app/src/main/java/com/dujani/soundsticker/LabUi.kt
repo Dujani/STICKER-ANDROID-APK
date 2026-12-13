@@ -160,7 +160,7 @@ fun LabHeader(
                 },
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape((14f * ThemeManager.cornerScale(LocalContext.current)).dp))
             )
             Column(
                 Modifier
@@ -183,7 +183,7 @@ fun LabHeader(
                 )
             }
             if (onBack != null) {
-                val shape = RoundedCornerShape(12.dp)
+                val shape = RoundedCornerShape((12f * ThemeManager.cornerScale(LocalContext.current)).dp)
                 Box(
                     Modifier
                         .size(38.dp)
@@ -256,7 +256,7 @@ fun LabCard(
             Box(
                 Modifier
                     .size(32.dp, 24.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape((10f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
                     .background(sectionColor.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -278,6 +278,102 @@ fun LabCard(
         }
         Spacer(Modifier.height(12.dp))
         content()
+    }
+}
+
+/**
+ * Tarjeta genérica sin cabecera: misma superficie, opacidad, redondeo y
+ * contorno que LabCard, y componente Card real de MIUIX cuando está activo.
+ * Sustituye a los Card de Material que quedaban en pantallas sueltas.
+ */
+@Composable
+fun LabSurface(
+    palette: ThemeManager.Palette,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    if (LocalMiuixActive.current) {
+        MiuixLabSurface(palette, modifier, content)
+        return
+    }
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(
+        (20f * ThemeManager.cornerScale(context)).dp
+    )
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color(StyleConfigStore.surfaceColor(context, palette)))
+            .then(labBorder(Color(palette.stroke), shape))
+            .padding(14.dp),
+        content = content
+    )
+}
+
+/**
+ * Barra de progreso del estilo activo: LinearProgressIndicator real de
+ * MIUIX cuando MIUIX está activo; Material con el acento del tema si no.
+ * El grosor sigue el tamaño de controles elegido.
+ */
+@Composable
+fun LabProgress(
+    progress: Float?,
+    palette: ThemeManager.Palette,
+    color: Color = Color(palette.accent),
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val alto = (4 + (StyleConfigStore.actual(context).controlScale - 1) * 2)
+        .coerceAtLeast(2)
+    if (LocalMiuixActive.current) {
+        top.yukonga.miuix.kmp.basic.LinearProgressIndicator(
+            progress = progress,
+            modifier = modifier.fillMaxWidth(),
+            colors = top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
+                .progressIndicatorColors(
+                    foregroundColor = color,
+                    backgroundColor = Color(palette.stroke).copy(alpha = 0.35f)
+                ),
+            height = alto.dp
+        )
+    } else if (progress == null) {
+        androidx.compose.material3.LinearProgressIndicator(
+            modifier = modifier.fillMaxWidth().height(alto.dp),
+            color = color,
+            trackColor = Color(palette.stroke).copy(alpha = 0.35f)
+        )
+    } else {
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) },
+            modifier = modifier.fillMaxWidth().height(alto.dp),
+            color = color,
+            trackColor = Color(palette.stroke).copy(alpha = 0.35f)
+        )
+    }
+}
+
+/** Indicador circular del estilo activo (MIUIX real cuando está activo). */
+@Composable
+fun LabSpinner(
+    palette: ThemeManager.Palette,
+    color: Color = Color(palette.accent),
+    modifier: Modifier = Modifier
+) {
+    if (LocalMiuixActive.current) {
+        top.yukonga.miuix.kmp.basic.CircularProgressIndicator(
+            modifier = modifier,
+            colors = top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
+                .progressIndicatorColors(
+                    foregroundColor = color,
+                    backgroundColor = Color(palette.stroke).copy(alpha = 0.35f)
+                )
+        )
+    } else {
+        androidx.compose.material3.CircularProgressIndicator(
+            modifier = modifier,
+            color = color
+        )
     }
 }
 
@@ -329,7 +425,11 @@ fun LabAction(
     )
     Box(
         modifier
-            .heightIn(min = if (compact) 40.dp else 46.dp)
+            .heightIn(
+                min = StyleConfigStore.controlHeightDp(
+                    LocalContext.current, if (compact) 40 else 46
+                ).dp
+            )
             .clip(shape)
             .background(
                 if (filled) Color(color).copy(alpha = alpha) else Color.Transparent
@@ -378,6 +478,7 @@ fun LabChip(
     )
     Box(
         Modifier
+            .heightIn(min = StyleConfigStore.controlHeightDp(context, 36).dp)
             .alpha(if (enabled) 1f else 0.35f)
             .clip(shape)
             .background(if (selected) color.copy(alpha = 0.18f) else Color.Transparent)
@@ -507,7 +608,9 @@ fun LabMessage(
         MiuixLabMessage(text, palette, color, onDismiss)
         return
     }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(
+        (14f * ThemeManager.cornerScale(LocalContext.current)).dp
+    )
     Row(
         Modifier
             .fillMaxWidth()
@@ -558,6 +661,14 @@ fun LabDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        // Desenfoque de fondo elegido, también en diálogos Compose.
+        val vistaDialogo = androidx.compose.ui.platform.LocalView.current
+        val contextoDialogo = LocalContext.current
+        androidx.compose.runtime.SideEffect {
+            val ventana = (vistaDialogo.parent as?
+                androidx.compose.ui.window.DialogWindowProvider)?.window
+            StyleConfigStore.aplicarDesenfoqueVentana(ventana, contextoDialogo)
+        }
         Box(
             Modifier
                 .fillMaxSize()

@@ -191,4 +191,53 @@ class StyleConfigTest {
         )
         assertNotEquals(antes, StyleConfigStore.signature(context))
     }
+
+    @Test
+    fun opcionesPersonalizadasSeAplicanEnCualquierEstilo() {
+        // Opacidad, desenfoque, barra inferior y tamaño de controles valen
+        // igual con Material 3, Liquid Glass y MIUIX: los helpers globales
+        // leen la configuración del estilo activo, sin suelos por estilo.
+        for (estilo in intArrayOf(
+            ThemeManager.STYLE_M3,
+            ThemeManager.STYLE_GLASS,
+            ThemeManager.STYLE_MIUIX
+        )) {
+            ThemeManager.setUiStyle(context, estilo)
+            val original = StyleConfigStore.forStyle(context, estilo)
+            StyleConfigStore.save(
+                context, estilo,
+                original.copy(
+                    cardOpacity = 181,
+                    blur = 24,
+                    bottomStyle = ThemeManager.BOTTOM_MINIMAL,
+                    controlScale = 2
+                )
+            )
+            StyleConfigStore.aplicar(context, estilo)
+            assertEquals(181, ThemeManager.getCardOpacity(context))
+            assertEquals(24, StyleConfigStore.blurDp(context))
+            assertEquals(
+                ThemeManager.BOTTOM_MINIMAL,
+                ThemeManager.getBottomStyle(context)
+            )
+            assertEquals(52, StyleConfigStore.controlHeightDp(context, 46))
+            val superficie = StyleConfigStore.surfaceColor(
+                context, ThemeManager.load(context)
+            )
+            assertEquals(181, android.graphics.Color.alpha(superficie))
+            assertEquals(
+                181,
+                android.graphics.Color.alpha(
+                    StyleConfigStore.conOpacidadTarjeta(context, 0xFF112233.toInt())
+                )
+            )
+        }
+        // Compacto reduce la altura; normal la conserva.
+        val estilo = ThemeManager.getUiStyle(context)
+        val original = StyleConfigStore.forStyle(context, estilo)
+        StyleConfigStore.save(context, estilo, original.copy(controlScale = 0))
+        assertEquals(40, StyleConfigStore.controlHeightDp(context, 46))
+        StyleConfigStore.save(context, estilo, original.copy(controlScale = 1))
+        assertEquals(46, StyleConfigStore.controlHeightDp(context, 46))
+    }
 }

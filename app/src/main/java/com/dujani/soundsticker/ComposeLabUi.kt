@@ -24,7 +24,7 @@ fun LabTheme(palette: ThemeManager.Palette, content: @Composable () -> Unit) {
     // Conserva la tipografía del proveedor global: un MaterialTheme anidado
     // sin `typography` volvería a la fuente predeterminada de Material 3.
     androidx.compose.material3.MaterialTheme(
-        colorScheme = esquemaTema(palette),
+        colorScheme = esquemaTema(LocalContext.current, palette),
         typography = androidx.compose.material3.MaterialTheme.typography,
         content = content
     )

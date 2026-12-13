@@ -530,6 +530,38 @@ object AppearanceStore {
             // vistas heredadas, igual que la familia y el tamaño.
             vista.setTextScaleX(ancho)
         }
+        // Tamaño de controles (compacto/normal/amplio) en las vistas Java:
+        // la misma fórmula que Compose/MIUIX, aplicada al recorrer el árbol.
+        // Los botones de icono (×, ▶…) conservan su tamaño propio.
+        val densidadVista = vista.context.resources.displayMetrics.density
+        fun altoControl(base: Int): Int =
+            (StyleConfigStore.controlHeightDp(vista.context, base) *
+                densidadVista).toInt()
+        when (vista) {
+            is android.widget.Button ->
+                if ((vista.text?.length ?: 0) > 2) {
+                    vista.minHeight = altoControl(46)
+                }
+            is android.widget.CompoundButton ->
+                vista.minHeight = altoControl(40)
+            is android.widget.EditText ->
+                vista.minHeight = altoControl(46)
+            is TextView ->
+                // Filas/opciones pulsables de texto (volver, cerrar, menús).
+                if (vista.isClickable && (vista.text?.length ?: 0) > 2) {
+                    vista.minHeight = altoControl(40)
+                }
+            is android.widget.SeekBar -> {
+                val extra = ((StyleConfigStore.actual(vista.context)
+                    .controlScale - 1) * 6 * densidadVista).toInt()
+                vista.setPadding(
+                    vista.paddingLeft,
+                    (8 * densidadVista).toInt() + extra,
+                    vista.paddingRight,
+                    (8 * densidadVista).toInt() + extra
+                )
+            }
+        }
         if (vista is ViewGroup) {
             for (i in 0 until vista.childCount) {
                 escalarInterno(vista.getChildAt(i), factor, tipo, ancho)
@@ -1241,7 +1273,7 @@ fun AppTypographyScope(content: @androidx.compose.runtime.Composable () -> Unit)
         }
     }
     androidx.compose.material3.MaterialTheme(
-        colorScheme = esquemaTema(palette),
+        colorScheme = esquemaTema(contexto, palette),
         typography = tipografia
     ) {
         androidx.compose.runtime.CompositionLocalProvider(
@@ -1269,7 +1301,7 @@ fun familiaTipografica(
     else fuenteCompose(contexto, tipografia)
 
 /** Esquema Material 3 derivado del tema activo, sin colores ajenos. */
-fun esquemaTema(palette: ThemeManager.Palette):
+fun esquemaTema(context: android.content.Context, palette: ThemeManager.Palette):
     androidx.compose.material3.ColorScheme {
     val oscuro = androidx.compose.ui.graphics.Color(palette.bg).luminance() < 0.5f
     val base = if (oscuro) {
@@ -1300,9 +1332,9 @@ fun esquemaTema(palette: ThemeManager.Palette):
         onErrorContainer = androidx.compose.ui.graphics.Color(palette.text),
         background = androidx.compose.ui.graphics.Color(palette.bg),
         onBackground = androidx.compose.ui.graphics.Color(palette.text),
-        surface = androidx.compose.ui.graphics.Color(palette.card),
+        surface = androidx.compose.ui.graphics.Color(StyleConfigStore.surfaceColor(context, palette)),
         onSurface = androidx.compose.ui.graphics.Color(palette.text),
-        surfaceVariant = androidx.compose.ui.graphics.Color(palette.card),
+        surfaceVariant = androidx.compose.ui.graphics.Color(StyleConfigStore.surfaceColor(context, palette)),
         onSurfaceVariant = androidx.compose.ui.graphics.Color(palette.muted),
         outline = androidx.compose.ui.graphics.Color(palette.stroke),
         outlineVariant = androidx.compose.ui.graphics.Color(palette.stroke)

@@ -748,7 +748,7 @@ private fun PanelPerfil(
                                 color = Color(
                                     if (enUso) palette.accent else palette.stroke
                                 ),
-                                shape = RoundedCornerShape(12.dp)
+                                shape = RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
                             )
                             .padding(10.dp)
                     ) {
@@ -1105,7 +1105,7 @@ private fun CampoTexto(
     tipoTeclado: KeyboardType,
     etiquetaPrueba: String? = null
 ) {
-    val forma = RoundedCornerShape(10.dp)
+    val forma = RoundedCornerShape((10f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
     Box(
         Modifier
             .fillMaxWidth()

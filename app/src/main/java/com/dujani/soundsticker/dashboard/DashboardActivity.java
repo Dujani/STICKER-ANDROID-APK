@@ -113,6 +113,15 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         // Compose: el contenedor queda transparente para no ocultarlo.
         root.setBackgroundColor(Color.TRANSPARENT);
         GlobalBackgroundView fondo = new GlobalBackgroundView(this, ThemeManager.load(this));
+        int desenfoque = com.dujani.soundsticker.StyleConfigStore.blurDp(this);
+        if (desenfoque > 0) {
+            try {
+                fondo.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
+                        dp(desenfoque * 0.8f), dp(desenfoque * 0.8f),
+                        android.graphics.Shader.TileMode.CLAMP));
+            } catch (RuntimeException ignored) {
+            }
+        }
         root.addView(fondo, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));

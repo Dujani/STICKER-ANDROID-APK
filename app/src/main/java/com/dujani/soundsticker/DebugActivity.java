@@ -46,14 +46,26 @@ public class DebugActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(36, 48, 36, 32);
-        root.setBackgroundColor(palette.bg);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        root.setPadding(pad, pad, pad, pad);
+        // Misma superficie que el resto: opacidad y redondeo elegidos.
+        GradientDrawable superficie = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{StyleConfigStore.conOpacidadTarjeta(this, palette.card),
+                        StyleConfigStore.conOpacidadTarjeta(this, palette.bg)});
+        superficie.setCornerRadius(20 * getResources().getDisplayMetrics().density
+                * ThemeManager.cornerScale(this));
+        superficie.setStroke((int) Math.max(0f,
+                        OutlineIntensity.ancho(1f)
+                                * getResources().getDisplayMetrics().density),
+                OutlineIntensity.color(palette.stroke));
+        root.setBackground(superficie);
 
         TextView title = new TextView(this);
         title.setText("Diagnóstico (debug)");
         title.setTextSize(22);
         title.setTextColor(palette.text);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
         root.addView(title);
 
         report = new TextView(this);
@@ -61,6 +73,7 @@ public class DebugActivity extends Activity {
         report.setTextColor(palette.muted);
         report.setPadding(0, 24, 0, 24);
         report.setTextIsSelectable(true);
+        report.setTag(UiText.DESCRIPCION);
         root.addView(report);
 
         Button refresh = themeButton("Actualizar informe", palette);
@@ -71,9 +84,36 @@ public class DebugActivity extends Activity {
         galeria.setOnClickListener(v -> openGallery());
         root.addView(galeria);
 
-        setContentView(root);
-        AppearanceStore.INSTANCE.iniciar(this);
-        AppearanceStore.INSTANCE.escalar(root);
+        // Fondo global animado con el desenfoque elegido, como en Main.
+        android.widget.FrameLayout shell = new android.widget.FrameLayout(this);
+        GlobalBackgroundView fondo = new GlobalBackgroundView(this, palette);
+        int desenfoque = StyleConfigStore.blurDp(this);
+        if (desenfoque > 0) {
+            try {
+                float px = desenfoque * 0.8f
+                        * getResources().getDisplayMetrics().density;
+                fondo.setRenderEffect(android.graphics.RenderEffect
+                        .createBlurEffect(px, px,
+                                android.graphics.Shader.TileMode.CLAMP));
+            } catch (RuntimeException ignored) {
+            }
+        }
+        shell.addView(fondo, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(root);
+        int margen = (int) (14 * getResources().getDisplayMetrics().density);
+        android.widget.FrameLayout.LayoutParams params =
+                new android.widget.FrameLayout.LayoutParams(
+                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT);
+        params.setMargins(margen, margen, margen, margen);
+        shell.addView(scroll, params);
+        setContentView(shell);
+        AppearanceStore.INSTANCE.cargarBloqueante(this);
+        UiText.INSTANCE.aplicar(shell);
+        AppearanceStore.INSTANCE.escalar(shell);
         refresh();
     }
 
@@ -83,7 +123,7 @@ public class DebugActivity extends Activity {
         button.setTextColor(palette.accent);
         button.setAllCaps(false);
         GradientDrawable background = new GradientDrawable();
-        background.setColor(palette.card);
+        background.setColor(StyleConfigStore.conOpacidadTarjeta(this, palette.card));
         background.setCornerRadius(14 * getResources().getDisplayMetrics().density
                 * ThemeManager.cornerScale(this));
         background.setStroke((int) Math.max(0f,
@@ -91,6 +131,9 @@ public class DebugActivity extends Activity {
                                 * getResources().getDisplayMetrics().density),
                 OutlineIntensity.color(palette.stroke));
         button.setBackground(background);
+        button.setMinHeight((int) (StyleConfigStore.controlHeightDp(this, 46)
+                * getResources().getDisplayMetrics().density));
+        button.setTag(UiText.FUNCION);
         return button;
     }
 
@@ -98,6 +141,7 @@ public class DebugActivity extends Activity {
     protected void onResume() {
         super.onResume();
         StyleConfigStore.aplicarBarrasDeEstilo(this);
+        UiText.INSTANCE.aplicar(findViewById(android.R.id.content));
         AppearanceStore.INSTANCE.escalar(findViewById(android.R.id.content));
         refresh();
     }

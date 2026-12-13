@@ -45,7 +45,9 @@ data class StyleVisuals(
     /** 0 panel, 1 hoja, 2 neón. */
     val dialogs: Int = DIALOG_PANEL,
     /** 0 tema, 1 elevadas, 2 planas. */
-    val surfaces: Int = SURFACE_THEME
+    val surfaces: Int = SURFACE_THEME,
+    /** 0 compacto, 1 normal, 2 amplio: altura de botones y controles. */
+    val controlScale: Int = 1
 ) {
     companion object {
         const val NAV_AUTO = 0
@@ -144,7 +146,8 @@ object StyleConfigStore {
             controls = valor("controls", base.controls).coerceIn(0, 2),
             menus = valor("menus", base.menus).coerceIn(0, 2),
             dialogs = valor("dialogs", base.dialogs).coerceIn(0, 2),
-            surfaces = valor("surfaces", base.surfaces).coerceIn(0, 2)
+            surfaces = valor("surfaces", base.surfaces).coerceIn(0, 2),
+            controlScale = valor("control", base.controlScale).coerceIn(0, 2)
         )
     }
 
@@ -221,7 +224,8 @@ object StyleConfigStore {
                     controls = StyleVisuals.CONTROL_PILL,
                     menus = StyleVisuals.MENU_NEON,
                     dialogs = StyleVisuals.DIALOG_NEON,
-                    surfaces = StyleVisuals.SURFACE_ELEVATED
+                    surfaces = StyleVisuals.SURFACE_ELEVATED,
+                    controlScale = miuix.controlScale
                 )
             }
         }
@@ -257,7 +261,8 @@ object StyleConfigStore {
             controls = visuales.controls.coerceIn(0, 2),
             menus = visuales.menus.coerceIn(0, 2),
             dialogs = visuales.dialogs.coerceIn(0, 2),
-            surfaces = visuales.surfaces.coerceIn(0, 2)
+            surfaces = visuales.surfaces.coerceIn(0, 2),
+            controlScale = visuales.controlScale.coerceIn(0, 2)
         )
         cache[limpio] = saneado
         _estado.value = HashMap(cache)
@@ -288,6 +293,7 @@ object StyleConfigStore {
                     prefs[clave(estilo, "menus")] = visuales.menus
                     prefs[clave(estilo, "dialogs")] = visuales.dialogs
                     prefs[clave(estilo, "surfaces")] = visuales.surfaces
+                    prefs[clave(estilo, "control")] = visuales.controlScale
                 }
             }
         }
@@ -314,6 +320,7 @@ object StyleConfigStore {
             "opacity" -> actual.copy(cardOpacity = valor.coerceIn(30, 255))
             "blur" -> actual.copy(blur = valor.coerceIn(0, 30))
             "bottom" -> actual.copy(bottomStyle = valor.coerceIn(0, 2))
+            "control" -> actual.copy(controlScale = valor.coerceIn(0, 2))
             else -> return
         }
         if (nuevo == actual) return
@@ -326,6 +333,7 @@ object StyleConfigStore {
                         "corner" -> nuevo.cornerPercent
                         "opacity" -> nuevo.cardOpacity
                         "blur" -> nuevo.blur
+                        "control" -> nuevo.controlScale
                         else -> nuevo.bottomStyle
                     }
                 }
@@ -348,7 +356,8 @@ object StyleConfigStore {
                     cornerPercent = visuales.cornerPercent,
                     cardOpacity = visuales.cardOpacity,
                     blur = visuales.blur,
-                    bottomStyle = visuales.bottomStyle
+                    bottomStyle = visuales.bottomStyle,
+                    controlScale = visuales.controlScale
                 )
             )
         }
@@ -390,7 +399,8 @@ object StyleConfigStore {
                 cornerPercent = miuix.cornerPercent,
                 cardOpacity = miuix.cardOpacity,
                 blur = miuix.blur,
-                bottomStyle = miuix.bottomStyle
+                bottomStyle = miuix.bottomStyle,
+                controlScale = miuix.controlScale
             )
         )
     }
@@ -408,7 +418,7 @@ object StyleConfigStore {
             for (valor in intArrayOf(
                 v.cornerPercent, v.cardOpacity, v.blur, v.bottomStyle,
                 v.navBar, v.toolbar, v.progress, v.controls, v.menus,
-                v.dialogs, v.surfaces
+                v.dialogs, v.surfaces, v.controlScale
             )) {
                 firma = firma * 31 + valor
             }
@@ -459,13 +469,65 @@ object StyleConfigStore {
             else -> base
         }
 
-    /** Las superficies planas usan el fondo; las elevadas, la tarjeta. */
-    fun surfaceColor(context: Context, palette: ThemeManager.Palette): Int =
-        if (actual(context).surfaces == StyleVisuals.SURFACE_FLAT) {
+    /**
+     * Superficie de tarjeta/diálogo con la opacidad personalizada aplicada.
+     * Las planas usan el fondo; las demás, la tarjeta. La opacidad vale para
+     * los tres estilos (antes solo se veía con Liquid Glass).
+     */
+    fun surfaceColor(context: Context, palette: ThemeManager.Palette): Int {
+        val base = if (actual(context).surfaces == StyleVisuals.SURFACE_FLAT) {
             palette.bg
         } else {
             palette.card
         }
+        return conOpacidadTarjeta(context, base)
+    }
+
+    /** Alfa 0..1 de la opacidad de tarjetas del estilo activo. */
+    @JvmStatic
+    fun cardAlpha(context: Context): Float =
+        actual(context).cardOpacity.coerceIn(30, 255) / 255f
+
+    /** Aplica la opacidad de tarjetas a cualquier color de superficie. */
+    @JvmStatic
+    fun conOpacidadTarjeta(context: Context, color: Int): Int =
+        (actual(context).cardOpacity.coerceIn(30, 255) shl 24) or
+            (color and 0x00FFFFFF)
+
+    /** Desenfoque de fondo elegido (0..30) del estilo activo. */
+    @JvmStatic
+    fun blurDp(context: Context): Int = actual(context).blur.coerceIn(0, 30)
+
+    /**
+     * Altura de un control según el tamaño elegido (compacto/normal/amplio).
+     * Es la única fórmula: la usan Compose, MIUIX y las vistas Java.
+     */
+    @JvmStatic
+    fun controlHeightDp(context: Context, base: Int): Int =
+        (base + (actual(context).controlScale.coerceIn(0, 2) - 1) * 6)
+            .coerceAtLeast(28)
+
+    /**
+     * Desenfoque real detrás de una ventana (diálogos) con el valor elegido,
+     * sea cual sea el estilo activo. Android 12+; en versiones anteriores la
+     * ventana conserva su atenuación y la superficie translúcida.
+     */
+    @JvmStatic
+    fun aplicarDesenfoqueVentana(activity: Activity) {
+        aplicarDesenfoqueVentana(activity.window, activity)
+    }
+
+    @JvmStatic
+    fun aplicarDesenfoqueVentana(window: android.view.Window?, context: Context) {
+        if (window == null) return
+        val blur = blurDp(context)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val px = (blur * context.resources.displayMetrics.density).toInt()
+                window.setBackgroundBlurRadius(px)
+            }
+        }
+    }
 
     fun toolbarCompact(context: Context): Boolean =
         actual(context).toolbar == StyleVisuals.TOOLBAR_COMPACT

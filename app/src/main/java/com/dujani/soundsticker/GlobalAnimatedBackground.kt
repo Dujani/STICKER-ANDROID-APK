@@ -20,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
@@ -154,7 +156,19 @@ fun GlobalAnimatedBackground(
         val escena = remember(efectoVisible, ajustesEfectivos.density) {
             BackgroundSceneFactory.crear(ajustesEfectivos.copy(effect = efectoVisible))
         }
-        Canvas(modifier = modifier.fillMaxSize()) {
+        // Desenfoque de fondo elegido en TEMAS: suaviza el fondo animado
+        // detrás de las tarjetas translúcidas en cualquier estilo.
+        val cambioTema by ThemeManager.cambio.collectAsStateWithLifecycle()
+        val desenfoque = remember(cambioTema) { StyleConfigStore.blurDp(context) }
+        Canvas(
+            modifier = modifier.fillMaxSize().then(
+                if (desenfoque > 0) {
+                    Modifier.blur((desenfoque * 0.8f).dp)
+                } else {
+                    Modifier
+                }
+            )
+        ) {
             drawIntoCanvas { lienzo ->
                 renderizador.dibujar(
                     lienzo.nativeCanvas,

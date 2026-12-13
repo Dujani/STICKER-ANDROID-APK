@@ -58,10 +58,15 @@ class UniversalThemeTest {
         )) {
             ThemeManager.setMode(context, modo)
             val palette = ThemeManager.load(context)
-            val scheme = esquemaTema(palette)
+            val scheme = esquemaTema(context, palette)
             assertEquals("primary en modo $modo", Color(palette.accent), scheme.primary)
             assertEquals("background en modo $modo", Color(palette.bg), scheme.background)
-            assertEquals("surface en modo $modo", Color(palette.card), scheme.surface)
+            // La superficie lleva la opacidad de tarjetas elegida.
+            assertEquals(
+                "surface en modo $modo",
+                Color(StyleConfigStore.surfaceColor(context, palette)),
+                scheme.surface
+            )
             assertEquals("onBackground en modo $modo", Color(palette.text), scheme.onBackground)
             assertEquals(
                 "onSurfaceVariant en modo $modo",
