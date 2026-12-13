@@ -80,17 +80,16 @@ class AudioPairPipelineTest {
     }
 
     @Test
-    fun audioCortoSeCompletaConSilencioHastaLaDuracionPedida() {
+    fun audioCortoNoSeEnmascaraConSilencio() {
         val video = copiarActivo("audio_asset_6s.mp4")
         val cache = File(context.cacheDir, "audio-pad-${System.nanoTime()}")
         cache.mkdirs()
         val salida = File(cache, "relleno.ogg")
-        // En el segundo 5 solo queda ~1 s de audio; se piden 4 s y la política
-        // documentada completa el resto con silencio.
-        assertTrue(OpusEncoder.encode(video, salida, 5_000_000L, 4_000_000L))
-        val duracion = AudioProbe.duracionMs(salida)
-        assertTrue("duración=$duracion", Math.abs(duracion - 4_000L) <= 250L)
-        assertTrue(AudioProbe.recorreCompleto(salida, 4_000L))
+        // En el segundo 5 solo queda ~1 s de audio y se piden 4 s: desde
+        // 2.65.8 eso NO se completa con silencio (enmascaraba stickers
+        // cortados a la mitad); encode devuelve false y el llamador
+        // reintenta o reporta el tramo sin cobertura.
+        assertFalse(OpusEncoder.encode(video, salida, 5_000_000L, 4_000_000L))
         cache.deleteRecursively()
     }
 

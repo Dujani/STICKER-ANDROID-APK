@@ -5415,28 +5415,49 @@ public class MainActivity extends Activity {
                         // animación real, ni el segmento nominal ni un
                         // máximo que dejaba audio más largo que el sticker.
                         if (duracionWebp > 0) duracionMs = duracionWebp;
-                        File ogg = new File(getCacheDir(),
-                                "motion_audio_" + pack.id + "_" + (i + 1)
-                                        + "_" + System.currentTimeMillis() + ".ogg");
-                        temporales.add(ogg);
-                        boolean codificado = OpusEncoder.encode(media, ogg,
-                                Math.max(0L, inicioMs) * 1000L,
-                                Math.max(300_000L, duracionMs * 1000L));
-                        AudioProbe.Info info = AudioProbe.inspeccionar(ogg);
-                        OggOpusValidator.Result oggValido = OggOpusValidator.validar(ogg);
-                        boolean audioOk = codificado && info.tieneAudio
-                                && "audio/opus".equals(info.codec)
-                                && info.sampleRate == 48_000
-                                && info.channels == 1
-                                && oggValido.valido
-                                && Math.abs(oggValido.durationMs - duracionMs)
-                                        <= SoundStickerWriter.TOLERANCIA_DURACION_MS
-                                && AudioProbe.recorreCompleto(ogg, duracionMs);
+                        // Codificación independiente por sticker con
+                        // reintento propio: si un segmento falla (codec
+                        // ocupado, audio corto), se reintenta SOLO ese
+                        // sticker con temporal nuevo; nunca se reutiliza el
+                        // audio de otro ni se da por bueno un par incompleto.
+                        File ogg = null;
+                        boolean audioOk = false;
+                        String motivoFallo = "audio inválido o incompleto";
+                        for (int intento = 1; intento <= 3 && !audioOk; intento++) {
+                            ogg = new File(getCacheDir(),
+                                    "motion_audio_" + pack.id + "_" + (i + 1)
+                                            + "_" + System.nanoTime()
+                                            + "_i" + intento + ".ogg");
+                            temporales.add(ogg);
+                            boolean codificado = OpusEncoder.encode(media, ogg,
+                                    Math.max(0L, inicioMs) * 1000L,
+                                    Math.max(300_000L, duracionMs * 1000L));
+                            AudioProbe.Info info = AudioProbe.inspeccionar(ogg);
+                            OggOpusValidator.Result oggValido =
+                                    OggOpusValidator.validar(ogg);
+                            audioOk = codificado && info.tieneAudio
+                                    && "audio/opus".equals(info.codec)
+                                    && info.sampleRate == 48_000
+                                    && info.channels == 1
+                                    && oggValido.valido
+                                    && Math.abs(oggValido.durationMs - duracionMs)
+                                            <= SoundStickerWriter.TOLERANCIA_DURACION_MS
+                                    && AudioProbe.recorreCompleto(ogg, duracionMs);
+                            if (!audioOk) {
+                                motivoFallo = oggValido.valido
+                                        ? "audio inválido o incompleto"
+                                        : "Ogg/Opus rechazado: " + oggValido.motivo;
+                            }
+                            trace("audio sticker " + (i + 1) + "/" + total
+                                    + " inicioMs=" + inicioMs
+                                    + " duracionMs=" + duracionMs
+                                    + " intento=" + intento
+                                    + " ok=" + audioOk
+                                    + (audioOk ? "" : " motivo=" + motivoFallo));
+                        }
                         if (!audioOk) {
-                            String motivo = oggValido.valido
-                                    ? "audio inválido o incompleto"
-                                    : "Ogg/Opus rechazado: " + oggValido.motivo;
-                            detalle.add("sticker " + (i + 1) + ": " + motivo);
+                            detalle.add("sticker " + (i + 1) + ": " + motivoFallo
+                                    + " (sin cobertura de audio en ese tramo)");
                             continue;
                         }
                         SoundStickerWriter.SoundSticker sound = SoundStickerWriter.create(

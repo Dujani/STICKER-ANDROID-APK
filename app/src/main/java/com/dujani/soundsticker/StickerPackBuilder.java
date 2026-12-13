@@ -896,10 +896,11 @@ public final class StickerPackBuilder {
 
     private static void cleanupOld(Context context, String keepId) {
         List<Pack> packs = all(context);
-        // Se conservan los 12 packs más recientes: con 4, crear el quinto
-        // pack borraba el primero con sus pares de audio, y al volver a él
-        // el sticker quedaba sin audio o no se podía reenviar.
-        for (int i = 12; i < packs.size(); i++) {
+        // Se conservan los 64 packs más recientes: con 4, crear el quinto
+        // pack borraba el primero con sus pares de audio, y con 12 pasaba
+        // igual al crear 30 stickers individuales seguidos (los pares
+        // 1..18 desaparecían antes de poder enviarlos o reenviarlos).
+        for (int i = 64; i < packs.size(); i++) {
             Pack old = packs.get(i);
             if (keepId.equals(old.id)) continue;
             deleteRecursive(dir(context, old.id));

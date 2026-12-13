@@ -129,12 +129,17 @@ public final class OpusEncoder {
             short[] mono = resample(pcm.data, pcm.size, srcRate, RATE,
                     (int) Math.min(maxUs * RATE / 1_000_000L, pcm.size * (long) RATE / srcRate));
             if (mono.length == 0) return false;
-            // Política explícita de desajuste de duración: el audio se recorta
-            // si es más largo y se completa con silencio si termina antes que
-            // la animación. Así cada par WebP+Ogg dura lo mismo sin inventar
-            // audio donde la fuente no tiene ninguno (pcm.size == 0 => fallo).
+            // Política explícita de desajuste de duración: solo se completa
+            // con silencio un hueco pequeño (priming del decodificador,
+            // <=150 ms). Si falta más audio, NO se inventa: se devuelve
+            // fallo para que el llamador reintente ese sticker o informe
+            // del segmento sin cobertura. Rellenar medio sticker con
+            // silencio hacía que la validación de duración diera por bueno
+            // un audio cortado a la mitad («se corta / no se escucha»).
             int objetivo = (int) Math.max(0L, maxUs * RATE / 1_000_000L);
             if (objetivo > mono.length) {
+                int faltan = objetivo - mono.length;
+                if (faltan > RATE * 150 / 1000) return false;
                 short[] completado = new short[objetivo];
                 System.arraycopy(mono, 0, completado, 0, mono.length);
                 mono = completado;

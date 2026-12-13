@@ -787,7 +787,7 @@ async function enviarSoundStickerSeguro(sock, jid, opciones) {
     const resultado = await sendSoundSticker(sock, jid, opciones)
     // Si el receptor pide un reenvío, Baileys puede responder con el mensaje
     // original mientras siga en memoria; sin esto el reenvío sería ilegible.
-    recordarMensaje(resultado.messageId, resultado.message)
+    recordarMensaje(resultado.messageId, resultado.message?.message || resultado.message)
     registrarEnvio()
     registrarOperacion({
       ...base,
@@ -1434,8 +1434,8 @@ function recordarMensaje(id, mensaje) {
   if (!id || !mensaje) return
   MENSAJES_RECIENTES.set(id, mensaje)
   // Baileys puede pedir un reenvío durante varios minutos; se conservan los
-  // últimos 40 mensajes y se descartan los más antiguos.
-  while (MENSAJES_RECIENTES.size > 40) {
+  // últimos 128 mensajes y se descartan los más antiguos.
+  while (MENSAJES_RECIENTES.size > 128) {
     const primero = MENSAJES_RECIENTES.keys().next().value
     MENSAJES_RECIENTES.delete(primero)
   }
@@ -3368,7 +3368,7 @@ async function enviarSeleccion() {
   const webpRuta = parametro('--webp')
   const oggRuta = parametro('--ogg')
   const modo = (parametro('--modo') || 'nativo').toLowerCase()
-  const esperarMs = Number(parametro('--esperar-entrega') || 1500)
+  const esperarMs = Number(parametro('--esperar-entrega') || 8000)
   let nombres = (parametro('--nombres') || '')
     .split('|')
     .map((n) => n.trim())
@@ -3653,7 +3653,7 @@ async function enviarLote() {
   const jidDestino = parametro('--jid')
   const nombreDestino = parametro('--destino-nombre')
   const tipoDestino = parametro('--destino-tipo')
-  const esperarMs = Number(parametro('--esperar-entrega') || 1500)
+  const esperarMs = Number(parametro('--esperar-entrega') || 8000)
   const modo = (parametro('--modo') || 'nativo').toLowerCase()
   const nombres = (parametro('--nombres') || '')
     .split('|')

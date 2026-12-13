@@ -1009,6 +1009,28 @@ export async function sendSoundSticker(sock, jid, options = {}) {
     }
   }
 
+  // Verificación final del mensaje EXACTO que se va a transmitir: si el
+  // códec no adjuntó el audio (campo 134 ausente o hash distinto), se
+  // aborta con error en vez de enviar un sticker mudo en silencio.
+  {
+    const codificado = proto.Message.encode(fullMsg.message).finish()
+    const f134 = scanWireFields(codificado).find((f) => f.fieldNum === 134)
+    const f1 = f134 && scanWireFields(f134.val).find((f) => f.fieldNum === 1)
+    const f26 = f1 && scanWireFields(f1.val).find((f) => f.fieldNum === 26)
+    const campoAudio = f26 && scanWireFields(f26.val).find((f) => f.fieldNum === 26)
+    if (!campoAudio) {
+      throw new Error('el mensaje codificado no contiene el audio integrado (campo 134)')
+    }
+    const audioDecodificado = proto.Message.AudioMessage.decode(campoAudio.val)
+    const shaTransmitido = audioDecodificado.fileSha256
+      ? Buffer.from(audioDecodificado.fileSha256).toString('base64')
+      : null
+    const shaEsperado = createHash('sha256').update(audioBuffer).digest('base64')
+    if (shaTransmitido !== shaEsperado) {
+      throw new Error('el audio del mensaje no corresponde a este sticker')
+    }
+  }
+
   await sock.relayMessage(jid, fullMsg.message, {
     messageId: fullMsg.key.id,
     useCachedGroupMetadata: options.useCachedGroupMetadata,
