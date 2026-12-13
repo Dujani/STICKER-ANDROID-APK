@@ -58,6 +58,9 @@ Android 12–17 (API 31–36), compilable y depurable desde Termux con Gradle, K
   pruebas de esta ronda están en `AUDITORIA_FINAL_SOUNDSTICKERSTUDIO.md`:
   67/67 pruebas dirigidas, 1/1 de resumen en pantalla y un envío real de
   10 stickers de 30 s con 10 nombres distintos.
+- **Release v2.65.3 publicado** en `Dujani/STICKER-ANDROID-APK` con
+  `StickerWhatsappAndroid-2.65.3-debug.apk` (96 805 643 bytes). El `digest`
+  de GitHub es `sha256:857b6122…0aa111`, idéntico al APK local.
 
 ## Cierre 2.65.2 · actualización real desde GitHub Releases
 

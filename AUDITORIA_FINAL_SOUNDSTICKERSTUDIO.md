@@ -47,7 +47,7 @@ pendiente.
 | Instalado en el dispositivo | `versionName=2.65.3`, `versionCode=142`, `lastUpdateTime=2026-12-12 20:10:10`. |
 | Sesión de WhatsApp | **VINCULADA**; identidad configurada `Android (Android)`; conexión `CONECTADO`. |
 | Runtime de terminal | Node embebido v61 y Baileys 7.0.0 operativos; `whatsapp estado` respondió. |
-| Release v2.65.3 en GitHub | **NO PUBLICADO** (queda pendiente). |
+| Release v2.65.3 en GitHub | **PUBLICADO** y verificado: `v2.65.3`, `StickerWhatsappAndroid-2.65.3-debug.apk`, 96 805 643 bytes, digest `sha256:857b6122…0aa111`. |
 | Datos del usuario | Conservados: DataStore, perfiles, packs, sesión y archivos de trabajo. |
 
 ---
@@ -85,7 +85,7 @@ pendiente.
 | 27 | Runtime de terminal actualizado | COMPLETADA Y VERIFICADA |
 | 28 | Suite completa de 311 pruebas sin bloqueo | BLOQUEADA |
 | 29 | Vinculación real por QR/código con teléfono | BLOQUEADA |
-| 30 | Publicar release v2.65.3 | PENDIENTE |
+| 30 | Publicar release v2.65.3 | COMPLETADA Y VERIFICADA |
 | 31 | Restauración de contornos neón | CANCELADA POR EL USUARIO |
 | 32 | Documentación y auditoría final | COMPLETADA Y VERIFICADA |
 | 33 | Compatibilidad Android 16 ARM64 | COMPLETADA Y VERIFICADA |
@@ -126,7 +126,7 @@ pendiente.
 | Runtime terminal | Node/Baileys antiguos | `node.zip` regenerado; `TerminalEnvironment.VERSION = 61` | `whatsapp estado` respondió con la sesión vinculada | COMPLETADA Y VERIFICADA |
 | Suite 311 | Se colgaba en 127/311 | Se usan filtros por clase para evitar `LoginActivity` de Facebook | 67/67 + 1/1 dirigidas; la suite completa sigue sin ejecutarse de una vez | BLOQUEADA |
 | Vinculación QR/código | No se hizo en esta ronda | No automatizable sin teléfono | Requiere escanear con el teléfono | BLOQUEADA |
-| Release 2.65.3 | Sin publicar | APK construido y verificado localmente | Falta crear el release y adjuntar el APK | PENDIENTE |
+| Release 2.65.3 | Sin publicar | Release estable `v2.65.3` con el APK adjunto | GitHub devuelve el asset y su digest `sha256:857b6122…0aa111`, idéntico al APK local | COMPLETADA Y VERIFICADA |
 | Contornos neón | Diagnóstico: `grosor_contorno=0` y `ancho()` devuelve 0 | **No se modificó** por cancelación del pedido | Diagnóstico documentado; código intacto | CANCELADA POR EL USUARIO |
 | Documentación | Parcial | Este documento + actualización de docs | Lectura y contraste con pruebas | COMPLETADA Y VERIFICADA |
 | Android 16 ARM64 | — | Sin dependencias nuevas incompatibles | APK instalado y 68 pruebas ejecutadas en API 36 ARM64 | COMPLETADA Y VERIFICADA |
@@ -295,10 +295,7 @@ Diagnóstico ya realizado, conservado solo como información:
 
 ### Pendiente
 
-1. **Publicar v2.65.3**: crear el release estable y adjuntar el APK con su
-   SHA-256. No se publicó para no presentar como cerrada una versión antes de
-   esta auditoría.
-2. **Confirmar el nombre visible en el receptor**: requiere abrir la hoja de
+1. **Confirmar el nombre visible en el receptor**: requiere abrir la hoja de
    stickers de WhatsApp Business y leer el nombre. `dumpsys` no lo expone y no
    se automatizó.
 
@@ -345,6 +342,12 @@ Nuevos:
 - `app/src/androidTest/java/com/dujani/soundsticker/EnvioResumenUiTest.kt`
 - `AUDITORIA_FINAL_SOUNDSTICKERSTUDIO.md` (este documento)
 
+Release publicado:
+
+- `https://github.com/Dujani/STICKER-ANDROID-APK/releases/tag/v2.65.3`
+- Asset `StickerWhatsappAndroid-2.65.3-debug.apk`
+- `digest` de GitHub: `sha256:857b612208815946234bd016f289c5416aeb394998b57a67f555cc2a9c0aa111`
+
 No se eliminaron funciones, motores ni almacenes. No se introdujo persistencia
 simulada ni resultados inventados.
 
@@ -358,6 +361,7 @@ múltiple, envío real a varios destinatarios, nombres por sticker, resumen
 individual, lotes de 10/30 s, Ogg/Opus reproducible y compatibilidad Android 16
 ARM64.
 
-No se declara cerrada la publicación del release ni la visibilidad del nombre
-en el receptor. Esos dos puntos, junto con la vinculación por QR y la suite
-completa de 311, quedan explícitamente como pendientes o bloqueados.
+El release **v2.65.3** quedó publicado y verificado contra el digest de GitHub.
+No se declara verificada la visibilidad del nombre en el receptor; ese punto,
+junto con la vinculación por QR y la suite completa de 311, queda
+explícitamente como pendiente o bloqueado.

@@ -94,3 +94,6 @@ barrido tonal. Generación en el dispositivo con `sticker audio lote`.
 - APK: 96 805 643 bytes · SHA-256
   `857b612208815946234bd016f289c5416aeb394998b57a67f555cc2a9c0aa111`.
 - Inventario completo de pedidos: `AUDITORIA_FINAL_SOUNDSTICKERSTUDIO.md`.
+- Release `v2.65.3` publicado en `Dujani/STICKER-ANDROID-APK`; GitHub
+  devuelve `digest` `sha256:857b6122…0aa111` para el asset
+  `StickerWhatsappAndroid-2.65.3-debug.apk`.
