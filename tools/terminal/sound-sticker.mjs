@@ -407,6 +407,60 @@ export function webpDimensions(buffer) {
   return width > 0 && height > 0 ? { width: width + 1, height: height + 1 } : null
 }
 
+/** Duración real de la animación WebP sumando los ANMF. */
+export function webpDurationMs(buffer) {
+  const data = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer)
+  const chunks = chunksWebp(data)
+  if (!chunks) return 0
+  let total = 0
+  for (const c of chunks) {
+    if (c.id !== 'ANMF' || c.size < 16) continue
+    const p = c.inicio + 8 + 12
+    total += data[p] | (data[p + 1] << 8) | (data[p + 2] << 16)
+  }
+  return total
+}
+
+/** Hash de audio declarado en el EXIF 0x5741, o null. */
+export function soundShaDeclarado(buffer) {
+  const data = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer)
+  const chunks = chunksWebp(data)
+  const exif = chunks && chunks.find((c) => c.id === 'EXIF')
+  if (!exif) return null
+  const meta = leerMetaExif(data.subarray(exif.inicio + 8, exif.inicio + 8 + exif.size))
+  return meta && typeof meta['sound-sha256'] === 'string' ? meta['sound-sha256'] : null
+}
+
+/**
+ * Valida un par completo antes de enviar: WebP animado, Ogg íntegro, hash
+ * EXIF igual al SHA-256 de su Ogg y duración del audio igual a la del
+ * sticker (±60 ms). Un par roto no debe enviarse mudo en silencio.
+ */
+export function validarParBuffers(webpBuffer, audioBuffer) {
+  const webp = Buffer.isBuffer(webpBuffer) ? webpBuffer : Buffer.from(webpBuffer || [])
+  const audio = Buffer.isBuffer(audioBuffer) ? audioBuffer : Buffer.from(audioBuffer || [])
+  const fallo = (motivo) => ({ ok: false, motivo, webpMs: 0, audioMs: 0 })
+  if (!webp.length) return fallo('falta el WebP')
+  if (!audio.length) return fallo('falta el audio Ogg')
+  if (webp.length > 500000) return fallo(`el WebP supera 500000 bytes (${webp.length})`)
+  const webpMs = webpDurationMs(webp)
+  if (webpMs <= 0) return fallo('el WebP no es animado o no declara duración')
+  const ogg = validateOggOpus(audio)
+  if (!ogg.ok) return fallo(`Ogg/Opus rechazado: ${ogg.motivo}`)
+  const audioMs = Math.round(ogg.durationSeconds * 1000)
+  const declarado = soundShaDeclarado(webp)
+  const real = createHash('sha256').update(audio).digest('base64')
+  // Sin hash declarado el emisor lo inyecta en memoria (pares de FFmpeg);
+  // con hash declarado distinto, el par está cruzado y no debe enviarse.
+  if (declarado && declarado !== real) {
+    return fallo('el EXIF declara el hash de otro audio')
+  }
+  if (Math.abs(audioMs - webpMs) > 60) {
+    return fallo(`duración del audio (${audioMs} ms) distinta de la del sticker (${webpMs} ms)`)
+  }
+  return { ok: true, motivo: '', webpMs, audioMs }
+}
+
 function chunksWebp(data) {  if (data.length < 12 || data.toString('ascii', 0, 4) !== 'RIFF' ||
       data.toString('ascii', 8, 12) !== 'WEBP') {
     return null

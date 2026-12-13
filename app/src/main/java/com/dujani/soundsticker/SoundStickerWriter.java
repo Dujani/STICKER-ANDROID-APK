@@ -265,6 +265,47 @@ public final class SoundStickerWriter {
         }
     }
 
+    /** Tolerancia entre duración del sticker y del audio: 3 tramas Opus. */
+    public static final long TOLERANCIA_DURACION_MS = 60L;
+
+    /**
+     * Valida un par completo antes de enviarlo o empaquetarlo: WebP animado
+     * dentro del límite de WhatsApp, Ogg/Opus íntegro, hash EXIF igual al
+     * SHA-256 real de SU Ogg y duración del audio igual a la del sticker.
+     * Devuelve null si el par es válido o el motivo del rechazo. Sin esta
+     * comprobación un par roto viajaba en silencio y el sticker llegaba mudo.
+     */
+    public static String validarPar(File webp, File ogg) {
+        if (webp == null || !webp.isFile() || webp.length() == 0) {
+            return "falta el WebP del sticker";
+        }
+        if (ogg == null || !ogg.isFile() || ogg.length() == 0) {
+            return "falta el audio Ogg del sticker";
+        }
+        if (webp.length() > 500_000L) {
+            return "el WebP supera los 500000 bytes de WhatsApp ("
+                    + webp.length() + ")";
+        }
+        if (!esAnimado(webp)) return "el WebP no es animado";
+        OggOpusValidator.Result oggValido = OggOpusValidator.validar(ogg);
+        if (!oggValido.valido) return "Ogg/Opus rechazado: " + oggValido.motivo;
+        try {
+            String declarado = sha256Declarado(webp);
+            if (declarado == null || !declarado.equals(sha256Base64(ogg))) {
+                return "el EXIF no declara el hash de su audio";
+            }
+        } catch (Exception e) {
+            return "no se pudo verificar el hash del audio";
+        }
+        long duracionWebp = duracionMs(webp);
+        if (duracionWebp <= 0) return "no se pudo leer la duración del sticker";
+        if (Math.abs(oggValido.durationMs - duracionWebp) > TOLERANCIA_DURACION_MS) {
+            return "duración del audio (" + oggValido.durationMs
+                    + " ms) distinta de la del sticker (" + duracionWebp + " ms)";
+        }
+        return null;
+    }
+
     /** Confirma que el WebP contiene animación (chunks ANIM/ANMF). */
     public static boolean esAnimado(File webp) {
         if (webp == null || !webp.isFile()) return false;

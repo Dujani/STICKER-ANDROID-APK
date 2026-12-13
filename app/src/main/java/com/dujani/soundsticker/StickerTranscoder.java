@@ -103,6 +103,21 @@ public final class StickerTranscoder {
     }
 
     /**
+     * Transcodifica a MP4 512×512 aplicando la transformación compartida
+     * (centrado/zoom/claves del vídeo) antes de codificar cada fotograma.
+     * El audio AAC se conserva sincronizado: solo cambia el encuadre.
+     */
+    public static Result transcode(Context context, Uri input, File output,
+                                   boolean loopToFill, long maxDurationUs,
+                                   long startUs, StickerTransformConfig transform,
+                                   Listener listener) throws IOException {
+        StickerTransformConfig config = transform == null
+                ? StickerTransformConfig.centro() : transform;
+        return transcode(context, input, output, loopToFill, maxDurationUs,
+                startUs, config.videoTrack, config.videoCrop, listener);
+    }
+
+    /**
      * @param track seguimiento por fotogramas clave; si es null se usa [crop]
      *              para todo el clip. El tiempo de cada clave está en
      *              milisegundos del vídeo original.
@@ -526,6 +541,12 @@ public final class StickerTranscoder {
                                          long maxUs, long startUs, MotionTrack motionTrack,
                                          CropSettings crop, Listener listener)
             throws IOException {
+                // Un seguimiento sin claves NO debe tapar el centrado uniforme del
+        // vídeo: cropAt() de un track vacío devuelve el centro y el
+        // encuadre configurado se perdía en la exportación real.
+        if (motionTrack != null && motionTrack.isEmpty()) {
+            motionTrack = null;
+        }
         MediaFormat inputFormat = extractor.getTrackFormat(track);
         String mime = inputFormat.getString(MediaFormat.KEY_MIME);
         int srcWidth = inputFormat.getInteger(MediaFormat.KEY_WIDTH);

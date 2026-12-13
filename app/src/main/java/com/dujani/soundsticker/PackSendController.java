@@ -821,7 +821,13 @@ public final class PackSendController {
             try {
                 SoundStickerWriter.SoundSticker sound = null;
                 String falloAudio = null;
-                if (media != null) {
+                // Si el pack ya tiene sus pares por sticker, UniversalZip
+                // los incluye todos; crear aquí un único par de 10 s dejaba
+                // el resto de stickers mudos en el ZIP/STK.
+                boolean tienePares = new File(
+                        StickerPackBuilder.dir(activity, pack.id),
+                        "sound_sticker_1.webp").isFile();
+                if (media != null && !tienePares) {
                     StickerProgress.INSTANCE.reportar(progressId, 20,
                             "Codificando audio Ogg/Opus");
                     ogg = new File(activity.getCacheDir(),
@@ -853,7 +859,7 @@ public final class PackSendController {
                         : UniversalZip.write(activity, pack, media,
                         media == null ? null : media.getName(), sound);
                 final File finalFile = zip;
-                final boolean withSound = sound != null;
+                final boolean withSound = sound != null || tienePares;
                 boolean valido = zip != null && zip.isFile() && zip.length() > 0;
                 StickerProgress.INSTANCE.completar(progressId,
                         "ARCHIVO VALIDADO", valido);

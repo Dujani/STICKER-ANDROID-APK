@@ -367,7 +367,8 @@ public final class StickerPackBuilder {
     public static Pack buildFromFrames(Context context, android.net.Uri videoUri,
                                        java.util.List<Long> times, String sourceName)
             throws IOException {
-        return buildFromFrames(context, videoUri, times, sourceName, null, null);
+        return buildFromFrames(context, videoUri, times, sourceName,
+                (Map<Long, CropSettings>) null, null);
     }
 
     public static Pack buildFromFrames(Context context, android.net.Uri videoUri,
@@ -375,6 +376,21 @@ public final class StickerPackBuilder {
                                        Map<Long, CropSettings> crops)
             throws IOException {
         return buildFromFrames(context, videoUri, times, sourceName, crops, null);
+    }
+
+    /**
+     * Pack de fotogramas con la transformación compartida: cada fotograma
+     * usa su ajuste propio o, si no tiene, el del vídeo en ese instante
+     * (modalidades A/B/C sin doble aplicación).
+     */
+    public static Pack buildFromFrames(Context context, android.net.Uri videoUri,
+                                       java.util.List<Long> times, String sourceName,
+                                       StickerTransformConfig transform,
+                                       FrameListener listener)
+            throws IOException {
+        Map<Long, CropSettings> crops = transform == null
+                ? null : transform.cropsFotogramas(times);
+        return buildFromFrames(context, videoUri, times, sourceName, crops, listener);
     }
 
     public static Pack buildFromFrames(Context context, android.net.Uri videoUri,

@@ -247,6 +247,13 @@ object Actualizaciones {
         instalar(context, archivo).getOrElse { throw it }
     }
 
+    // ETag de la última respuesta de releases. La petición condicional
+    // (If-None-Match) siempre pregunta al servidor, así que un release
+    // recién subido se detecta al instante; si nada cambió, GitHub responde
+    // 304 y esa respuesta no consume el límite de 60 consultas/hora.
+    @Volatile private var etagReleases: String? = null
+    @Volatile private var cuerpoReleases: String? = null
+
     private fun leerUrl(url: String): String {
         val conexion = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
@@ -254,11 +261,14 @@ object Actualizaciones {
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
             setRequestProperty("User-Agent", "SoundStickerStudio/${BuildConfig.VERSION_NAME}")
-            // Sin caché: un release recién publicado debe verse al instante.
             setRequestProperty("Cache-Control", "no-cache")
+            etagReleases?.let { setRequestProperty("If-None-Match", it) }
             useCaches = false
         }
         try {
+            if (conexion.responseCode == 304) {
+                cuerpoReleases?.let { return it }
+            }
             if (conexion.responseCode == 403 || conexion.responseCode == 429) {
                 throw IllegalStateException(
                     "GitHub limitó temporalmente las consultas " +
@@ -268,7 +278,10 @@ object Actualizaciones {
             if (conexion.responseCode != 200) {
                 throw IllegalStateException("GitHub respondió ${conexion.responseCode}")
             }
-            return conexion.inputStream.bufferedReader().use { it.readText() }
+            val cuerpo = conexion.inputStream.bufferedReader().use { it.readText() }
+            etagReleases = conexion.getHeaderField("ETag")
+            cuerpoReleases = cuerpo
+            return cuerpo
         } finally {
             conexion.disconnect()
         }

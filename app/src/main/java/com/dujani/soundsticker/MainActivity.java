@@ -238,8 +238,12 @@ public class MainActivity extends Activity {
      */
     private static volatile long ultimaComprobacionActualizacion;
     private static volatile boolean comprobandoActualizacion;
-    private static final long INTERVALO_COMPROBACION_MS = 5L * 60 * 1000;
-    private static final long INTERVALO_PERIODICO_MS = 10L * 60 * 1000;
+    // Detección inmediata: al abrir o volver a primer plano se comprueba
+    // casi al instante (mínimo 15 s entre automáticas para no martillar) y
+    // con la app visible cada 60 s. La petición usa ETag/304, que no
+    // consume el límite de la API pública de GitHub si nada cambió.
+    private static final long INTERVALO_COMPROBACION_MS = 15L * 1000;
+    private static final long INTERVALO_PERIODICO_MS = 60L * 1000;
     private final Handler handlerActualizaciones = new Handler(Looper.getMainLooper());
     private final Runnable comprobacionPeriodica = new Runnable() {
         @Override
@@ -1075,10 +1079,9 @@ public class MainActivity extends Activity {
             // selección; no reinicia la app ni deja colores del tema anterior.
             applyThemeLive();
         }
-        // Al volver a primer plano se vuelve a comprobar si hay una
-        // actualización (con límite de frecuencia), y mientras la app está
-        // visible se repite cada 10 minutos: un release publicado en
-        // cualquier momento se detecta sin reiniciar la app.
+        // Al volver a primer plano se comprueba de inmediato si hay una
+        // actualización recién subida, y mientras la app está visible se
+        // repite cada minuto: se detecta sin esperar ni reiniciar la app.
         buscarActualizacion(false);
         handlerActualizaciones.removeCallbacks(comprobacionPeriodica);
         handlerActualizaciones.postDelayed(
@@ -2613,7 +2616,7 @@ public class MainActivity extends Activity {
             try {
                 for (long time : expected) {
                     Bitmap bitmap = FrameExtractor.frameAt(
-                            this, uri, time, 160, frameCrops.get(time));
+                            this, uri, time, 160, cropFotogramaEfectivo(time));
                     rebuilt.add(new FrameExtractor.Frame(time, bitmap));
                 }
             } catch (Exception e) {
@@ -2893,7 +2896,7 @@ public class MainActivity extends Activity {
         try {
             // Corte exacto y reproducible en 512×512 con audio.
             StickerTranscoder.transcode(this, selectedVideo, output, false,
-                    maxUs, startMs * 1000L, null);
+                    maxUs, startMs * 1000L, transformConfig(), null);
         } catch (Exception first) {
             // Si el vídeo no tiene audio o el transcodificador falla,
             // se copia el fragmento original sin recodificar.
@@ -3732,7 +3735,7 @@ public class MainActivity extends Activity {
 
     /**
      * Comprueba GitHub Releases al abrir, al volver a primer plano y cada
-     * 10 minutos con la app visible. Solo el modo OFFLINE explícito detiene
+     * minuto con la app visible. Solo el modo OFFLINE explícito detiene
      * la comprobación automática (sin red por elección del usuario); el
      * botón «Actualizar aplicación» de Información siempre comprueba al
      * pulsarlo. Un fallo de red no inventa una actualización ni afirma que
@@ -4733,7 +4736,7 @@ public class MainActivity extends Activity {
                     StickerTranscoder.Result result = StickerTranscoder.transcode(
                             this, input, out, false,
                             segment.durationSeconds * 1_000_000L,
-                            segment.startMs * 1000L, videoTrack, videoCrop,
+                            segment.startMs * 1000L, transformConfig(),
                             new StickerTranscoder.Listener() {
                                 @Override
                                 public void onProgress(int percent, String message) {
@@ -5007,7 +5010,7 @@ public class MainActivity extends Activity {
             try {
                 final StickerPackBuilder.Pack pack =
                         StickerPackBuilder.buildFromFrames(this, selectedVideo, times, name,
-                                frameCrops, (done, total) ->
+                                transformConfig(), (done, total) ->
                                         StickerProgress.INSTANCE.etapa(progressId, 5, 85,
                                                 done / (float) Math.max(1, total),
                                                 "Fotograma " + done + "/" + total));
@@ -5192,7 +5195,7 @@ public class MainActivity extends Activity {
                     StickerTranscoder.transcode(this, original, temp, false,
                             Math.max(500_000L, usedMs * 1000L),
                             Math.max(0, plan.trimStartMs * 1000L),
-                            videoTrack, videoCrop,
+                            transformConfig(),
                             new StickerTranscoder.Listener() {
                                 @Override
                                 public void onProgress(int percent, String stageText) {
@@ -5407,10 +5410,11 @@ public class MainActivity extends Activity {
                             duracionMs = pack.segmentDurationsMs.get(i);
                         }
                         long duracionWebp = SoundStickerWriter.duracionMs(webp);
-                        // El audio cubre el segmento completo; si la animación
-                        // dura algo más por redondeo, se completa hasta ella.
-                        // Nunca se recorta el audio a una animación más corta.
-                        if (duracionWebp > duracionMs) duracionMs = duracionWebp;
+                        // Duración del sticker = duración del audio, sin
+                        // excepción: se codifica exactamente lo que dura la
+                        // animación real, ni el segmento nominal ni un
+                        // máximo que dejaba audio más largo que el sticker.
+                        if (duracionWebp > 0) duracionMs = duracionWebp;
                         File ogg = new File(getCacheDir(),
                                 "motion_audio_" + pack.id + "_" + (i + 1)
                                         + "_" + System.currentTimeMillis() + ".ogg");
@@ -5425,6 +5429,8 @@ public class MainActivity extends Activity {
                                 && info.sampleRate == 48_000
                                 && info.channels == 1
                                 && oggValido.valido
+                                && Math.abs(oggValido.durationMs - duracionMs)
+                                        <= SoundStickerWriter.TOLERANCIA_DURACION_MS
                                 && AudioProbe.recorreCompleto(ogg, duracionMs);
                         if (!audioOk) {
                             String motivo = oggValido.valido
@@ -5442,11 +5448,12 @@ public class MainActivity extends Activity {
                                     + ": el EXIF no declara el hash del audio");
                             continue;
                         }
-                        if (!SoundStickerWriter.esAnimado(sound.webp)) {
-                            detalle.add("sticker " + (i + 1) + ": el WebP no es animado");
+                        String errorPar = SoundStickerWriter.validarPar(
+                                sound.webp, sound.ogg);
+                        if (errorPar != null) {
+                            detalle.add("sticker " + (i + 1) + ": " + errorPar);
                             continue;
                         }
-                        sonidos.add(sound);
                         // El par validado también queda junto al pack para que
                         // el envío por lote use exactamente este WebP y este
                         // Ogg (uno por sticker), sin recodificar ni reutilizar
@@ -5469,7 +5476,17 @@ public class MainActivity extends Activity {
                         } catch (Exception e) {
                             detalle.add("sticker " + (i + 1)
                                     + ": no se pudo guardar el par junto al pack");
+                            continue;
                         }
+                        // Solo cuenta como válido el par ya guardado junto
+                        // al pack y revalidado en su sitio definitivo.
+                        String errorGuardado = SoundStickerWriter.validarPar(
+                                sound.webp, sound.ogg);
+                        if (errorGuardado != null) {
+                            detalle.add("sticker " + (i + 1) + ": " + errorGuardado);
+                            continue;
+                        }
+                        sonidos.add(sound);
                         // El último par validado queda como referencia
                         // persistente para REENVIAR ÚLTIMO STICKER.
                         LastStickerStore.record(this, pack, sound.webp.getName(),
@@ -5505,7 +5522,7 @@ public class MainActivity extends Activity {
                                 "LISTO_PARA_ENVIAR · PACK CON AUDIO VALIDADO · "
                                         + sonidos.size() + " pares WebP+Ogg", true);
                         showMotionAudioResult(pack, zip, primero, motionMedia,
-                                sonidos.size(), total);
+                                sonidos.size(), total, fallos);
                     } else if (estructuraFinal) {
                         // El ZIP se generó, pero no todos los stickers tienen
                         // audio verificado: no se declara completado.
@@ -5516,7 +5533,7 @@ public class MainActivity extends Activity {
                                 + total + " stickers con audio verificado",
                                 Toast.LENGTH_LONG).show();
                         showMotionAudioResult(pack, zip, primero, motionMedia,
-                                sonidos.size(), total);
+                                sonidos.size(), total, fallos);
                     } else {
                         StickerProgress.INSTANCE.fallar(progressId,
                                 "El ZIP con audio no superó la validación");
@@ -5560,7 +5577,8 @@ public class MainActivity extends Activity {
                                        final SoundStickerWriter.SoundSticker sound,
                                        final File motionMedia,
                                        final int pares,
-                                       final int total) {
+                                       final int total,
+                                       final java.util.List<String> fallos) {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = dialogPanel();
@@ -5601,6 +5619,8 @@ public class MainActivity extends Activity {
                 + "añade con ENABLE_STICKER_PACK es silencioso."
                 : "Vista previa del pack animado. No se pudo verificar el Ogg/Opus; "
                 + "el MP4 con audio sigue incluido en el ZIP.")
+                + (fallos == null || fallos.isEmpty() ? ""
+                        : "\nSin audio íntegro: " + String.join("; ", fallos))
                 + "\nArchivo: " + zip.getName()
                 + (withSound ? "\nAudio: " + (sound.audioBytes / 1024) + " KB · sha256 "
                 + sound.sha256.substring(0, Math.min(12, sound.sha256.length())) + "…" : ""));
@@ -5654,6 +5674,14 @@ public class MainActivity extends Activity {
         // quedan fuera del área visible.
         Button baileys = action("AÑADIR CON AUDIO (BAILEYS)", true,
                 AMBER, contrastText(AMBER));
+        if (pares != total || total <= 0) {
+            // Nunca enviar un subconjunto: los stickers sin par íntegro
+            // llegarían mudos o ni siquiera llegarían.
+            baileys.setEnabled(false);
+            baileys.setAlpha(0.35f);
+            baileys.setText("AÑADIR CON AUDIO (BAILEYS) · INCOMPLETO "
+                    + pares + "/" + total);
+        }
         baileys.setOnClickListener(v -> {
             dialog.dismiss();
             iniciarEnvioSoundSticker(pack, sound, motionMedia);
@@ -6332,7 +6360,9 @@ public class MainActivity extends Activity {
             String nombre = archivo.getName();
             if (!nombre.startsWith("sound_sticker_") || !nombre.endsWith(".webp")) continue;
             File ogg = new File(dir, nombre.substring(0, nombre.length() - 5) + ".ogg");
-            if (archivo.isFile() && archivo.length() > 0 && ogg.isFile() && ogg.length() > 0) {
+            // No basta con que existan: un par con hash ajeno, audio roto o
+            // duración distinta llegaba mudo. Solo cuentan pares íntegros.
+            if (SoundStickerWriter.validarPar(archivo, ogg) == null) {
                 webps.add(archivo);
             }
         }
@@ -6370,6 +6400,14 @@ public class MainActivity extends Activity {
                                      final java.util.List<SoundStickerSendFlow.Destino> destinos,
                                      final String modo) {
         final java.util.List<File> pares = paresSoundDelPack(pack);
+        if (!pares.isEmpty() && pack.stickers != null && !pack.stickers.isEmpty()
+                && pares.size() != pack.stickers.size()) {
+            showEnvioError("El pack tiene " + pack.stickers.size()
+                    + " stickers pero solo " + pares.size()
+                    + " pares con audio íntegro. Vuelve a crear el pack con "
+                    + "audio; no se enviará ningún sticker sin su audio.");
+            return;
+        }
         final java.util.List<File> objetivos = new java.util.ArrayList<>();
         final java.util.List<Integer> indices = new java.util.ArrayList<>();
         if (!pares.isEmpty()) {
@@ -6455,15 +6493,23 @@ public class MainActivity extends Activity {
         error.setPadding(0, dp(4), 0, 0);
         panel.addView(error);
 
+        // Nombres aleatorios aplicados en este diálogo, por índice: al
+        // pulsar de nuevo se regeneran solo esos; un nombre escrito o
+        // editado por la persona se respeta como personalizado.
+        final java.util.Map<Integer, String> aleatoriosAplicados =
+                new java.util.HashMap<>();
+
         Button guardar = action("GUARDAR NOMBRE Y ENVIAR", true,
                 GREEN, contrastText(GREEN));
         guardar.setOnClickListener(v -> {
             String comun = SoundStickerWriter.limpiarNombre(todos.getText().toString());
             java.util.List<String> nombres = new java.util.ArrayList<>();
             for (int i = 0; i < total; i++) {
-                String nombre = comun.isEmpty()
-                        ? SoundStickerWriter.limpiarNombre(campos.get(i).getText().toString())
-                        : comun;
+                // El nombre propio (personalizado o aleatorio) manda; el
+                // «Nombre para todos» solo rellena los que queden vacíos.
+                String nombre = SoundStickerWriter.limpiarNombre(
+                        campos.get(i).getText().toString());
+                if (nombre.isEmpty()) nombre = comun;
                 if (nombre.isEmpty()) {
                     error.setText("Escribe un nombre para el sticker " + (i + 1) + ".");
                     campos.get(i).requestFocus();
@@ -6504,6 +6550,28 @@ public class MainActivity extends Activity {
             lanzarEnvioAutomatico(pack, sound, media, destinos, modo);
         });
         panel.addView(guardar, lpMatchWrapTop(dp(8)));
+
+        Button aleatorio = action("NOMBRE ALEATORIO", false, ACCENT, ACCENT);
+        aleatorio.setOnClickListener(v -> {
+            java.util.List<String> actuales = new java.util.ArrayList<>();
+            for (EditText campo : campos) actuales.add(campo.getText().toString());
+            kotlin.Pair<java.util.List<String>, java.util.Map<Integer, String>> resultado =
+                    NombresAleatorios.INSTANCE.aplicar(actuales, aleatoriosAplicados,
+                            todos.getText().toString(),
+                            kotlin.random.Random.Default);
+            if (resultado.getFirst().equals(actuales)) {
+                error.setText("Ya hay nombre para todos o personalizado en cada "
+                        + "sticker; borra el que quieras regenerar.");
+                return;
+            }
+            aleatoriosAplicados.clear();
+            aleatoriosAplicados.putAll(resultado.getSecond());
+            for (int i = 0; i < campos.size(); i++) {
+                campos.get(i).setText(resultado.getFirst().get(i));
+            }
+            error.setText("");
+        });
+        panel.addView(aleatorio, lpMatchWrapTop(dp(6)));
 
         Button cancelar = action("CANCELAR", false, STROKE, TEXT);
         cancelar.setOnClickListener(v -> dialog.dismiss());
@@ -6560,6 +6628,14 @@ public class MainActivity extends Activity {
 
         String guion;
         java.util.List<File> paresValidados = paresSoundDelPack(pack);
+        if (!paresValidados.isEmpty() && cantidad > 0
+                && paresValidados.size() != cantidad) {
+            showEnvioError("El pack tiene " + cantidad + " stickers pero solo "
+                    + paresValidados.size() + " pares con audio íntegro. "
+                    + "Vuelve a crear el pack con audio; no se enviará "
+                    + "ningún sticker sin su audio.");
+            return;
+        }
         if (!paresValidados.isEmpty()) {
             guion = SoundStickerSendFlow.INSTANCE.guionSeleccionPares(
                     destinosArchivo, StickerPackBuilder.dir(this, pack.id),
@@ -9556,7 +9632,7 @@ public class MainActivity extends Activity {
                 int count = Math.max(8, Math.min(120,
                         (int) Math.max(1, duration / 500L)));
                 final java.util.List<FrameExtractor.Frame> extracted =
-                        FrameExtractor.extract(this, uri, count, 160, frameCrops);
+                        FrameExtractor.extract(this, uri, count, 160, transformConfig());
                 final long finalDuration = duration > 0 ? duration
                         : (extracted.isEmpty() ? 0 : extracted.get(extracted.size() - 1).timeMs);
                 runOnUiThread(() -> {
@@ -9720,8 +9796,7 @@ public class MainActivity extends Activity {
         }
         final CropSettings initial = (forVideo
                 ? (videoTrack.isEmpty() ? videoCrop : videoTrack.cropAt(time))
-                : (frameCrops.get(time) != null ? frameCrops.get(time)
-                : CropSettings.center())).copy();
+                : cropFotogramaEfectivo(time)).copy();
         final Dialog progress = new Dialog(this);
         progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout loading = dialogPanel();
@@ -10000,14 +10075,32 @@ public class MainActivity extends Activity {
         updateUi();
     }
 
+    /** Foto inmutable de la transformación para el motor de exportación. */
+    private StickerTransformConfig transformConfig() {
+        return new StickerTransformConfig(videoCrop, videoTrack, frameCrops);
+    }
+
+    /** Encuadre efectivo de un fotograma (propio o heredado del vídeo). */
+    private CropSettings cropFotogramaEfectivo(long timeMs) {
+        return transformConfig().cropFotogramaAt(timeMs);
+    }
+
     private void applyCrop(boolean forVideo, long time, CropSettings crop, boolean all) {
         recordEdit();
         CropSettings value = crop.copy();
         if (all) {
             videoCrop = value.copy();
-            videoTrack.clear();
-            for (FrameExtractor.Frame frame : frames) {
-                frameCrops.put(frame.timeMs, value.copy());
+            if (videoTrack.isEmpty()) {
+                for (FrameExtractor.Frame frame : frames) {
+                    frameCrops.put(frame.timeMs, value.copy());
+                }
+            } else {
+                // Con claves, cada fotograma hereda el encuadre del vídeo en
+                // su instante; no se borra el seguimiento ni se aplica dos
+                // veces la misma transformación.
+                for (FrameExtractor.Frame frame : frames) {
+                    frameCrops.put(frame.timeMs, videoTrack.cropAt(frame.timeMs));
+                }
             }
         } else if (forVideo) {
             videoCrop = value.copy();
@@ -10021,9 +10114,9 @@ public class MainActivity extends Activity {
         if (selectedFrameIndex >= 0 && selectedFrameIndex < frames.size()) {
             loadFramePreview(selectedFrameIndex);
         }
-        if (all || !forVideo) {
-            refreshFrameThumbnails();
-        }
+        // Las miniaturas muestran el encuadre efectivo: al centrar solo el
+        // vídeo también deben reflejarlo (modalidad B).
+        refreshFrameThumbnails();
         setStatus("ENCUADRE APLICADO\n"
                 + (all ? "Fotogramas y vídeo" : (forVideo ? "Vídeo" : "Fotograma"))
                 + " · X " + Math.round(value.centerX * 100) + "% · Y "
@@ -10044,7 +10137,7 @@ public class MainActivity extends Activity {
             try {
                 for (long time : times) {
                     Bitmap bitmap = FrameExtractor.frameAt(this, video, time, 160,
-                            frameCrops.get(time));
+                            cropFotogramaEfectivo(time));
                     updated.add(new FrameExtractor.Frame(time, bitmap));
                 }
             } catch (Exception e) {
@@ -10269,7 +10362,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 final Bitmap bitmap = FrameExtractor.frameAt(this, uri, time, 512,
-                        frameCrops.get(time));
+                        cropFotogramaEfectivo(time));
                 runOnUiThread(() -> {
                     if (time != selectedFrameMs) {
                         bitmap.recycle();
@@ -10290,8 +10383,7 @@ public class MainActivity extends Activity {
             entregFrameLabel.setText("FOTOGRAMA ELEGIDO\n"
                     + "Selecciona una imagen en FOTOGRAMAS.");
         } else {
-            CropSettings fc = frameCrops.get(selectedFrameMs);
-            if (fc == null) fc = CropSettings.center();
+            CropSettings fc = cropFotogramaEfectivo(selectedFrameMs);
             entregFrameLabel.setText("FOTOGRAMA ELEGIDO · " + formatTime(selectedFrameMs)
                     + "\nImagen  X " + Math.round(fc.centerX * 100) + "% · Y "
                     + Math.round(fc.centerY * 100) + "% · "
@@ -10391,7 +10483,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 final StickerPackBuilder.Pack pack = StickerPackBuilder.buildFromFrames(
-                        this, selectedVideo, times, name, frameCrops);
+                        this, selectedVideo, times, name, transformConfig(), null);
                 runOnUiThread(() -> {
                     disablePackButtons(false);
                     pendingPackAnimated = false;

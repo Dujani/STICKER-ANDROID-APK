@@ -138,7 +138,9 @@ class SourceDurationViewModel(application: Application) : AndroidViewModel(appli
                             false,
                             segment.durationSeconds * 1_000_000L,
                             segment.startMs * 1000L,
-                            CropSettings.center(),
+                            // Esta pantalla no tiene editor de centrado:
+                            // encuadre central explícito vía config compartida.
+                            StickerTransformConfig.centro(),
                             object : StickerTranscoder.Listener {
                                 override fun onProgress(percent: Int, stage: String) {
                                     _state.update {

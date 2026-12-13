@@ -31,7 +31,7 @@ public final class FrameExtractor {
 
     public static List<Frame> extract(Context context, Uri uri, int count, int size)
             throws IOException {
-        return extract(context, uri, count, size, null);
+        return extract(context, uri, count, size, (Map<Long, CropSettings>) null);
     }
 
     public static List<Frame> extract(Context context, Uri uri, int count, int size,
@@ -60,6 +60,36 @@ public final class FrameExtractor {
             return frames;
         } catch (RuntimeException e) {
             throw new IOException("No se pudieron extraer fotogramas: " + e.getMessage(), e);
+        } finally {
+            try {
+                retriever.release();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /**
+     * Extrae fotogramas aplicando la transformación compartida: ajuste
+     * propio del fotograma o, si no tiene, el del vídeo en ese instante.
+     */
+    public static List<Frame> extract(Context context, Uri uri, int count, int size,
+                                      StickerTransformConfig transform)
+            throws IOException {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(context, uri);
+            long duration = durationMs(retriever);
+            if (duration <= 0) duration = 1000;
+            List<Long> times = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                times.add((long) ((i + 0.5) * duration / count));
+            }
+            Map<Long, CropSettings> crops = transform == null
+                    ? null : transform.cropsFotogramas(times);
+            return extractAt(context, uri, times, size, crops);
+        } catch (RuntimeException e) {
+            throw new IOException("No se pudieron extraer fotogramas: "
+                    + e.getMessage(), e);
         } finally {
             try {
                 retriever.release();

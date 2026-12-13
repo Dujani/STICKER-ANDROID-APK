@@ -41,7 +41,8 @@ import {
   withDisplayName,
   buildWaveform,
   oggDurationSeconds,
-  validateOggOpus
+  validateOggOpus,
+  validarParBuffers
 } from './sound-sticker.mjs'
 import { resolve as mimeReal, OGG as MIME_OGG, WEBP as MIME_WEBP } from './mime.mjs'
 
@@ -3295,6 +3296,63 @@ function esWebpAnimado(buffer) {
 }
 
 /**
+ * Lee y valida TODOS los pares WebP+Ogg de una carpeta antes de conectar.
+ *
+ * Antes se ordenaba lexicográficamente (1, 10, 11, 12, 2…: los nombres se
+ * aplicaban al sticker equivocado), se saltaban los WebP sin Ogg y un Ogg
+ * inválido se enviaba como sticker mudo. Ahora: orden numérico, serie
+ * sound_sticker_1..N completa sin huecos y cada par íntegro (hash EXIF y
+ * duración audio = duración sticker); si algo falla, no se envía nada.
+ */
+function leerParesValidados(dir) {
+  const archivos = fs.readdirSync(dir)
+  const numero = (n) => {
+    const m = n.match(/(\d+)\.webp$/i)
+    return m ? Number(m[1]) : Number.MAX_SAFE_INTEGER
+  }
+  let webps = archivos.filter((n) => /^sound_sticker_\d+\.webp$/i.test(n))
+  const esSerieSound = webps.length > 0
+  if (!esSerieSound) {
+    webps = archivos.filter((n) => n.toLowerCase().endsWith('.webp'))
+  }
+  webps.sort((a, b) => numero(a) - numero(b) || a.localeCompare(b))
+  if (webps.length === 0) throw new Error('La carpeta no contiene pares WebP + OGG.')
+  if (esSerieSound) {
+    for (let i = 0; i < webps.length; i += 1) {
+      if (numero(webps[i]) !== i + 1) {
+        throw new Error(
+          `Falta el par sound_sticker_${i + 1} (hay ${webps.length} pares ` +
+          'con huecos); vuelve a crear el pack con audio.')
+      }
+    }
+  }
+  const items = []
+  for (const n of webps) {
+    const oggRuta = path.join(dir, n.replace(/\.webp$/i, '.ogg'))
+    if (!fs.existsSync(oggRuta)) {
+      throw new Error(`El sticker ${n} no tiene su audio ${path.basename(oggRuta)}; ` +
+        'no se enviará ningún sticker sin audio.')
+    }
+    const webpBuffer = fs.readFileSync(path.join(dir, n))
+    const audioBuffer = fs.readFileSync(oggRuta)
+    const par = validarParBuffers(webpBuffer, audioBuffer)
+    if (!par.ok) {
+      throw new Error(`El sticker ${n} no tiene audio íntegro: ${par.motivo}; ` +
+        'no se enviará ningún sticker sin audio.')
+    }
+    items.push({
+      nombre: path.basename(n, '.webp'),
+      webp: path.join(dir, n),
+      ogg: oggRuta,
+      webpBuffer,
+      audioBuffer,
+      validacion: { ...validateOggOpus(audioBuffer), webpMs: par.webpMs, audioMs: par.audioMs }
+    })
+  }
+  return items
+}
+
+/**
  * Envía la MISMA selección de stickers a varios contactos y grupos en una
  * sola operación: conecta una vez, lee los archivos una vez y recorre los
  * destinatarios en serie respetando el ritmo anti-límite de WhatsApp.
@@ -3373,22 +3431,15 @@ async function enviarSeleccion() {
       error(`No existe la carpeta de pares: ${paresDir}`)
       return SALIDA_ARCHIVO
     }
-    const webps = fs.readdirSync(paresDir)
-      .filter((n) => n.toLowerCase().endsWith('.webp')).sort()
-    for (const n of webps) {
-      const ogg = path.join(paresDir, n.replace(/\.webp$/i, '.ogg'))
-      if (!fs.existsSync(ogg)) continue
-      const audioBuffer = fs.readFileSync(ogg)
-      const validacion = validateOggOpus(audioBuffer)
-      items.push({
-        nombre: path.basename(n, '.webp'),
-        webpBuffer: fs.readFileSync(path.join(paresDir, n)),
-        audioBuffer: validacion.ok ? audioBuffer : null,
-        validacion
-      })
+    try {
+      items.push(...leerParesValidados(paresDir))
+    } catch (e) {
+      error(e.message)
+      return SALIDA_ARCHIVO
     }
-    if (items.length === 0) {
-      error('La carpeta no contiene pares WebP + OGG válidos.')
+    if (nombresRuta && nombres.length !== items.length) {
+      error(`Hay ${nombres.length} nombres para ${items.length} stickers; ` +
+        'no se enviará con nombres cruzados.')
       return SALIDA_ARCHIVO
     }
   } else {
@@ -3625,18 +3676,11 @@ async function enviarLote() {
     return SALIDA_ARCHIVO
   }
 
-  const pares = fs
-    .readdirSync(destinoDir)
-    .filter((n) => n.toLowerCase().endsWith('.webp'))
-    .sort()
-    .map((n) => ({
-      webp: path.join(destinoDir, n),
-      ogg: path.join(destinoDir, n.replace(/\.webp$/i, '.ogg'))
-    }))
-    .filter((p) => fs.existsSync(p.ogg))
-
-  if (pares.length === 0) {
-    error('El directorio no contiene pares WebP + OGG.')
+  let pares
+  try {
+    pares = leerParesValidados(destinoDir)
+  } catch (e) {
+    error(e.message)
     process.stdout.write('       Genera un lote con «sticker audio lote».\n')
     return SALIDA_ARCHIVO
   }

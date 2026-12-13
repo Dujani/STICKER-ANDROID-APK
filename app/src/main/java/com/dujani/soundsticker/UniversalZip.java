@@ -194,6 +194,14 @@ public final class UniversalZip {
             List<ExportSticker> entries = collectEntries(context, pack, stickers,
                     !"single".equals(stkType));
             if (entries.isEmpty()) throw new IOException("No hay stickers para exportar");
+            // Un paquete incluye TODOS los pares con audio guardados junto
+            // al pack, no solo el primero que pasara el llamador: antes el
+            // ZIP/STK llevaba un único par y el resto quedaba mudo.
+            if (!"single".equals(stkType)) {
+                List<SoundStickerWriter.SoundSticker> completos =
+                        paresCompletosDelPack(context, pack);
+                if (!completos.isEmpty()) sounds = completos;
+            }
             trayTemp = ensureTray(context, pack, entries.get(0).source);
             File tray = trayTemp;
             JSONObject manifest = buildManifest(pack, entries, stkType, sounds);
@@ -251,6 +259,65 @@ public final class UniversalZip {
         } finally {
             if (trayTemp != null) trayTemp.delete();
         }
+    }
+
+    /**
+     * Pares sound_sticker_N.webp/.ogg íntegros guardados junto al pack, en
+     * orden numérico. Si existe algún par pero no cubre todos los stickers
+     * del pack, se rechaza la exportación en vez de empaquetar mudos.
+     */
+    static List<SoundStickerWriter.SoundSticker> paresCompletosDelPack(
+            Context context, StickerPackBuilder.Pack pack) throws IOException {
+        List<SoundStickerWriter.SoundSticker> pares = new ArrayList<>();
+        if (pack == null || pack.stickers == null || pack.stickers.isEmpty()) {
+            return pares;
+        }
+        File dir = StickerPackBuilder.dir(context, pack.id);
+        File[] archivos = dir.listFiles();
+        if (archivos == null) return pares;
+        java.util.TreeMap<Integer, File> porNumero = new java.util.TreeMap<>();
+        for (File archivo : archivos) {
+            String nombre = archivo.getName();
+            if (!nombre.startsWith("sound_sticker_") || !nombre.endsWith(".webp")) {
+                continue;
+            }
+            try {
+                int numero = Integer.parseInt(nombre.substring(
+                        "sound_sticker_".length(), nombre.length() - 5));
+                porNumero.put(numero, archivo);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (porNumero.isEmpty()) return pares;
+        if (porNumero.size() != pack.stickers.size()) {
+            throw new IOException("El pack tiene " + pack.stickers.size()
+                    + " stickers pero solo " + porNumero.size()
+                    + " pares con audio; vuelve a crear el pack con audio");
+        }
+        for (int i = 1; i <= pack.stickers.size(); i++) {
+            File webp = porNumero.get(i);
+            if (webp == null) {
+                throw new IOException("Falta el par con audio del sticker " + i);
+            }
+            File ogg = new File(dir, "sound_sticker_" + i + ".ogg");
+            String error = SoundStickerWriter.validarPar(webp, ogg);
+            if (error != null) {
+                throw new IOException("Sticker " + i + " sin audio íntegro: " + error);
+            }
+            SoundStickerWriter.SoundSticker sound =
+                    new SoundStickerWriter.SoundSticker();
+            sound.webp = webp;
+            sound.ogg = ogg;
+            sound.name = pack.name;
+            try {
+                sound.sha256 = SoundStickerWriter.sha256Base64(ogg);
+            } catch (Exception e) {
+                throw new IOException("No se pudo verificar el audio del sticker " + i, e);
+            }
+            sound.audioBytes = ogg.length();
+            pares.add(sound);
+        }
+        return pares;
     }
 
     private static List<ExportSticker> collectEntries(Context context,
