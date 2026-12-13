@@ -55,6 +55,14 @@ class DashboardUiTest {
                 "No apareció el botón de volver: $texts",
                 texts.any { it.contains("VOLVER A STICKERS") }
             )
+            assertTrue(
+                "No apareció el botón Actualizar aplicación: $texts",
+                texts.any { it.contains("Actualizar aplicación") }
+            )
+            assertTrue(
+                "No apareció la versión actual instalada: $texts",
+                texts.any { Regex("Versión actual: .+ \\(\\d+\\)").containsMatchIn(it) }
+            )
         } finally {
             scenario.close()
         }

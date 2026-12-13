@@ -59,40 +59,63 @@ object Actualizaciones {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
     }.getOrNull() ?: BuildConfig.VERSION_NAME
 
+    fun versionCodeInstalado(context: Context): Long = runCatching {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+    }.getOrNull() ?: BuildConfig.VERSION_CODE.toLong()
+
+    /** Comparación semántica de versiones («v2.65.4» > «2.65.3»). null si no parsea. */
+    fun compararVersiones(a: String, b: String): Int? {
+        val na = versionNumerica(a) ?: return null
+        val nb = versionNumerica(b) ?: return null
+        return comparar(na, nb)
+    }
+
     /** Busca la última versión estable más nueva. null = no hay actualización. */
     suspend fun comprobar(context: Context): Result<Info?> = withContext(Dispatchers.IO) {
         runCatching {
-            val texto = leerUrl(API)
-            val array = JSONArray(texto)
-            val actual = versionInstalada(context)
-            val actualNum = versionNumerica(actual) ?: return@runCatching null
-            var mejor: Release? = null
-            for (i in 0 until array.length()) {
-                val release = array.optJSONObject(i) ?: continue
-                if (release.optBoolean("draft") || release.optBoolean("prerelease")) continue
-                val etiqueta = release.optString("tag_name").trim()
-                val numeros = versionNumerica(etiqueta) ?: continue
-                if (comparar(numeros, actualNum) <= 0) continue
-                val apk = elegirApk(release.optJSONArray("assets") ?: JSONArray())
-                    ?: continue
-                val info = Info(
-                    version = etiqueta.removePrefix("v"),
-                    etiqueta = etiqueta,
-                    notas = release.optString("body").trim(),
-                    publicada = release.optString("published_at").trim(),
-                    apkNombre = apk.optString("name"),
-                    apkUrl = apk.optString("browser_download_url"),
-                    tamano = apk.optLong("size"),
-                    sha256 = digestSha256(apk.optString("digest"))
-                )
-                if (info.sha256.isBlank()) continue
-                if (info.tamano <= 0 || info.tamano > MAX_BYTES) continue
-                if (mejor == null || comparar(numeros, mejor!!.version) > 0) {
-                    mejor = Release(info, numeros)
-                }
-            }
-            mejor?.info
+            analizarReleases(
+                leerUrl(API),
+                versionInstalada(context),
+                Build.SUPPORTED_ABIS.map { it.lowercase() }
+            )
         }
+    }
+
+    /**
+     * Núcleo de la detección, separado de la red para poder probarlo con el
+     * JSON real de GitHub: devuelve el release estable más nuevo que la
+     * versión instalada con un APK compatible y digest SHA-256 publicado.
+     */
+    fun analizarReleases(textoJson: String, versionActual: String, abis: List<String>): Info? {
+        val array = JSONArray(textoJson)
+        val actualNum = versionNumerica(versionActual) ?: return null
+        var mejor: Release? = null
+        for (i in 0 until array.length()) {
+            val release = array.optJSONObject(i) ?: continue
+            if (release.optBoolean("draft") || release.optBoolean("prerelease")) continue
+            val etiqueta = release.optString("tag_name").trim()
+            val numeros = versionNumerica(etiqueta) ?: continue
+            if (comparar(numeros, actualNum) <= 0) continue
+            val apk = elegirApk(release.optJSONArray("assets") ?: JSONArray(), abis)
+                ?: continue
+            val info = Info(
+                version = etiqueta.removePrefix("v").removePrefix("V"),
+                etiqueta = etiqueta,
+                notas = release.optString("body").trim(),
+                publicada = release.optString("published_at").trim(),
+                apkNombre = apk.optString("name"),
+                apkUrl = apk.optString("browser_download_url"),
+                tamano = apk.optLong("size"),
+                sha256 = digestSha256(apk.optString("digest"))
+            )
+            if (info.sha256.isBlank()) continue
+            if (info.tamano <= 0 || info.tamano > MAX_BYTES) continue
+            if (mejor == null || comparar(numeros, mejor!!.version) > 0) {
+                mejor = Release(info, numeros)
+            }
+        }
+        return mejor?.info
     }
 
     /** Puente bloqueante para la interfaz Views; se llama fuera del hilo principal. */
@@ -231,8 +254,17 @@ object Actualizaciones {
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
             setRequestProperty("User-Agent", "SoundStickerStudio/${BuildConfig.VERSION_NAME}")
+            // Sin caché: un release recién publicado debe verse al instante.
+            setRequestProperty("Cache-Control", "no-cache")
+            useCaches = false
         }
         try {
+            if (conexion.responseCode == 403 || conexion.responseCode == 429) {
+                throw IllegalStateException(
+                    "GitHub limitó temporalmente las consultas " +
+                        "(${conexion.responseCode}). Inténtalo en unos minutos."
+                )
+            }
             if (conexion.responseCode != 200) {
                 throw IllegalStateException("GitHub respondió ${conexion.responseCode}")
             }
@@ -242,14 +274,14 @@ object Actualizaciones {
         }
     }
 
-    private fun elegirApk(assets: JSONArray): JSONObject? {
+    private fun elegirApk(assets: JSONArray, abis: List<String>): JSONObject? {
         var mejor: JSONObject? = null
         var mejorPuntaje = -1
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
             val nombre = asset.optString("name")
             if (!nombre.endsWith(".apk", ignoreCase = true)) continue
-            if (!abiCompatibleNombre(nombre)) continue
+            if (!abiCompatibleNombre(nombre, abis)) continue
             val puntaje = when {
                 nombre.contains("universal", true) -> 3
                 nombre.contains("arm64", true) -> 4
@@ -265,9 +297,9 @@ object Actualizaciones {
         return mejor
     }
 
-    private fun abiCompatibleNombre(nombre: String): Boolean {
+    private fun abiCompatibleNombre(nombre: String, abis: List<String>): Boolean {
         val n = nombre.lowercase()
-        val soportadas = Build.SUPPORTED_ABIS.map { it.lowercase() }
+        val soportadas = abis.map { it.lowercase() }
         val marcas = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
         val declaradas = marcas.filter { n.contains(it) }
         if (declaradas.isEmpty()) return true

@@ -231,6 +231,24 @@ public class MainActivity extends Activity {
     private Actualizaciones.Info actualizacionInfo;
     private LinearLayout updateBanner;
 
+    /**
+     * Última comprobación automática de actualizaciones. Antes solo se
+     * comprobaba en onCreate: si el release se publicaba con la app abierta
+     * o en segundo plano, nunca se detectaba hasta matar el proceso.
+     */
+    private static volatile long ultimaComprobacionActualizacion;
+    private static volatile boolean comprobandoActualizacion;
+    private static final long INTERVALO_COMPROBACION_MS = 5L * 60 * 1000;
+    private static final long INTERVALO_PERIODICO_MS = 10L * 60 * 1000;
+    private final Handler handlerActualizaciones = new Handler(Looper.getMainLooper());
+    private final Runnable comprobacionPeriodica = new Runnable() {
+        @Override
+        public void run() {
+            buscarActualizacion(true);
+            handlerActualizaciones.postDelayed(this, INTERVALO_PERIODICO_MS);
+        }
+    };
+
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -1057,6 +1075,14 @@ public class MainActivity extends Activity {
             // selección; no reinicia la app ni deja colores del tema anterior.
             applyThemeLive();
         }
+        // Al volver a primer plano se vuelve a comprobar si hay una
+        // actualización (con límite de frecuencia), y mientras la app está
+        // visible se repite cada 10 minutos: un release publicado en
+        // cualquier momento se detecta sin reiniciar la app.
+        buscarActualizacion(false);
+        handlerActualizaciones.removeCallbacks(comprobacionPeriodica);
+        handlerActualizaciones.postDelayed(
+                comprobacionPeriodica, INTERVALO_PERIODICO_MS);
         // Los bordes animados solo consumen CPU mientras la app está visible.
         AnimatedBorders.INSTANCE.iniciar();
         // Si se cambió TEMAS → TIPOGRAFÍA mientras esta pantalla estaba en
@@ -1078,6 +1104,12 @@ public class MainActivity extends Activity {
                     new String[]{Manifest.permission.POST_NOTIFICATIONS},
                     REQUEST_NOTIFICACIONES);
         }
+    }
+
+    @Override
+    protected void onPause() {
+        handlerActualizaciones.removeCallbacks(comprobacionPeriodica);
+        super.onPause();
     }
 
     @Override
@@ -3694,12 +3726,26 @@ public class MainActivity extends Activity {
         modoEntry.setTextColor(offline ? GREEN : online ? ACCENT : AMBER);
     }
 
-    /**
-     * Comprueba GitHub Releases solo en modo ONLINE. Un fallo de red no
-     * inventa una actualización ni muestra un banner: queda en el registro.
-     */
     private void buscarActualizacion() {
-        if (!ModoOperacion.INSTANCE.esOnline(this)) return;
+        buscarActualizacion(false);
+    }
+
+    /**
+     * Comprueba GitHub Releases al abrir, al volver a primer plano y cada
+     * 10 minutos con la app visible. Solo el modo OFFLINE explícito detiene
+     * la comprobación automática (sin red por elección del usuario); el
+     * botón «Actualizar aplicación» de Información siempre comprueba al
+     * pulsarlo. Un fallo de red no inventa una actualización ni afirma que
+     * la app esté al día: queda en el registro y se reintenta al volver.
+     */
+    private void buscarActualizacion(boolean forzar) {
+        if (ModoOperacion.INSTANCE.esOffline(this)) return;
+        long ahora = System.currentTimeMillis();
+        if (!forzar && ahora - ultimaComprobacionActualizacion
+                < INTERVALO_COMPROBACION_MS) return;
+        if (comprobandoActualizacion) return;
+        comprobandoActualizacion = true;
+        ultimaComprobacionActualizacion = ahora;
         new Thread(() -> {
             try {
                 Actualizaciones.Info info = Actualizaciones.INSTANCE.comprobarBloqueante(this);
@@ -3710,9 +3756,13 @@ public class MainActivity extends Activity {
                     actualizarBannerActualizacion();
                 });
             } catch (Exception e) {
+                // Permite reintentar en el próximo regreso a primer plano.
+                ultimaComprobacionActualizacion = 0;
                 runOnUiThread(() -> setStatus("ACTUALIZACIONES\n"
                         + "No se pudo consultar GitHub Releases: " + e.getMessage()
                         + "\nLas funciones locales no se ven afectadas."));
+            } finally {
+                comprobandoActualizacion = false;
             }
         }, "buscar-actualizacion").start();
     }

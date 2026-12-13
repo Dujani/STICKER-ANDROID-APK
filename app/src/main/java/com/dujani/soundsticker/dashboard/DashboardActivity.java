@@ -1,5 +1,6 @@
 package com.dujani.soundsticker.dashboard;
 
+import com.dujani.soundsticker.Actualizaciones;
 import com.dujani.soundsticker.OutlineIntensity;
 
 import com.dujani.soundsticker.AppearanceStore;
@@ -12,6 +13,7 @@ import android.animation.ObjectAnimator;
 import android.animation.StateListAnimator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -38,6 +40,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -66,6 +69,11 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
     private DashboardState lastState;
     private DashboardTheme.Scheme scheme;
     private String themeSignature;
+    /** Estado del botón «Actualizar aplicación»; sobrevive a los refrescos. */
+    private boolean comprobandoActualizacion;
+    private String estadoActualizacion;
+    private Button botonActualizar;
+    private TextView estadoActualizacionView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -166,6 +174,8 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         text.setAlpha(0.7f);
         loading.addView(text);
         content.addView(loading, matchWrap());
+        content.addView(seccionActualizacion(), matchWrapTop(22));
+        AppearanceStore.escalar(content);
     }
 
     @Override
@@ -181,6 +191,8 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         content.addView(topBar());
         if (state == null) {
             showErrorCard("Sin datos", "No se pudo leer el estado del dispositivo.");
+            content.addView(seccionActualizacion(), matchWrapTop(22));
+            AppearanceStore.escalar(content);
             return;
         }
         if (state.error != null) {
@@ -192,6 +204,8 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         if (device == null) {
             showErrorCard("DATOS NO DISPONIBLES",
                     "El dispositivo no devolvió información. Vuelve a actualizar.");
+            content.addView(seccionActualizacion(), matchWrapTop(22));
+            AppearanceStore.escalar(content);
             return;
         }
 
@@ -269,6 +283,9 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
 
         content.addView(footer(state), matchWrapTop(22));
         content.addView(backButton(), matchWrapTop(14));
+        // Al final del apartado Información, centrado: botón para comprobar
+        // actualizaciones y, debajo, la versión instalada.
+        content.addView(seccionActualizacion(), matchWrapTop(22));
         // El contenido se reconstruye con cada refresco: la tipografía global
         // se aplica después de añadirlo para que ninguna tarjeta quede fuera.
         AppearanceStore.escalar(content);
@@ -609,6 +626,251 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         time.setPadding(0, dp(4), 0, 0);
         footer.addView(time);
         return footer;
+    }
+
+
+    /**
+     * Botón «Actualizar aplicación» al final de Información, centrado, con
+     * la versión instalada debajo (leída en tiempo de ejecución). Al
+     * pulsarlo comprueba GitHub Releases en ese momento, siempre: también
+     * en modo OFFLINE, porque es una acción explícita del usuario, y aunque
+     * esa versión se hubiera descartado antes en el banner principal.
+     */
+    private View seccionActualizacion() {
+        LinearLayout seccion = new LinearLayout(this);
+        seccion.setOrientation(LinearLayout.VERTICAL);
+        seccion.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        botonActualizar = new Button(this);
+        botonActualizar.setText(comprobandoActualizacion
+                ? "Buscando actualizaciones…" : "Actualizar aplicación");
+        botonActualizar.setAllCaps(false);
+        botonActualizar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        botonActualizar.setTypeface(DashboardTheme.medium());
+        botonActualizar.setTextColor(
+                DashboardTheme.luminance(scheme.accent) > 0.55f
+                        ? Color.BLACK : Color.WHITE);
+        GradientDrawable fondo = new GradientDrawable();
+        fondo.setColor(scheme.accent);
+        fondo.setCornerRadius(scheme.cornerPx(this, 14f));
+        fondo.setStroke(dp(OutlineIntensity.ancho(1f)),
+                OutlineIntensity.color(scheme.accent));
+        botonActualizar.setBackground(fondo);
+        botonActualizar.setPadding(dp(22), dp(12), dp(22), dp(12));
+        botonActualizar.setMinWidth(dp(220));
+        botonActualizar.setEnabled(!comprobandoActualizacion);
+        botonActualizar.setContentDescription(
+                "Comprobar si existe una actualización de la aplicación");
+        botonActualizar.setOnClickListener(v -> comprobarActualizacionManual());
+        LinearLayout.LayoutParams botonLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        botonLp.gravity = Gravity.CENTER_HORIZONTAL;
+        seccion.addView(botonActualizar, botonLp);
+
+        TextView version = text("Versión actual: "
+                        + Actualizaciones.INSTANCE.versionInstalada(this)
+                        + " (" + Actualizaciones.INSTANCE.versionCodeInstalado(this) + ")",
+                9f, scheme.muted, DashboardTheme.mono());
+        version.setGravity(Gravity.CENTER);
+        version.setPadding(0, dp(8), 0, 0);
+        LinearLayout.LayoutParams versionLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        versionLp.gravity = Gravity.CENTER_HORIZONTAL;
+        seccion.addView(version, versionLp);
+
+        estadoActualizacionView = text(
+                estadoActualizacion == null ? "" : estadoActualizacion,
+                9f, scheme.cyan, DashboardTheme.mono());
+        estadoActualizacionView.setGravity(Gravity.CENTER);
+        estadoActualizacionView.setPadding(dp(12), dp(6), dp(12), 0);
+        estadoActualizacionView.setVisibility(
+                estadoActualizacion == null ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams estadoLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        estadoLp.gravity = Gravity.CENTER_HORIZONTAL;
+        seccion.addView(estadoActualizacionView, estadoLp);
+        return seccion;
+    }
+
+    private void fijarEstadoActualizacion(String texto) {
+        estadoActualizacion = texto;
+        if (estadoActualizacionView != null) {
+            estadoActualizacionView.setText(texto == null ? "" : texto);
+            estadoActualizacionView.setVisibility(
+                    texto == null ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    private void comprobarActualizacionManual() {
+        if (comprobandoActualizacion) return;
+        comprobandoActualizacion = true;
+        if (botonActualizar != null) {
+            botonActualizar.setEnabled(false);
+            botonActualizar.setText("Buscando actualizaciones…");
+        }
+        fijarEstadoActualizacion("Consultando GitHub Releases…");
+        new Thread(() -> {
+            try {
+                Actualizaciones.Info info =
+                        Actualizaciones.INSTANCE.comprobarBloqueante(this);
+                runOnUiThread(() -> {
+                    comprobandoActualizacion = false;
+                    if (botonActualizar != null) {
+                        botonActualizar.setEnabled(true);
+                        botonActualizar.setText("Actualizar aplicación");
+                    }
+                    if (isFinishing() || isDestroyed()) return;
+                    if (info == null) {
+                        String mensaje = "Ya estás en la última versión: "
+                                + Actualizaciones.INSTANCE.versionInstalada(this)
+                                + " (" + Actualizaciones.INSTANCE
+                                        .versionCodeInstalado(this) + ").";
+                        fijarEstadoActualizacion(mensaje);
+                        mostrarDialogoActualizacion(
+                                "Sin actualizaciones", mensaje, null);
+                    } else {
+                        fijarEstadoActualizacion(
+                                "Actualización disponible: v" + info.getVersion());
+                        mostrarDialogoActualizacion(
+                                "Actualización disponible · v" + info.getVersion(),
+                                "Tamaño: " + Actualizaciones.INSTANCE
+                                        .formatoBytes(info.getTamano())
+                                        + "\nPublicada: " + Actualizaciones.INSTANCE
+                                                .fechaLegible(info.getPublicada())
+                                        + (info.getNotas().isEmpty() ? ""
+                                                : "\n\n" + info.getNotas()),
+                                info);
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    comprobandoActualizacion = false;
+                    if (botonActualizar != null) {
+                        botonActualizar.setEnabled(true);
+                        botonActualizar.setText("Actualizar aplicación");
+                    }
+                    if (isFinishing() || isDestroyed()) return;
+                    String mensaje = "No se pudo comprobar la actualización: "
+                            + e.getMessage()
+                            + "\nRevisa tu conexión a Internet e inténtalo de nuevo.";
+                    fijarEstadoActualizacion(mensaje);
+                    mostrarDialogoActualizacion(
+                            "Error de conexión", mensaje, null);
+                });
+            }
+        }, "comprobar-actualizacion-manual").start();
+    }
+
+    /** Diálogo con el mismo lenguaje visual del apartado Información. */
+    private void mostrarDialogoActualizacion(String titulo, String cuerpo,
+                                             Actualizaciones.Info info) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18), dp(16), dp(18), dp(16));
+        GradientDrawable fondo = new GradientDrawable();
+        fondo.setColor(scheme.glassStrong);
+        fondo.setCornerRadius(scheme.cornerPx(this, 16f));
+        fondo.setStroke(dp(OutlineIntensity.ancho(1f)),
+                OutlineIntensity.color(scheme.accent));
+        panel.setBackground(fondo);
+
+        TextView tituloView = text(titulo, 13f, scheme.accent,
+                DashboardTheme.medium());
+        panel.addView(tituloView);
+
+        TextView cuerpoView = text(cuerpo, 10f, scheme.text,
+                DashboardTheme.mono());
+        cuerpoView.setPadding(0, dp(10), 0, 0);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(cuerpoView);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(220)));
+
+        TextView estado = text("", 9f, scheme.muted, DashboardTheme.mono());
+        estado.setPadding(0, dp(8), 0, 0);
+        estado.setVisibility(View.GONE);
+        panel.addView(estado);
+
+        LinearLayout acciones = new LinearLayout(this);
+        acciones.setOrientation(LinearLayout.HORIZONTAL);
+        acciones.setGravity(Gravity.CENTER);
+        acciones.setPadding(0, dp(12), 0, 0);
+        if (info != null) {
+            Button descargar = new Button(this);
+            descargar.setText("Descargar e instalar");
+            descargar.setAllCaps(false);
+            descargar.setTextColor(
+                    DashboardTheme.luminance(scheme.accent) > 0.55f
+                            ? Color.BLACK : Color.WHITE);
+            GradientDrawable fondoBoton = new GradientDrawable();
+            fondoBoton.setColor(scheme.accent);
+            fondoBoton.setCornerRadius(scheme.cornerPx(this, 12f));
+            descargar.setBackground(fondoBoton);
+            descargar.setPadding(dp(16), dp(10), dp(16), dp(10));
+            descargar.setOnClickListener(v -> {
+                descargar.setEnabled(false);
+                descargar.setText("Descargando…");
+                estado.setVisibility(View.VISIBLE);
+                estado.setText("Descargando " + info.getApkNombre() + " ("
+                        + Actualizaciones.INSTANCE.formatoBytes(info.getTamano())
+                        + ")…");
+                fijarEstadoActualizacion("Descargando actualización v"
+                        + info.getVersion() + "…");
+                new Thread(() -> {
+                    try {
+                        File apk = Actualizaciones.INSTANCE
+                                .descargarBloqueante(this, info);
+                        runOnUiThread(() -> {
+                            estado.setText("Verificado · abriendo el instalador "
+                                    + "del sistema. Acepta la actualización: "
+                                    + "tus datos se conservan.");
+                            fijarEstadoActualizacion(
+                                    "Actualización v" + info.getVersion()
+                                            + " descargada y verificada.");
+                            try {
+                                Actualizaciones.INSTANCE
+                                        .instalarBloqueante(this, apk);
+                            } catch (Exception e) {
+                                estado.setText("No se instaló: " + e.getMessage());
+                            }
+                        });
+                    } catch (Exception e) {
+                        runOnUiThread(() -> {
+                            estado.setText("No se instaló: " + e.getMessage());
+                            fijarEstadoActualizacion(
+                                    "Error al descargar la actualización: "
+                                            + e.getMessage());
+                            descargar.setEnabled(true);
+                            descargar.setText("Reintentar descarga");
+                        });
+                    }
+                }, "descargar-actualizacion").start();
+            });
+            acciones.addView(descargar);
+        }
+        TextView cerrar = text(info == null ? "Cerrar" : "Ahora no", 11f,
+                scheme.muted, DashboardTheme.medium());
+        cerrar.setGravity(Gravity.CENTER);
+        cerrar.setPadding(dp(16), dp(10), dp(16), dp(10));
+        cerrar.setOnClickListener(v -> dialog.dismiss());
+        acciones.addView(cerrar);
+        panel.addView(acciones);
+
+        AppearanceStore.escalar(panel);
+        dialog.setContentView(panel);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(
+                    new ColorDrawable(Color.TRANSPARENT));
+            int ancho = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
+            dialog.getWindow().setLayout(ancho,
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+        dialog.show();
     }
 
     private View backButton() {
