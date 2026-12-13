@@ -2,7 +2,7 @@
 
 **SoundStickerStudio** · Aplicación Android para crear packs de stickers de imágenes y de vídeo/movimiento, añadirlos a WhatsApp y compartirlos con un chat o grupo.
 
-- Versión actual: **2.65.5** (versionCode 144)
+- Versión actual: **2.65.6** (versionCode 145)
 - APK: `app/build/outputs/apk/debug/app-debug.apk` (build más reciente)
 - Compatible con Android 12–17 (API 31–37)
 - Compilable desde Termux con Gradle + Kotlin + Jetpack Compose

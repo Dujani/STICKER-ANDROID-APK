@@ -948,7 +948,10 @@ public final class StickerTranscoder {
             int viewWidth = Math.round(visibleWidth * scale);
             int viewHeight = Math.round(visibleHeight * scale);
             int viewX = Math.round(SIZE / 2f - crop.centerX * viewWidth);
-            int viewY = Math.round(SIZE / 2f - crop.centerY * viewHeight);
+            // glViewport mide Y desde abajo y centerY desde arriba: sin el
+            // complemento (1 - centerY) el encuadre vertical salía invertido
+            // (elegir la parte superior exportaba la inferior).
+            int viewY = Math.round(SIZE / 2f - (1f - crop.centerY) * viewHeight);
             viewX = Math.min(0, Math.max(SIZE - viewWidth, viewX));
             viewY = Math.min(0, Math.max(SIZE - viewHeight, viewY));
             GLES20.glViewport(viewX, viewY, viewWidth, viewHeight);

@@ -5183,7 +5183,11 @@ public class MainActivity extends Activity {
                     if (!dir.isDirectory()) dir.mkdirs();
                     String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
                             .format(new Date());
-                    intermediate = new File(dir, "motion_30s_" + stamp + ".mp4");
+                    // Nombre único por creación: con resolución de segundo,
+                    // dos creaciones seguidas compartían intermedio y la
+                    // caché de packs podía devolver el anterior.
+                    intermediate = new File(dir, "motion_30s_" + stamp + "_"
+                            + System.currentTimeMillis() + ".mp4");
                     final File temp = intermediate;
                     StickerTranscoder.transcode(this, original, temp, false,
                             Math.max(500_000L, usedMs * 1000L),
@@ -5403,7 +5407,10 @@ public class MainActivity extends Activity {
                             duracionMs = pack.segmentDurationsMs.get(i);
                         }
                         long duracionWebp = SoundStickerWriter.duracionMs(webp);
-                        if (duracionWebp > 0L) duracionMs = duracionWebp;
+                        // El audio cubre el segmento completo; si la animación
+                        // dura algo más por redondeo, se completa hasta ella.
+                        // Nunca se recorta el audio a una animación más corta.
+                        if (duracionWebp > duracionMs) duracionMs = duracionWebp;
                         File ogg = new File(getCacheDir(),
                                 "motion_audio_" + pack.id + "_" + (i + 1)
                                         + "_" + System.currentTimeMillis() + ".ogg");
@@ -5445,12 +5452,20 @@ public class MainActivity extends Activity {
                         // Ogg (uno por sticker), sin recodificar ni reutilizar
                         // el audio de otro segmento.
                         try {
+                            File webpEnPack = new File(dir, sound.webp.getName());
+                            File oggEnPack = new File(dir, sound.ogg.getName());
                             java.nio.file.Files.copy(sound.webp.toPath(),
-                                    new File(dir, sound.webp.getName()).toPath(),
+                                    webpEnPack.toPath(),
                                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                             java.nio.file.Files.copy(sound.ogg.toPath(),
-                                    new File(dir, sound.ogg.getName()).toPath(),
+                                    oggEnPack.toPath(),
                                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                            // El par vive en la carpeta del pack: la copia en
+                            // shared/ se sobrescribe en la siguiente creación
+                            // (sound_sticker_1..N) y no puede ser la referencia
+                            // de envío/ZIP de este pack.
+                            sound.webp = webpEnPack;
+                            sound.ogg = oggEnPack;
                         } catch (Exception e) {
                             detalle.add("sticker " + (i + 1)
                                     + ": no se pudo guardar el par junto al pack");

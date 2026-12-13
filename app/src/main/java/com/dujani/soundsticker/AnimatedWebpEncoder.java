@@ -168,6 +168,7 @@ public final class AnimatedWebpEncoder {
 
             List<byte[]> frames = new ArrayList<>();
             List<Integer> frameDurations = new ArrayList<>();
+            List<Long> frameStartsUs = new ArrayList<>();
             List<Bitmap> referencias = new ArrayList<>();
             List<Float> posiciones = new ArrayList<>();
             List<byte[]> anteriores = new ArrayList<>();
@@ -240,19 +241,21 @@ public final class AnimatedWebpEncoder {
                                                 anteriores.get(anteriores.size() - 1), yuv);
                                         repetido = diferencia < options.similarThreshold;
                                     }
-                                    if (repetido && !frameDurations.isEmpty()) {
-                                        int ultimo = frameDurations.size() - 1;
-                                        frameDurations.set(ultimo,
-                                                frameDurations.get(ultimo) + frameDurationMs);
-                                    } else {
-                                        feedEncoder(encoder, yuv, fed * frameUs, info);
+                                    if (!repetido) {
+                                        feedEncoder(encoder, yuv, relUs, info);
                                         drainEncoder(encoder, frames, info);
+                                        // La duración de cada fotograma sale de
+                                        // su marca real, no de 1000/fps fijo: con
+                                        // origen a menos FPS que el objetivo
+                                        // (p. ej. 12→15) la animación quedaba
+                                        // ~20 % más corta y el audio se cortaba.
+                                        frameStartsUs.add(relUs);
                                         frameDurations.add(frameDurationMs);
                                         if (anteriores.size() >= 2) anteriores.remove(0);
                                         anteriores.add(yuv);
                                     }
                                     fed++;
-                                    nextRelUs += frameUs;
+                                    while (nextRelUs <= relUs) nextRelUs += frameUs;
                                     if (listener != null) {
                                         int percent = (int) Math.min(96,
                                                 relUs * 100 / Math.max(1, segmentDurationUs));
@@ -273,7 +276,7 @@ public final class AnimatedWebpEncoder {
             while ((inIndex = encoder.dequeueInputBuffer(10_000)) < 0) {
                 drainEncoder(encoder, frames, info);
             }
-            encoder.queueInputBuffer(inIndex, 0, 0, fed * frameUs,
+            encoder.queueInputBuffer(inIndex, 0, 0, segmentDurationUs,
                     MediaCodec.BUFFER_FLAG_END_OF_STREAM);
             while (!drainEncooderUntilEos(encoder, frames, info)) {
                 // seguir drenando
@@ -285,7 +288,11 @@ public final class AnimatedWebpEncoder {
 
             int[] duraciones = new int[frameDurations.size()];
             for (int i = 0; i < duraciones.length; i++) {
-                duraciones[i] = frameDurations.get(i);
+                long inicio = i < frameStartsUs.size() ? frameStartsUs.get(i) : 0L;
+                long fin = i + 1 < frameStartsUs.size()
+                        ? frameStartsUs.get(i + 1) : segmentDurationUs;
+                duraciones[i] = (int) Math.max(20L,
+                        Math.min(16_777_215L, (fin - inicio) / 1000L));
             }
             long durationMs = 0;
             for (int duracion : duraciones) durationMs += duracion;

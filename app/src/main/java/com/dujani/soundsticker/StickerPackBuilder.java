@@ -84,7 +84,7 @@ public final class StickerPackBuilder {
 
     public static Pack build(Context context, File source, String sourceName,
                              Bitmap chosenFrame, long chosenTimeMs) throws IOException {
-        String key = source.getAbsolutePath() + "#" + chosenTimeMs;
+        String key = source.getAbsolutePath() + "#" + huella(source) + "#" + chosenTimeMs;
         Pack existing = findBySource(context, key);
         if (existing != null) {
             save(context, existing);
@@ -462,8 +462,8 @@ public final class StickerPackBuilder {
                                      AnimatedWebpEncoder.Listener listener) throws IOException {
         segmentSeconds = Math.max(1, Math.min(30, segmentSeconds));
         totalSeconds = Math.max(1, Math.min(900, totalSeconds));
-        String key = source.getAbsolutePath() + "#animated#" + segmentSeconds + "#"
-                + totalSeconds + "#" + stickerCount;
+        String key = source.getAbsolutePath() + "#" + huella(source) + "#animated#"
+                + segmentSeconds + "#" + totalSeconds + "#" + stickerCount;
         Pack existing = findBySource(context, key);
         if (existing != null) {
             save(context, existing);
@@ -587,6 +587,7 @@ public final class StickerPackBuilder {
             throw new IOException("No hay segmentos para generar");
         }
         StringBuilder keyBuilder = new StringBuilder(source.getAbsolutePath())
+                .append('#').append(huella(source))
                 .append("#segments#").append(baseOffsetMs);
         for (StickerPlan.Segment segment : segments) {
             keyBuilder.append('#').append(segment.startMs).append('-').append(segment.endMs);
@@ -859,6 +860,15 @@ public final class StickerPackBuilder {
         return packs;
     }
 
+    /**
+     * Huella del medio de origen para la clave de caché. Sin ella, recrear
+     * un pack desde un intermedio con el mismo nombre pero otro contenido
+     * (p. ej. otro centrado) devolvía el pack viejo sin regenerar nada.
+     */
+    private static String huella(File source) {
+        return source.length() + "@" + source.lastModified();
+    }
+
     private static Pack findBySource(Context context, String key) {
         for (Pack pack : all(context)) {
             if (key.equals(pack.sourceKey) && dir(context, pack.id).isDirectory()) {
@@ -870,7 +880,10 @@ public final class StickerPackBuilder {
 
     private static void cleanupOld(Context context, String keepId) {
         List<Pack> packs = all(context);
-        for (int i = 4; i < packs.size(); i++) {
+        // Se conservan los 12 packs más recientes: con 4, crear el quinto
+        // pack borraba el primero con sus pares de audio, y al volver a él
+        // el sticker quedaba sin audio o no se podía reenviar.
+        for (int i = 12; i < packs.size(); i++) {
             Pack old = packs.get(i);
             if (keepId.equals(old.id)) continue;
             deleteRecursive(dir(context, old.id));
