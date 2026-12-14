@@ -684,7 +684,8 @@ private fun ThemePresetScreen(
 
                     Spacer(Modifier.height(10.dp))
                     BackgroundCatalog.porCategoria.forEach { (categoria, temas) ->
-                        LabSectionLabel(categoria, palette)
+                        TemaTile(palette, accent = Color(palette.green)) {
+                        TemaTileTitle(categoria, palette, Color(palette.green))
                         Spacer(Modifier.height(4.dp))
                         LabFlowRow {
                             temas.forEach { tema ->
@@ -700,29 +701,46 @@ private fun ThemePresetScreen(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(6.dp))
+                        }
+                        Spacer(Modifier.height(8.dp))
                     }
 
                     LabSectionLabel("CONTROLES DEL EFECTO", palette)
-                    LabSlider(
-                        "INTENSIDAD", ajustes.intensity, 0.2f..2f, palette
-                    ) { valor -> onAjustes { it.copy(intensity = valor) } }
-                    LabSlider(
-                        "VELOCIDAD", ajustes.speed, 0.1f..3f, palette
-                    ) { valor -> onAjustes { it.copy(speed = valor) } }
-                    LabSlider(
-                        "DENSIDAD", ajustes.density, 0.2f..2.5f, palette
-                    ) { valor -> onAjustes { it.copy(density = valor) } }
-                    LabSlider(
-                        "CANTIDAD / TAMAÑO", ajustes.size, 0.4f..2f, palette
-                    ) { valor -> onAjustes { it.copy(size = valor) } }
-                    LabSlider(
-                        "OPACIDAD", ajustes.opacity, 0.1f..1f, palette
-                    ) { valor -> onAjustes { it.copy(opacity = valor) } }
-                    LabSlider(
-                        "PROFUNDIDAD", ajustes.depth, 0.2f..2f, palette
-                    ) { valor -> onAjustes { it.copy(depth = valor) } }
-
+                    Spacer(Modifier.height(6.dp))
+                    TemaGrid2(6) { indice ->
+                        TemaTile(palette, accent = Color(palette.green)) {
+                            if (indice == 0) {
+                            LabSlider(
+                                "INTENSIDAD", ajustes.intensity, 0.2f..2f, palette
+                            ) { valor -> onAjustes { it.copy(intensity = valor) } }
+                            }
+                            if (indice == 1) {
+                            LabSlider(
+                                "VELOCIDAD", ajustes.speed, 0.1f..3f, palette
+                            ) { valor -> onAjustes { it.copy(speed = valor) } }
+                            }
+                            if (indice == 2) {
+                            LabSlider(
+                                "DENSIDAD", ajustes.density, 0.2f..2.5f, palette
+                            ) { valor -> onAjustes { it.copy(density = valor) } }
+                            }
+                            if (indice == 3) {
+                            LabSlider(
+                                "CANTIDAD / TAMAÑO", ajustes.size, 0.4f..2f, palette
+                            ) { valor -> onAjustes { it.copy(size = valor) } }
+                            }
+                            if (indice == 4) {
+                            LabSlider(
+                                "OPACIDAD", ajustes.opacity, 0.1f..1f, palette
+                            ) { valor -> onAjustes { it.copy(opacity = valor) } }
+                            }
+                            if (indice == 5) {
+                            LabSlider(
+                                "PROFUNDIDAD", ajustes.depth, 0.2f..2f, palette
+                            ) { valor -> onAjustes { it.copy(depth = valor) } }
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(4.dp))
                     LabSectionLabel("DIRECCIÓN DEL MOVIMIENTO", palette)
                     Spacer(Modifier.height(4.dp))
@@ -962,29 +980,35 @@ private fun ThemePresetScreen(
                         lineHeight = fsp(13f)
                     )
                     Spacer(Modifier.height(12.dp))
-                    LabAction(
-                        stringResource(R.string.theme_save),
-                        LabActionStyle.FILLED_GREEN,
-                        palette,
-                        onSave,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    LabAction(
-                        stringResource(R.string.theme_restore),
-                        LabActionStyle.OUTLINE_GREEN,
-                        palette,
-                        onRestore,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    LabAction(
-                        stringResource(R.string.theme_reset),
-                        LabActionStyle.OUTLINE_RED,
-                        palette,
-                        onReset,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    TemaGrid2(3) { indice ->
+                        if (indice == 0) {
+                            LabAction(
+                                stringResource(R.string.theme_save),
+                                LabActionStyle.FILLED_GREEN,
+                                palette,
+                                onSave,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (indice == 1) {
+                            LabAction(
+                                stringResource(R.string.theme_restore),
+                                LabActionStyle.OUTLINE_GREEN,
+                                palette,
+                                onRestore,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (indice == 2) {
+                            LabAction(
+                                stringResource(R.string.theme_reset),
+                                LabActionStyle.OUTLINE_RED,
+                                palette,
+                                onReset,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
             }
 

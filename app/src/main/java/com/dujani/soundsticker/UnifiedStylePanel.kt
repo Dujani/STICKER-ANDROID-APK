@@ -59,7 +59,7 @@ fun UnifiedStylePanel(
     // estado para elegir el estilo de interfaz.
     LabSectionLabel("01 · ESTILO DE INTERFAZ", palette)
     Spacer(Modifier.height(6.dp))
-    listOf(
+    val estilos = listOf(
         Triple(
             ThemeManager.STYLE_M3,
             "Superficies Material 3, menús de panel y barras sólidas. " +
@@ -78,28 +78,13 @@ fun UnifiedStylePanel(
                 "TextField y diálogos reales de MIUIX.",
             "MIUIX"
         )
-    ).forEach { (valor, descripcion, nombre) ->
+    )
+    // Estilos como tarjetas consecutivas en rejilla con contorno, no como
+    // lista de filas grandes.
+    TemaGrid2(estilos.size) { indice ->
+        val (valor, descripcion, nombre) = estilos[indice]
         val activo = uiStyle == valor
-        val shape = RoundedCornerShape((14f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(
-                    if (activo) {
-                        Color(palette.accent).copy(alpha = 0.10f)
-                    } else {
-                        Color.Transparent
-                    }
-                )
-                .then(
-                    labBorder(
-                        if (activo) Color(palette.accent) else Color(palette.stroke),
-                        shape
-                    )
-                )
-                .padding(12.dp)
-        ) {
+        TemaTile(palette, selected = activo) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -193,8 +178,8 @@ Color(palette.card).copy(
                     .testTag("ui_style_apply_$valor")
             )
         }
-        Spacer(Modifier.height(8.dp))
     }
+    Spacer(Modifier.height(8.dp))
 
     Text(
         if (miuix.enabled) {
@@ -232,65 +217,84 @@ Color(palette.card).copy(
         fontSize = fsp(8f)
     )
 
-    CategoriaChips(
-        "BARRAS DE NAVEGACIÓN",
-        listOf(
-            "AUTOMÁTICA" to StyleVisuals.NAV_AUTO,
-            "SÓLIDA" to StyleVisuals.NAV_SOLID,
-            "ACENTO" to StyleVisuals.NAV_ACCENT
-        ),
-        actual.navBar, palette, Color(palette.accent)
-    ) { valor -> onVisuals(editingStyle, actual.copy(navBar = valor)) }
+    Spacer(Modifier.height(8.dp))
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        CategoriaChips(
+            "BARRAS DE NAVEGACIÓN",
+            listOf(
+                "AUTOMÁTICA" to StyleVisuals.NAV_AUTO,
+                "SÓLIDA" to StyleVisuals.NAV_SOLID,
+                "ACENTO" to StyleVisuals.NAV_ACCENT
+            ),
+            actual.navBar, palette, Color(palette.accent)
+        , modifier = Modifier.weight(1f)) { valor -> onVisuals(editingStyle, actual.copy(navBar = valor)) }
 
-    CategoriaChips(
-        "BARRAS DE HERRAMIENTAS",
-        listOf(
-            "ESTÁNDAR" to StyleVisuals.TOOLBAR_STANDARD,
-            "COMPACTA" to StyleVisuals.TOOLBAR_COMPACT
-        ),
-        actual.toolbar, palette, Color(palette.green)
-    ) { valor -> onVisuals(editingStyle, actual.copy(toolbar = valor)) }
+        CategoriaChips(
+            "BARRAS DE HERRAMIENTAS",
+            listOf(
+                "ESTÁNDAR" to StyleVisuals.TOOLBAR_STANDARD,
+                "COMPACTA" to StyleVisuals.TOOLBAR_COMPACT
+            ),
+            actual.toolbar, palette, Color(palette.green)
+        , modifier = Modifier.weight(1f)) { valor -> onVisuals(editingStyle, actual.copy(toolbar = valor)) }
+    }
 
-    CategoriaChips(
-        "BARRAS DE PROGRESO",
-        listOf(
-            "LÍNEA" to StyleVisuals.PROGRESS_LINE,
-            "SEGMENTOS" to StyleVisuals.PROGRESS_SEGMENTS,
-            "NEÓN" to StyleVisuals.PROGRESS_NEON
-        ),
-        actual.progress, palette, Color(palette.amber)
-    ) { valor -> onVisuals(editingStyle, actual.copy(progress = valor)) }
+    Spacer(Modifier.height(8.dp))
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        CategoriaChips(
+            "BARRAS DE PROGRESO",
+            listOf(
+                "LÍNEA" to StyleVisuals.PROGRESS_LINE,
+                "SEGMENTOS" to StyleVisuals.PROGRESS_SEGMENTS,
+                "NEÓN" to StyleVisuals.PROGRESS_NEON
+            ),
+            actual.progress, palette, Color(palette.amber)
+        , modifier = Modifier.weight(1f)) { valor -> onVisuals(editingStyle, actual.copy(progress = valor)) }
 
-    CategoriaChips(
-        "BOTONES Y CONTROLES",
-        listOf(
-            "SUAVES" to StyleVisuals.CONTROL_SOFT,
-            "PÍLDORA" to StyleVisuals.CONTROL_PILL,
-            "RECTOS" to StyleVisuals.CONTROL_SQUARE
-        ),
-        actual.controls, palette, Color(palette.accent)
-    ) { valor -> onVisuals(editingStyle, actual.copy(controls = valor)) }
+        CategoriaChips(
+            "BOTONES Y CONTROLES",
+            listOf(
+                "SUAVES" to StyleVisuals.CONTROL_SOFT,
+                "PÍLDORA" to StyleVisuals.CONTROL_PILL,
+                "RECTOS" to StyleVisuals.CONTROL_SQUARE
+            ),
+            actual.controls, palette, Color(palette.accent)
+        , modifier = Modifier.weight(1f)) { valor -> onVisuals(editingStyle, actual.copy(controls = valor)) }
+    }
 
-    CategoriaChips(
-        "MENÚS Y SUBMENÚS",
-        listOf(
-            "PANEL" to StyleVisuals.MENU_PANEL,
-            "HOJA" to StyleVisuals.MENU_SHEET,
-            "NEÓN" to StyleVisuals.MENU_NEON
-        ),
-        actual.menus, palette, Color(palette.green)
-    ) { valor -> onVisuals(editingStyle, actual.copy(menus = valor)) }
+    Spacer(Modifier.height(8.dp))
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        CategoriaChips(
+            "MENÚS Y SUBMENÚS",
+            listOf(
+                "PANEL" to StyleVisuals.MENU_PANEL,
+                "HOJA" to StyleVisuals.MENU_SHEET,
+                "NEÓN" to StyleVisuals.MENU_NEON
+            ),
+            actual.menus, palette, Color(palette.green)
+        , modifier = Modifier.weight(1f)) { valor -> onVisuals(editingStyle, actual.copy(menus = valor)) }
 
-    CategoriaChips(
-        "DIÁLOGOS Y VENTANAS",
-        listOf(
-            "PANEL" to StyleVisuals.DIALOG_PANEL,
-            "HOJA" to StyleVisuals.DIALOG_SHEET,
-            "NEÓN" to StyleVisuals.DIALOG_NEON
-        ),
-        actual.dialogs, palette, Color(palette.amber)
-    ) { valor -> onVisuals(editingStyle, actual.copy(dialogs = valor)) }
+        CategoriaChips(
+            "DIÁLOGOS Y VENTANAS",
+            listOf(
+                "PANEL" to StyleVisuals.DIALOG_PANEL,
+                "HOJA" to StyleVisuals.DIALOG_SHEET,
+                "NEÓN" to StyleVisuals.DIALOG_NEON
+            ),
+            actual.dialogs, palette, Color(palette.amber)
+        , modifier = Modifier.weight(1f)) { valor -> onVisuals(editingStyle, actual.copy(dialogs = valor)) }
+    }
 
+    Spacer(Modifier.height(8.dp))
     CategoriaChips(
         "FONDOS, SUPERFICIES Y CONTORNOS",
         listOf(
@@ -302,45 +306,62 @@ Color(palette.card).copy(
     ) { valor -> onVisuals(editingStyle, actual.copy(surfaces = valor)) }
 
     if (editingStyle != ThemeManager.STYLE_MIUIX) {
-        LabSlider(
-            "REDONDEO DE CONTORNOS", actual.cornerPercent.toFloat(),
-            1f..100f, palette,
-            formato = { "${it.toInt()}%" }
-        ) { valor ->
-            onVisuals(editingStyle, actual.copy(cornerPercent = valor.toInt()))
+        Spacer(Modifier.height(8.dp))
+        TemaGrid2(3) { indice ->
+            TemaTile(palette) {
+                if (indice == 0) {
+                LabSlider(
+                    "REDONDEO DE CONTORNOS", actual.cornerPercent.toFloat(),
+                    1f..100f, palette,
+                    formato = { "${it.toInt()}%" }
+                ) { valor ->
+                    onVisuals(editingStyle, actual.copy(cornerPercent = valor.toInt()))
+                }
+                }
+                if (indice == 1) {
+                LabSlider(
+                    "OPACIDAD DE TARJETAS", actual.cardOpacity.toFloat(),
+                    30f..255f, palette,
+                    formato = { "${Math.round(it / 255f * 100f)}%" }
+                ) { valor ->
+                    onVisuals(editingStyle, actual.copy(cardOpacity = valor.toInt()))
+                }
+                }
+                if (indice == 2) {
+                LabSlider(
+                    "DESENFOQUE DE FONDO", actual.blur.toFloat(),
+                    0f..30f, palette,
+                    formato = { it.toInt().toString() }
+                ) { valor ->
+                    onVisuals(editingStyle, actual.copy(blur = valor.toInt()))
+                }
+                }
+            }
         }
-        LabSlider(
-            "OPACIDAD DE TARJETAS", actual.cardOpacity.toFloat(),
-            30f..255f, palette,
-            formato = { "${Math.round(it / 255f * 100f)}%" }
-        ) { valor ->
-            onVisuals(editingStyle, actual.copy(cardOpacity = valor.toInt()))
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            CategoriaChips(
+                "BARRA INFERIOR",
+                listOf(
+                    "CRISTAL" to ThemeManager.BOTTOM_GLASS,
+                    "SÓLIDA" to ThemeManager.BOTTOM_SOLID,
+                    "MÍNIMA" to ThemeManager.BOTTOM_MINIMAL
+                ),
+                actual.bottomStyle, palette, Color(palette.accent)
+            , modifier = Modifier.weight(1f)) { valor -> onVisuals(editingStyle, actual.copy(bottomStyle = valor)) }
+            CategoriaChips(
+                "TAMAÑO DE CONTROLES",
+                listOf(
+                    "COMPACTO" to 0,
+                    "NORMAL" to 1,
+                    "AMPLIO" to 2
+                ),
+                actual.controlScale, palette, Color(palette.accent)
+            , modifier = Modifier.weight(1f)) { valor -> onVisuals(editingStyle, actual.copy(controlScale = valor)) }
         }
-        LabSlider(
-            "DESENFOQUE DE FONDO", actual.blur.toFloat(),
-            0f..30f, palette,
-            formato = { it.toInt().toString() }
-        ) { valor ->
-            onVisuals(editingStyle, actual.copy(blur = valor.toInt()))
-        }
-        CategoriaChips(
-            "BARRA INFERIOR",
-            listOf(
-                "CRISTAL" to ThemeManager.BOTTOM_GLASS,
-                "SÓLIDA" to ThemeManager.BOTTOM_SOLID,
-                "MÍNIMA" to ThemeManager.BOTTOM_MINIMAL
-            ),
-            actual.bottomStyle, palette, Color(palette.accent)
-        ) { valor -> onVisuals(editingStyle, actual.copy(bottomStyle = valor)) }
-        CategoriaChips(
-            "TAMAÑO DE CONTROLES",
-            listOf(
-                "COMPACTO" to 0,
-                "NORMAL" to 1,
-                "AMPLIO" to 2
-            ),
-            actual.controlScale, palette, Color(palette.accent)
-        ) { valor -> onVisuals(editingStyle, actual.copy(controlScale = valor)) }
     }
 
     if (editingStyle == ThemeManager.STYLE_MIUIX) {
@@ -362,15 +383,17 @@ private fun CategoriaChips(
     seleccionado: Int,
     palette: ThemeManager.Palette,
     color: Color,
+    modifier: Modifier = Modifier,
     onElegir: (Int) -> Unit
 ) {
-    Spacer(Modifier.height(10.dp))
-    LabSectionLabel(titulo, palette)
-    Spacer(Modifier.height(4.dp))
-    LabFlowRow {
-        opciones.forEach { (etiqueta, valor) ->
-            LabChip(etiqueta, seleccionado == valor, palette, color) {
-                onElegir(valor)
+    TemaTile(palette, accent = color, modifier = modifier) {
+        TemaTileTitle(titulo, palette, color)
+        Spacer(Modifier.height(6.dp))
+        LabFlowRow {
+            opciones.forEach { (etiqueta, valor) ->
+                LabChip(etiqueta, seleccionado == valor, palette, color) {
+                    onElegir(valor)
+                }
             }
         }
     }

@@ -103,247 +103,261 @@ fun TypographyCard(palette: ThemeManager.Palette) {
         )
 
         Spacer(Modifier.height(10.dp))
-        LabSectionLabel(
-            androidx.compose.ui.res.stringResource(R.string.typography_size),
-            palette
-        )
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SizeButton("−", palette) {
-                AppearanceStore.setTamano(context, tipografia.sizeSp - 1f)
-            }
-            Text(
-                "%.0f sp".format(tipografia.sizeSp),
-                color = Color(palette.accent),
-                fontSize = fsp(12f),
-                modifier = Modifier.width(64.dp)
+        TemaTile(palette) {
+            LabSectionLabel(
+                androidx.compose.ui.res.stringResource(R.string.typography_size),
+                palette
             )
-            SizeButton("+", palette) {
-                AppearanceStore.setTamano(context, tipografia.sizeSp + 1f)
-            }
-            LabAction(
-                androidx.compose.ui.res.stringResource(R.string.typography_reset),
-                LabActionStyle.OUTLINE_MUTED,
-                palette,
-                {
-                    AppearanceStore.setTipografia(context, AppTypography())
-                    recarga += 1
-                },
-                compact = true,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        LabSlider(
-            androidx.compose.ui.res.stringResource(R.string.typography_size),
-            tipografia.sizeSp,
-            AppearanceStore.TAMANO_MIN..AppearanceStore.TAMANO_MAX,
-            palette,
-            formato = { "%.0f sp".format(it) }
-        ) { AppearanceStore.setTamano(context, it) }
-        Text(
-            androidx.compose.ui.res.stringResource(R.string.typography_size_help),
-            color = Color(palette.muted),
-            fontSize = fspDescripcion(),
-            lineHeight = fsp(11f)
-        )
-
-        Spacer(Modifier.height(12.dp))
-        LabSectionLabel("TAMAÑO DE FUNCIONES PRINCIPALES", palette)
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                "%.0f sp".format(tipografia.functionsSp),
-                color = Color(palette.accent),
-                fontSize = fsp(12f)
-            )
-            LabAction(
-                "RESTABLECER",
-                LabActionStyle.OUTLINE_MUTED,
-                palette,
-                {
-                    AppearanceStore.setFunciones(
-                        context, AppearanceStore.FUNCIONES_DEFECTO
-                    )
-                },
-                compact = true
-            )
-        }
-        LabSlider(
-            "TODAS LAS FUNCIONES PRINCIPALES",
-            tipografia.functionsSp,
-            AppearanceStore.FUNCIONES_MIN..AppearanceStore.FUNCIONES_MAX,
-            palette,
-            formato = { "%.0f sp".format(it) }
-        ) { AppearanceStore.setFunciones(context, it) }
-        Text(
-            "Un único tamaño para todos los botones y accesos principales. " +
-                "No altera las descripciones y se multiplica por el tamaño global.",
-            color = Color(palette.muted),
-            fontSize = fspDescripcion(),
-            lineHeight = fsp(11f)
-        )
-
-        Spacer(Modifier.height(12.dp))
-        LabSectionLabel("TAMAÑO DE DESCRIPCIONES", palette)
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                "%.0f sp".format(tipografia.descriptionsSp),
-                color = Color(palette.green),
-                fontSize = fsp(12f)
-            )
-            LabAction(
-                "RESTABLECER",
-                LabActionStyle.OUTLINE_MUTED,
-                palette,
-                {
-                    AppearanceStore.setDescripciones(
-                        context, AppearanceStore.DESCRIPCIONES_DEFECTO
-                    )
-                },
-                compact = true
-            )
-        }
-        LabSlider(
-            "TODAS LAS DESCRIPCIONES",
-            tipografia.descriptionsSp,
-            AppearanceStore.DESCRIPCIONES_MIN..AppearanceStore.DESCRIPCIONES_MAX,
-            palette,
-            formato = { "%.0f sp".format(it) }
-        ) { AppearanceStore.setDescripciones(context, it) }
-        Text(
-            "Un único tamaño para las descripciones situadas bajo las funciones. " +
-                "No altera los títulos y también respeta la escala global.",
-            color = Color(palette.muted),
-            fontSize = fspDescripcion(),
-            lineHeight = fsp(11f)
-        )
-
-        Spacer(Modifier.height(12.dp))
-        LabSectionLabel(
-            androidx.compose.ui.res.stringResource(R.string.typography_weight),
-            palette
-        )
-        val pesos = listOf(
-            200 to "EXTRA LIGHT",
-            300 to "LIGHT",
-            400 to "REGULAR",
-            500 to "MEDIUM",
-            600 to "SEMI BOLD",
-            700 to "BOLD",
-            800 to "EXTRA BOLD",
-            900 to "BLACK"
-        )
-        LabFlowRow {
-            pesos.forEach { (peso, etiqueta) ->
-                val disponible = familiaActual?.soportaPeso(peso) ?: true
-                LabChip(
-                    etiqueta,
-                    tipografia.weight == peso,
-                    palette,
-                    Color(palette.accent),
-                    enabled = disponible,
-                    hint = if (disponible) null else
-                        androidx.compose.ui.res.stringResource(
-                            R.string.typography_weight_unavailable
-                        )
-                ) {
-                    AppearanceStore.setTipografia(
-                        context,
-                        tipografia.copy(weight = peso)
-                    )
-                    recarga += 1
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SizeButton("−", palette) {
+                    AppearanceStore.setTamano(context, tipografia.sizeSp - 1f)
                 }
+                Text(
+                    "%.0f sp".format(tipografia.sizeSp),
+                    color = Color(palette.accent),
+                    fontSize = fsp(12f),
+                    modifier = Modifier.width(64.dp)
+                )
+                SizeButton("+", palette) {
+                    AppearanceStore.setTamano(context, tipografia.sizeSp + 1f)
+                }
+                LabAction(
+                    androidx.compose.ui.res.stringResource(R.string.typography_reset),
+                    LabActionStyle.OUTLINE_MUTED,
+                    palette,
+                    {
+                        AppearanceStore.setTipografia(context, AppTypography())
+                        recarga += 1
+                    },
+                    compact = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            LabSlider(
+                androidx.compose.ui.res.stringResource(R.string.typography_size),
+                tipografia.sizeSp,
+                AppearanceStore.TAMANO_MIN..AppearanceStore.TAMANO_MAX,
+                palette,
+                formato = { "%.0f sp".format(it) }
+            ) { AppearanceStore.setTamano(context, it) }
+            Text(
+                androidx.compose.ui.res.stringResource(R.string.typography_size_help),
+                color = Color(palette.muted),
+                fontSize = fspDescripcion(),
+                lineHeight = fsp(11f)
+            )
+
+        }
+        Spacer(Modifier.height(12.dp))
+        TemaTile(palette) {
+            LabSectionLabel("TAMAÑO DE FUNCIONES PRINCIPALES", palette)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "%.0f sp".format(tipografia.functionsSp),
+                        color = Color(palette.accent),
+                        fontSize = fsp(12f)
+                    )
+                    LabAction(
+                        "RESTABLECER",
+                        LabActionStyle.OUTLINE_MUTED,
+                        palette,
+                        {
+                            AppearanceStore.setFunciones(
+                                context, AppearanceStore.FUNCIONES_DEFECTO
+                            )
+                        },
+                        compact = true
+                    )
+                }
+                LabSlider(
+                    "TODAS LAS FUNCIONES PRINCIPALES",
+                    tipografia.functionsSp,
+                    AppearanceStore.FUNCIONES_MIN..AppearanceStore.FUNCIONES_MAX,
+                    palette,
+                    formato = { "%.0f sp".format(it) }
+                ) { AppearanceStore.setFunciones(context, it) }
+                Text(
+                    "Un único tamaño para todos los botones y accesos principales. " +
+                        "No altera las descripciones y se multiplica por el tamaño global.",
+                    color = Color(palette.muted),
+                    fontSize = fspDescripcion(),
+                    lineHeight = fsp(11f)
+                )
+
+            }
+        Spacer(Modifier.height(12.dp))
+        TemaTile(palette) {
+            LabSectionLabel("TAMAÑO DE DESCRIPCIONES", palette)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "%.0f sp".format(tipografia.descriptionsSp),
+                    color = Color(palette.green),
+                    fontSize = fsp(12f)
+                )
+                LabAction(
+                    "RESTABLECER",
+                    LabActionStyle.OUTLINE_MUTED,
+                    palette,
+                    {
+                        AppearanceStore.setDescripciones(
+                            context, AppearanceStore.DESCRIPCIONES_DEFECTO
+                        )
+                    },
+                    compact = true
+                )
+            }
+            LabSlider(
+                "TODAS LAS DESCRIPCIONES",
+                tipografia.descriptionsSp,
+                AppearanceStore.DESCRIPCIONES_MIN..AppearanceStore.DESCRIPCIONES_MAX,
+                palette,
+                formato = { "%.0f sp".format(it) }
+            ) { AppearanceStore.setDescripciones(context, it) }
+            Text(
+                "Un único tamaño para las descripciones situadas bajo las funciones. " +
+                    "No altera los títulos y también respeta la escala global.",
+                color = Color(palette.muted),
+                fontSize = fspDescripcion(),
+                lineHeight = fsp(11f)
+            )
+
+        }
+        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(12.dp))
+        TemaGrid2(2) { indice ->
+            if (indice == 0) {
+            TemaTile(palette) {
+                    LabSectionLabel(
+                        androidx.compose.ui.res.stringResource(R.string.typography_weight),
+                        palette
+                    )
+                    val pesos = listOf(
+                        200 to "EXTRA LIGHT",
+                        300 to "LIGHT",
+                        400 to "REGULAR",
+                        500 to "MEDIUM",
+                        600 to "SEMI BOLD",
+                        700 to "BOLD",
+                        800 to "EXTRA BOLD",
+                        900 to "BLACK"
+                    )
+                    LabFlowRow {
+                        pesos.forEach { (peso, etiqueta) ->
+                            val disponible = familiaActual?.soportaPeso(peso) ?: true
+                            LabChip(
+                                etiqueta,
+                                tipografia.weight == peso,
+                                palette,
+                                Color(palette.accent),
+                                enabled = disponible,
+                                hint = if (disponible) null else
+                                    androidx.compose.ui.res.stringResource(
+                                        R.string.typography_weight_unavailable
+                                    )
+                            ) {
+                                AppearanceStore.setTipografia(
+                                    context,
+                                    tipografia.copy(weight = peso)
+                                )
+                                recarga += 1
+                            }
+                        }
+                    }
+            }
+            } else {
+            TemaTile(palette) {
+                    Spacer(Modifier.height(8.dp))
+                    LabSectionLabel(
+                        androidx.compose.ui.res.stringResource(R.string.typography_style),
+                        palette
+                    )
+                    LabFlowRow {
+                        LabChip(
+                            androidx.compose.ui.res.stringResource(R.string.typography_normal),
+                            !tipografia.italic,
+                            palette,
+                            Color(palette.green)
+                        ) {
+                            AppearanceStore.setTipografia(context, tipografia.copy(italic = false))
+                            recarga += 1
+                        }
+                        val puedeCursiva = familiaActual?.italics ?: true
+                        LabChip(
+                            androidx.compose.ui.res.stringResource(R.string.typography_italic),
+                            tipografia.italic && tipografia.weight < 700,
+                            palette,
+                            Color(palette.green),
+                            enabled = puedeCursiva,
+                            hint = if (puedeCursiva) null else
+                                androidx.compose.ui.res.stringResource(
+                                    R.string.typography_italic_unavailable
+                                )
+                        ) {
+                            AppearanceStore.setTipografia(
+                                context,
+                                tipografia.copy(italic = true, weight = 400)
+                            )
+                            recarga += 1
+                        }
+                        LabChip(
+                            androidx.compose.ui.res.stringResource(R.string.typography_bold_italic),
+                            tipografia.italic && tipografia.weight >= 700,
+                            palette,
+                            Color(palette.green),
+                            enabled = puedeCursiva,
+                            hint = if (puedeCursiva) null else
+                                androidx.compose.ui.res.stringResource(
+                                    R.string.typography_italic_unavailable
+                                )
+                        ) {
+                            AppearanceStore.setTipografia(
+                                context,
+                                tipografia.copy(italic = true, weight = 700)
+                            )
+                            recarga += 1
+                        }
+                        LabChip(
+                            "CONDENSADA",
+                            tipografia.widthStyle == 1,
+                            palette,
+                            Color(palette.amber),
+                            enabled = familiaActual?.condensed ?: false
+                        ) {
+                            AppearanceStore.setTipografia(
+                                context,
+                                tipografia.copy(widthStyle = if (tipografia.widthStyle == 1) 0 else 1)
+                            )
+                            recarga += 1
+                        }
+                        LabChip(
+                            "EXPANDIDA",
+                            tipografia.widthStyle == 2,
+                            palette,
+                            Color(palette.amber),
+                            enabled = familiaActual?.expanded ?: false
+                        ) {
+                            AppearanceStore.setTipografia(
+                                context,
+                                tipografia.copy(widthStyle = if (tipografia.widthStyle == 2) 0 else 2)
+                            )
+                            recarga += 1
+                        }
+                    }
+            }
             }
         }
-
-        Spacer(Modifier.height(8.dp))
-        LabSectionLabel(
-            androidx.compose.ui.res.stringResource(R.string.typography_style),
-            palette
-        )
-        LabFlowRow {
-            LabChip(
-                androidx.compose.ui.res.stringResource(R.string.typography_normal),
-                !tipografia.italic,
-                palette,
-                Color(palette.green)
-            ) {
-                AppearanceStore.setTipografia(context, tipografia.copy(italic = false))
-                recarga += 1
-            }
-            val puedeCursiva = familiaActual?.italics ?: true
-            LabChip(
-                androidx.compose.ui.res.stringResource(R.string.typography_italic),
-                tipografia.italic && tipografia.weight < 700,
-                palette,
-                Color(palette.green),
-                enabled = puedeCursiva,
-                hint = if (puedeCursiva) null else
-                    androidx.compose.ui.res.stringResource(
-                        R.string.typography_italic_unavailable
-                    )
-            ) {
-                AppearanceStore.setTipografia(
-                    context,
-                    tipografia.copy(italic = true, weight = 400)
-                )
-                recarga += 1
-            }
-            LabChip(
-                androidx.compose.ui.res.stringResource(R.string.typography_bold_italic),
-                tipografia.italic && tipografia.weight >= 700,
-                palette,
-                Color(palette.green),
-                enabled = puedeCursiva,
-                hint = if (puedeCursiva) null else
-                    androidx.compose.ui.res.stringResource(
-                        R.string.typography_italic_unavailable
-                    )
-            ) {
-                AppearanceStore.setTipografia(
-                    context,
-                    tipografia.copy(italic = true, weight = 700)
-                )
-                recarga += 1
-            }
-            LabChip(
-                "CONDENSADA",
-                tipografia.widthStyle == 1,
-                palette,
-                Color(palette.amber),
-                enabled = familiaActual?.condensed ?: false
-            ) {
-                AppearanceStore.setTipografia(
-                    context,
-                    tipografia.copy(widthStyle = if (tipografia.widthStyle == 1) 0 else 1)
-                )
-                recarga += 1
-            }
-            LabChip(
-                "EXPANDIDA",
-                tipografia.widthStyle == 2,
-                palette,
-                Color(palette.amber),
-                enabled = familiaActual?.expanded ?: false
-            ) {
-                AppearanceStore.setTipografia(
-                    context,
-                    tipografia.copy(widthStyle = if (tipografia.widthStyle == 2) 0 else 2)
-                )
-                recarga += 1
-            }
-        }
-
         Spacer(Modifier.height(12.dp))
         LabSectionLabel(
             androidx.compose.ui.res.stringResource(R.string.typography_family),
@@ -773,45 +787,54 @@ fun ContourCard(palette: ThemeManager.Palette) {
             lineHeight = fsp(13f)
         )
         Spacer(Modifier.height(10.dp))
-        LabSlider(
-            androidx.compose.ui.res.stringResource(R.string.typography_contour),
-            estado.outlineIntensity.toFloat(),
-            0f..100f,
-            palette,
-            formato = { "%.0f %%".format(it) }
-        ) { AppearanceStore.setContorno(context, it.toInt()) }
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            listOf(0, 25, 50, 75, 100).forEach { valor ->
-                LabChip(
-                    "$valor%",
-                    estado.outlineIntensity == valor,
-                    palette,
-                    Color(palette.green)
-                ) { AppearanceStore.setContorno(context, valor) }
+        TemaGrid2(2) { indice ->
+            if (indice == 0) {
+            TemaTile(palette) {
+                    LabSlider(
+                        androidx.compose.ui.res.stringResource(R.string.typography_contour),
+                        estado.outlineIntensity.toFloat(),
+                        0f..100f,
+                        palette,
+                        formato = { "%.0f %%".format(it) }
+                    ) { AppearanceStore.setContorno(context, it.toInt()) }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf(0, 25, 50, 75, 100).forEach { valor ->
+                            LabChip(
+                                "$valor%",
+                                estado.outlineIntensity == valor,
+                                palette,
+                                Color(palette.green)
+                            ) { AppearanceStore.setContorno(context, valor) }
+                        }
+                    }
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        // Grosor global 0–10 dentro del mismo apartado «Contornos globales».
-        // 0 desactiva el trazo; 1 es el mínimo y 10 el máximo. Se aplica al
-        // instante en toda la interfaz y se guarda de forma persistente.
-        LabSlider(
-            androidx.compose.ui.res.stringResource(R.string.typography_contour_thickness),
-            estado.outlineThickness.toFloat(),
-            0f..10f,
-            palette,
-            formato = { "%.0f".format(it) },
-            steps = 9
-        ) { AppearanceStore.setGrosor(context, it.toInt()) }
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            listOf(0, 1, 2, 5, 10).forEach { valor ->
-                LabChip(
-                    "$valor",
-                    estado.outlineThickness == valor,
-                    palette,
-                    Color(palette.green)
-                ) { AppearanceStore.setGrosor(context, valor) }
+            } else {
+            TemaTile(palette) {
+                    Spacer(Modifier.height(12.dp))
+                    // Grosor global 0–10 dentro del mismo apartado «Contornos globales».
+                    // 0 desactiva el trazo; 1 es el mínimo y 10 el máximo. Se aplica al
+                    // instante en toda la interfaz y se guarda de forma persistente.
+                    LabSlider(
+                        androidx.compose.ui.res.stringResource(R.string.typography_contour_thickness),
+                        estado.outlineThickness.toFloat(),
+                        0f..10f,
+                        palette,
+                        formato = { "%.0f".format(it) },
+                        steps = 9
+                    ) { AppearanceStore.setGrosor(context, it.toInt()) }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf(0, 1, 2, 5, 10).forEach { valor ->
+                            LabChip(
+                                "$valor",
+                                estado.outlineThickness == valor,
+                                palette,
+                                Color(palette.green)
+                            ) { AppearanceStore.setGrosor(context, valor) }
+                        }
+                    }
+            }
             }
         }
         Spacer(Modifier.height(14.dp))

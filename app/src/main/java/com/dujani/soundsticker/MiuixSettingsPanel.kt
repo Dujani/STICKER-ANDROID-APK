@@ -123,85 +123,70 @@ fun MiuixSettingsPanel(
                 Spacer(Modifier.height(10.dp))
             }
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = radius,
-                colors = CardDefaults.defaultColors(
-                    color = MiuixTheme.colorScheme.surfaceContainer.copy(
-                        alpha = opacidad
-                    ),
-                    contentColor = MiuixTheme.colorScheme.onSurfaceContainer
-                )
-            ) {
-                Column {
-                    FilaSwitch(
-                        title = "Activar MIUIX",
-                        summary = "Aplica el estilo MIUIX al resto de la app",
-                        checked = ajustes.enabled,
-                        onChange = { valor ->
-                            if (valor) onAplicar() else onDesactivar()
-                        }
-                    )
-                    FilaSwitch(
-                        title = "Modo oscuro",
-                        summary = "Compatible con temas claros y oscuros",
-                        checked = ajustes.dark,
-                        onChange = { valor -> onCambio { it.copy(dark = valor) } }
-                    )
-                    FilaSwitch(
-                        title = "Color dinámico",
-                        summary = "Monet del sistema o semilla propia",
-                        checked = ajustes.dynamicColor,
-                        onChange = { valor ->
-                            onCambio { it.copy(dynamicColor = valor) }
-                        }
-                    )
-                    FilaSwitch(
-                        title = "Esquinas suaves",
-                        summary = "Redondeo continuo de Miuix (squircle)",
-                        checked = ajustes.smoothRounding,
-                        onChange = { valor ->
-                            onCambio { it.copy(smoothRounding = valor) }
-                        }
-                    )
-                    FilaSwitch(
-                        title = "Vista previa",
-                        summary = "Muestra tarjetas y controles en vivo",
-                        checked = ajustes.showPreview,
-                        onChange = { valor -> onCambio { it.copy(showPreview = valor) } }
-                    )
+            // Opciones consecutivas en rejilla de tarjetas con contorno,
+            // como el diálogo TEMA y la rejilla de la terminal: ya no es
+            // una lista uniforme de filas grandes.
+            TemaGrid2(5) { indice ->
+                when (indice) {
+                    0 -> TarjetaSwitch(
+                        palette, "Activar MIUIX",
+                        "Aplica el estilo MIUIX al resto de la app",
+                        ajustes.enabled
+                    ) { valor -> if (valor) onAplicar() else onDesactivar() }
+                    1 -> TarjetaSwitch(
+                        palette, "Modo oscuro",
+                        "Compatible con temas claros y oscuros",
+                        ajustes.dark
+                    ) { valor -> onCambio { it.copy(dark = valor) } }
+                    2 -> TarjetaSwitch(
+                        palette, "Color dinámico",
+                        "Monet del sistema o semilla propia",
+                        ajustes.dynamicColor
+                    ) { valor -> onCambio { it.copy(dynamicColor = valor) } }
+                    3 -> TarjetaSwitch(
+                        palette, "Esquinas suaves",
+                        "Redondeo continuo de Miuix (squircle)",
+                        ajustes.smoothRounding
+                    ) { valor -> onCambio { it.copy(smoothRounding = valor) } }
+                    else -> TarjetaSwitch(
+                        palette, "Vista previa",
+                        "Muestra tarjetas y controles en vivo",
+                        ajustes.showPreview
+                    ) { valor -> onCambio { it.copy(showPreview = valor) } }
                 }
             }
 
             Spacer(Modifier.height(12.dp))
-            Text(
-                "VARIANTE CROMÁTICA",
-                fontSize = fsp(10f),
-                fontFamily = appFontFamily(),
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("TONAL", "VIBRANTE", "NEUTRA", "EXPRESIVA")
-                    .forEachIndexed { index, nombre ->
-                        Button(
-                            onClick = { onCambio { it.copy(variant = index) } },
-                            modifier = Modifier.weight(1f),
-                            cornerRadius = radius,
-                            minHeight = StyleConfigStore.controlHeightDp(
-                                contexto, 40
-                            ).dp,
-                            colors = if (ajustes.variant == index) {
-                                ButtonDefaults.buttonColorsPrimary()
-                            } else {
-                                ButtonDefaults.buttonColors()
-                            }
-                        ) { Text(nombre, modifier = Modifier.fillMaxWidth(),
-                                fontSize = fspFuncion(), fontFamily = appFontFamily(),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                maxLines = 2) }
-                    }
+            TemaTile(palette) {
+                Text(
+                    "VARIANTE CROMÁTICA",
+                    fontSize = fsp(10f),
+                    fontFamily = appFontFamily(),
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.primary
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("TONAL", "VIBRANTE", "NEUTRA", "EXPRESIVA")
+                        .forEachIndexed { index, nombre ->
+                            Button(
+                                onClick = { onCambio { it.copy(variant = index) } },
+                                modifier = Modifier.weight(1f),
+                                cornerRadius = radius,
+                                minHeight = StyleConfigStore.controlHeightDp(
+                                    contexto, 40
+                                ).dp,
+                                colors = if (ajustes.variant == index) {
+                                    ButtonDefaults.buttonColorsPrimary()
+                                } else {
+                                    ButtonDefaults.buttonColors()
+                                }
+                            ) { Text(nombre, modifier = Modifier.fillMaxWidth(),
+                                    fontSize = fspFuncion(), fontFamily = appFontFamily(),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    maxLines = 2) }
+                        }
+                }
             }
 
             Spacer(Modifier.height(12.dp))
@@ -213,16 +198,7 @@ fun MiuixSettingsPanel(
                 color = MiuixTheme.colorScheme.primary
             )
             Spacer(Modifier.height(6.dp))
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = radius,
-                colors = CardDefaults.defaultColors(
-                    color = MiuixTheme.colorScheme.surfaceContainer.copy(
-                        alpha = opacidad
-                    ),
-                    contentColor = MiuixTheme.colorScheme.onSurfaceContainer
-                )
-            ) {
+            TemaTile(palette) {
                 Column {
                     Text(
                         "Color semilla",
@@ -254,7 +230,8 @@ fun MiuixSettingsPanel(
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    FilaSlider(
+                    TemaTile(palette) {
+                        FilaSlider(
                         title = "Redondeo",
                         value = ajustes.cornerPercent.toFloat(),
                         rango = 1f..100f,
@@ -266,8 +243,11 @@ fun MiuixSettingsPanel(
                                 )
                             }
                         }
-                    )
-                    FilaSlider(
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    TemaTile(palette) {
+                        FilaSlider(
                         title = "Opacidad de tarjetas",
                         value = ajustes.cardOpacity.toFloat(),
                         rango = 30f..255f,
@@ -279,8 +259,11 @@ fun MiuixSettingsPanel(
                                 )
                             }
                         }
-                    )
-                    FilaSlider(
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    TemaTile(palette) {
+                        FilaSlider(
                         title = "Desenfoque de fondo",
                         value = ajustes.blur.toFloat(),
                         rango = 0f..30f,
@@ -288,62 +271,67 @@ fun MiuixSettingsPanel(
                         onChange = { valor ->
                             onCambio { it.copy(blur = valor.toInt().coerceIn(0, 30)) }
                         }
-                    )
+                        )
+                    }
                 }
             }
 
             Spacer(Modifier.height(12.dp))
-            Text(
-                "BARRA INFERIOR",
-                fontSize = fsp(10f),
-                fontFamily = appFontFamily(),
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("CRISTAL", "SÓLIDA", "MÍNIMA").forEachIndexed { index, nombre ->
-                    Button(
-                        onClick = { onCambio { it.copy(bottomStyle = index) } },
-                        modifier = Modifier.weight(1f),
-                        cornerRadius = radius,
-                        colors = if (ajustes.bottomStyle == index) {
-                            ButtonDefaults.buttonColorsPrimary()
-                        } else {
-                            ButtonDefaults.buttonColors()
-                        }
-                    ) { Text(nombre, modifier = Modifier.fillMaxWidth(),
-                                fontSize = fspFuncion(), fontFamily = appFontFamily(),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                maxLines = 2) }
+            TemaTile(palette) {
+                Text(
+                    "BARRA INFERIOR",
+                    fontSize = fsp(10f),
+                    fontFamily = appFontFamily(),
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.primary
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("CRISTAL", "SÓLIDA", "MÍNIMA").forEachIndexed { index, nombre ->
+                        Button(
+                            onClick = { onCambio { it.copy(bottomStyle = index) } },
+                            modifier = Modifier.weight(1f),
+                            cornerRadius = radius,
+                            colors = if (ajustes.bottomStyle == index) {
+                                ButtonDefaults.buttonColorsPrimary()
+                            } else {
+                                ButtonDefaults.buttonColors()
+                            }
+                        ) { Text(nombre, modifier = Modifier.fillMaxWidth(),
+                                    fontSize = fspFuncion(), fontFamily = appFontFamily(),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    maxLines = 2) }
+                    }
                 }
             }
 
             Spacer(Modifier.height(12.dp))
-            Text(
-                "TAMAÑO DE CONTROLES",
-                fontSize = fsp(10f),
-                fontFamily = appFontFamily(),
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("COMPACTO", "NORMAL", "AMPLIO").forEachIndexed { index, nombre ->
-                    Button(
-                        onClick = { onCambio { it.copy(controlScale = index) } },
-                        modifier = Modifier.weight(1f),
-                        cornerRadius = radius,
-                        minHeight = (StyleConfigStore.controlHeightDp(contexto, 40) + (index - 1) * 6).dp,
-                        colors = if (ajustes.controlScale == index) {
-                            ButtonDefaults.buttonColorsPrimary()
-                        } else {
-                            ButtonDefaults.buttonColors()
-                        }
-                    ) { Text(nombre, modifier = Modifier.fillMaxWidth(),
-                                fontSize = fspFuncion(), fontFamily = appFontFamily(),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                maxLines = 2) }
+            TemaTile(palette) {
+                Text(
+                    "TAMAÑO DE CONTROLES",
+                    fontSize = fsp(10f),
+                    fontFamily = appFontFamily(),
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.primary
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("COMPACTO", "NORMAL", "AMPLIO").forEachIndexed { index, nombre ->
+                        Button(
+                            onClick = { onCambio { it.copy(controlScale = index) } },
+                            modifier = Modifier.weight(1f),
+                            cornerRadius = radius,
+                            minHeight = (StyleConfigStore.controlHeightDp(contexto, 40) + (index - 1) * 6).dp,
+                            colors = if (ajustes.controlScale == index) {
+                                ButtonDefaults.buttonColorsPrimary()
+                            } else {
+                                ButtonDefaults.buttonColors()
+                            }
+                        ) { Text(nombre, modifier = Modifier.fillMaxWidth(),
+                                    fontSize = fspFuncion(), fontFamily = appFontFamily(),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    maxLines = 2) }
+                    }
                 }
             }
 
@@ -385,20 +373,44 @@ fun MiuixSettingsPanel(
 }
 
 @Composable
-private fun FilaSwitch(
+private fun TarjetaSwitch(
+    palette: ThemeManager.Palette,
     title: String,
     summary: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit
 ) {
-    BasicComponent(
-        title = title,
-        summary = summary,
-        endActions = {
-            Switch(checked = checked, onCheckedChange = null)
-        },
+    TemaTile(
+        palette = palette,
+        selected = checked,
         onClick = { onChange(!checked) }
-    )
+    ) {
+        Text(
+            title,
+            fontSize = fsp(11f),
+            fontFamily = appFontFamily(),
+            fontWeight = FontWeight.SemiBold,
+            color = Color(palette.text),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            summary,
+            fontSize = fspDescripcion(),
+            fontFamily = appFontFamily(),
+            color = Color(palette.muted),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Switch(checked = checked, onCheckedChange = null)
+        }
+    }
 }
 
 @Composable

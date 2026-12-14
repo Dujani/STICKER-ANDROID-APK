@@ -304,6 +304,112 @@ fun LabFlowRow(content: @Composable () -> Unit) {
 }
 
 /**
+ * Rejilla de opciones consecutivas de Temas: dos tarjetas compactas por
+ * fila, uniformes y con contorno, como la rejilla de botones de la terminal
+ * y el diálogo TEMA. Sustituye a la lista de filas grandes: las opciones
+ * se ven como tarjetas seguidas, nada se sale de los bordes y la última
+ * fila impar conserva el ancho de columna.
+ */
+@Composable
+fun TemaGrid2(
+    cantidad: Int,
+    contenido: @Composable (Int) -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        var indice = 0
+        while (indice < cantidad) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(Modifier.weight(1f)) { contenido(indice) }
+                if (indice + 1 < cantidad) {
+                    Box(Modifier.weight(1f)) { contenido(indice + 1) }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+            indice += 2
+        }
+    }
+}
+
+/**
+ * Tarjeta-opción de Temas con el lenguaje del diálogo TEMA: superficie y
+ * opacidad de la personalización, contorno global en el color de acento
+ * de la sección, redondeo elegido y degradado tenue futurista. Todo lo que
+ * se edita en Temas (colores, tipografía vía fsp/appFontFamily en el
+ * contenido, opacidad, redondeo, contornos, estilo) la repinta al instante.
+ */
+@Composable
+fun TemaTile(
+    palette: ThemeManager.Palette,
+    accent: Color = Color(palette.accent),
+    selected: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(
+        (16f * ThemeManager.cornerScale(context)).dp
+    )
+    val superficie = Color(StyleConfigStore.surfaceColor(context, palette))
+    Column(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = StyleConfigStore.controlHeightDp(context, 64).dp)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        labBlend(
+                            StyleConfigStore.surfaceColor(context, palette),
+                            palette.accent, if (selected) 0.16f else 0.05f
+                        ).copy(alpha = superficie.alpha),
+                        superficie
+                    )
+                )
+            )
+            .then(
+                labBorder(
+                    if (selected) accent else accent.copy(alpha = 0.45f),
+                    shape,
+                    if (selected) 1.5.dp else 1.dp
+                )
+            )
+            .then(
+                if (onClick != null) Modifier.clickable { onClick() }
+                else Modifier
+            )
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        content = content
+    )
+}
+
+/** Título compacto y centrado de una tarjeta-opción de Temas. */
+@Composable
+fun TemaTileTitle(
+    text: String,
+    palette: ThemeManager.Palette,
+    accent: Color = Color(palette.accent)
+) {
+    Text(
+        text,
+        color = accent,
+        fontSize = fsp(UiText.FUNCTION_SP),
+        fontFamily = appFontFamily(),
+        fontWeight = FontWeight.Bold,
+        letterSpacing = fsp(0.8f),
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+/**
  * Tarjeta genérica sin cabecera: misma superficie, opacidad, redondeo y
  * contorno que LabCard, y componente Card real de MIUIX cuando está activo.
  * Sustituye a los Card de Material que quedaban en pantallas sueltas.
