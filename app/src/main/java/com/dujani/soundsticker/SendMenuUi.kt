@@ -44,7 +44,11 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -476,6 +480,33 @@ fun TextoEnvio(
 }
 
 /**
+ * Etiqueta de opción con «(PRÓXIMAMENTE, ESPERANDO API)» en rojo y el
+ * resto en el color de la opción. Si la API de WhatsApp aparece y la
+ * leyenda desaparece de la etiqueta, no queda texto rojo residual.
+ */
+fun etiquetaConProximamenteRojo(
+    etiqueta: String,
+    colorBase: Color
+): AnnotatedString {
+    val texto = UiText.mayusculas(etiqueta).toString()
+    val leyenda = "(PRÓXIMAMENTE, ESPERANDO API)"
+    val inicio = texto.indexOf(leyenda)
+    if (inicio < 0) return AnnotatedString(texto)
+    return buildAnnotatedString {
+        withStyle(SpanStyle(color = colorBase)) {
+            append(texto.substring(0, inicio))
+        }
+        withStyle(SpanStyle(color = Color(0xFFFF4040))) {
+            append(leyenda)
+        }
+        val resto = texto.substring(inicio + leyenda.length)
+        if (resto.isNotEmpty()) {
+            withStyle(SpanStyle(color = colorBase)) { append(resto) }
+        }
+    }
+}
+
+/**
  * Botón de opción de los menús de envío con el estilo ya resuelto:
  * altura de control elegida, hasta dos líneas sin cortarse, ripple y
  * contorno global, igual que las opciones clásicas.
@@ -530,7 +561,7 @@ fun BotonEnvio(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                UiText.mayusculas(etiqueta).toString(),
+                etiquetaConProximamenteRojo(etiqueta, estilo.texto),
                 color = estilo.texto,
                 fontSize = fspFuncion(),
                 fontFamily = appFontFamily(),
