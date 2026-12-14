@@ -24,7 +24,13 @@ class StyleProgressDrawable @JvmOverloads constructor(
     private val density: Float,
     /** Contorno global (intensidad/grosor/color de la personalización). */
     private val outline: Int = 0,
-    private val outlineWidthPx: Float = 0f
+    private val outlineWidthPx: Float = 0f,
+    /**
+     * Alto fijo de la pista en px (0 = todo el alto de los límites). Con
+     * alto fijo la pista se dibuja centrada verticalmente, para que el
+     * centro del círculo del SeekBar quede sobre su eje.
+     */
+    private val trackHeightPx: Float = 0f
 ) : Drawable() {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -41,6 +47,12 @@ class StyleProgressDrawable @JvmOverloads constructor(
         val bounds = bounds
         if (bounds.isEmpty) return
         rect.set(bounds)
+        if (trackHeightPx > 0f && rect.height() > trackHeightPx) {
+            val centro = rect.centerY()
+            rect.top = centro - trackHeightPx / 2f
+            rect.bottom = centro + trackHeightPx / 2f
+        }
+        val pista = RectF(rect)
         val fraction = level / 10000f
         when (mode) {
             StyleVisuals.PROGRESS_SEGMENTS -> drawSegments(canvas, fraction)
@@ -48,7 +60,7 @@ class StyleProgressDrawable @JvmOverloads constructor(
             else -> drawLine(canvas, fraction)
         }
         if (outlineWidthPx > 0f) {
-            rect.set(bounds)
+            rect.set(pista)
             val inset = outlineWidthPx / 2f
             rect.inset(inset, inset)
             paint.style = Paint.Style.STROKE

@@ -115,10 +115,12 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 SizeButton("−", palette) {
                     AppearanceStore.setTamano(context, tipografia.sizeSp - 1f)
                 }
+                // Valor centrado uniformemente entre los botones − y +.
                 Text(
                     "%.0f sp".format(tipografia.sizeSp),
                     color = Color(palette.accent),
                     fontSize = fsp(12f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.width(64.dp)
                 )
                 SizeButton("+", palette) {
@@ -157,11 +159,19 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
+                    SizeButton("−", palette) {
+                        AppearanceStore.setFunciones(context, tipografia.functionsSp - 1f)
+                    }
                     Text(
                         "%.0f sp".format(tipografia.functionsSp),
                         color = Color(palette.accent),
-                        fontSize = fsp(12f)
+                        fontSize = fsp(12f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.width(64.dp)
                     )
+                    SizeButton("+", palette) {
+                        AppearanceStore.setFunciones(context, tipografia.functionsSp + 1f)
+                    }
                     TemaAction(
                         "RESTABLECER",
                         LabActionStyle.OUTLINE_MUTED,
@@ -171,7 +181,8 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                                 context, AppearanceStore.FUNCIONES_DEFECTO
                             )
                         },
-                        compact = true
+                        compact = true,
+                        modifier = Modifier.weight(1f)
                     )
                 }
                 LabSlider(
@@ -196,11 +207,19 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
+                SizeButton("−", palette, Color(palette.green)) {
+                    AppearanceStore.setDescripciones(context, tipografia.descriptionsSp - 1f)
+                }
                 Text(
                     "%.0f sp".format(tipografia.descriptionsSp),
                     color = Color(palette.green),
-                    fontSize = fsp(12f)
+                    fontSize = fsp(12f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.width(64.dp)
                 )
+                SizeButton("+", palette, Color(palette.green)) {
+                    AppearanceStore.setDescripciones(context, tipografia.descriptionsSp + 1f)
+                }
                 TemaAction(
                     "RESTABLECER",
                     LabActionStyle.OUTLINE_MUTED,
@@ -210,7 +229,8 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             context, AppearanceStore.DESCRIPCIONES_DEFECTO
                         )
                     },
-                    compact = true
+                    compact = true,
+                    modifier = Modifier.weight(1f)
                 )
             }
             LabSlider(
@@ -509,18 +529,24 @@ fun TypographyCard(palette: ThemeManager.Palette) {
 }
 
 @Composable
-private fun SizeButton(label: String, palette: ThemeManager.Palette, onClick: () -> Unit) {
+private fun SizeButton(
+    label: String,
+    palette: ThemeManager.Palette,
+    color: Color = Color(palette.accent),
+    onClick: () -> Unit
+) {
     val shape = RoundedCornerShape((10f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
     Box(
         Modifier
             .size(38.dp)
-            .background(Color(palette.accent).copy(alpha = 0.10f), shape)
-            .then(labBorder(Color(palette.accent).copy(alpha = 0.65f), shape))
+            .background(color.copy(alpha = 0.10f), shape)
+            .then(labBorder(color.copy(alpha = 0.65f), shape))
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color(palette.accent), fontSize = fsp(16f),
-            fontWeight = pesoGlobal())
+        Text(label, color = color, fontSize = fsp(16f),
+            fontWeight = pesoGlobal(),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 

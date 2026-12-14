@@ -472,7 +472,15 @@ private fun TerminalScreen(
                         onClick = { cambiarLetras(-1) },
                         compact = true
                     )
-                    Spacer(Modifier.width(6.dp))
+                    // Valor centrado uniformemente entre los botones − y +.
+                    Text(
+                        "$letrasSp sp",
+                        color = Color(palette.accent),
+                        fontSize = fsp(12f),
+                        fontWeight = pesoGlobal(),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.width(56.dp)
+                    )
                     LabAction(
                         label = "+",
                         style = LabActionStyle.OUTLINE_MUTED,

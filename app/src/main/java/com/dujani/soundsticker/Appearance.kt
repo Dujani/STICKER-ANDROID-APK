@@ -532,7 +532,9 @@ object AppearanceStore {
             (paleta.stroke and 0x00FFFFFF) or 0x4D000000,
             densidad,
             contorno,
-            ancho
+            ancho,
+            // Pista de 7 dp centrada: el circulo de 10 dp queda sobre su eje.
+            7f * densidad
         )
         barra.progress = barra.progress
         val circulo = android.graphics.drawable.GradientDrawable()

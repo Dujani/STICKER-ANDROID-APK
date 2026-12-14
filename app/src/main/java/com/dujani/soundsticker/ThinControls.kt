@@ -74,21 +74,31 @@ fun ThinSlider(
             )
         },
         track = {
+            // Mismo alto que el circulo (10 dp) con la pista de 7 dp
+            // centrada dentro: el centro del circulo queda exactamente
+            // sobre el eje de la barra en todo el recorrido.
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(7.dp)
-                    .clip(formaPista)
-                    .background(Color(palette.stroke).copy(alpha = 0.30f))
-                    .then(labBorder(color.copy(alpha = 0.55f), formaPista))
+                    .height(10.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Box(
                     Modifier
-                        .fillMaxWidth(fraccion)
-                        .fillMaxHeight()
+                        .fillMaxWidth()
+                        .height(7.dp)
                         .clip(formaPista)
-                        .background(color.copy(alpha = 0.55f))
-                )
+                        .background(Color(palette.stroke).copy(alpha = 0.30f))
+                        .then(labBorder(color.copy(alpha = 0.55f), formaPista))
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(fraccion)
+                            .fillMaxHeight()
+                            .clip(formaPista)
+                            .background(color.copy(alpha = 0.55f))
+                    )
+                }
             }
         }
     )
