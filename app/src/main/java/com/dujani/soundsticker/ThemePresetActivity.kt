@@ -601,14 +601,10 @@ private fun ThemePresetScreen(
                     palette = palette,
                     number = "01",
                     title = stringResource(R.string.theme_card_random),
-                    sectionColor = Color(palette.accent)
+                    sectionColor = Color(palette.accent),
+                    centerTitle = true
                 ) {
-                    Text(
-                        stringResource(R.string.theme_global_help),
-                        color = Color(palette.muted),
-                        fontSize = fsp(9.5f),
-                        lineHeight = fsp(14f)
-                    )
+                    TemaHelp(stringResource(R.string.theme_global_help), palette)
                     Spacer(Modifier.height(10.dp))
                     InfiniteThemePanel(
                         palette = palette,
@@ -636,15 +632,12 @@ private fun ThemePresetScreen(
                         onImportar = onLabImportar
                     )
                     Spacer(Modifier.height(8.dp))
-                    Text(
+                    TemaHelp(
                         "FONDO ${BackgroundCatalog.etiqueta(ajustes.effect)} · " +
                             "CONTORNOS $corners% · ESTILO " +
                             uiNames.getOrElse(uiStyle) { "?" } + " · " +
                             "BG ${hex(palette.bg)} · ACENTO ${hex(palette.accent)}",
-                        color = Color(palette.muted),
-                        fontSize = fsp(7.5f),
-                        lineHeight = fsp(11f),
-                        fontWeight = FontWeight.Medium
+                        palette
                     )
                 }
             }
@@ -654,20 +647,15 @@ private fun ThemePresetScreen(
                     palette = palette,
                     number = "02",
                     title = stringResource(R.string.theme_card_bg),
-                    sectionColor = Color(palette.green)
+                    sectionColor = Color(palette.green),
+                    centerTitle = true
                 ) {
-                    Text(
-                        stringResource(R.string.theme_bg_help),
-                        color = Color(palette.muted),
-                        fontSize = fsp(9f),
-                        lineHeight = fsp(13f)
-                    )
+                    TemaHelp(stringResource(R.string.theme_bg_help), palette)
                     Spacer(Modifier.height(8.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        LabChip(
+                    TemaTile(palette, accent = Color(palette.green)) {
+                        TemaTileTitle("FONDO ANIMADO", palette, Color(palette.green))
+                        Spacer(Modifier.height(6.dp))
+                        TemaOption(
                             if (ajustes.enabled) "FONDO ACTIVADO" else "FONDO DESACTIVADO",
                             ajustes.enabled,
                             palette,
@@ -675,37 +663,39 @@ private fun ThemePresetScreen(
                         ) {
                             onAjustes { it.copy(enabled = !it.enabled) }
                         }
-                        Text(
+                        TemaHelp(
                             "EFECTIVO: " + SeasonCalendar.etiquetaEfectivo(ajustes),
-                            color = Color(palette.accent),
-                            fontSize = fsp(8f),
+                            palette,
+                            Color(palette.accent)
                         )
                     }
 
                     Spacer(Modifier.height(10.dp))
-                    BackgroundCatalog.porCategoria.forEach { (categoria, temas) ->
+                    val categoriasFondo = BackgroundCatalog.porCategoria.entries.toList()
+                    TemaGrid2(categoriasFondo.size) { indice ->
+                        val (categoria, temas) = categoriasFondo[indice]
                         TemaTile(palette, accent = Color(palette.green)) {
-                        TemaTileTitle(categoria, palette, Color(palette.green))
-                        Spacer(Modifier.height(4.dp))
-                        LabFlowRow {
-                            temas.forEach { tema ->
-                                LabChip(
-                                    tema.label,
-                                    ajustes.effect == tema.id,
-                                    palette,
-                                    Color(palette.green)
-                                ) {
-                                    // Elegir un fondo a mano desactiva la temporada
-                                    // automática y conserva la selección manual.
-                                    onAjustes { it.copy(effect = tema.id, autoSeason = false) }
+                            TemaTileTitle(categoria, palette, Color(palette.green))
+                            Spacer(Modifier.height(6.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                temas.forEach { tema ->
+                                    TemaOption(
+                                        tema.label,
+                                        ajustes.effect == tema.id,
+                                        palette,
+                                        Color(palette.green)
+                                    ) {
+                                        // Elegir un fondo a mano desactiva la temporada
+                                        // automática y conserva la selección manual.
+                                        onAjustes { it.copy(effect = tema.id, autoSeason = false) }
+                                    }
                                 }
                             }
                         }
-                        }
-                        Spacer(Modifier.height(8.dp))
                     }
+                    Spacer(Modifier.height(8.dp))
 
-                    LabSectionLabel("CONTROLES DEL EFECTO", palette)
+                    TemaTileTitle("CONTROLES DEL EFECTO", palette, Color(palette.green))
                     Spacer(Modifier.height(6.dp))
                     TemaGrid2(6) { indice ->
                         TemaTile(palette, accent = Color(palette.green)) {
@@ -741,151 +731,160 @@ private fun ThemePresetScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
-                    LabSectionLabel("DIRECCIÓN DEL MOVIMIENTO", palette)
-                    Spacer(Modifier.height(4.dp))
-                    LabFlowRow {
-                        listOf(
-                            BackgroundSettings.DIRECCION_ABAJO to "↓ ABAJO",
-                            BackgroundSettings.DIRECCION_ARRIBA to "↑ ARRIBA",
-                            BackgroundSettings.DIRECCION_DERECHA to "→ DERECHA",
-                            BackgroundSettings.DIRECCION_IZQUIERDA to "← IZQUIERDA"
-                        ).forEach { (valor, etiqueta) ->
-                            LabChip(
-                                etiqueta,
-                                ajustes.direction == valor,
-                                palette,
-                                Color(palette.accent)
-                            ) { onAjustes { it.copy(direction = valor) } }
-                        }
-                    }
-
                     Spacer(Modifier.height(8.dp))
-                    LabSectionLabel("COLOR PRINCIPAL", palette)
-                    Spacer(Modifier.height(4.dp))
-                    LabFlowRow {
-                        listOf(
-                            0 to "TEMA",
-                            0xFF22D3EE.toInt() to "CIAN",
-                            0xFF34D399.toInt() to "VERDE",
-                            0xFFFBBF24.toInt() to "ÁMBAR",
-                            0xFFF87171.toInt() to "ROJO",
-                            0xFFF472B6.toInt() to "ROSA",
-                            0xFFA78BFA.toInt() to "VIOLETA",
-                            0xFFFFFFFF.toInt() to "BLANCO"
-                        ).forEach { (valor, etiqueta) ->
-                            LabChip(
-                                etiqueta,
-                                ajustes.colorPrimary == valor,
-                                palette,
-                                Color(if (valor == 0) palette.accent else valor)
-                            ) { onAjustes { it.copy(colorPrimary = valor) } }
-                        }
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-                    LabSectionLabel("COLOR SECUNDARIO", palette)
-                    Spacer(Modifier.height(4.dp))
-                    LabFlowRow {
-                        listOf(
-                            0 to "TEMA",
-                            0xFF22D3EE.toInt() to "CIAN",
-                            0xFF34D399.toInt() to "VERDE",
-                            0xFFFBBF24.toInt() to "ÁMBAR",
-                            0xFFF87171.toInt() to "ROJO",
-                            0xFFA78BFA.toInt() to "VIOLETA",
-                            0xFFFFFFFF.toInt() to "BLANCO"
-                        ).forEach { (valor, etiqueta) ->
-                            LabChip(
-                                etiqueta,
-                                ajustes.colorSecondary == valor,
-                                palette,
-                                Color(if (valor == 0) palette.green else valor)
-                            ) { onAjustes { it.copy(colorSecondary = valor) } }
+                    TemaGrid2(3) { indice ->
+                        if (indice == 0) {
+                            TemaTile(palette, accent = Color(palette.accent)) {
+                                TemaTileTitle(
+                                    "DIRECCIÓN DEL MOVIMIENTO", palette,
+                                    Color(palette.accent)
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        BackgroundSettings.DIRECCION_ABAJO to "↓ ABAJO",
+                                        BackgroundSettings.DIRECCION_ARRIBA to "↑ ARRIBA",
+                                        BackgroundSettings.DIRECCION_DERECHA to "→ DERECHA",
+                                        BackgroundSettings.DIRECCION_IZQUIERDA to "← IZQUIERDA"
+                                    ).forEach { (valor, etiqueta) ->
+                                        TemaOption(
+                                            etiqueta,
+                                            ajustes.direction == valor,
+                                            palette,
+                                            Color(palette.accent)
+                                        ) { onAjustes { it.copy(direction = valor) } }
+                                    }
+                                }
+                            }
+                        } else {
+                            val principal = indice == 1
+                            TemaTile(palette, accent = Color(palette.green)) {
+                                TemaTileTitle(
+                                    if (principal) "COLOR PRINCIPAL" else "COLOR SECUNDARIO",
+                                    palette, Color(palette.green)
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        0 to "TEMA",
+                                        0xFF22D3EE.toInt() to "CIAN",
+                                        0xFF34D399.toInt() to "VERDE",
+                                        0xFFFBBF24.toInt() to "ÁMBAR",
+                                        0xFFF87171.toInt() to "ROJO",
+                                        0xFFF472B6.toInt() to "ROSA",
+                                        0xFFA78BFA.toInt() to "VIOLETA",
+                                        0xFFFFFFFF.toInt() to "BLANCO"
+                                    ).forEach { (valor, etiqueta) ->
+                                        TemaOption(
+                                            etiqueta,
+                                            (if (principal) ajustes.colorPrimary
+                                            else ajustes.colorSecondary) == valor,
+                                            palette,
+                                            Color(
+                                                if (valor == 0) {
+                                                    if (principal) palette.accent
+                                                    else palette.green
+                                                } else valor
+                                            )
+                                        ) {
+                                            onAjustes {
+                                                if (principal) {
+                                                    it.copy(colorPrimary = valor)
+                                                } else {
+                                                    it.copy(colorSecondary = valor)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
                     Spacer(Modifier.height(10.dp))
-                    LabSectionLabel("TEMPORADA AUTOMÁTICA", palette)
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        LabChip(
-                            if (ajustes.autoSeason) "AUTOMÁTICA: SÍ" else "AUTOMÁTICA: NO",
-                            ajustes.autoSeason,
-                            palette,
-                            Color(palette.amber)
-                        ) { onAjustes { it.copy(autoSeason = !it.autoSeason) } }
-                        LabChip(
-                            "HEMISFERIO NORTE",
-                            ajustes.region == "MX" ||
-                                ajustes.hemisphere == BackgroundSettings.HEMISFERIO_NORTE,
-                            palette,
-                            Color(palette.amber)
-                        ) {
-                            onAjustes {
-                                it.copy(hemisphere = BackgroundSettings.HEMISFERIO_NORTE)
-                            }
-                        }
-                        LabChip(
-                            "HEMISFERIO SUR",
-                            ajustes.region != "MX" &&
-                                ajustes.hemisphere == BackgroundSettings.HEMISFERIO_SUR,
-                            palette,
-                            Color(palette.amber)
-                        ) {
-                            // México está en el hemisferio norte: elegir sur
-                            // cambia la región en lugar de dejar un estado
-                            // contradictorio en la interfaz.
-                            onAjustes {
-                                it.copy(
-                                    region = "OTRA",
-                                    hemisphere = BackgroundSettings.HEMISFERIO_SUR
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        LabChip(
-                            "REGIÓN: MÉXICO",
-                            ajustes.region == "MX",
-                            palette,
-                            Color(palette.amber)
-                        ) {
-                            onAjustes {
-                                it.copy(
-                                    region = "MX",
-                                    hemisphere = BackgroundSettings.HEMISFERIO_NORTE
-                                )
-                            }
-                        }
-                        LabChip(
-                            "OTRA REGIÓN",
-                            ajustes.region != "MX",
-                            palette,
-                            Color(palette.amber)
-                        ) { onAjustes { it.copy(region = "OTRA") } }
-                    }
-                    if (ajustes.region == "MX") {
-                        Text(
-                            "México usa siempre el hemisferio norte para las estaciones.",
-                            color = Color(palette.muted),
-                            fontSize = fsp(8f)
+                    TemaTile(palette, accent = Color(palette.amber)) {
+                        TemaTileTitle(
+                            "TEMPORADA AUTOMÁTICA", palette, Color(palette.amber)
                         )
+                        Spacer(Modifier.height(6.dp))
+                        TemaGrid2(5) { indice ->
+                            when (indice) {
+                                0 -> TemaOption(
+                                    if (ajustes.autoSeason) "AUTOMÁTICA: SÍ"
+                                    else "AUTOMÁTICA: NO",
+                                    ajustes.autoSeason,
+                                    palette,
+                                    Color(palette.amber)
+                                ) { onAjustes { it.copy(autoSeason = !it.autoSeason) } }
+                                1 -> TemaOption(
+                                    "HEMISFERIO NORTE",
+                                    ajustes.region == "MX" ||
+                                        ajustes.hemisphere ==
+                                        BackgroundSettings.HEMISFERIO_NORTE,
+                                    palette,
+                                    Color(palette.amber)
+                                ) {
+                                    onAjustes {
+                                        it.copy(
+                                            hemisphere =
+                                            BackgroundSettings.HEMISFERIO_NORTE
+                                        )
+                                    }
+                                }
+                                2 -> TemaOption(
+                                    "HEMISFERIO SUR",
+                                    ajustes.region != "MX" &&
+                                        ajustes.hemisphere ==
+                                        BackgroundSettings.HEMISFERIO_SUR,
+                                    palette,
+                                    Color(palette.amber)
+                                ) {
+                                    // México está en el hemisferio norte: elegir sur
+                                    // cambia la región en lugar de dejar un estado
+                                    // contradictorio en la interfaz.
+                                    onAjustes {
+                                        it.copy(
+                                            region = "OTRA",
+                                            hemisphere =
+                                            BackgroundSettings.HEMISFERIO_SUR
+                                        )
+                                    }
+                                }
+                                3 -> TemaOption(
+                                    "REGIÓN: MÉXICO",
+                                    ajustes.region == "MX",
+                                    palette,
+                                    Color(palette.amber)
+                                ) {
+                                    onAjustes {
+                                        it.copy(
+                                            region = "MX",
+                                            hemisphere =
+                                            BackgroundSettings.HEMISFERIO_NORTE
+                                        )
+                                    }
+                                }
+                                else -> TemaOption(
+                                    "OTRA REGIÓN",
+                                    ajustes.region != "MX",
+                                    palette,
+                                    Color(palette.amber)
+                                ) { onAjustes { it.copy(region = "OTRA") } }
+                            }
+                        }
+                        if (ajustes.region == "MX") {
+                            TemaHelp(
+                                "México usa siempre el hemisferio norte " +
+                                    "para las estaciones.",
+                                palette
+                            )
+                        }
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text(
+                    TemaHelp(
                         "Fechas personalizadas (MM-DD). Si se rellenan, dentro de " +
                             "ese rango se usa el efecto elegido; fuera, el calendario.",
-                        color = Color(palette.muted),
-                        fontSize = fsp(8f),
-                        lineHeight = fsp(11f)
+                        palette
                     )
                     Spacer(Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -928,40 +927,30 @@ private fun ThemePresetScreen(
                     palette = palette,
                     number = "03",
                     title = stringResource(R.string.language_card),
-                    sectionColor = Color(palette.red)
+                    sectionColor = Color(palette.red),
+                    centerTitle = true
                 ) {
-                    Text(
-                        stringResource(R.string.language_help),
-                        color = Color(palette.muted),
-                        fontSize = fsp(9f),
-                        lineHeight = fsp(13f)
-                    )
+                    TemaHelp(stringResource(R.string.language_help), palette)
                     Spacer(Modifier.height(10.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (listOf<AppLanguage?>(null) + AppLanguage.values().toList())
-                            .chunked(3)
-                            .forEach { row ->
-                                LabActionsRow {
-                                    row.forEach { language ->
-                                        if (language == null) {
-                                            LabChip(
-                                                stringResource(R.string.language_system),
-                                                followSystem,
-                                                palette,
-                                                Color(palette.red)
-                                            ) { onLanguage(null) }
-                                        } else {
-                                            LabChip(
-                                                language.nativeName,
-                                                !followSystem &&
-                                                    currentLanguage == language,
-                                                palette,
-                                                Color(palette.red)
-                                            ) { onLanguage(language) }
-                                        }
-                                    }
-                                }
-                            }
+                    val idiomas = listOf<AppLanguage?>(null) +
+                        AppLanguage.values().toList()
+                    TemaGrid2(idiomas.size) { indice ->
+                        val language = idiomas[indice]
+                        if (language == null) {
+                            TemaOption(
+                                stringResource(R.string.language_system),
+                                followSystem,
+                                palette,
+                                Color(palette.red)
+                            ) { onLanguage(null) }
+                        } else {
+                            TemaOption(
+                                language.nativeName,
+                                !followSystem && currentLanguage == language,
+                                palette,
+                                Color(palette.red)
+                            ) { onLanguage(language) }
+                        }
                     }
                 }
             }
@@ -971,14 +960,10 @@ private fun ThemePresetScreen(
                     palette = palette,
                     number = "04",
                     title = stringResource(R.string.theme_card_archive),
-                    sectionColor = Color(palette.amber)
+                    sectionColor = Color(palette.amber),
+                    centerTitle = true
                 ) {
-                    Text(
-                        stringResource(R.string.theme_archive_help),
-                        color = Color(palette.muted),
-                        fontSize = fsp(9f),
-                        lineHeight = fsp(13f)
-                    )
+                    TemaHelp(stringResource(R.string.theme_archive_help), palette)
                     Spacer(Modifier.height(12.dp))
                     TemaGrid2(3) { indice ->
                         if (indice == 0) {
@@ -1021,7 +1006,8 @@ private fun ThemePresetScreen(
                     palette = palette,
                     number = "07",
                     title = stringResource(R.string.ui_style_card),
-                    sectionColor = Color(palette.accent)
+                    sectionColor = Color(palette.accent),
+                    centerTitle = true
                 ) {
                     // Sin estado sombra: el estilo en edición es el mismo que
                     // mantiene la pantalla y sigue al recién aplicado.
@@ -1042,12 +1028,7 @@ private fun ThemePresetScreen(
             }
 
             item {
-                Text(
-                    stringResource(R.string.theme_footer),
-                    color = Color(palette.muted),
-                    fontSize = fsp(8f),
-                    lineHeight = fsp(12f)
-                )
+                TemaHelp(stringResource(R.string.theme_footer), palette)
             }
         }
 

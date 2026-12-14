@@ -57,7 +57,7 @@ fun UnifiedStylePanel(
     // ---------------------------------------------------------------- 01
     // Selección global. Es la única entrada: no hay otra pantalla ni otro
     // estado para elegir el estilo de interfaz.
-    LabSectionLabel("01 · ESTILO DE INTERFAZ", palette)
+    TemaTileTitle("01 · ESTILO DE INTERFAZ", palette, Color(palette.accent))
     Spacer(Modifier.height(6.dp))
     val estilos = listOf(
         Triple(
@@ -85,31 +85,18 @@ fun UnifiedStylePanel(
         val (valor, descripcion, nombre) = estilos[indice]
         val activo = uiStyle == valor
         TemaTile(palette, selected = activo) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        nombre,
-                        color = Color(palette.text),
-                        fontSize = fsp(11f),
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = appFontFamily()
-                    )
-                    Text(
-                        descripcion,
-                        color = Color(palette.muted),
-                        fontSize = fsp(8f),
-                        lineHeight = fsp(11f)
-                    )
-                }
-                if (activo) {
-                    Text(
-                        "● ACTIVO",
-                        color = Color(palette.green),
-                        fontSize = fsp(8f),
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+            TemaTileTitle(nombre, palette, Color(palette.accent))
+            if (activo) {
+                Text(
+                    "● ACTIVO",
+                    color = Color(palette.green),
+                    fontSize = fsp(8f),
+                    fontWeight = FontWeight.Bold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
+            TemaHelp(descripcion, palette)
             Spacer(Modifier.height(8.dp))
             if (valor == ThemeManager.STYLE_MIUIX) {
                 MiuixStylePreview(
@@ -121,7 +108,8 @@ fun UnifiedStylePanel(
                     if (valor == ThemeManager.STYLE_M3) 8.dp else 14.dp
                 )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -192,30 +180,34 @@ Color(palette.card).copy(
         },
         color = Color(if (miuix.enabled) palette.green else palette.muted),
         fontSize = fsp(8f),
-        lineHeight = fsp(11f)
+        lineHeight = fsp(11f),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
     )
 
     Spacer(Modifier.height(14.dp))
-    LabSectionLabel("CONFIGURACIÓN POR ESTILO", palette)
-    Spacer(Modifier.height(4.dp))
-    LabFlowRow {
-        for (estilo in ThemeManager.STYLE_M3..ThemeManager.STYLE_MIUIX) {
-            LabChip(
-                nombres[estilo],
-                editingStyle == estilo,
-                palette,
-                Color(palette.accent)
-            ) { onEditingStyle(estilo) }
+    TemaTile(palette) {
+        TemaTileTitle("CONFIGURACIÓN POR ESTILO", palette, Color(palette.accent))
+        Spacer(Modifier.height(6.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (estilo in ThemeManager.STYLE_M3..ThemeManager.STYLE_MIUIX) {
+                TemaOption(
+                    nombres[estilo],
+                    editingStyle == estilo,
+                    palette,
+                    Color(palette.accent)
+                ) { onEditingStyle(estilo) }
+            }
         }
+        Spacer(Modifier.height(4.dp))
+        TemaHelp(
+            "Editando: ${nombres[editingStyle]}" +
+                if (esActivo) " · se aplica al instante" else
+                    " · se guardará para cuando lo actives",
+            palette,
+            Color(if (esActivo) palette.green else palette.amber)
+        )
     }
-    Spacer(Modifier.height(4.dp))
-    Text(
-        "Editando: ${nombres[editingStyle]}" +
-            if (esActivo) " · se aplica al instante" else
-                " · se guardará para cuando lo actives",
-        color = Color(if (esActivo) palette.green else palette.amber),
-        fontSize = fsp(8f)
-    )
 
     Spacer(Modifier.height(8.dp))
     Row(
@@ -389,9 +381,11 @@ private fun CategoriaChips(
     TemaTile(palette, accent = color, modifier = modifier) {
         TemaTileTitle(titulo, palette, color)
         Spacer(Modifier.height(6.dp))
-        LabFlowRow {
+        // Opciones apiladas centradas; la seleccionada resaltada con el
+        // color de la categoría, como en la captura de referencia.
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             opciones.forEach { (etiqueta, valor) ->
-                LabChip(etiqueta, seleccionado == valor, palette, color) {
+                TemaOption(etiqueta, seleccionado == valor, palette, color) {
                     onElegir(valor)
                 }
             }
@@ -414,15 +408,13 @@ fun ColorChannelEditor(
         mutableStateOf(formato.format(color))
     }
     var error by remember(formato) { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                titulo,
-                color = Color(palette.text),
-                fontSize = fsp(9f),
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
+    TemaTile(palette) {
+        TemaTileTitle(titulo, palette, Color(palette.accent))
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center
+        ) {
             Box(
                 Modifier
                     .size(28.dp, 20.dp)
@@ -432,11 +424,10 @@ fun ColorChannelEditor(
             )
         }
         Spacer(Modifier.height(6.dp))
-        LabFlowRow {
-            ColorFormat.values().forEach { opcion ->
-                LabChip(opcion.label, opcion == formato, palette, Color(palette.accent)) {
-                    onFormato(opcion)
-                }
+        TemaGrid2(ColorFormat.values().size) { indice ->
+            val opcion = ColorFormat.values()[indice]
+            TemaOption(opcion.label, opcion == formato, palette, Color(palette.accent)) {
+                onFormato(opcion)
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -470,7 +461,7 @@ fun ColorChannelEditor(
             )
         }
         error?.let {
-            Text(it, color = Color(palette.red), fontSize = fsp(7.5f))
+            TemaHelp(it, palette, Color(palette.red))
         }
         if (formato.channels.isNotEmpty()) {
             formato.channels.forEachIndexed { index, canal ->
@@ -502,7 +493,9 @@ fun ColorChannelEditor(
                 .entries.joinToString("  ") { "${it.key.label}=${it.value}" },
             color = Color(palette.muted),
             fontSize = fsp(6.5f),
-            lineHeight = fsp(9f)
+            lineHeight = fsp(9f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

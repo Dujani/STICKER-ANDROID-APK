@@ -78,15 +78,13 @@ fun InfiniteThemePanel(
             as android.content.ClipboardManager
     }
 
-    LabSectionLabel("COMBINACIÓN INFINITA", palette)
+    TemaTileTitle("COMBINACIÓN INFINITA", palette, Color(palette.accent))
     Spacer(Modifier.height(4.dp))
-    Text(
+    TemaHelp(
         "Generador procedural con semilla reproducible. Combina armonía " +
             "cromática, fondos, superficies, contornos, gradientes, barras y " +
             "controles; no es una lista de temas predefinidos.",
-        color = Color(palette.muted),
-        fontSize = fsp(8f),
-        lineHeight = fsp(11f)
+        palette
     )
 
     combinacion?.let { c ->
@@ -135,14 +133,14 @@ fun InfiniteThemePanel(
         )
     }
     Spacer(Modifier.height(4.dp))
-    Text(
+    TemaHelp(
         when {
             !autoActiva -> "Generación automática detenida."
             autoPausada -> "Generación pausada; no consume ciclos."
             else -> "Generando cada ${settings.intervalSec} s."
         },
-        color = Color(if (autoActiva && !autoPausada) palette.green else palette.muted),
-        fontSize = fsp(7.5f)
+        palette,
+        Color(if (autoActiva && !autoPausada) palette.green else palette.muted)
     )
 
     Spacer(Modifier.height(10.dp))
@@ -166,102 +164,122 @@ fun InfiniteThemePanel(
     }
 
     Spacer(Modifier.height(12.dp))
-    LabSectionLabel("REGENERAR SOLO UNA PARTE", palette)
+    TemaGrid2(2) { indice ->
+        if (indice == 0) {
+            TemaTile(palette, accent = Color(palette.accent)) {
+                TemaTileTitle(
+                    "REGENERAR SOLO UNA PARTE", palette, Color(palette.accent)
+                )
+                Spacer(Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "colores" to "COLORES",
+                        "fondos" to "FONDOS",
+                        "contornos" to "CONTORNOS",
+                        "gradientes" to "GRADIENTES",
+                        "efectos" to "EFECTOS"
+                    ).forEach { (clave, etiqueta) ->
+                        TemaOption(etiqueta, false, palette, Color(palette.accent)) {
+                            onRegenerar(clave)
+                        }
+                    }
+                }
+            }
+        } else {
+            TemaTile(palette, accent = Color(palette.amber)) {
+                TemaTileTitle("BLOQUEAR ELEMENTOS", palette, Color(palette.amber))
+                Spacer(Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        ThemeLabSettings.LOCK_COLORS to "COLORES",
+                        ThemeLabSettings.LOCK_BACKGROUND to "FONDO",
+                        ThemeLabSettings.LOCK_OUTLINE to "CONTORNOS",
+                        ThemeLabSettings.LOCK_GRADIENT to "GRADIENTES",
+                        ThemeLabSettings.LOCK_EFFECTS to "EFECTOS"
+                    ).forEach { (clave, etiqueta) ->
+                        TemaOption(
+                            (if (clave in settings.locks) "🔒 " else "") + etiqueta,
+                            clave in settings.locks,
+                            palette,
+                            Color(palette.amber)
+                        ) { onBloqueo(clave) }
+                    }
+                }
+            }
+        }
+    }
     Spacer(Modifier.height(4.dp))
-    LabFlowRow {
-        listOf(
-            "colores" to "COLORES",
-            "fondos" to "FONDOS",
-            "contornos" to "CONTORNOS",
-            "gradientes" to "GRADIENTES",
-            "efectos" to "EFECTOS"
-        ).forEach { (clave, etiqueta) ->
-            LabChip(etiqueta, false, palette, Color(palette.accent)) {
-                onRegenerar(clave)
+    TemaHelp(
+        "Los elementos bloqueados se copian de la combinación actual al " +
+            "generar; desbloquéalos para volver a aleatorizarlos.",
+        palette
+    )
+
+    Spacer(Modifier.height(12.dp))
+    TemaTile(palette) {
+        TemaTileTitle("ARMONÍA CROMÁTICA", palette, Color(palette.accent))
+        Spacer(Modifier.height(6.dp))
+        TemaGrid2(12) { indice ->
+            if (indice == 0) {
+                TemaOption("ALEATORIA", settings.harmony < 0, palette, Color(palette.accent)) {
+                    onAjustes { it.copy(harmony = -1) }
+                }
+            } else {
+                val h = indice - 1
+                TemaOption(
+                    InfiniteThemeLab.nombreArmonia(h),
+                    settings.harmony == h,
+                    palette,
+                    Color(palette.accent)
+                ) { onAjustes { it.copy(harmony = h) } }
             }
         }
     }
 
-    Spacer(Modifier.height(12.dp))
-    LabSectionLabel("BLOQUEAR ELEMENTOS", palette)
-    Spacer(Modifier.height(4.dp))
-    LabFlowRow {
-        listOf(
-            ThemeLabSettings.LOCK_COLORS to "COLORES",
-            ThemeLabSettings.LOCK_BACKGROUND to "FONDO",
-            ThemeLabSettings.LOCK_OUTLINE to "CONTORNOS",
-            ThemeLabSettings.LOCK_GRADIENT to "GRADIENTES",
-            ThemeLabSettings.LOCK_EFFECTS to "EFECTOS"
-        ).forEach { (clave, etiqueta) ->
-            LabChip(
-                (if (clave in settings.locks) "🔒 " else "") + etiqueta,
-                clave in settings.locks,
-                palette,
-                Color(palette.amber)
-            ) { onBloqueo(clave) }
-        }
-    }
-    Spacer(Modifier.height(4.dp))
-    Text(
-        "Los elementos bloqueados se copian de la combinación actual al " +
-            "generar; desbloquéalos para volver a aleatorizarlos.",
-        color = Color(palette.muted),
-        fontSize = fsp(7.5f),
-        lineHeight = fsp(10f)
-    )
-
-    Spacer(Modifier.height(12.dp))
-    LabSectionLabel("ARMONÍA CROMÁTICA", palette)
-    Spacer(Modifier.height(4.dp))
-    LabFlowRow {
-        LabChip("ALEATORIA", settings.harmony < 0, palette, Color(palette.accent)) {
-            onAjustes { it.copy(harmony = -1) }
-        }
-        for (h in 0..10) {
-            LabChip(
-                InfiniteThemeLab.nombreArmonia(h),
-                settings.harmony == h,
-                palette,
-                Color(palette.accent)
-            ) { onAjustes { it.copy(harmony = h) } }
-        }
-    }
-
     Spacer(Modifier.height(8.dp))
-    LabSlider(
-        "INTERVALO AUTOMÁTICO", settings.intervalSec.toFloat(), 1f..60f,
-        palette, formato = { "${it.toInt()} s" }
-    ) { valor -> onAjustes { ajustes -> ajustes.copy(intervalSec = valor.toInt()) } }
-    LabSlider(
-        "VELOCIDAD DE GENERACIÓN", settings.speedMs.toFloat(), 120f..4000f,
-        palette, formato = { "${it.toInt()} ms" }
-    ) { valor -> onAjustes { it.copy(speedMs = valor.toInt()) } }
-    LabSlider(
-        "INTENSIDAD DE ALEATORIEDAD", settings.intensity, 0.1f..1f,
-        palette, formato = { "${Math.round(it * 100)}%" }
-    ) { valor -> onAjustes { ajustes -> ajustes.copy(intensity = valor) } }
-    LabSlider(
-        "INTENSIDAD DE EFECTOS", settings.effectIntensity, 0f..1f,
-        palette, formato = { "${Math.round(it * 100)}%" }
-    ) { valor -> onAjustes { ajustes -> ajustes.copy(effectIntensity = valor) } }
-    LabSlider(
-        "CANTIDAD DE COLORES", settings.colorCount.toFloat(), 3f..13f,
-        palette, formato = { it.toInt().toString() }
-    ) { valor -> onAjustes { ajustes -> ajustes.copy(colorCount = valor.toInt()) } }
-    LabSlider(
-        "COMBINACIONES POR LOTE", settings.multiCount.toFloat(), 2f..20f,
-        palette, formato = { it.toInt().toString() }
-    ) { valor -> onAjustes { ajustes -> ajustes.copy(multiCount = valor.toInt()) } }
-    Spacer(Modifier.height(4.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        LabChip(
-            if (settings.autoApply) "AUTO-APLICAR: SÍ" else "AUTO-APLICAR: NO",
-            settings.autoApply, palette, Color(palette.green)
-        ) { onAjustes { it.copy(autoApply = !it.autoApply) } }
-        LabChip(
-            if (settings.autoBackgrounds) "FONDOS AUTO: SÍ" else "FONDOS AUTO: NO",
-            settings.autoBackgrounds, palette, Color(palette.green)
-        ) { onAjustes { it.copy(autoBackgrounds = !it.autoBackgrounds) } }
+    TemaGrid2(6) { indice ->
+        TemaTile(palette) {
+            when (indice) {
+                0 -> LabSlider(
+                    "INTERVALO AUTOMÁTICO", settings.intervalSec.toFloat(), 1f..60f,
+                    palette, formato = { "${it.toInt()} s" }
+                ) { valor -> onAjustes { ajustes -> ajustes.copy(intervalSec = valor.toInt()) } }
+                1 -> LabSlider(
+                    "VELOCIDAD DE GENERACIÓN", settings.speedMs.toFloat(), 120f..4000f,
+                    palette, formato = { "${it.toInt()} ms" }
+                ) { valor -> onAjustes { it.copy(speedMs = valor.toInt()) } }
+                2 -> LabSlider(
+                    "INTENSIDAD DE ALEATORIEDAD", settings.intensity, 0.1f..1f,
+                    palette, formato = { "${Math.round(it * 100)}%" }
+                ) { valor -> onAjustes { ajustes -> ajustes.copy(intensity = valor) } }
+                3 -> LabSlider(
+                    "INTENSIDAD DE EFECTOS", settings.effectIntensity, 0f..1f,
+                    palette, formato = { "${Math.round(it * 100)}%" }
+                ) { valor -> onAjustes { ajustes -> ajustes.copy(effectIntensity = valor) } }
+                4 -> LabSlider(
+                    "CANTIDAD DE COLORES", settings.colorCount.toFloat(), 3f..13f,
+                    palette, formato = { it.toInt().toString() }
+                ) { valor -> onAjustes { ajustes -> ajustes.copy(colorCount = valor.toInt()) } }
+                else -> LabSlider(
+                    "COMBINACIONES POR LOTE", settings.multiCount.toFloat(), 2f..20f,
+                    palette, formato = { it.toInt().toString() }
+                ) { valor -> onAjustes { ajustes -> ajustes.copy(multiCount = valor.toInt()) } }
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    TemaGrid2(2) { indice ->
+        if (indice == 0) {
+            TemaOption(
+                if (settings.autoApply) "AUTO-APLICAR: SÍ" else "AUTO-APLICAR: NO",
+                settings.autoApply, palette, Color(palette.green)
+            ) { onAjustes { it.copy(autoApply = !it.autoApply) } }
+        } else {
+            TemaOption(
+                if (settings.autoBackgrounds) "FONDOS AUTO: SÍ" else "FONDOS AUTO: NO",
+                settings.autoBackgrounds, palette, Color(palette.green)
+            ) { onAjustes { it.copy(autoBackgrounds = !it.autoBackgrounds) } }
+        }
     }
 
     Spacer(Modifier.height(12.dp))
@@ -319,11 +337,15 @@ fun InfiniteThemePanel(
 
     if (modoEdicion && combinacion != null) {
         Spacer(Modifier.height(12.dp))
-        LabSectionLabel("EDITOR DE COLORES · TODOS LOS FORMATOS", palette)
-        Spacer(Modifier.height(4.dp))
-        LabFlowRow {
-            ColorFormat.values().forEach { f ->
-                LabChip(f.label, formatoAccion == f, palette, Color(palette.accent)) {
+        TemaTile(palette) {
+            TemaTileTitle(
+                "EDITOR DE COLORES · TODOS LOS FORMATOS", palette,
+                Color(palette.accent)
+            )
+            Spacer(Modifier.height(6.dp))
+            TemaGrid2(ColorFormat.values().size) { indice ->
+                val f = ColorFormat.values()[indice]
+                TemaOption(f.label, formatoAccion == f, palette, Color(palette.accent)) {
                     formatoAccion = f
                 }
             }
@@ -398,11 +420,16 @@ fun InfiniteThemePanel(
 
     if (estado.history.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
-        LabSectionLabel("HISTORIAL RECIENTE (${estado.history.size})", palette)
-        Spacer(Modifier.height(4.dp))
-        LabFlowRow {
-            estado.history.take(12).forEach { c ->
-                LabChip(
+        TemaTile(palette) {
+            TemaTileTitle(
+                "HISTORIAL RECIENTE (${estado.history.size})", palette,
+                Color(palette.accent)
+            )
+            Spacer(Modifier.height(6.dp))
+            val recientes = estado.history.take(12)
+            TemaGrid2(recientes.size) { indice ->
+                val c = recientes[indice]
+                TemaOption(
                     c.name.takeLast(4),
                     c.seed == combinacion?.seed,
                     palette,
@@ -414,17 +441,23 @@ fun InfiniteThemePanel(
 
     if (estado.favorites.isNotEmpty()) {
         Spacer(Modifier.height(10.dp))
-        LabSectionLabel("FAVORITOS (${estado.favorites.size})", palette)
-        Spacer(Modifier.height(4.dp))
-        LabFlowRow {
-            estado.favorites.forEach { c ->
+        TemaTile(palette, accent = Color(palette.amber)) {
+            TemaTileTitle(
+                "FAVORITOS (${estado.favorites.size})", palette,
+                Color(palette.amber)
+            )
+            Spacer(Modifier.height(6.dp))
+            TemaGrid2(estado.favorites.size) { indice ->
+                val c = estado.favorites[indice]
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LabChip(
-                        c.name.takeLast(4),
-                        c.seed == combinacion?.seed,
-                        palette,
-                        Color(c.accent)
-                    ) { onAplicar(c) }
+                    Box(Modifier.weight(1f)) {
+                        TemaOption(
+                            c.name.takeLast(4),
+                            c.seed == combinacion?.seed,
+                            palette,
+                            Color(c.accent)
+                        ) { onAplicar(c) }
+                    }
                     Box(
                         Modifier
                             .padding(start = 3.dp)
@@ -474,27 +507,21 @@ private fun PrevisualizacionCombinacion(
             .then(labBorder(Color(p.stroke), RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)))
             .padding(12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    c.name,
-                    color = Color(p.text),
-                    fontSize = fsp(10f),
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "SEMILLA ${c.seed} · ${InfiniteThemeLab.nombreArmonia(c.harmony)}",
-                    color = Color(p.muted),
-                    fontSize = fsp(7f)
-                )
-            }
-            Text(
-                "APLICAR",
-                color = Color(p.accent),
-                fontSize = fsp(8f),
-                fontWeight = FontWeight.Bold
-            )
-        }
+        Text(
+            c.name,
+            color = Color(p.text),
+            fontSize = fsp(10f),
+            fontWeight = FontWeight.Bold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            "SEMILLA ${c.seed} · ${InfiniteThemeLab.nombreArmonia(c.harmony)}",
+            color = Color(p.muted),
+            fontSize = fsp(7f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
         if (c.optionMode == ThemeManager.OPTION_GRADIENT) {
             Spacer(Modifier.height(8.dp))
             Box(
@@ -515,7 +542,7 @@ private fun PrevisualizacionCombinacion(
             )
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             listOf(p.bg, p.card, p.stroke, p.accent, p.green, p.amber, p.red)
                 .forEach { color ->
                     Box(
@@ -608,7 +635,9 @@ private fun PrevisualizacionCombinacion(
                 "MENÚS ${c.menus} · DIÁLOGOS ${c.dialogs} · SUPERFICIES ${c.surfaces}",
             color = Color(p.muted),
             fontSize = fsp(6.5f),
-            lineHeight = fsp(9f)
+            lineHeight = fsp(9f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

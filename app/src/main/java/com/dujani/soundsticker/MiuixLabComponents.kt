@@ -121,6 +121,7 @@ internal fun MiuixLabCard(
     title: String,
     sectionColor: Color,
     modifier: Modifier,
+    centerTitle: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val contexto = androidx.compose.ui.platform.LocalContext.current
@@ -139,7 +140,12 @@ internal fun MiuixLabCard(
         )
     ) {
         Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (centerTitle) Arrangement.Center
+                else Arrangement.Start
+            ) {
                 Box(
                     Modifier
                         .clip(RoundedCornerShape((10f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
@@ -323,25 +329,27 @@ internal fun MiuixLabSlider(
     steps: Int,
     onChange: (Float) -> Unit
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                label,
-                color = Color(palette.muted),
-                fontSize = fsp(UiText.FUNCTION_SP),
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            label,
+            color = Color(palette.accent),
+            fontSize = fsp(UiText.FUNCTION_SP),
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
                 fontFamily = appFontFamily()
             )
-            Text(
-                formato(value),
-                color = Color(palette.accent),
-                fontSize = fsp(UiText.FUNCTION_SP),
-                fontFamily = appFontFamily()
-            )
-        }
+        Text(
+            formato(value),
+            color = Color(palette.green),
+            fontSize = fsp(UiText.FUNCTION_SP),
+            fontFamily = appFontFamily(),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,

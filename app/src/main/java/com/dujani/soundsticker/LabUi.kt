@@ -234,10 +234,11 @@ fun LabCard(
     title: String,
     sectionColor: Color,
     modifier: Modifier = Modifier,
+    centerTitle: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (LocalMiuixActive.current) {
-        MiuixLabCard(palette, number, title, sectionColor, modifier, content)
+        MiuixLabCard(palette, number, title, sectionColor, modifier, centerTitle, content)
         return
     }
     val context = LocalContext.current
@@ -257,7 +258,12 @@ fun LabCard(
             .then(labBorder(sectionColor.copy(alpha = 0.55f), shape))
             .padding(16.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (centerTitle) Arrangement.Center
+            else Arrangement.Start
+        ) {
             Box(
                 Modifier
                     .size(32.dp, 24.dp)
@@ -366,9 +372,11 @@ fun TemaTile(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        labBlend(
-                            StyleConfigStore.surfaceColor(context, palette),
-                            palette.accent, if (selected) 0.16f else 0.05f
+                        // Degradado tenue en el color de la categoría, como
+                        // las tarjetas de BARRAS/BOTONES/MENÚS de Temas.
+                        androidx.compose.ui.graphics.lerp(
+                            superficie, accent,
+                            if (selected) 0.16f else 0.05f
                         ).copy(alpha = superficie.alpha),
                         superficie
                     )
@@ -386,7 +394,84 @@ fun TemaTile(
                 else Modifier
             )
             .padding(horizontal = 10.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
         content = content
+    )
+}
+
+/**
+ * Opción apilada de Temas, igual que en las tarjetas de categorías
+ * (BARRAS DE NAVEGACIÓN, BOTONES Y CONTROLES…): botón a ancho completo
+ * con texto centrado; la seleccionada se resalta con fondo tenue del
+ * color de la categoría y texto en ese color, y las demás van en texto
+ * secundario sobre superficie oscura con contorno. Es el único lenguaje
+ * de opciones dentro de «TEMAS, FONDOS Y ESTILO», en cualquier estilo.
+ */
+@Composable
+fun TemaOption(
+    label: String,
+    selected: Boolean,
+    palette: ThemeManager.Palette,
+    accent: Color = Color(palette.accent),
+    enabled: Boolean = true,
+    hint: String? = null,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(
+        StyleConfigStore.controlRadius(context, 12f)
+            .times(ThemeManager.cornerScale(context)).dp
+    )
+    Box(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = StyleConfigStore.controlHeightDp(context, 40).dp)
+            .alpha(if (enabled) 1f else 0.35f)
+            .clip(shape)
+            .background(
+                if (selected) accent.copy(alpha = 0.18f)
+                else Color(palette.bg).copy(alpha = 0.35f)
+            )
+            .then(
+                labBorder(
+                    if (selected) accent else Color(palette.stroke)
+                        .copy(alpha = 0.55f),
+                    shape,
+                    if (selected) 1.5.dp else 1.dp
+                )
+            )
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            if (!enabled && hint != null) label + " · N/D" else label,
+            color = if (selected) accent else Color(palette.muted),
+            fontSize = fsp(UiText.FUNCTION_SP),
+            fontFamily = appFontFamily(),
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            letterSpacing = fsp(0.6f),
+            textAlign = TextAlign.Center,
+            maxLines = 2
+        )
+    }
+}
+
+/** Texto de ayuda centrado dentro de Temas, sin listas a la izquierda. */
+@Composable
+fun TemaHelp(
+    text: String,
+    palette: ThemeManager.Palette,
+    color: Color = Color(palette.muted)
+) {
+    Text(
+        text,
+        color = color,
+        fontSize = fspDescripcion(),
+        lineHeight = fsp(12f),
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
     )
 }
 
@@ -644,24 +729,26 @@ fun LabSlider(
         MiuixLabSlider(label, value, range, palette, formato, steps, onChange)
         return
     }
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                label,
-                color = Color(palette.muted),
-                fontSize = fsp(UiText.FUNCTION_SP),
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            label,
+            color = Color(palette.accent),
+            fontSize = fsp(UiText.FUNCTION_SP),
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
                 letterSpacing = fsp(0.8f)
             )
-            Text(
-                formato(value),
-                color = Color(palette.accent),
-                fontSize = fsp(UiText.FUNCTION_SP),
-            )
-        }
+        Text(
+            formato(value),
+            color = Color(palette.green),
+            fontSize = fsp(UiText.FUNCTION_SP),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,

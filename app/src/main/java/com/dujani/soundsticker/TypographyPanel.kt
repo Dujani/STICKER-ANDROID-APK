@@ -84,34 +84,33 @@ fun TypographyCard(palette: ThemeManager.Palette) {
         palette = palette,
         number = "05",
         title = androidx.compose.ui.res.stringResource(R.string.typography_card),
-        sectionColor = Color(palette.accent)
+        sectionColor = Color(palette.accent),
+        centerTitle = true
     ) {
-        Text(
+        TemaHelp(
             androidx.compose.ui.res.stringResource(R.string.typography_help),
-            color = Color(palette.muted),
-            fontSize = fspDescripcion(),
-            lineHeight = fsp(13f)
+            palette
         )
         Spacer(Modifier.height(10.dp))
-        Text(
+        TemaHelp(
             androidx.compose.ui.res.stringResource(
                 R.string.typography_total,
                 AppearanceStore.Catalogo.total(context)
             ),
-            color = Color(palette.green),
-            fontSize = fsp(8f),
+            palette,
+            Color(palette.green)
         )
 
         Spacer(Modifier.height(10.dp))
         TemaTile(palette) {
-            LabSectionLabel(
+            TemaTileTitle(
                 androidx.compose.ui.res.stringResource(R.string.typography_size),
-                palette
+                palette, Color(palette.accent)
             )
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.Center
             ) {
                 SizeButton("−", palette) {
                     AppearanceStore.setTamano(context, tipografia.sizeSp - 1f)
@@ -144,21 +143,19 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 palette,
                 formato = { "%.0f sp".format(it) }
             ) { AppearanceStore.setTamano(context, it) }
-            Text(
+            TemaHelp(
                 androidx.compose.ui.res.stringResource(R.string.typography_size_help),
-                color = Color(palette.muted),
-                fontSize = fspDescripcion(),
-                lineHeight = fsp(11f)
+                palette
             )
 
         }
         Spacer(Modifier.height(12.dp))
         TemaTile(palette) {
-            LabSectionLabel("TAMAÑO DE FUNCIONES PRINCIPALES", palette)
+            TemaTileTitle("TAMAÑO DE FUNCIONES PRINCIPALES", palette, Color(palette.accent))
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.Center
                 ) {
                     Text(
                         "%.0f sp".format(tipografia.functionsSp),
@@ -184,22 +181,20 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                     palette,
                     formato = { "%.0f sp".format(it) }
                 ) { AppearanceStore.setFunciones(context, it) }
-                Text(
+                TemaHelp(
                     "Un único tamaño para todos los botones y accesos principales. " +
                         "No altera las descripciones y se multiplica por el tamaño global.",
-                    color = Color(palette.muted),
-                    fontSize = fspDescripcion(),
-                    lineHeight = fsp(11f)
+                    palette
                 )
 
             }
         Spacer(Modifier.height(12.dp))
         TemaTile(palette) {
-            LabSectionLabel("TAMAÑO DE DESCRIPCIONES", palette)
+            TemaTileTitle("TAMAÑO DE DESCRIPCIONES", palette, Color(palette.green))
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.Center
             ) {
                 Text(
                     "%.0f sp".format(tipografia.descriptionsSp),
@@ -225,12 +220,10 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 palette,
                 formato = { "%.0f sp".format(it) }
             ) { AppearanceStore.setDescripciones(context, it) }
-            Text(
+            TemaHelp(
                 "Un único tamaño para las descripciones situadas bajo las funciones. " +
                     "No altera los títulos y también respeta la escala global.",
-                color = Color(palette.muted),
-                fontSize = fspDescripcion(),
-                lineHeight = fsp(11f)
+                palette
             )
 
         }
@@ -239,10 +232,11 @@ fun TypographyCard(palette: ThemeManager.Palette) {
         TemaGrid2(2) { indice ->
             if (indice == 0) {
             TemaTile(palette) {
-                    LabSectionLabel(
+                    TemaTileTitle(
                         androidx.compose.ui.res.stringResource(R.string.typography_weight),
-                        palette
+                        palette, Color(palette.accent)
                     )
+                    Spacer(Modifier.height(6.dp))
                     val pesos = listOf(
                         200 to "EXTRA LIGHT",
                         300 to "LIGHT",
@@ -253,10 +247,10 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                         800 to "EXTRA BOLD",
                         900 to "BLACK"
                     )
-                    LabFlowRow {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         pesos.forEach { (peso, etiqueta) ->
                             val disponible = familiaActual?.soportaPeso(peso) ?: true
-                            LabChip(
+                            TemaOption(
                                 etiqueta,
                                 tipografia.weight == peso,
                                 palette,
@@ -278,13 +272,13 @@ fun TypographyCard(palette: ThemeManager.Palette) {
             }
             } else {
             TemaTile(palette) {
-                    Spacer(Modifier.height(8.dp))
-                    LabSectionLabel(
+                    TemaTileTitle(
                         androidx.compose.ui.res.stringResource(R.string.typography_style),
-                        palette
+                        palette, Color(palette.green)
                     )
-                    LabFlowRow {
-                        LabChip(
+                    Spacer(Modifier.height(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TemaOption(
                             androidx.compose.ui.res.stringResource(R.string.typography_normal),
                             !tipografia.italic,
                             palette,
@@ -294,7 +288,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             recarga += 1
                         }
                         val puedeCursiva = familiaActual?.italics ?: true
-                        LabChip(
+                        TemaOption(
                             androidx.compose.ui.res.stringResource(R.string.typography_italic),
                             tipografia.italic && tipografia.weight < 700,
                             palette,
@@ -311,7 +305,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             )
                             recarga += 1
                         }
-                        LabChip(
+                        TemaOption(
                             androidx.compose.ui.res.stringResource(R.string.typography_bold_italic),
                             tipografia.italic && tipografia.weight >= 700,
                             palette,
@@ -328,7 +322,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             )
                             recarga += 1
                         }
-                        LabChip(
+                        TemaOption(
                             "CONDENSADA",
                             tipografia.widthStyle == 1,
                             palette,
@@ -341,7 +335,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             )
                             recarga += 1
                         }
-                        LabChip(
+                        TemaOption(
                             "EXPANDIDA",
                             tipografia.widthStyle == 2,
                             palette,
@@ -359,9 +353,10 @@ fun TypographyCard(palette: ThemeManager.Palette) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        LabSectionLabel(
+        TemaTile(palette) {
+        TemaTileTitle(
             androidx.compose.ui.res.stringResource(R.string.typography_family),
-            palette
+            palette, Color(palette.accent)
         )
         ValidadorTipografia(tipografia, recarga)
 
@@ -381,7 +376,9 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 fontFamily = familiaPreview(context, tipografia, recarga),
                 fontWeight = FontWeight(tipografia.weight),
                 fontStyle = if (tipografia.italic) FontStyle.Italic else FontStyle.Normal,
-                maxLines = 1
+                maxLines = 1,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
@@ -394,8 +391,11 @@ fun TypographyCard(palette: ThemeManager.Palette) {
         )
 
         Spacer(Modifier.height(8.dp))
-        LabFlowRow {
-            LabChip(
+        val filtros = listOf<String?>(null, "★") + categorias
+        TemaGrid2(filtros.size) { indice ->
+            val filtro = filtros[indice]
+            if (filtro == null) {
+            TemaOption(
                 "TODAS",
                 categoria == null && !soloFavoritos,
                 palette,
@@ -404,7 +404,8 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 categoria = null
                 soloFavoritos = false
             }
-            LabChip(
+            } else if (filtro == "★") {
+            TemaOption(
                 "★ " + androidx.compose.ui.res.stringResource(R.string.typography_favorites),
                 soloFavoritos,
                 palette,
@@ -413,8 +414,9 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 soloFavoritos = !soloFavoritos
                 categoria = null
             }
-            categorias.forEach { nombre ->
-                LabChip(
+            } else {
+                val nombre = filtro
+                TemaOption(
                     nombre,
                     categoria == nombre,
                     palette,
@@ -428,10 +430,9 @@ fun TypographyCard(palette: ThemeManager.Palette) {
 
         Spacer(Modifier.height(8.dp))
         if (resultados.isEmpty()) {
-            Text(
+            TemaHelp(
                 androidx.compose.ui.res.stringResource(R.string.typography_no_results),
-                color = Color(palette.muted),
-                fontSize = fsp(9f)
+                palette
             )
         } else {
             LazyColumn(
@@ -440,7 +441,13 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                     .heightIn(max = 300.dp)
                     .height(300.dp)
             ) {
-                items(resultados, key = { it.family }) { info ->
+                items(resultados.chunked(2), key = { it.first().family }) { fila ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                    fila.forEach { info ->
+                    Box(Modifier.weight(1f)) {
                     FontRow(
                         info = info,
                         tipografia = tipografia,
@@ -479,6 +486,10 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             recarga += 1
                         }
                     )
+                    }
+                    }
+                    if (fila.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -492,6 +503,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 color = Color(palette.green),
                 onDismiss = { mensaje = null }
             )
+        }
         }
     }
 }
@@ -534,56 +546,65 @@ private fun FontRow(
             context, info.family, tipografia.weight, tipografia.italic
         )
     }
-    val shape = RoundedCornerShape((10f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
-    Row(
+    val shape = RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
+    Column(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp)
+            .padding(vertical = 4.dp)
             .background(
-                if (seleccionada) Color(palette.accent).copy(alpha = 0.10f)
-                else Color.Transparent,
+                if (seleccionada) Color(palette.accent).copy(alpha = 0.18f)
+                else Color(palette.bg).copy(alpha = 0.35f),
                 shape
             )
             .then(
                 labBorder(
                     if (seleccionada) Color(palette.accent)
-                    else Color(palette.stroke),
-                    shape
+                    else Color(palette.stroke).copy(alpha = 0.55f),
+                    shape,
+                    if (seleccionada) 1.5.dp else 1.dp
                 )
             )
             .clickable { onApply(400, false) }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(Modifier.weight(1f)) {
+        Text(
+            info.family,
+            color = if (seleccionada) Color(palette.accent) else Color(palette.muted),
+            fontSize = fsp(10f),
+            fontFamily = familiaDeInfo(context, info, recarga),
+            fontWeight = if (seleccionada) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 2,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            info.category + if (sistema) " · SISTEMA" else " · GOOGLE FONTS",
+            color = Color(palette.muted),
+            fontSize = fsp(7f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                info.family,
-                color = if (seleccionada) Color(palette.accent) else Color(palette.text),
-                fontSize = fsp(10f),
-                fontFamily = familiaDeInfo(context, info, recarga),
-                fontWeight = FontWeight.Medium,
-                maxLines = 2
+                if (favorita) "★" else "☆",
+                color = Color(palette.amber),
+                fontSize = fsp(14f),
+                modifier = Modifier
+                    .clickable { onFavorite() }
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
             )
-            Text(
-                info.category + if (sistema) " · SISTEMA" else " · GOOGLE FONTS",
-                color = Color(palette.muted),
-                fontSize = fsp(7f),
+            EstadoFuenteEtiqueta(
+                estado = estadoReal,
+                sistema = sistema,
+                palette = palette,
+                onRetry = onDownload
             )
         }
-        Text(
-            if (favorita) "★" else "☆",
-            color = Color(palette.amber),
-            fontSize = fsp(14f),
-            modifier = Modifier
-                .clickable { onFavorite() }
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-        )
-        EstadoFuenteEtiqueta(
-            estado = estadoReal,
-            sistema = sistema,
-            palette = palette,
-            onRetry = onDownload
-        )
     }
 }
 
@@ -614,7 +635,7 @@ private fun EstadoFuenteEtiqueta(
             .widthIn(min = 66.dp)
             .clickable(enabled = reintentable) { onRetry() }
             .padding(start = 4.dp),
-        horizontalAlignment = Alignment.End
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         val etiqueta = when {
             sistema -> "SISTEMA"
@@ -630,7 +651,8 @@ private fun EstadoFuenteEtiqueta(
             etiqueta,
             color = color,
             fontSize = fsp(7f),
-            maxLines = 1
+            maxLines = 1,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
         if (estado.estado == EstadoFuente.DESCARGANDO) {
             Spacer(Modifier.height(3.dp))
@@ -684,6 +706,8 @@ private fun ValidadorTipografia(tipografia: AppTypography, recarga: Int) {
         color = color,
         fontSize = fsp(7.5f),
         maxLines = 2,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
     )
 }
 
@@ -778,13 +802,12 @@ fun ContourCard(palette: ThemeManager.Palette) {
         palette = palette,
         number = "06",
         title = androidx.compose.ui.res.stringResource(R.string.typography_contour_card),
-        sectionColor = Color(palette.green)
+        sectionColor = Color(palette.green),
+        centerTitle = true
     ) {
-        Text(
+        TemaHelp(
             androidx.compose.ui.res.stringResource(R.string.typography_contour_help),
-            color = Color(palette.muted),
-            fontSize = fsp(9f),
-            lineHeight = fsp(13f)
+            palette
         )
         Spacer(Modifier.height(10.dp))
         TemaGrid2(2) { indice ->
@@ -798,9 +821,9 @@ fun ContourCard(palette: ThemeManager.Palette) {
                         formato = { "%.0f %%".format(it) }
                     ) { AppearanceStore.setContorno(context, it.toInt()) }
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(0, 25, 50, 75, 100).forEach { valor ->
-                            LabChip(
+                            TemaOption(
                                 "$valor%",
                                 estado.outlineIntensity == valor,
                                 palette,
@@ -824,9 +847,9 @@ fun ContourCard(palette: ThemeManager.Palette) {
                         steps = 9
                     ) { AppearanceStore.setGrosor(context, it.toInt()) }
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(0, 1, 2, 5, 10).forEach { valor ->
-                            LabChip(
+                            TemaOption(
                                 "$valor",
                                 estado.outlineThickness == valor,
                                 palette,
@@ -841,12 +864,10 @@ fun ContourCard(palette: ThemeManager.Palette) {
         // El redondeo de esquinas ya no se edita aquí: vive una sola vez en
         // TEMAS → ESTILO DE INTERFAZ, con una copia por estilo. Duplicarlo en
         // esta tarjeta creaba dos controles para el mismo valor.
-        Text(
+        TemaHelp(
             "El redondeo de esquinas se configura por estilo en " +
                 "ESTILO DE INTERFAZ (tarjeta 07).",
-            color = Color(palette.muted),
-            fontSize = fsp(8.5f),
-            lineHeight = fsp(12f)
+            palette
         )
     }
 }

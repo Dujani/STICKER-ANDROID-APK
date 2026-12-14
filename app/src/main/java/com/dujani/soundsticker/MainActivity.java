@@ -3249,16 +3249,18 @@ public class MainActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
 
         int mode = ThemeManager.getMode(this);
-        addThemeModeRow(content, "PERSONALIZADO", "Elige el color de cada parte",
-                mode == ThemeManager.MODE_CUSTOM, ThemeManager.MODE_CUSTOM, dialog);
-        addThemeModeRow(content, "MATERIAL AMOLED", "Negro puro y alto contraste",
-                mode == ThemeManager.MODE_AMOLED, ThemeManager.MODE_AMOLED, dialog);
-        addThemeModeRow(content, "MATERIAL YOU", "Colores dinámicos del sistema (Android 12+)",
-                mode == ThemeManager.MODE_YOU, ThemeManager.MODE_YOU, dialog);
-        addThemeModeRow(content, "MATERIAL CLARO", "Interfaz clara para todo el sistema",
-                mode == ThemeManager.MODE_LIGHT, ThemeManager.MODE_LIGHT, dialog);
-        addThemeModeRow(content, "MATERIAL OSCURO", "Interfaz oscura equilibrada",
-                mode == ThemeManager.MODE_DARK, ThemeManager.MODE_DARK, dialog);
+        java.util.List<View> modeRows = new java.util.ArrayList<>();
+        modeRows.add(themeModeRow("PERSONALIZADO", "Elige el color de cada parte",
+                mode == ThemeManager.MODE_CUSTOM, ThemeManager.MODE_CUSTOM, dialog));
+        modeRows.add(themeModeRow("MATERIAL AMOLED", "Negro puro y alto contraste",
+                mode == ThemeManager.MODE_AMOLED, ThemeManager.MODE_AMOLED, dialog));
+        modeRows.add(themeModeRow("MATERIAL YOU", "Colores dinámicos del sistema (Android 12+)",
+                mode == ThemeManager.MODE_YOU, ThemeManager.MODE_YOU, dialog));
+        modeRows.add(themeModeRow("MATERIAL CLARO", "Interfaz clara para todo el sistema",
+                mode == ThemeManager.MODE_LIGHT, ThemeManager.MODE_LIGHT, dialog));
+        modeRows.add(themeModeRow("MATERIAL OSCURO", "Interfaz oscura equilibrada",
+                mode == ThemeManager.MODE_DARK, ThemeManager.MODE_DARK, dialog));
+        addTemaGrid(content, modeRows);
 
         Button themesButton = action("TEMAS, FONDOS Y ESTILO", false, 0, ACCENT);
         themesButton.setOnClickListener(v -> {
@@ -3278,27 +3280,27 @@ public class MainActivity extends Activity {
             label.setText("COLORES PERSONALIZADOS");
             label.setTextSize(9);
             label.setLetterSpacing(0.18f);
-            label.setTextColor(MUTED);
+            label.setTextColor(ACCENT);
+            label.setGravity(Gravity.CENTER);
             label.setPadding(0, dp(14), 0, dp(6));
             content.addView(label);
 
-            LinearLayout colors = new LinearLayout(this);
-            colors.setOrientation(LinearLayout.VERTICAL);
             ThemeManager.Palette custom = ThemeManager.custom(this);
-            addThemeColorRow(colors, "Fondo", ThemeManager.KEY_BG, custom.bg, dialog);
-            addThemeColorRow(colors, "Tarjetas", ThemeManager.KEY_CARD, custom.card, dialog);
-            addThemeColorRow(colors, "Borde", ThemeManager.KEY_STROKE, custom.stroke, dialog);
-            addThemeColorRow(colors, "Texto", ThemeManager.KEY_TEXT, custom.text, dialog);
-            addThemeColorRow(colors, "Texto secundario", ThemeManager.KEY_MUTED, custom.muted, dialog);
-            addThemeColorRow(colors, "Acento", ThemeManager.KEY_ACCENT, custom.accent, dialog);
-            addThemeColorRow(colors, "Botón verde", ThemeManager.KEY_GREEN, custom.green, dialog);
-            addThemeColorRow(colors, "Botón ámbar", ThemeManager.KEY_AMBER, custom.amber, dialog);
-            addThemeColorRow(colors, "Botón rojo", ThemeManager.KEY_RED, custom.red, dialog);
-            addThemeColorRow(colors, "Sección 01", ThemeManager.KEY_SEC1, custom.section[0], dialog);
-            addThemeColorRow(colors, "Sección 02", ThemeManager.KEY_SEC2, custom.section[1], dialog);
-            addThemeColorRow(colors, "Sección 03", ThemeManager.KEY_SEC3, custom.section[2], dialog);
-            addThemeColorRow(colors, "Sección 04", ThemeManager.KEY_SEC4, custom.section[3], dialog);
-            content.addView(colors, lpMatchWrapTop(dp(4)));
+            java.util.List<View> colorRows = new java.util.ArrayList<>();
+            colorRows.add(themeColorRow("Fondo", ThemeManager.KEY_BG, custom.bg, dialog));
+            colorRows.add(themeColorRow("Tarjetas", ThemeManager.KEY_CARD, custom.card, dialog));
+            colorRows.add(themeColorRow("Borde", ThemeManager.KEY_STROKE, custom.stroke, dialog));
+            colorRows.add(themeColorRow("Texto", ThemeManager.KEY_TEXT, custom.text, dialog));
+            colorRows.add(themeColorRow("Texto secundario", ThemeManager.KEY_MUTED, custom.muted, dialog));
+            colorRows.add(themeColorRow("Acento", ThemeManager.KEY_ACCENT, custom.accent, dialog));
+            colorRows.add(themeColorRow("Botón verde", ThemeManager.KEY_GREEN, custom.green, dialog));
+            colorRows.add(themeColorRow("Botón ámbar", ThemeManager.KEY_AMBER, custom.amber, dialog));
+            colorRows.add(themeColorRow("Botón rojo", ThemeManager.KEY_RED, custom.red, dialog));
+            colorRows.add(themeColorRow("Sección 01", ThemeManager.KEY_SEC1, custom.section[0], dialog));
+            colorRows.add(themeColorRow("Sección 02", ThemeManager.KEY_SEC2, custom.section[1], dialog));
+            colorRows.add(themeColorRow("Sección 03", ThemeManager.KEY_SEC3, custom.section[2], dialog));
+            colorRows.add(themeColorRow("Sección 04", ThemeManager.KEY_SEC4, custom.section[3], dialog));
+            addTemaGrid(content, colorRows);
 
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
@@ -3334,50 +3336,81 @@ public class MainActivity extends Activity {
         refreshDialogContent(dialog, buildThemePanel(dialog));
     }
 
-    private void addThemeModeRow(LinearLayout parent, String name, String description,
-                                 boolean selected, int mode, Dialog dialog) {
+    /**
+     * Rejilla de dos tarjetas por fila con contorno, el mismo lenguaje que
+     * las categorías de «TEMAS, FONDOS Y ESTILO»: nada en lista grande y
+     * nada saliéndose de los bordes; la fila impar conserva la columna.
+     */
+    private void addTemaGrid(LinearLayout parent, java.util.List<View> views) {
+        for (int i = 0; i < views.size(); i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            row.addView(views.get(i), leftLp);
+            if (i + 1 < views.size()) {
+                LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                rightLp.leftMargin = dp(8);
+                row.addView(views.get(i + 1), rightLp);
+            } else {
+                View spacer = new View(this);
+                LinearLayout.LayoutParams spacerLp = new LinearLayout.LayoutParams(
+                        0, 1, 1f);
+                spacerLp.leftMargin = dp(8);
+                row.addView(spacer, spacerLp);
+            }
+            parent.addView(row, lpMatchWrapTop(dp(8)));
+        }
+    }
+
+    private View themeModeRow(String name, String description,
+                              boolean selected, int mode, Dialog dialog) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(dp(14), dp(10), dp(14), dp(10));
-        row.setBackground(selected ? roundStroke(withAlpha(ACCENT, 0x22), 14, ACCENT)
+        row.setGravity(Gravity.CENTER_HORIZONTAL);
+        row.setPadding(dp(10), dp(10), dp(10), dp(10));
+        row.setBackground(selected ? roundStroke(withAlpha(ACCENT, 0x2E), 14, ACCENT)
                 : roundStroke(CARD, 14, STROKE));
-        LinearLayout.LayoutParams lp = lpMatchWrapTop(dp(6));
-        parent.addView(row, lp);
         TextView title = new TextView(this);
-        title.setText((selected ? "● " : "○ ") + name);
-        title.setTextSize(12);
+        title.setText(name);
+        title.setTextSize(11);
         title.setLetterSpacing(0.08f);
-        title.setTextColor(selected ? ACCENT : TEXT);
+        title.setGravity(Gravity.CENTER);
+        title.setTextColor(selected ? ACCENT : MUTED);
         title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         row.addView(title);
         TextView desc = new TextView(this);
         desc.setText(description);
-        desc.setTextSize(10);
+        desc.setTextSize(9);
+        desc.setGravity(Gravity.CENTER);
         desc.setTextColor(MUTED);
         row.addView(desc);
         row.setOnClickListener(v -> {
             ThemeManager.setMode(this, mode);
             repintarTema(dialog);
         });
+        return row;
     }
 
-    private void addThemeColorRow(LinearLayout parent, String name, String key, int color,
-                                  Dialog parentDialog) {
+    private View themeColorRow(String name, String key, int color,
+                               Dialog parentDialog) {
         LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setGravity(Gravity.CENTER_HORIZONTAL);
+        row.setPadding(dp(10), dp(10), dp(10), dp(10));
         row.setBackground(roundStroke(CARD, 12, STROKE));
         TextView label = new TextView(this);
-        label.setText(name);
-        label.setTextSize(11);
-        label.setTextColor(TEXT);
-        row.addView(label, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        label.setText(name.toUpperCase(java.util.Locale.US));
+        label.setTextSize(10);
+        label.setGravity(Gravity.CENTER);
+        label.setTextColor(MUTED);
+        row.addView(label);
         View swatch = new View(this);
         swatch.setBackground(outlined(color, 8));
-        row.addView(swatch, new LinearLayout.LayoutParams(dp(26), dp(26)));
-        parent.addView(row, lpMatchWrapTop(dp(6)));
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(30), dp(22));
+        swLp.topMargin = dp(6);
+        row.addView(swatch, swLp);
         row.setOnClickListener(v -> pickColor(name, color, chosen -> {
             ThemeManager.setCustom(this, key, chosen);
             ThemeManager.setMode(this, ThemeManager.MODE_CUSTOM);
@@ -3386,6 +3419,7 @@ public class MainActivity extends Activity {
                 refreshDialogContent(parentDialog, buildThemePanel(parentDialog));
             }
         }));
+        return row;
     }
 
     private void pickColor(String name, int initial, java.util.function.IntConsumer onApply) {
@@ -3395,6 +3429,7 @@ public class MainActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText("COLOR · " + name.toUpperCase(java.util.Locale.US));
+        title.setGravity(Gravity.CENTER);
         title.setTextSize(13);
         title.setLetterSpacing(0.1f);
         title.setTextColor(ACCENT);
@@ -3413,6 +3448,7 @@ public class MainActivity extends Activity {
         hex.setTextSize(11);
         hex.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         hex.setTextColor(MUTED);
+        hex.setGravity(Gravity.CENTER);
         hex.setPadding(0, dp(6), 0, 0);
         panel.addView(hex);
 
@@ -3575,34 +3611,37 @@ public class MainActivity extends Activity {
 
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        java.util.List<View> optionRows = new java.util.ArrayList<>();
         for (String[] option : ThemeManager.OPTIONS) {
             String key = option[0];
             String label = option[1];
             ThemeManager.OptionStyle style = ThemeManager.optionStyle(this, key);
             LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(9), dp(12), dp(9));
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setGravity(Gravity.CENTER_HORIZONTAL);
+            row.setPadding(dp(10), dp(9), dp(10), dp(9));
             row.setBackground(panelStroke(12));
             TextView name = new TextView(this);
-            name.setText(label);
+            name.setText(label.toUpperCase(java.util.Locale.US));
             name.setTextSize(10);
-            name.setTextColor(TEXT);
-            row.addView(name, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            name.setGravity(Gravity.CENTER);
+            name.setTextColor(MUTED);
+            row.addView(name);
             TextView state = new TextView(this);
             state.setText(optionModeName(style.mode));
             state.setTextSize(8);
-            state.setTextColor(MUTED);
+            state.setGravity(Gravity.CENTER);
+            state.setTextColor(ACCENT);
             row.addView(state);
             View swatch = new View(this);
             swatch.setBackground(outlined(style.custom ? style.color1 : ACCENT, 8));
-            LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(20), dp(20));
-            swLp.leftMargin = dp(8);
+            LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(28), dp(18));
+            swLp.topMargin = dp(5);
             row.addView(swatch, swLp);
             row.setOnClickListener(v -> showOptionStyleDialog(key, label));
-            list.addView(row, lpMatchWrapTop(dp(5)));
+            optionRows.add(row);
         }
+        addTemaGrid(list, optionRows);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
@@ -3638,6 +3677,7 @@ public class MainActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText(label.toUpperCase(java.util.Locale.US));
+        title.setGravity(Gravity.CENTER);
         title.setTextSize(13);
         title.setLetterSpacing(0.1f);
         title.setTextColor(ACCENT);
@@ -3702,29 +3742,33 @@ public class MainActivity extends Activity {
                 }
             }
         };
+        java.util.List<View> colorRows = new java.util.ArrayList<>();
         for (int i = 0; i < 3; i++) {
             final int index = i;
             LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setGravity(Gravity.CENTER_HORIZONTAL);
+            row.setPadding(dp(10), dp(10), dp(10), dp(10));
             row.setBackground(panelStroke(12));
             TextView name = new TextView(this);
-            name.setText(colorNames[i]);
+            name.setText(colorNames[i].toUpperCase(java.util.Locale.US));
             name.setTextSize(10);
-            name.setTextColor(TEXT);
-            row.addView(name, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            name.setGravity(Gravity.CENTER);
+            name.setTextColor(MUTED);
+            row.addView(name);
             View swatch = new View(this);
             swatches[i] = swatch;
-            row.addView(swatch, new LinearLayout.LayoutParams(dp(24), dp(24)));
+            LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(30), dp(22));
+            swLp.topMargin = dp(6);
+            row.addView(swatch, swLp);
             row.setOnClickListener(v -> pickColor(colorNames[index], colors[index][0],
                     chosen -> {
                         colors[index][0] = chosen;
                         refreshSwatches.run();
                     }));
-            panel.addView(row, lpMatchWrapTop(dp(5)));
+            colorRows.add(row);
         }
+        addTemaGrid(panel, colorRows);
         refreshSwatches.run();
 
         LinearLayout actions = new LinearLayout(this);
