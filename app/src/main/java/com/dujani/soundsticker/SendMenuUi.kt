@@ -456,13 +456,14 @@ fun TextoEnvio(
     tamanoBase: Float = 9f,
     modifier: Modifier = Modifier,
     centrado: Boolean = false,
-    seleccionable: Boolean = false
+    seleccionable: Boolean = false,
+    descripcion: Boolean = false
 ) {
     val contenido: @Composable () -> Unit = {
         Text(
             UiText.mayusculas(texto).toString(),
             color = Color(color),
-            fontSize = fsp(tamanoBase),
+            fontSize = if (descripcion) fspDescripcion() else fsp(tamanoBase),
             fontFamily = appFontFamily(),
             fontWeight = pesoGlobal(),
             textAlign = if (centrado) TextAlign.Center else TextAlign.Start,

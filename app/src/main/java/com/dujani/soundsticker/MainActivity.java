@@ -526,26 +526,11 @@ public class MainActivity extends Activity {
     }
 
     private Dialog importProgress(String text) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("PACK RECIBIDO");
-        title.setTextSize(14);
-        title.setTextColor(ACCENT);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView body = new TextView(this);
-        body.setText(text);
-        body.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
-        body.setTag(UiText.DESCRIPCION);
-        body.setTextColor(TEXT);
-        body.setPadding(0, dp(10), 0, dp(4));
-        panel.addView(body);
-        dialog.setCancelable(false);
-        dialog.setCanceledOnTouchOutside(false);
-        showDialogWindow(dialog, panel);
-        return dialog;
+        // Fase 4: lo pinta Compose (DialogoPrincipalCompose) con el
+        // mismo título, texto de descripción y ventana de siempre.
+        return DialogoPrincipalCompose.mostrarProgreso(this,
+                "PACK RECIBIDO", "accent", 14f, text, "text",
+                AppearanceStore.INSTANCE.descripcionesSp(), 10, 4, true);
     }
 
     private void showImportedPack(final StickerPackBuilder.Pack pack) {
@@ -553,71 +538,50 @@ public class MainActivity extends Activity {
         setStatus("PACK RECIBIDO\n" + pack.name + " · " + pack.stickers.size()
                 + (pack.animated ? " WebP animados" : " stickers de imagen")
                 + ".\nAñádelo a tu WhatsApp o envíalo a un chat.");
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("PACK RECIBIDO");
-        title.setTextSize(14);
-        title.setTextColor(ACCENT);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        panel.addView(PackPreview.summary(this, pack), lpMatchWrapTop(dp(6)));
-        PackValidator.Result validation = PackValidator.validate(this, pack);
-        TextView body = new TextView(this);
-        body.setText(validation.message + "\n\n"
-                + (pack.animated
-                ? "Pack animado sin audio. WhatsApp lo mostrará como stickers en movimiento."
-                : "Pack de imágenes WebP 512×512 con transparencia."));
-        body.setTextSize(9);
-        body.setTextColor(validation.ok ? MUTED : RED);
-        body.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(body);
-        Button add = action("AÑADIR PACK A WHATSAPP", true,
-                validation.ok ? GREEN : STROKE, contrastText(GREEN));
-        add.setEnabled(validation.ok);
-        add.setAlpha(validation.ok ? 1f : 0.4f);
-        add.setOnClickListener(v -> {
-            if (!validation.ok) return;
-            dialog.dismiss();
-            pendingPackAnimated = pack.animated;
-            launchAddPack(pack, whatsAppPackage());
-        });
-        panel.addView(add, lpMatchWrapTop(dp(6)));
-        Button send = action("MENÚ", true, ACCENT, contrastText(ACCENT));
-        send.setOnClickListener(v -> {
-            dialog.dismiss();
-            new PackSendController(this).show(pack);
-        });
-        panel.addView(send, lpMatchWrapTop(dp(6)));
-        Button close = action("CERRAR", false, STROKE, TEXT);
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, lpMatchWrapTop(dp(10)));
-        showDialogWindow(dialog, panel);
+        final PackValidator.Result validation = PackValidator.validate(this, pack);
+        DialogoPrincipalCompose.Bloque resumen =
+                new DialogoPrincipalCompose.Bloque("", "text", 9f, 0, 0);
+        resumen.packResumen = pack;
+        resumen.margenSuperiorDp = 6;
+        DialogoPrincipalCompose.Opcion add = new DialogoPrincipalCompose.Opcion(
+                "AÑADIR PACK A WHATSAPP", true,
+                validation.ok ? "green" : "stroke", 6, () -> {
+                    if (!validation.ok) return;
+                    pendingPackAnimated = pack.animated;
+                    launchAddPack(pack, whatsAppPackage());
+                });
+        add.habilitada = validation.ok;
+        add.alfa = validation.ok ? 1f : 0.4f;
+        // Fase 4: lo pinta Compose con los mismos textos y orden.
+        DialogoPrincipalCompose.mostrar(this, "PACK RECIBIDO", "accent", 14f,
+                java.util.Arrays.asList(resumen,
+                        new DialogoPrincipalCompose.Bloque(
+                                validation.message + "\n\n"
+                                        + (pack.animated
+                                        ? "Pack animado sin audio. WhatsApp lo mostrará como stickers en movimiento."
+                                        : "Pack de imágenes WebP 512×512 con transparencia."),
+                                validation.ok ? "muted" : "red", 9f, 8, 8)),
+                java.util.Arrays.asList(add,
+                        new DialogoPrincipalCompose.Opcion("MENÚ", true,
+                                "accent", 6,
+                                () -> new PackSendController(this).show(pack)),
+                        new DialogoPrincipalCompose.Opcion("CERRAR", false,
+                                "text", 10, () -> { })));
     }
 
     private void showImportError(String message) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("NO SE PUDO IMPORTAR EL PACK");
-        title.setTextSize(14);
-        title.setTextColor(RED);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView body = new TextView(this);
-        body.setText(message + "\n\nComprueba que el enlace sea público y que el archivo "
-                + ".wastickers tenga portada y stickers WebP 512×512.");
-        body.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
-        body.setTag(UiText.DESCRIPCION);
-        body.setTextColor(TEXT);
-        body.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(body);
-        Button close = action("CERRAR", true, ACCENT, contrastText(ACCENT));
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, lpMatchWrapTop(dp(8)));
-        showDialogWindow(dialog, panel);
+        DialogoPrincipalCompose.Bloque cuerpo =
+                new DialogoPrincipalCompose.Bloque(
+                        message + "\n\nComprueba que el enlace sea público y que el archivo "
+                                + ".wastickers tenga portada y stickers WebP 512×512.",
+                        "text", AppearanceStore.INSTANCE.descripcionesSp(), 8, 8);
+        cuerpo.descripcion = true;
+        DialogoPrincipalCompose.mostrar(this,
+                "NO SE PUDO IMPORTAR EL PACK", "red", 14f,
+                java.util.Collections.singletonList(cuerpo),
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Opcion("CERRAR", true,
+                                "accent", 8, () -> { })));
     }
 
     private void showUniversalContent(final UniversalZip.Content content) {
@@ -6401,62 +6365,40 @@ public class MainActivity extends Activity {
             return;
         }
         if (!WhatsAppFondo.vinculado(this)) {
-            Dialog dialog = new Dialog(this);
-            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-            LinearLayout panel = dialogPanel();
-            TextView title = new TextView(this);
-            title.setText("VINCULA WHATSAPP PRIMERO");
-            title.setTextSize(13);
-            title.setTextColor(AMBER);
-            title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-            panel.addView(title);
-            TextView body = new TextView(this);
-            body.setText("Para enviar el sound sticker con audio y movimiento hace falta "
-                    + "la sesión de WhatsApp ya vinculada en este teléfono.\n\n"
-                    + "Se abrirá la terminal integrada con el código QR. Escanéalo desde "
-                    + "WhatsApp → Dispositivos vinculados. No tendrás que escribir comandos "
-                    + "ni números.");
-            body.setTextSize(9);
-            body.setTextColor(TEXT);
-            body.setPadding(0, dp(8), 0, dp(8));
-            panel.addView(body);
-            Button go = action("ABRIR TERMINAL Y VINCULAR", true, GREEN, contrastText(GREEN));
-            go.setOnClickListener(v -> {
-                dialog.dismiss();
-                Intent intent = new Intent(this, TerminalActivity.class);
-                intent.putExtra(TerminalActivity.EXTRA_COMANDO,
-                        TerminalScriptManager.comandoSticker("whatsapp iniciar"));
-                intent.putExtra(TerminalActivity.EXTRA_TITULO,
-                        "vinculación · escanea el código QR");
-                startActivity(intent);
-            });
-            panel.addView(go, lpMatchWrapTop(dp(6)));
-            Button cancel = action("CANCELAR", false, STROKE, TEXT);
-            cancel.setOnClickListener(v -> dialog.dismiss());
-            panel.addView(cancel, lpMatchWrapTop(dp(6)));
-            showDialogWindow(dialog, panel);
+            DialogoPrincipalCompose.mostrar(this,
+                    "VINCULA WHATSAPP PRIMERO", "amber", 13f,
+                    java.util.Collections.singletonList(
+                            new DialogoPrincipalCompose.Bloque(
+                                    "Para enviar el sound sticker con audio y movimiento hace falta "
+                                            + "la sesión de WhatsApp ya vinculada en este teléfono.\n\n"
+                                            + "Se abrirá la terminal integrada con el código QR. Escanéalo desde "
+                                            + "WhatsApp → Dispositivos vinculados. No tendrás que escribir comandos "
+                                            + "ni números.",
+                                    "text", 9f, 8, 8)),
+                    java.util.Arrays.asList(
+                            new DialogoPrincipalCompose.Opcion(
+                                    "ABRIR TERMINAL Y VINCULAR", true, "green", 6,
+                                    () -> {
+                                        Intent intent = new Intent(this,
+                                                TerminalActivity.class);
+                                        intent.putExtra(TerminalActivity.EXTRA_COMANDO,
+                                                TerminalScriptManager.comandoSticker(
+                                                        "whatsapp iniciar"));
+                                        intent.putExtra(TerminalActivity.EXTRA_TITULO,
+                                                "vinculación · escanea el código QR");
+                                        startActivity(intent);
+                                    }),
+                            new DialogoPrincipalCompose.Opcion("CANCELAR", false,
+                                    "text", 6, () -> { })));
             return;
         }
 
-        final Dialog progress = new Dialog(this);
-        progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("PREPARANDO ENVÍO CON AUDIO");
-        title.setTextSize(13);
-        title.setTextColor(AMBER);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView hint = new TextView(this);
-        hint.setText("Comprobando conexión con WhatsApp…\n"
-                + "Leyendo chats y grupos de la sesión vinculada…\n"
-                + "No se pedirá ningún número ni comando.");
-        hint.setTextSize(9);
-        hint.setTextColor(MUTED);
-        hint.setPadding(0, dp(8), 0, dp(6));
-        panel.addView(hint);
-        progress.setCancelable(true);
-        showDialogWindow(progress, panel);
+        final Dialog progress = DialogoPrincipalCompose.mostrarProgreso(this,
+                "PREPARANDO ENVÍO CON AUDIO", "amber", 13f,
+                "Comprobando conexión con WhatsApp…\n"
+                        + "Leyendo chats y grupos de la sesión vinculada…\n"
+                        + "No se pedirá ningún número ni comando.",
+                "muted", 9f, 8, 6, false);
 
         new Thread(() -> {
             final SoundStickerSendFlow.Destinos destinos =
@@ -7268,25 +7210,14 @@ public class MainActivity extends Activity {
     }
 
     private void showEnvioError(String mensaje) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("ERROR DE COMPATIBILIDAD O ENVÍO");
-        title.setTextSize(13);
-        title.setTextColor(RED);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView body = new TextView(this);
-        body.setText(mensaje);
-        body.setTextSize(9);
-        body.setTextColor(TEXT);
-        body.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(body);
-        Button close = action("CERRAR", false, STROKE, TEXT);
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
+        DialogoPrincipalCompose.mostrar(this,
+                "ERROR DE COMPATIBILIDAD O ENVÍO", "red", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                mensaje, "text", 9f, 8, 8)),
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Opcion("CERRAR", false,
+                                "text", 6, () -> { })));
     }
 
     /** Abre el selector SAF para guardar una copia en la carpeta que elija el usuario. */
@@ -9549,24 +9480,10 @@ public class MainActivity extends Activity {
     private void shareMotionStk(final StickerPackBuilder.Pack pack,
                                 final SoundStickerWriter.SoundSticker sound,
                                 final boolean anyApp) {
-        final Dialog progress = new Dialog(this);
-        progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("CREANDO STK REAL");
-        title.setTextSize(12);
-        title.setTextColor(AMBER);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView hint = new TextView(this);
-        hint.setText("Incluye stk.json, manifest.json, stickers y audio…");
-        hint.setTextSize(9);
-        hint.setTextColor(MUTED);
-        hint.setPadding(0, dp(8), 0, dp(6));
-        panel.addView(hint);
-        progress.setCancelable(false);
-        progress.setCanceledOnTouchOutside(false);
-        showDialogWindow(progress, panel);
+        final Dialog progress = DialogoPrincipalCompose.mostrarProgreso(this,
+                "CREANDO STK REAL", "amber", 12f,
+                "Incluye stk.json, manifest.json, stickers y audio…",
+                "muted", 9f, 8, 6, false);
         new Thread(() -> {
             File stk = null;
             String error = null;
@@ -9669,16 +9586,6 @@ public class MainActivity extends Activity {
                 + validation.message + " media=" + media
                 + " sound=" + (sound == null ? "null" : sound.ogg)
                 + " capabilities=" + capabilities.summary.replace('\n', ' '));
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("AÑADIR PACK ANIMADO CON AUDIO");
-        title.setTextSize(13);
-        title.setTextColor(GREEN);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView body = new TextView(this);
         String explanation = validation.ok
                 ? "WhatsApp no permite audio dentro de un pack nativo. Se añadirá el "
                 + "pack animado silencioso a tu bandeja; el audio se conserva en el MP4 "
@@ -9698,38 +9605,25 @@ public class MainActivity extends Activity {
                 .unavailableReason(this)
                 + " Mientras tanto, la opción se marca «(próximamente, "
                 + "esperando API)» y el audio se envía con Baileys.");
-        body.setText(explanation);
-        body.setTextSize(9);
-        body.setTextColor(TEXT);
-        body.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(body);
-
+        java.util.List<DialogoPrincipalCompose.Opcion> opciones =
+                new ArrayList<>();
         if (apiAudio) {
-            Button official = action(
-                    "AÑADIR PACK CON AUDIO (API OFICIAL)", true,
-                    GREEN, contrastText(GREEN));
-            official.setOnClickListener(v -> {
-                dialog.dismiss();
-                AudioStickerProviderAdapter.Result r =
-                        AudioStickerProviderAdapter.Registry.current(this)
-                                .attachAudio(this, pack.id, "", null, 0, 0);
-                uiToast(r.message, Toast.LENGTH_LONG).show();
-                if (r.ok) {
-                    pendingPackAnimated = true;
-                    launchAddPack(pack, packages.get(0));
-                }
-            });
-            panel.addView(official, lpMatchWrapTop(dp(6)));
+            opciones.add(new DialogoPrincipalCompose.Opcion(
+                    "AÑADIR PACK CON AUDIO (API OFICIAL)", true, "green", 6,
+                    () -> {
+                        AudioStickerProviderAdapter.Result r =
+                                AudioStickerProviderAdapter.Registry.current(this)
+                                        .attachAudio(this, pack.id, "", null, 0, 0);
+                        uiToast(r.message, Toast.LENGTH_LONG).show();
+                        if (r.ok) {
+                            pendingPackAnimated = true;
+                            launchAddPack(pack, packages.get(0));
+                        }
+                    }));
         }
-
-        Button soundNow = action("AÑADIR CON AUDIO (BAILEYS) · AUTOMÁTICO", true,
-                AMBER, contrastText(AMBER));
-        soundNow.setOnClickListener(v -> {
-            dialog.dismiss();
-            iniciarEnvioSoundSticker(pack, sound, media);
-        });
-        panel.addView(soundNow, lpMatchWrapTop(dp(6)));
-
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "AÑADIR CON AUDIO (BAILEYS) · AUTOMÁTICO", true, "amber", 6,
+                () -> iniciarEnvioSoundSticker(pack, sound, media)));
         if (validation.ok) {
             for (final String target : packages) {
                 int state = WhatsAppStickerApi.queryWhitelist(this, target, pack.id);
@@ -9737,149 +9631,107 @@ public class MainActivity extends Activity {
                         ? "AÑADIR A WHATSAPP BUSINESS"
                         : "AÑADIR A WHATSAPP MESSENGER")
                         + " · " + WhatsAppStickerApi.statusLabel(state);
-                Button add = action(label, true, GREEN, contrastText(GREEN));
-                add.setOnClickListener(v -> {
-                    dialog.dismiss();
-                    pendingPackAnimated = true;
-                    launchAddPack(pack, target);
-                });
-                panel.addView(add, lpMatchWrapTop(dp(6)));
+                opciones.add(new DialogoPrincipalCompose.Opcion(
+                        label, true, "green", 6, () -> {
+                            pendingPackAnimated = true;
+                            launchAddPack(pack, target);
+                        }));
             }
         }
-
         if (media != null) {
-            Button shareMp4 = action("COMPARTIR MP4 CON AUDIO", true,
-                    ACCENT, contrastText(ACCENT));
-            shareMp4.setOnClickListener(v -> {
-                dialog.dismiss();
-                WhatsAppIntegrationManager.shareFileAny(this, media, "video/mp4");
-            });
-            panel.addView(shareMp4, lpMatchWrapTop(dp(6)));
-
-            Button createInWhatsApp = action(
-                    "GUARDAR MP4 EN GALERÍA Y ABRIR WHATSAPP", false, GREEN, GREEN);
-            createInWhatsApp.setOnClickListener(v -> {
-                dialog.dismiss();
-                new Thread(() -> {
-                    String error = null;
-                    try {
-                        MediaItem item = new MediaItem(media, media.getName(),
-                                "video/mp4", 0, true);
-                        MediaImporter.saveToGallery(this, item);
-                    } catch (Exception e) {
-                        error = e.getMessage() == null
-                                ? e.getClass().getSimpleName() : e.getMessage();
-                    }
-                    final String failure = error;
-                    runOnUiThread(() -> {
-                        if (failure == null) {
-                            uiToast( "MP4 en Movies/SoundStickerStudio. "
-                                    + "Abre WhatsApp → stickers → Crear y elige el vídeo.",
-                                    Toast.LENGTH_LONG).show();
-                            WhatsAppIntegrationManager.openWhatsApp(this);
-                        } else {
-                            uiToast( "No se pudo guardar el MP4: " + failure,
-                                    Toast.LENGTH_LONG).show();
+            opciones.add(new DialogoPrincipalCompose.Opcion(
+                    "COMPARTIR MP4 CON AUDIO", true, "accent", 6,
+                    () -> WhatsAppIntegrationManager.shareFileAny(
+                            this, media, "video/mp4")));
+            opciones.add(new DialogoPrincipalCompose.Opcion(
+                    "GUARDAR MP4 EN GALERÍA Y ABRIR WHATSAPP", false, "green", 6,
+                    () -> new Thread(() -> {
+                        String error = null;
+                        try {
+                            MediaItem item = new MediaItem(media, media.getName(),
+                                    "video/mp4", 0, true);
+                            MediaImporter.saveToGallery(this, item);
+                        } catch (Exception e) {
+                            error = e.getMessage() == null
+                                    ? e.getClass().getSimpleName() : e.getMessage();
                         }
-                    });
-                }, "master-gallery").start();
-            });
-            panel.addView(createInWhatsApp, lpMatchWrapTop(dp(6)));
+                        final String failure = error;
+                        runOnUiThread(() -> {
+                            if (failure == null) {
+                                uiToast("MP4 en Movies/SoundStickerStudio. "
+                                                + "Abre WhatsApp → stickers → Crear y elige el vídeo.",
+                                        Toast.LENGTH_LONG).show();
+                                WhatsAppIntegrationManager.openWhatsApp(this);
+                            } else {
+                                uiToast("No se pudo guardar el MP4: " + failure,
+                                        Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    }, "master-gallery").start()));
         }
-
-        Button modes = action("VER MODALIDADES A · B · C", false, ACCENT, ACCENT);
-        modes.setOnClickListener(v -> {
-            dialog.dismiss();
-            showAddPackModes(pack);
-        });
-        panel.addView(modes, lpMatchWrapTop(dp(6)));
-
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "VER MODALIDADES A · B · C", false, "accent", 6,
+                () -> showAddPackModes(pack)));
         if (sound != null && sound.webp != null && sound.ogg != null) {
-            Button shareSound = action("COMPARTIR WEBP + OGG (AUDIO)", false,
-                    AMBER, AMBER);
-            shareSound.setOnClickListener(v -> {
-                dialog.dismiss();
-                WhatsAppIntegrationManager.shareFileAny(this, sound.webp, "image/webp");
-            });
-            panel.addView(shareSound, lpMatchWrapTop(dp(6)));
-
-            Button shareOgg = action("COMPARTIR OGG/OPUS", false, AMBER, AMBER);
-            shareOgg.setOnClickListener(v -> {
-                dialog.dismiss();
-                WhatsAppIntegrationManager.shareFileAny(this, sound.ogg, "audio/ogg");
-            });
-            panel.addView(shareOgg, lpMatchWrapTop(dp(6)));
+            opciones.add(new DialogoPrincipalCompose.Opcion(
+                    "COMPARTIR WEBP + OGG (AUDIO)", false, "amber", 6,
+                    () -> WhatsAppIntegrationManager.shareFileAny(
+                            this, sound.webp, "image/webp")));
+            opciones.add(new DialogoPrincipalCompose.Opcion(
+                    "COMPARTIR OGG/OPUS", false, "amber", 6,
+                    () -> WhatsAppIntegrationManager.shareFileAny(
+                            this, sound.ogg, "audio/ogg")));
         }
-
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(8)));
-        showDialogWindow(dialog, panel);
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "CANCELAR", false, "text", 8, () -> { }));
+        // Fase 4: lo pinta Compose con los mismos textos, orden y acciones.
+        DialogoPrincipalCompose.mostrar(this,
+                "AÑADIR PACK ANIMADO CON AUDIO", "green", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                explanation, "text", 9f, 8, 8)),
+                opciones);
     }
 
     private void confirmSilentPack(final StickerPackBuilder.Pack pack) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("AÑADIR PACK A WHATSAPP");
-        title.setTextSize(13);
-        title.setTextColor(AMBER);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView body = new TextView(this);
-        body.setText("El contrato público de packs de WhatsApp solo admite WebP: este pack "
-                + "se añadirá animado pero SIN audio. No existe API pública para audio "
-                + "dentro del pack.\n\nEl audio se conserva en el MP4 H.264/AAC y en el "
-                + "par WebP + Ogg, que puedes compartir aparte. Para intentar el creador "
-                + "nativo de stickers de WhatsApp, guarda el MP4 en la galería.");
-        body.setTextSize(9);
-        body.setTextColor(TEXT);
-        body.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(body);
-        Button go = action("ELEGIR DESTINO Y VERIFICAR", true, AMBER, contrastText(AMBER));
-        go.setOnClickListener(v -> {
-            dialog.dismiss();
-            pendingPackAnimated = true;
-            showAddPackModes(pack);
-        });
-        panel.addView(go, lpMatchWrapTop(dp(6)));
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
+        DialogoPrincipalCompose.mostrar(this,
+                "AÑADIR PACK A WHATSAPP", "amber", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                "El contrato público de packs de WhatsApp solo admite WebP: este pack "
+                                        + "se añadirá animado pero SIN audio. No existe API pública para audio "
+                                        + "dentro del pack.\n\nEl audio se conserva en el MP4 H.264/AAC y en el "
+                                        + "par WebP + Ogg, que puedes compartir aparte. Para intentar el creador "
+                                        + "nativo de stickers de WhatsApp, guarda el MP4 en la galería.",
+                                "text", 9f, 8, 8)),
+                java.util.Arrays.asList(
+                        new DialogoPrincipalCompose.Opcion(
+                                "ELEGIR DESTINO Y VERIFICAR", true, "amber", 6,
+                                () -> {
+                                    pendingPackAnimated = true;
+                                    showAddPackModes(pack);
+                                }),
+                        new DialogoPrincipalCompose.Opcion("CANCELAR", false,
+                                "text", 6, () -> { })));
     }
 
     private void confirmZipLink(final File zip) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("CREAR ENLACE DEL PACK CON AUDIO");
-        title.setTextSize(13);
-        title.setTextColor(ACCENT);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView body = new TextView(this);
-        body.setText("El ZIP con el pack animado, el MP4 y el sound sticker se subirá a un "
-                + "alojamiento público: Litterbox (72 h) o Catbox si falla. Cualquiera con "
-                + "el enlace podrá descargarlo y abrirlo en esta app.\n\n"
-                + "El destinatario verá la vista previa, podrá añadir el pack animado y "
-                + "reproducir el audio del sound sticker.");
-        body.setTextSize(9);
-        body.setTextColor(TEXT);
-        body.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(body);
-        Button go = action("SUBIR Y CREAR ENLACE", true, ACCENT, contrastText(ACCENT));
-        go.setOnClickListener(v -> {
-            dialog.dismiss();
-            uploadZipLink(zip);
-        });
-        panel.addView(go, lpMatchWrapTop(dp(6)));
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
+        DialogoPrincipalCompose.mostrar(this,
+                "CREAR ENLACE DEL PACK CON AUDIO", "accent", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                "El ZIP con el pack animado, el MP4 y el sound sticker se subirá a un "
+                                        + "alojamiento público: Litterbox (72 h) o Catbox si falla. Cualquiera con "
+                                        + "el enlace podrá descargarlo y abrirlo en esta app.\n\n"
+                                        + "El destinatario verá la vista previa, podrá añadir el pack animado y "
+                                        + "reproducir el audio del sound sticker.",
+                                "text", 9f, 8, 8)),
+                java.util.Arrays.asList(
+                        new DialogoPrincipalCompose.Opcion(
+                                "SUBIR Y CREAR ENLACE", true, "accent", 6,
+                                () -> uploadZipLink(zip)),
+                        new DialogoPrincipalCompose.Opcion("CANCELAR", false,
+                                "text", 6, () -> { })));
     }
 
     private void uploadZipLink(final File zip) {
@@ -9909,41 +9761,30 @@ public class MainActivity extends Activity {
         if (clipboard != null) {
             clipboard.setPrimaryClip(ClipData.newPlainText("Pack con audio", link));
         }
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("ENLACE DEL PACK CON AUDIO");
-        title.setTextSize(13);
-        title.setTextColor(GREEN);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView body = new TextView(this);
-        body.setText("Copia guardada en el portapapeles. Comparte este enlace: al abrirlo, "
-                + "la app del destinatario descarga el ZIP, muestra la vista previa y le "
-                + "ofrece añadir el pack y reproducir el audio.");
-        body.setTextSize(9);
-        body.setTextColor(TEXT);
-        body.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(body);
-        TextView url = new TextView(this);
-        url.setText(link);
-        url.setTextSize(9);
-        url.setTextColor(ACCENT);
-        url.setTextIsSelectable(true);
-        url.setPadding(dp(10), dp(10), dp(10), dp(10));
-        url.setBackground(panelStroke(12));
-        panel.addView(url);
-        Button send = action("ENVIAR ENLACE POR WHATSAPP", true, ACCENT, contrastText(ACCENT));
-        send.setOnClickListener(v -> WhatsAppIntegrationManager.shareText(this,
-                "Pack de stickers con audio «" + zip.getName() + "»\n\n"
-                        + "Abre este enlace para verlo y añadirlo:\n" + link,
-                "Enviar enlace del pack"));
-        panel.addView(send, lpMatchWrapTop(dp(8)));
-        Button close = action("CERRAR", false, STROKE, TEXT);
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
+        DialogoPrincipalCompose.Bloque url =
+                new DialogoPrincipalCompose.Bloque(link, "accent", 9f, 0, 0);
+        url.seleccionable = true;
+        url.caja = true;
+        DialogoPrincipalCompose.Opcion send = new DialogoPrincipalCompose.Opcion(
+                "ENVIAR ENLACE POR WHATSAPP", true, "accent", 8,
+                () -> WhatsAppIntegrationManager.shareText(this,
+                        "Pack de stickers con audio «" + zip.getName() + "»\n\n"
+                                + "Abre este enlace para verlo y añadirlo:\n" + link,
+                        "Enviar enlace del pack"));
+        // Como antes, enviar el enlace no cierra el diálogo.
+        send.cerrarAntes = false;
+        DialogoPrincipalCompose.mostrar(this,
+                "ENLACE DEL PACK CON AUDIO", "green", 13f,
+                java.util.Arrays.asList(
+                        new DialogoPrincipalCompose.Bloque(
+                                "Copia guardada en el portapapeles. Comparte este enlace: al abrirlo, "
+                                        + "la app del destinatario descarga el ZIP, muestra la vista previa y le "
+                                        + "ofrece añadir el pack y reproducir el audio.",
+                                "text", 9f, 8, 8),
+                        url),
+                java.util.Arrays.asList(send,
+                        new DialogoPrincipalCompose.Opcion("CERRAR", false,
+                                "text", 6, () -> { })));
     }
 
     /**
@@ -10073,18 +9914,6 @@ public class MainActivity extends Activity {
         final List<WhatsAppStickerApi.Target> targets = WhatsAppStickerApi.targets(this);
         final AudioStickerProviderAdapter adapter =
                 AudioStickerProviderAdapter.Registry.current(this);
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-
-        TextView title = new TextView(this);
-        title.setText("AÑADIR PACK A WHATSAPP");
-        title.setTextSize(13);
-        title.setTextColor(GREEN);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-
-        TextView body = new TextView(this);
         String text = (validation.ok ? validation.message
                 : "El pack no cumple el contrato oficial:\n" + validation.message)
                 + "\n\nA · STICKER NATIVO CONVENCIONAL (API OFICIAL)\n"
@@ -10094,29 +9923,30 @@ public class MainActivity extends Activity {
                 + "Se comparte como vídeo normal con su audio sincronizado."
                 + "\n\nC · STICKER SONORO NATIVO\n"
                 + adapter.unavailableReason(this);
-        body.setText(text);
-        body.setTextSize(9);
-        body.setTextColor(MUTED);
-        body.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(body);
-
-        Button verify = action("VERIFICAR ESTADO DEL PACK", false, ACCENT, ACCENT);
-        verify.setOnClickListener(v -> {
-            StringBuilder report = new StringBuilder();
-            for (WhatsAppStickerApi.Target target : targets) {
-                if (!target.installed) continue;
-                int state = WhatsAppStickerApi.queryWhitelist(this,
-                        target.packageName, pack.id);
-                if (report.length() > 0) report.append('\n');
-                report.append(target.label).append(": ")
-                        .append(WhatsAppStickerApi.statusLabel(state));
-            }
-            uiToast( report.length() == 0
-                    ? "WhatsApp no está instalado" : report.toString(),
-                    Toast.LENGTH_LONG).show();
-        });
-        panel.addView(verify, lpMatchWrapTop(dp(6)));
-
+        java.util.List<DialogoPrincipalCompose.Bloque> bloques =
+                new ArrayList<>();
+        bloques.add(new DialogoPrincipalCompose.Bloque(
+                text, "muted", 9f, 8, 8));
+        java.util.List<DialogoPrincipalCompose.Opcion> opciones =
+                new ArrayList<>();
+        DialogoPrincipalCompose.Opcion verify = new DialogoPrincipalCompose.Opcion(
+                "VERIFICAR ESTADO DEL PACK", false, "accent", 6, () -> {
+                    StringBuilder report = new StringBuilder();
+                    for (WhatsAppStickerApi.Target target : targets) {
+                        if (!target.installed) continue;
+                        int state = WhatsAppStickerApi.queryWhitelist(this,
+                                target.packageName, pack.id);
+                        if (report.length() > 0) report.append('\n');
+                        report.append(target.label).append(": ")
+                                .append(WhatsAppStickerApi.statusLabel(state));
+                    }
+                    uiToast(report.length() == 0
+                                    ? "WhatsApp no está instalado" : report.toString(),
+                            Toast.LENGTH_LONG).show();
+                });
+        // Verificar no cierra el diálogo, como antes.
+        verify.cerrarAntes = false;
+        opciones.add(verify);
         boolean anyTarget = false;
         for (final WhatsAppStickerApi.Target target : targets) {
             if (!target.installed || !target.enabled) continue;
@@ -10126,76 +9956,72 @@ public class MainActivity extends Activity {
             String label = (validation.ok ? "AÑADIR A " : "NO COMPATIBLE · ")
                     + target.label.toUpperCase(java.util.Locale.US)
                     + " · " + WhatsAppStickerApi.statusLabel(state);
-            Button add = action(label, validation.ok, GREEN, contrastText(GREEN));
-            add.setEnabled(validation.ok);
-            add.setAlpha(validation.ok ? 1f : 0.4f);
-            add.setOnClickListener(v -> {
-                if (!validation.ok) return;
-                dialog.dismiss();
-                launchAddPack(pack, target.packageName);
-            });
-            panel.addView(add, lpMatchWrapTop(dp(6)));
+            DialogoPrincipalCompose.Opcion add =
+                    new DialogoPrincipalCompose.Opcion(
+                            label, validation.ok, "green", 6, () -> {
+                                if (!validation.ok) return;
+                                launchAddPack(pack, target.packageName);
+                            });
+            add.habilitada = validation.ok;
+            add.alfa = validation.ok ? 1f : 0.4f;
+            opciones.add(add);
         }
         if (!anyTarget) {
-            TextView none = new TextView(this);
-            none.setText("No hay WhatsApp Messenger ni Business activos. "
-                    + "Instálalos o actívalos para usar la API oficial de packs.");
-            none.setTextSize(9);
-            none.setTextColor(RED);
-            none.setPadding(0, dp(6), 0, 0);
-            panel.addView(none);
+            DialogoPrincipalCompose.Opcion aviso =
+                    new DialogoPrincipalCompose.Opcion("", false, "red", 0,
+                            () -> { });
+            aviso.bloque = new DialogoPrincipalCompose.Bloque(
+                    "No hay WhatsApp Messenger ni Business activos. "
+                            + "Instálalos o actívalos para usar la API oficial de packs.",
+                    "red", 9f, 6, 0);
+            opciones.add(aviso);
         }
-
         // Actualización real del contenido: sube image_data_version y vuelve a
         // lanzar la incorporación para que WhatsApp relea el provider.
         for (final WhatsAppStickerApi.Target target : targets) {
             if (!target.installed || !target.enabled) continue;
             if (WhatsAppStickerApi.queryWhitelist(this, target.packageName, pack.id)
                     != WhatsAppStickerApi.WHITELIST_ADDED) continue;
-            Button update = action("ACTUALIZAR CONTENIDO EN "
-                    + target.label.toUpperCase(java.util.Locale.US), false,
-                    ACCENT, ACCENT);
-            update.setOnClickListener(v -> {
-                dialog.dismiss();
-                int version = StickerPackBuilder.bumpImageDataVersion(this, pack);
-                uiToast( "image_data_version=" + version
-                        + ". WhatsApp releerá el pack.", Toast.LENGTH_LONG).show();
-                launchAddPack(pack, target.packageName);
-            });
-            panel.addView(update, lpMatchWrapTop(dp(6)));
+            opciones.add(new DialogoPrincipalCompose.Opcion(
+                    "ACTUALIZAR CONTENIDO EN "
+                            + target.label.toUpperCase(java.util.Locale.US),
+                    false, "accent", 6, () -> {
+                        int version = StickerPackBuilder.bumpImageDataVersion(this, pack);
+                        uiToast("image_data_version=" + version
+                                        + ". WhatsApp releerá el pack.",
+                                Toast.LENGTH_LONG).show();
+                        launchAddPack(pack, target.packageName);
+                    }));
             break;
         }
-
         final File media = exportedFile != null && exportedFile.isFile()
                 ? exportedFile : null;
         if (media != null) {
-            Button share = action("B · COMPARTIR MP4 AUDIOVISUAL", false,
-                    AMBER, AMBER);
-            share.setOnClickListener(v -> {
-                dialog.dismiss();
-                WhatsAppIntegrationManager.shareFileAny(this, media, "video/mp4");
-            });
-            panel.addView(share, lpMatchWrapTop(dp(6)));
+            opciones.add(new DialogoPrincipalCompose.Opcion(
+                    "B · COMPARTIR MP4 AUDIOVISUAL", false, "amber", 6,
+                    () -> WhatsAppIntegrationManager.shareFileAny(
+                            this, media, "video/mp4")));
         }
-
         boolean apiAudioDisponible = adapter.isAvailable(this);
-        Button nativeAudio = action(apiAudioDisponible
-                        ? "C · STICKER CON AUDIO (API OFICIAL)"
-                        : "C · STICKER SONORO NATIVO (NO DISPONIBLE) "
-                        + "(próximamente, esperando API)",
-                false, STROKE, MUTED);
-        nativeAudio.setOnClickListener(v -> uiToast(
-                apiAudioDisponible
-                        ? "WhatsApp ya ofrece la API de stickers con audio: "
-                        + "usa «AÑADIR PACK ANIMADO A WHATSAPP (CON AUDIO)»."
-                        : adapter.unavailableReason(this),
-                Toast.LENGTH_LONG).show());
-        panel.addView(nativeAudio, lpMatchWrapTop(dp(6)));
-
-        Button close = action("CERRAR", false, STROKE, TEXT);
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, lpMatchWrapTop(dp(10)));
-        showDialogWindow(dialog, panel);
+        DialogoPrincipalCompose.Opcion nativeAudio =
+                new DialogoPrincipalCompose.Opcion(
+                        apiAudioDisponible
+                                ? "C · STICKER CON AUDIO (API OFICIAL)"
+                                : "C · STICKER SONORO NATIVO (NO DISPONIBLE) "
+                                + "(próximamente, esperando API)",
+                        false, "muted", 6, () -> uiToast(
+                                apiAudioDisponible
+                                        ? "WhatsApp ya ofrece la API de stickers con audio: "
+                                        + "usa «AÑADIR PACK ANIMADO A WHATSAPP (CON AUDIO)»."
+                                        : adapter.unavailableReason(this),
+                                Toast.LENGTH_LONG).show());
+        nativeAudio.cerrarAntes = false;
+        opciones.add(nativeAudio);
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "CERRAR", false, "text", 10, () -> { }));
+        // Fase 4: lo pinta Compose con los mismos textos, orden y acciones.
+        DialogoPrincipalCompose.mostrar(this,
+                "AÑADIR PACK A WHATSAPP", "green", 13f, bloques, opciones);
     }
 
     // -------------------------------------------------------- fotogramas
