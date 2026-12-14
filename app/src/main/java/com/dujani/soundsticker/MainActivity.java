@@ -192,6 +192,8 @@ public class MainActivity extends Activity {
     private HorizontalScrollView framesScroll;
     private Runnable fragmentLoop;
     private static final int MOTION_TOTAL_SECONDS = 30;
+    /** Serializa generaciones de audio: dos a la vez se pisaban los pares. */
+    private static final Object MOTION_AUDIO_LOCK = new Object();
     private static final int[] MOTION_SEGMENTS = {5, 10, 20, 30};
 
     private Button exportButton;
@@ -1784,23 +1786,6 @@ public class MainActivity extends Activity {
                 entregVideoView.postDelayed(entregLoop, 100);
             }
         });
-        Button stop = action("⏸ PAUSAR", false, AMBER, AMBER);
-        stop.setTextSize(9);
-        stop.setOnClickListener(v -> {
-            if (entregVideoView != null) {
-                if (entregLoop != null) entregVideoView.removeCallbacks(entregLoop);
-                entregVideoView.pause();
-                entregPlaying = false;
-                play.setText("▶ REANUDAR");
-                // Si se pausa en el primer fotograma, vuelve la portada; si no,
-                // se queda el fotograma actual para poder reanudar sin saltos.
-                if (entregPoster != null && entregVideoView.getCurrentPosition()
-                        <= Math.max(1, (int) fragmentStartMs)) {
-                    entregPoster.setVisibility(View.VISIBLE);
-                    if (entregCropGuide != null) entregCropGuide.setVisibility(View.VISIBLE);
-                }
-            }
-        });
         Button forward = action("+5 S »", false, STROKE, TEXT);
         forward.setTextSize(9);
         forward.setOnClickListener(v -> {
@@ -1812,8 +1797,8 @@ public class MainActivity extends Activity {
             }
         });
         // Fila única y equidistante: mismo ancho, alto y área táctil para
-        // «-5 s», «Reproducir», «Pausar» y «+5 s», con separación simétrica.
-        Button[] controles = new Button[]{back, play, stop, forward};
+        // «-5 s», «Reproducir» y «+5 s», con separación simétrica.
+        Button[] controles = new Button[]{back, play, forward};
         for (int i = 0; i < controles.length; i++) {
             Button boton = controles[i];
             boton.setSingleLine(true);
@@ -5410,7 +5395,9 @@ public class MainActivity extends Activity {
                                        final File motionMedia, final String progressId) {
         StickerProgress.INSTANCE.reportar(progressId, 87, "PROCESANDO_AUDIO · Ogg/Opus por sticker");
         new Thread(() -> {
+          synchronized (MOTION_AUDIO_LOCK) {
             final java.util.List<File> temporales = new java.util.ArrayList<>();
+            File staging = null;
             try {
                 File media = motionMedia != null && motionMedia.isFile()
                         ? motionMedia : exportedFile;
@@ -5420,19 +5407,33 @@ public class MainActivity extends Activity {
                 final int total = pack.stickers == null ? 0 : pack.stickers.size();
                 if (media != null && media.isFile() && total > 0) {
                     File dir = StickerPackBuilder.dir(this, pack.id);
-                    // Un reintento no puede reutilizar pares de una ejecución
-                    // anterior: si un segmento falla ahora, no debe enviarse el
-                    // audio viejo como si fuera el actual.
-                    File[] previos = dir.listFiles();
-                    if (previos != null) {
-                        for (File previo : previos) {
-                            String n = previo.getName();
-                            if (n.startsWith("sound_sticker_")
-                                    && (n.endsWith(".webp") || n.endsWith(".ogg"))) {
-                                previo.delete();
+                    // Generación en staging: los pares anteriores NO se
+                    // borran antes de regenerar. Solo se sustituyen cuando
+                    // la nueva serie completa está validada; si algo falla,
+                    // los pares buenos anteriores quedan intactos y el
+                    // fallo se reporta sin enviar audio viejo como nuevo.
+                    File[] hijos = dir.listFiles();
+                    if (hijos != null) {
+                        long limiteStaging = System.currentTimeMillis()
+                                - 24L * 60 * 60 * 1000;
+                        for (File hijo : hijos) {
+                            if (hijo.isDirectory()
+                                    && hijo.getName().startsWith(".staging-")
+                                    && hijo.lastModified() < limiteStaging) {
+                                File[] dentro = hijo.listFiles();
+                                if (dentro != null) {
+                                    for (File f : dentro) f.delete();
+                                }
+                                hijo.delete();
                             }
                         }
                     }
+                    staging = new File(dir, ".staging-" + System.nanoTime());
+                    if (!staging.mkdirs()) {
+                        throw new java.io.IOException(
+                                "No se pudo crear la carpeta temporal de audio");
+                    }
+                    final File dirStaging = staging;
                     int segmento = pack.segmentSeconds > 0
                             ? pack.segmentSeconds : Math.max(1, motionSegmentSeconds);
                     for (int i = 0; i < total; i++) {
@@ -5535,8 +5536,8 @@ public class MainActivity extends Activity {
                         // Ogg (uno por sticker), sin recodificar ni reutilizar
                         // el audio de otro segmento.
                         try {
-                            File webpEnPack = new File(dir, sound.webp.getName());
-                            File oggEnPack = new File(dir, sound.ogg.getName());
+                            File webpEnPack = new File(dirStaging, sound.webp.getName());
+                            File oggEnPack = new File(dirStaging, sound.ogg.getName());
                             java.nio.file.Files.copy(sound.webp.toPath(),
                                     webpEnPack.toPath(),
                                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -5563,10 +5564,39 @@ public class MainActivity extends Activity {
                             continue;
                         }
                         sonidos.add(sound);
-                        // El último par validado queda como referencia
-                        // persistente para REENVIAR ÚLTIMO STICKER.
-                        LastStickerStore.record(this, pack, sound.webp.getName(),
-                                sound.ogg, media, LastStickerStore.KIND_AUDIO);
+                    }
+                    if (sonidos.size() == total) {
+                        // Serie completa validada: ahora sí se sustituyen
+                        // los pares anteriores por los nuevos.
+                        File[] previos = dir.listFiles();
+                        if (previos != null) {
+                            for (File previo : previos) {
+                                String n = previo.getName();
+                                if (n.startsWith("sound_sticker_")
+                                        && (n.endsWith(".webp") || n.endsWith(".ogg"))) {
+                                    previo.delete();
+                                }
+                            }
+                        }
+                        for (SoundStickerWriter.SoundSticker sound : sonidos) {
+                            File webpFinal = new File(dir, sound.webp.getName());
+                            File oggFinal = new File(dir, sound.ogg.getName());
+                            java.nio.file.Files.move(sound.webp.toPath(),
+                                    webpFinal.toPath(),
+                                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                            java.nio.file.Files.move(sound.ogg.toPath(),
+                                    oggFinal.toPath(),
+                                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                            sound.webp = webpFinal;
+                            sound.ogg = oggFinal;
+                        }
+                        SoundStickerWriter.SoundSticker ultimo =
+                                sonidos.get(sonidos.size() - 1);
+                        LastStickerStore.record(this, pack, ultimo.webp.getName(),
+                                ultimo.ogg, media, LastStickerStore.KIND_AUDIO);
+                    } else {
+                        detalle.add("se conservan los pares anteriores del pack; "
+                                + "la regeneración incompleta no los sustituye");
                     }
                 }
                 StickerProgress.INSTANCE.reportar(progressId, 92,
@@ -5628,9 +5658,15 @@ public class MainActivity extends Activity {
                 });
             } finally {
                 for (File temporal : temporales) temporal.delete();
+                // Si la serie fue completa, staging quedó vacío tras mover
+                // los pares y se borra. Si fue incompleta se conserva para
+                // la vista previa/envío de los pares válidos generados; las
+                // carpetas .staging-* de más de 24 h se podan al generar.
+                if (staging != null) staging.delete();
                 // El MP4 fusionado se conserva como máster para compartir,
                 // previsualizar y volver a exportar.
             }
+          }
         }, "motion-audio-zip").start();
     }
 

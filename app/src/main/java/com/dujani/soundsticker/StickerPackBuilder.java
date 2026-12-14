@@ -30,6 +30,23 @@ import java.util.Map;
  */
 public final class StickerPackBuilder {
 
+    private static final java.util.concurrent.atomic.AtomicLong SECUENCIA_ID =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    /** ID único incluso entre generaciones concurrentes en el mismo ms. */
+    private static String nuevoId(String prefijo) {
+        return prefijo + System.currentTimeMillis() + "-"
+                + SECUENCIA_ID.incrementAndGet() + "-"
+                + (System.nanoTime() & 0xFFFFFFL);
+    }
+
+    /** Huella de ajustes de codificación para la clave de caché. */
+    private static String huellaAjustes(Context context) {
+        WebpOptimizer.Ajustes ajustes = WebpOptimizer.leerAjustes(context);
+        return "#ajustes#" + ajustes.automatico + "#" + ajustes.objetivoKb
+                + "#" + ajustes.calidadMinima;
+    }
+
     public static final String AUTHORITY = "com.dujani.soundsticker.stickercontentprovider";
     private static final String PREFS = "sticker_packs";
     private static final int STICKER_SIZE = 512;
@@ -105,8 +122,7 @@ public final class StickerPackBuilder {
             }
             if (durationMs <= 0) durationMs = 1000;
 
-            pack.id = "com.dujani.soundsticker.pack."
-                    + System.currentTimeMillis();
+            pack.id = nuevoId("com.dujani.soundsticker.pack.");
             pack.name = "Sticker";
             if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
             pack.publisher = "Laboratorio de stickers";
@@ -192,7 +208,7 @@ public final class StickerPackBuilder {
         }
         File sourceDir = dir(context, source.id);
         Pack pack = new Pack();
-        pack.id = "com.dujani.soundsticker.pack.subset." + System.currentTimeMillis();
+        pack.id = nuevoId("com.dujani.soundsticker.pack.subset.");
         pack.name = "Selección";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
         pack.publisher = source.publisher;
@@ -249,7 +265,7 @@ public final class StickerPackBuilder {
         Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
         Bitmap square = square(bitmap, paint);
         Pack pack = new Pack();
-        pack.id = "com.dujani.soundsticker.pack.file." + System.currentTimeMillis();
+        pack.id = nuevoId("com.dujani.soundsticker.pack.file.");
         pack.name = "Sticker";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
         pack.publisher = "Laboratorio de stickers";
@@ -281,7 +297,7 @@ public final class StickerPackBuilder {
             throws IOException {
         validateWebp(file);
         Pack pack = new Pack();
-        pack.id = "com.dujani.soundsticker.pack.file." + System.currentTimeMillis();
+        pack.id = nuevoId("com.dujani.soundsticker.pack.file.");
         pack.name = "Sticker";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
         pack.publisher = "Laboratorio de stickers";
@@ -321,7 +337,7 @@ public final class StickerPackBuilder {
         File sourceSticker = new File(sourceDir, sticker.fileName);
         if (!sourceSticker.isFile()) throw new IOException("Falta el sticker de origen");
         Pack pack = new Pack();
-        pack.id = "com.dujani.soundsticker.pack.single." + System.currentTimeMillis();
+        pack.id = nuevoId("com.dujani.soundsticker.pack.single.");
         pack.name = "Sticker individual";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
         pack.publisher = source.publisher;
@@ -402,7 +418,7 @@ public final class StickerPackBuilder {
             throw new IOException("No hay fotogramas seleccionados");
         }
         Pack pack = new Pack();
-        pack.id = "com.dujani.soundsticker.pack.sel." + System.currentTimeMillis();
+        pack.id = nuevoId("com.dujani.soundsticker.pack.sel.");
         pack.name = "Selección";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
         pack.publisher = "Laboratorio de stickers";
@@ -473,13 +489,14 @@ public final class StickerPackBuilder {
                 0, listener);
     }
 
-    public static Pack buildAnimated(Context context, File source, String sourceName,
+    public static synchronized Pack buildAnimated(Context context, File source, String sourceName,
                                      int segmentSeconds, int totalSeconds, int stickerCount,
                                      AnimatedWebpEncoder.Listener listener) throws IOException {
         segmentSeconds = Math.max(1, Math.min(30, segmentSeconds));
         totalSeconds = Math.max(1, Math.min(900, totalSeconds));
         String key = source.getAbsolutePath() + "#" + huella(source) + "#animated#"
-                + segmentSeconds + "#" + totalSeconds + "#" + stickerCount;
+                + segmentSeconds + "#" + totalSeconds + "#" + stickerCount
+                + huellaAjustes(context);
         Pack existing = findBySource(context, key);
         if (existing != null) {
             save(context, existing);
@@ -500,7 +517,7 @@ public final class StickerPackBuilder {
             }
             if (durationMs < 1200) durationMs = 1200;
 
-            pack.id = "com.dujani.soundsticker.pack.anim." + System.currentTimeMillis();
+            pack.id = nuevoId("com.dujani.soundsticker.pack.anim.");
             // Un sticker nunca debe quedar más corto que el fragmento elegido:
             // si el fragmento dura menos que el segmento, se usa el fragmento
             // completo; si dura más, se repiten segmentos completos.
@@ -594,7 +611,7 @@ public final class StickerPackBuilder {
     }
 
     /** Pack animado con segmentos de duración mixta, sin repetir ni solapar. */
-    public static Pack buildAnimatedSegments(Context context, File source, String sourceName,
+    public static synchronized Pack buildAnimatedSegments(Context context, File source, String sourceName,
                                              List<StickerPlan.Segment> segments,
                                              long baseOffsetMs,
                                              AnimatedWebpEncoder.Listener listener)
@@ -608,6 +625,7 @@ public final class StickerPackBuilder {
         for (StickerPlan.Segment segment : segments) {
             keyBuilder.append('#').append(segment.startMs).append('-').append(segment.endMs);
         }
+        keyBuilder.append(huellaAjustes(context));
         String key = keyBuilder.toString();
         Pack existing = findBySource(context, key);
         if (existing != null) {
@@ -616,7 +634,7 @@ public final class StickerPackBuilder {
         }
 
         Pack pack = new Pack();
-        pack.id = "com.dujani.soundsticker.pack.anim." + System.currentTimeMillis();
+        pack.id = nuevoId("com.dujani.soundsticker.pack.anim.");
         StringBuilder mix = new StringBuilder();
         for (Map.Entry<Integer, Integer> entry : countSegments(segments).entrySet()) {
             if (mix.length() > 0) mix.append(" + ");
@@ -719,9 +737,9 @@ public final class StickerPackBuilder {
         if (!file.isFile() || file.length() == 0) {
             throw new IOException("El WebP no se generó");
         }
-        if (file.length() > 500_000) {
+        if (file.length() > AnimatedWebpEncoder.MAX_BYTES) {
             throw new IOException("El WebP ocupa " + file.length()
-                    + " bytes y WhatsApp admite 500000");
+                    + " bytes y WhatsApp admite " + AnimatedWebpEncoder.MAX_BYTES);
         }
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
@@ -882,14 +900,48 @@ public final class StickerPackBuilder {
      * (p. ej. otro centrado) devolvía el pack viejo sin regenerar nada.
      */
     private static String huella(File source) {
-        return source.length() + "@" + source.lastModified();
+        // Tamaño+mtime no bastan: un intermedio regenerado con otro
+        // centrado puede coincidir en ambos. Se añade CRC de los primeros
+        // y últimos 64 KB del contenido.
+        long crc = 0;
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(source, "r")) {
+            java.util.zip.CRC32 suma = new java.util.zip.CRC32();
+            byte[] bloque = new byte[64 * 1024];
+            int leidos = raf.read(bloque);
+            if (leidos > 0) suma.update(bloque, 0, leidos);
+            if (raf.length() > bloque.length) {
+                raf.seek(raf.length() - bloque.length);
+                leidos = raf.read(bloque);
+                if (leidos > 0) suma.update(bloque, 0, leidos);
+            }
+            crc = suma.getValue();
+        } catch (Exception ignored) {
+        }
+        return source.length() + "@" + source.lastModified() + "@" + crc;
     }
 
     private static Pack findBySource(Context context, String key) {
         for (Pack pack : all(context)) {
-            if (key.equals(pack.sourceKey) && dir(context, pack.id).isDirectory()) {
-                return pack;
+            if (!key.equals(pack.sourceKey)) continue;
+            // Integridad: un pack en caché con stickers borrados/corruptos
+            // o sin portada no se reutiliza; se regenera en vez de
+            // entregar un pack incompleto o mudo.
+            File dir = dir(context, pack.id);
+            if (!dir.isDirectory() || pack.stickers.isEmpty()) continue;
+            boolean integro = true;
+            for (StickerFile sticker : pack.stickers) {
+                File webp = new File(dir, sticker.fileName);
+                try {
+                    validateWebp(webp);
+                } catch (Exception e) {
+                    integro = false;
+                    break;
+                }
             }
+            if (!integro) continue;
+            File tray = new File(dir, pack.trayFile == null ? "tray.png" : pack.trayFile);
+            if (!tray.isFile() || tray.length() == 0) continue;
+            return pack;
         }
         return null;
     }

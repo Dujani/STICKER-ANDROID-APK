@@ -9,6 +9,7 @@ import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
+import android.media.MediaMetadataRetriever;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -108,7 +109,15 @@ public final class AnimatedWebpEncoder {
                               File outFile, EncodeOptions options, Listener listener)
             throws IOException {
         if (options == null) options = new EncodeOptions();
-        final int fps = Math.max(5, Math.min(30, options.fps));
+        final int fps = Math.max(1, Math.min(30, options.fps)); // 1 FPS: último recurso a 30 s
+        if (fps <= 30) { // ruta retriever siempre: el decodificador se atasca
+            // Ruta de fotogramas sueltos: el decodificador MediaCodec se
+            // atasca de forma determinista en ciertos inicios de segmentos
+            // largos (medido: fed=21 y sin salida durante 120 s a 30 s).
+            // El retriever entrega cada fotograma sin ese atasco a cualquier FPS.
+            return encodeConRetriever(source, startUs, endUs, outFile, options,
+                    listener, fps);
+        }
         final long frameUs = 1_000_000L / fps;
         final int frameDurationMs = Math.max(20, Math.round(1000f / fps));
         MediaExtractor extractor = new MediaExtractor();
@@ -174,6 +183,9 @@ public final class AnimatedWebpEncoder {
             List<byte[]> anteriores = new ArrayList<>();
             int muestras = Math.max(0, Math.min(8, options.sampleFrames));
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            // BufferInfo separado para el codificador: compartirlo con el
+            // decodificador pisaba flags/tamaño del fotograma en curso.
+            MediaCodec.BufferInfo encInfo = new MediaCodec.BufferInfo();
             boolean inputDone = false;
             boolean outputDone = false;
             boolean segmentDone = false;
@@ -183,7 +195,16 @@ public final class AnimatedWebpEncoder {
             int fed = 0;
             int maxFrames = (int) (segmentDurationUs / frameUs) + 2;
 
+            long limiteMs = System.currentTimeMillis() + 120_000L;
             while (!outputDone) {
+                if (System.currentTimeMillis() > limiteMs) {
+                    throw new IllegalStateException(
+                            "Codificación sin terminar en 120 s fed=" + fed
+                            + " inputDone=" + inputDone + " basePts=" + basePtsUs
+                            + " nextRel=" + nextRelUs + " segDur=" + segmentDurationUs
+                            + " sampleTime=" + extractor.getSampleTime()
+                            + " startUs=" + startUs + " fps=" + fps);
+                }
                 if (!inputDone) {
                     int inIndex = decoder.dequeueInputBuffer(10_000);
                     if (inIndex >= 0) {
@@ -203,6 +224,7 @@ public final class AnimatedWebpEncoder {
 
                 int outIndex = decoder.dequeueOutputBuffer(info, 10_000);
                 if (outIndex >= 0) {
+                    boolean bufferLiberadoPorImagen = false;
                     boolean eos = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
                     if (info.size > 0) {
                         long ptsUs = info.presentationTimeUs;
@@ -234,7 +256,12 @@ public final class AnimatedWebpEncoder {
                                     }
                                     byte[] yuv = procesar(toYuv(image, choice.colorFormat),
                                             options);
+                                    // Image.close() devuelve el búfer al códec:
+                                    // releaseOutputBuffer después es ilegal
+                                    // («Invalid to call at Released state»,
+                                    // medido intermitente a 30 s).
                                     image.close();
+                                    bufferLiberadoPorImagen = true;
                                     boolean repetido = false;
                                     if (options.dropSimilarFrames && !anteriores.isEmpty()) {
                                         double diferencia = diferenciaMedia(
@@ -242,8 +269,8 @@ public final class AnimatedWebpEncoder {
                                         repetido = diferencia < options.similarThreshold;
                                     }
                                     if (!repetido) {
-                                        feedEncoder(encoder, yuv, relUs, info);
-                                        drainEncoder(encoder, frames, info);
+                                        feedEncoder(encoder, yuv, relUs, encInfo);
+                                        drainEncoder(encoder, frames, encInfo);
                                         // La duración de cada fotograma sale de
                                         // su marca real, no de 1000/fps fijo: con
                                         // origen a menos FPS que el objetivo
@@ -266,7 +293,9 @@ public final class AnimatedWebpEncoder {
                             }
                         }
                     }
-                    decoder.releaseOutputBuffer(outIndex, false);
+                    if (!bufferLiberadoPorImagen) {
+                        decoder.releaseOutputBuffer(outIndex, false);
+                    }
                     if (eos) outputDone = true;
                     if (segmentDone) break;
                 }
@@ -274,11 +303,11 @@ public final class AnimatedWebpEncoder {
 
             int inIndex;
             while ((inIndex = encoder.dequeueInputBuffer(10_000)) < 0) {
-                drainEncoder(encoder, frames, info);
+                drainEncoder(encoder, frames, encInfo);
             }
             encoder.queueInputBuffer(inIndex, 0, 0, segmentDurationUs,
                     MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-            while (!drainEncooderUntilEos(encoder, frames, info)) {
+            while (!drainEncooderUntilEos(encoder, frames, encInfo)) {
                 // seguir drenando
             }
 
@@ -335,6 +364,177 @@ public final class AnimatedWebpEncoder {
             }
             extractor.release();
         }
+    }
+
+
+    private static long encodeConRetriever(File source, long startUs, long endUs,
+                                           File outFile, EncodeOptions options,
+                                           Listener listener, int fps)
+            throws IOException {
+        long segmentDurationUs = endUs - startUs;
+        if (segmentDurationUs < 200_000L) {
+            throw new IOException("El fragmento es demasiado corto para animarlo");
+        }
+        long frameUs = 1_000_000L / fps;
+        Vp8Encoder choice = findVp8Encoder();
+        MediaFormat format = MediaFormat.createVideoFormat(
+                "video/x-vnd.on2.vp8", SIZE, SIZE);
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, choice.colorFormat);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, options.bitrate);
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, Math.max(5, fps));
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 0);
+        if (choice.vbr) {
+            format.setInteger(MediaFormat.KEY_BITRATE_MODE,
+                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
+        } else if (choice.cbr) {
+            format.setInteger(MediaFormat.KEY_BITRATE_MODE,
+                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+        }
+        MediaCodec encoder = null;
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            encoder = MediaCodec.createByCodecName(choice.name);
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            encoder.start();
+            retriever.setDataSource(source.getAbsolutePath());
+            List<byte[]> frames = new ArrayList<>();
+            List<Long> frameStartsUs = new ArrayList<>();
+            List<Bitmap> referencias = new ArrayList<>();
+            List<Float> posiciones = new ArrayList<>();
+            int muestras = Math.max(0, Math.min(8, options.sampleFrames));
+            MediaCodec.BufferInfo encInfo = new MediaCodec.BufferInfo();
+            byte[] anterior = null;
+            int total = (int) Math.max(1, segmentDurationUs / frameUs);
+            for (int i = 0; i < total; i++) {
+                long relUs = i * frameUs;
+                Bitmap bmp = retriever.getFrameAtTime(startUs + relUs,
+                        MediaMetadataRetriever.OPTION_CLOSEST);
+                if (bmp == null) {
+                    bmp = retriever.getFrameAtTime(startUs + relUs,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                }
+                if (bmp == null) continue;
+                Bitmap escalado = bmp.getWidth() == SIZE && bmp.getHeight() == SIZE
+                        ? bmp : Bitmap.createScaledBitmap(bmp, SIZE, SIZE, true);
+                if (muestras > 0 && options.qualitySink != null
+                        && referencias.size() < muestras) {
+                    double objetivo = (referencias.size() + 0.5) / muestras;
+                    if (relUs >= objetivo * segmentDurationUs) {
+                        referencias.add(escalado.copy(
+                                Bitmap.Config.ARGB_8888, false));
+                        posiciones.add((float) Math.min(0.999,
+                                relUs / (double) segmentDurationUs));
+                    }
+                }
+                byte[] yuv = procesar(bitmapToYuv(escalado, choice.colorFormat),
+                        options);
+                if (escalado != bmp) escalado.recycle();
+                bmp.recycle();
+                boolean repetido = options.dropSimilarFrames && anterior != null
+                        && diferenciaMedia(anterior, yuv) < options.similarThreshold;
+                if (!repetido) {
+                    feedEncoder(encoder, yuv, relUs, encInfo);
+                    drainEncoder(encoder, frames, encInfo);
+                    frameStartsUs.add(relUs);
+                    anterior = yuv;
+                }
+                if (listener != null) {
+                    listener.onProgress((int) Math.min(96, (i + 1) * 96 / total),
+                            "Creando animación…");
+                }
+            }
+            int inIndex;
+            long limiteMs = System.currentTimeMillis() + 60_000L;
+            while ((inIndex = encoder.dequeueInputBuffer(10_000)) < 0) {
+                if (System.currentTimeMillis() > limiteMs) {
+                    throw new IllegalStateException(
+                            "Codificador VP8 sin búfer libre en 60 s");
+                }
+                drainEncoder(encoder, frames, encInfo);
+            }
+            encoder.queueInputBuffer(inIndex, 0, 0, segmentDurationUs,
+                    MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+            long limiteEos = System.currentTimeMillis() + 60_000L;
+            while (!drainEncooderUntilEos(encoder, frames, encInfo)) {
+                if (System.currentTimeMillis() > limiteEos) {
+                    throw new IllegalStateException(
+                            "Codificador VP8 sin EOS en 60 s");
+                }
+            }
+            if (frames.isEmpty()) {
+                throw new IOException("El codificador VP8 no generó ningún fotograma");
+            }
+            int n = Math.min(frames.size(), frameStartsUs.size());
+            int[] duraciones = new int[n];
+            for (int i = 0; i < n; i++) {
+                long fin = i + 1 < n ? frameStartsUs.get(i + 1) : segmentDurationUs;
+                duraciones[i] = (int) Math.max(20L,
+                        Math.min(16_777_215L, (fin - frameStartsUs.get(i)) / 1000L));
+            }
+            long durationMs = 0;
+            for (int d : duraciones) durationMs += d;
+            byte[] webp = WebpMuxer.build(frames.subList(0, n), SIZE, duraciones);
+            if (webp.length > options.maxBytes) {
+                throw new IOException("El WebP animado ocupa " + webp.length
+                        + " bytes y el objetivo es " + options.maxBytes);
+            }
+            try (FileOutputStream stream = new FileOutputStream(outFile)) {
+                stream.write(webp);
+            }
+            if (options.qualitySink != null && !referencias.isEmpty()) {
+                for (int i = 0; i < referencias.size(); i++) {
+                    int indice = Math.min(n - 1, Math.max(0,
+                            Math.round(posiciones.get(i) * (n - 1))));
+                    byte[] simple = WebpMuxer.buildStatic(frames.get(indice), SIZE);
+                    Bitmap codificada = BitmapFactoryShim.decode(simple);
+                    if (codificada != null) {
+                        options.qualitySink.onPair(i, referencias.get(i), codificada);
+                        codificada.recycle();
+                    }
+                }
+            }
+            if (listener != null) listener.onProgress(100, "WebP animado listo");
+            return durationMs;
+        } finally {
+            try { retriever.release(); } catch (Exception ignored) { }
+            if (encoder != null) {
+                try { encoder.stop(); } catch (RuntimeException ignored) { }
+                encoder.release();
+            }
+        }
+    }
+
+    private static byte[] bitmapToYuv(Bitmap bmp, int targetFormat) {
+        int[] pixeles = new int[SIZE * SIZE];
+        bmp.getPixels(pixeles, 0, SIZE, 0, 0, SIZE, SIZE);
+        int ySize = SIZE * SIZE;
+        int uvSize = (SIZE / 2) * (SIZE / 2);
+        byte[] out = new byte[ySize + uvSize * 2];
+        boolean semi = targetFormat
+                == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar;
+        for (int y = 0; y < SIZE; y++) {
+            for (int x = 0; x < SIZE; x++) {
+                int px = pixeles[y * SIZE + x];
+                int r = (px >> 16) & 0xFF;
+                int g = (px >> 8) & 0xFF;
+                int b = px & 0xFF;
+                int yy = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
+                out[y * SIZE + x] = (byte) clamp(yy);
+                if ((y & 1) == 0 && (x & 1) == 0) {
+                    int uu = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
+                    int vv = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
+                    int idx = (y / 2) * (SIZE / 2) + (x / 2);
+                    if (semi) {
+                        out[ySize + idx * 2] = (byte) clamp(uu);
+                        out[ySize + idx * 2 + 1] = (byte) clamp(vv);
+                    } else {
+                        out[ySize + idx] = (byte) clamp(uu);
+                        out[ySize + uvSize + idx] = (byte) clamp(vv);
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     private static final class Vp8Encoder {
@@ -529,11 +729,14 @@ public final class AnimatedWebpEncoder {
 
     private static byte[] cuantizar(byte[] yuv, int bits) {
         int niveles = (1 << bits) - 1;
+        byte[] lut = new byte[256];
+        for (int v = 0; v < 256; v++) {
+            int q = (v * niveles + 127) / 255;
+            lut[v] = (byte) (q * 255 / niveles);
+        }
         byte[] salida = new byte[yuv.length];
         for (int i = 0; i < yuv.length; i++) {
-            int v = yuv[i] & 0xFF;
-            int q = (v * niveles + 127) / 255;
-            salida[i] = (byte) (q * 255 / niveles);
+            salida[i] = lut[yuv[i] & 0xFF];
         }
         return salida;
     }
@@ -589,7 +792,12 @@ public final class AnimatedWebpEncoder {
     private static void feedEncoder(MediaCodec encoder, byte[] yuv, long ptsUs,
                                     MediaCodec.BufferInfo info) throws IOException {
         int index;
+        long limiteMs = System.currentTimeMillis() + 20_000L;
         while ((index = encoder.dequeueInputBuffer(10_000)) < 0) {
+            if (System.currentTimeMillis() > limiteMs) {
+                throw new IllegalStateException(
+                        "Codificador VP8 sin búfer libre en 20 s");
+            }
             drainEncoder(encoder, null, info);
         }
         ByteBuffer buffer = encoder.getInputBuffer(index);

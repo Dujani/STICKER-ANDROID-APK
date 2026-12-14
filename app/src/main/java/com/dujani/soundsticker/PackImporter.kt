@@ -63,7 +63,7 @@ object PackImporter {
         }
         val temp = File(
             context.cacheDir,
-            "import_" + System.currentTimeMillis() + ".wastickers"
+            "import_" + System.nanoTime() + ".wastickers"
         )
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 20_000
@@ -219,6 +219,41 @@ object PackImporter {
                 throw IOException("El pack mezcla stickers estáticos y animados")
             }
             pack.animated = animatedCount > 0
+            // Pares con audio declarados en el manifiesto: se copian junto
+            // al pack y se validan; antes se ignoraban y el pack importado
+            // quedaba mudo aunque el ZIP llevara todos los Ogg.
+            val sonidos = manifest.optJSONArray("sound_stickers")
+            if (sonidos != null) {
+                for (i in 0 until sonidos.length()) {
+                    val item = sonidos.getJSONObject(i)
+                    val webpName = baseName(item.optString("webp", ""))
+                    val audioName = baseName(item.optString("audio", ""))
+                    if (webpName.isEmpty() || audioName.isEmpty()) {
+                        throw IOException(
+                            "El manifiesto declara un sticker con audio sin nombres de archivo"
+                        )
+                    }
+                    val webpEntry = zipFile.getEntry(webpName)
+                        ?: throw IOException(
+                            "Falta en el ZIP el WebP con audio declarado: $webpName"
+                        )
+                    val audioEntry = zipFile.getEntry(audioName)
+                        ?: throw IOException(
+                            "Falta en el ZIP el audio declarado: $audioName; " +
+                                "no se importa el sticker mudo"
+                        )
+                    val webpOut = File(dir, webpName)
+                    val audioOut = File(dir, audioName)
+                    extract(zipFile, webpEntry, webpOut)
+                    extract(zipFile, audioEntry, audioOut)
+                    val errorPar = SoundStickerWriter.validarPar(webpOut, audioOut)
+                    if (errorPar != null) {
+                        throw IOException(
+                            "Par con audio inválido al importar ($webpName): $errorPar"
+                        )
+                    }
+                }
+            }
             StickerPackBuilder.save(context, pack)
             return pack
         }
@@ -255,7 +290,7 @@ object PackImporter {
 
     @Throws(IOException::class)
     private fun validateWebp(file: File) {
-        if (!file.isFile || file.length() == 0L || file.length() > 500_000) {
+        if (!file.isFile || file.length() == 0L || file.length() > 510_976) {
             throw IOException(
                 "WebP inválido o mayor de 500 KB: " + file.name
             )

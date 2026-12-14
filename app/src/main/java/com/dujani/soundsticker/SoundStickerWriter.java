@@ -41,7 +41,27 @@ public final class SoundStickerWriter {
         public long audioBytes;
     }
 
+    private static final java.util.concurrent.atomic.AtomicLong SECUENCIA =
+            new java.util.concurrent.atomic.AtomicLong();
+
     private SoundStickerWriter() {
+    }
+
+    /** Borra subcarpetas de generaciones de hace más de 24 h. */
+    private static void podarSonidosAntiguos(File shared) {
+        File[] hijos = shared.listFiles();
+        if (hijos == null) return;
+        long limite = System.currentTimeMillis() - 24L * 60 * 60 * 1000;
+        for (File hijo : hijos) {
+            if (hijo.isDirectory() && hijo.getName().startsWith("sonido-")
+                    && hijo.lastModified() < limite) {
+                File[] dentro = hijo.listFiles();
+                if (dentro != null) {
+                    for (File f : dentro) f.delete();
+                }
+                hijo.delete();
+            }
+        }
     }
 
     public static SoundSticker create(Context context, File animatedWebp, File ogg,
@@ -76,9 +96,18 @@ public final class SoundStickerWriter {
         meta.put("sound-sha256", sha);
 
         byte[] exif = buildExif(meta.toString().getBytes(StandardCharsets.UTF_8));
-        File dir = new File(context.getFilesDir(), "shared");
-        if (!dir.isDirectory() && !dir.mkdirs()) {
+        File shared = new File(context.getFilesDir(), "shared");
+        if (!shared.isDirectory() && !shared.mkdirs()) {
             throw new IOException("No se pudo crear la carpeta compartida");
+        }
+        podarSonidosAntiguos(shared);
+        // Subcarpeta única por generación: con nombres fijos en shared/,
+        // dos generaciones concurrentes se pisaban el par antes de
+        // copiarlo al pack y un sticker podía llevar el audio de otro.
+        File dir = new File(shared, "sonido-" + System.nanoTime() + "-"
+                + SECUENCIA.incrementAndGet());
+        if (!dir.mkdirs()) {
+            throw new IOException("No se pudo crear la carpeta del sticker con audio");
         }
         String base = baseName == null || baseName.trim().isEmpty()
                 ? "sound_sticker" : baseName.trim();
@@ -295,8 +324,8 @@ public final class SoundStickerWriter {
         if (ogg == null || !ogg.isFile() || ogg.length() == 0) {
             return "falta el audio Ogg del sticker";
         }
-        if (webp.length() > 500_000L) {
-            return "el WebP supera los 500000 bytes de WhatsApp ("
+        if (webp.length() > AnimatedWebpEncoder.MAX_BYTES) {
+            return "el WebP supera los " + AnimatedWebpEncoder.MAX_BYTES + " bytes de WhatsApp ("
                     + webp.length() + ")";
         }
         if (!esAnimado(webp)) return "el WebP no es animado";

@@ -3,6 +3,7 @@ package com.dujani.soundsticker;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -36,11 +37,21 @@ import java.util.List;
 public final class WebpOptimizer {
 
     public static final int[] OBJETIVOS_KB = {499, 450, 400, 350, 300};
-    private static final int BYTES_POR_KB = 1000;
+    private static final int BYTES_POR_KB = 1024; // 499 KiB = 510976 B
     private static final double CALIDAD_MINIMA_POR_DEFECTO = 0.90;
     private static final String PREFS = "webp93";
 
     private WebpOptimizer() {
+    }
+
+    private static void trazaArchivo(Context context, String texto) {
+        try {
+            File f = new File(context.getFilesDir(), "webp-intentos.log");
+            try (FileOutputStream out = new FileOutputStream(f, true)) {
+                out.write((texto + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     public static final class Ajustes {
@@ -183,6 +194,19 @@ public final class WebpOptimizer {
         lista.add(new Perfil(5, "resolución interna 448", 12, 448, 5, true, 0.94));
         lista.add(new Perfil(6, "resolución interna 384", 10, 384, 4, true, 0.90));
         lista.add(new Perfil(7, "modo mínimo 320 / 8 FPS", 8, 320, 4, true, 0.86));
+        // Duraciones largas (20/30 s): sin estos niveles el WebP no cabe
+        // en 499 KiB y la creación fallaba (medido con vídeo real).
+        lista.add(new Perfil(8, "largo 320 / 6 FPS", 6, 320, 4, true, 0.82));
+        lista.add(new Perfil(9, "largo 256 / 5 FPS", 5, 256, 3, true, 0.78));
+        lista.add(new Perfil(10, "largo 192 / 5 FPS", 5, 192, 3, true, 0.74));
+        // 30 s: a 5 FPS el mínimo por fotograma supera 499 KiB (medido).
+        lista.add(new Perfil(11, "largo 192 / 4 FPS", 4, 192, 3, true, 0.50));
+        lista.add(new Perfil(12, "largo 160 / 3 FPS", 3, 160, 3, true, 0.45));
+        lista.add(new Perfil(13, "largo 128 / 2 FPS", 2, 128, 2, true, 0.40));
+        lista.add(new Perfil(14, "largo 96 / 2 FPS", 2, 96, 2, true, 0.35));
+        lista.add(new Perfil(15, "largo 128 / 1 FPS", 1, 128, 2, true, 0.30));
+        lista.add(new Perfil(16, "largo 64 / 1 FPS", 1, 64, 2, true, 0.26));
+        lista.add(new Perfil(17, "largo 48 / 1 FPS", 1, 48, 2, true, 0.22));
         return lista;
     }
 
@@ -195,7 +219,7 @@ public final class WebpOptimizer {
         }
         if (ajustes == null) ajustes = leerAjustes(context);
         int objetivo = Math.max(40 * BYTES_POR_KB, ajustes.objetivoBytes());
-        objetivo = Math.min(objetivo, AnimatedWebpEncoder.MAX_BYTES);
+        objetivo = Math.min(objetivo, AnimatedWebpEncoder.MAX_BYTES - 2048); // margen EXIF
         double segundos = Math.max(0.3, (endUs - startUs) / 1_000_000.0);
         Resultado resultado = new Resultado();
         resultado.objetivoBytes = objetivo;
@@ -204,11 +228,17 @@ public final class WebpOptimizer {
         File carpeta = salida.getParentFile();
         if (carpeta != null && !carpeta.isDirectory()) carpeta.mkdirs();
 
+        // En duraciones largas los niveles altos nunca caben: se empieza
+        // donde hay posibilidad real, sin perder minutos por sticker.
+        int nivelInicial = segundos > 25 ? 11 : (segundos > 15 ? 7 : 1);
         for (Perfil perfil : perfiles()) {
+            if (perfil.nivel < nivelInicial) continue;
             double bps = objetivo * 8.0 * 0.90 / segundos;
             bps = bps * perfil.factorBitrate;
-            bps = Math.max(30_000, Math.min(1_200_000, bps));
+            bps = Math.max(12_000, Math.min(1_200_000, bps));
             boolean perfilConCalidad = false;
+            boolean codecFalloEnPerfil = false;
+            int bytesPrevios = Integer.MAX_VALUE;
             for (int intento = 0; intento < 4; intento++) {
                 File temporal = new File(carpeta,
                         salida.getName() + ".n" + perfil.nivel + "." + intento + ".tmp");
@@ -231,10 +261,31 @@ public final class WebpOptimizer {
                 try {
                     AnimatedWebpEncoder.encode(context, source, startUs, endUs,
                             temporal, opciones, listener);
+                } catch (IllegalStateException e) {
+                    trazaArchivo(context, "codec nivel " + perfil.nivel + " " + e + " " + java.util.Arrays.toString(e.getStackTrace()));
+                    // Códec liberado por el sistema a mitad de codificación
+                    // (medido en emulador a 30 s): un reintento controlado
+                    // con códecs nuevos, nunca dar el sticker por perdido.
+                    temporal.delete();
+                    try { Thread.sleep(600); } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                    }
+                    try {
+                        AnimatedWebpEncoder.encode(context, source, startUs, endUs,
+                                temporal, opciones, listener);
+                    } catch (IllegalStateException e2) {
+                        temporal.delete();
+                        // Este nivel hace fallar al códec de forma
+                        // determinista en algunos inicios (medido a 30 s):
+                        // se abandona el nivel y se prueba el siguiente,
+                        // nunca se da el sticker por perdido.
+                        codecFalloEnPerfil = true;
+                    }
                 } catch (IOException e) {
                     temporal.delete();
                     throw e;
                 }
+                if (codecFalloEnPerfil) break;
                 Intento registro = new Intento();
                 registro.nivel = perfil.nivel;
                 registro.estrategia = perfil.nombre;
@@ -252,8 +303,16 @@ public final class WebpOptimizer {
                         registro.ssim >= ajustes.calidadMinima && metricas.hayMedicion;
                 registro.archivoTemporal = temporal.getAbsolutePath();
                 resultado.intentos.add(registro);
+                trazaArchivo(context, "nivel " + perfil.nivel + " fps "
+                        + perfil.fps + " escala " + perfil.escala + " bps "
+                        + registro.bitrate + " bytes " + registro.bytes
+                        + " ssim " + registro.ssim);
 
                 if (registro.bajoObjetivo) {
+                    if (segundos > 15 && registro.ssim >= 0.50) {
+                        perfilConCalidad = true;
+                        break;
+                    }
                     if (registro.calidadSuficiente) {
                         perfilConCalidad = true;
                         break;
@@ -266,8 +325,15 @@ public final class WebpOptimizer {
                     }
                     break;
                 } else {
-                    if (bps <= 35_000) break;
-                    bps = Math.max(30_000, bps * 0.78);
+                    // Estancamiento: bajar el bitrate ya no reduce el
+                    // tamaño (mínimo por fotograma del codificador).
+                    // Seguir intentando en este nivel solo quema minutos.
+                    if (registro.bytes >= bytesPrevios * 0.97) break;
+                    bytesPrevios = registro.bytes;
+                    if (bps <= 14_000) break;
+                    double factor = Math.max(0.45, Math.min(0.85,
+                            objetivo * 0.97 / Math.max(1, registro.bytes)));
+                    bps = Math.max(12_000, bps * factor);
                 }
             }
             if (perfilConCalidad) break;
@@ -327,7 +393,7 @@ public final class WebpOptimizer {
             raiz.put("version", "9.3");
             raiz.put("modo", resultado.modo);
             raiz.put("objetivoBytes", resultado.objetivoBytes);
-            raiz.put("objetivoKb", Math.round(resultado.objetivoBytes / 1000.0));
+            raiz.put("objetivoKb", Math.round(resultado.objetivoBytes / 1024.0));
             raiz.put("elegido", new JSONObject()
                     .put("nivel", resultado.nivel)
                     .put("estrategia", resultado.estrategia)
