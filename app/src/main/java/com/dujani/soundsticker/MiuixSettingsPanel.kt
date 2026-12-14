@@ -30,8 +30,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.SliderDefaults
-import top.yukonga.miuix.kmp.basic.SwitchDefaults
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -100,19 +98,18 @@ fun MiuixSettingsPanel(
                                 Color(palette.accent),
                                 modifier = Modifier.weight(1f)
                             ) { }
-                            Switch(
+                            ThinSwitch(
                                 checked = true,
-                                onCheckedChange = { },
-                                colors = coloresInterruptorTema(palette)
+                                palette = palette,
+                                onChange = { }
                             )
                         }
                         Spacer(Modifier.height(8.dp))
-                        Slider(
+                        ThinSlider(
                             value = 0.62f,
-                            onValueChange = { },
-                            valueRange = 0f..1f,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = coloresDeslizadorTema(palette)
+                            range = 0f..1f,
+                            palette = palette,
+                            onChange = { }
                         )
                 }
                 Spacer(Modifier.height(10.dp))
@@ -341,10 +338,10 @@ private fun TarjetaSwitch(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center
         ) {
-            Switch(
+            ThinSwitch(
                 checked = checked,
-                onCheckedChange = null,
-                colors = coloresInterruptorTema(palette)
+                palette = palette,
+                onChange = null
             )
         }
     }
@@ -363,12 +360,11 @@ private fun FilaSlider(
     // de MIUIX dentro de su tarjeta, como el resto de Temas.
     TemaTileTitle(title, palette, Color(palette.accent))
     TemaHelp(texto, palette, Color(palette.green))
-    Slider(
+    ThinSlider(
         value = value,
-        onValueChange = onChange,
-        valueRange = rango,
-        modifier = Modifier.fillMaxWidth(),
-        colors = coloresDeslizadorTema(palette)
+        range = rango,
+        palette = palette,
+        onChange = onChange
     )
 }
 
@@ -379,23 +375,4 @@ private fun contraste(color: Int): Int {
     return if (luminancia > 0.55f) 0xFF101418.toInt() else 0xFFFFFFFF.toInt()
 }
 
-/** Interruptor con los colores de la categoría: pista tenue, pulgar en el color. */
-@Composable
-private fun coloresInterruptorTema(
-    palette: ThemeManager.Palette
-) = SwitchDefaults.switchColors(
-    checkedThumbColor = Color(palette.accent),
-    uncheckedThumbColor = Color(palette.muted),
-    checkedTrackColor = Color(palette.accent).copy(alpha = 0.35f),
-    uncheckedTrackColor = Color(palette.stroke).copy(alpha = 0.30f)
-)
 
-/** Deslizador con pista oscura, relleno tenue del color y pulgar en el color. */
-@Composable
-private fun coloresDeslizadorTema(
-    palette: ThemeManager.Palette
-) = SliderDefaults.sliderColors(
-    foregroundColor = Color(palette.accent).copy(alpha = 0.55f),
-    backgroundColor = Color(palette.stroke).copy(alpha = 0.30f),
-    thumbColor = Color(palette.accent)
-)

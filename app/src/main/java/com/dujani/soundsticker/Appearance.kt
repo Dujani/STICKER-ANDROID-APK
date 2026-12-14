@@ -502,6 +502,145 @@ object AppearanceStore {
         )
     }
 
+    /** Color de contorno global con la intensidad aplicada, o 0 si está apagado. */
+    private fun colorContornoGlobal(base: Int): Int {
+        val factor = factorContorno()
+        if (factor <= 0.001f || grosorContorno() <= 0) return 0
+        val alfa = ((android.graphics.Color.alpha(base) *
+            (0.25f + 0.75f * factor)).toInt()).coerceIn(0, 255)
+        return (base and 0x00FFFFFF) or (alfa shl 24)
+    }
+
+    private fun anchoContornoPx(densidad: Float): Float =
+        if (factorContorno() <= 0.001f || grosorContorno() <= 0) 0f
+        else grosorContorno() * densidad
+
+    /**
+     * Deslizador Java fino: pista de 7 dp y círculo de 10 dp (mitad que los
+     * controles anteriores de Temas), con el contorno global en pista y
+     * círculo. El área táctil la mantiene el padding ya aplicado.
+     */
+    private fun aplicarDeslizadorFino(barra: android.widget.SeekBar) {
+        val contexto = barra.context
+        val densidad = contexto.resources.displayMetrics.density
+        val paleta = ThemeManager.load(contexto)
+        val contorno = colorContornoGlobal(paleta.accent)
+        val ancho = anchoContornoPx(densidad)
+        barra.progressDrawable = StyleProgressDrawable(
+            StyleVisuals.PROGRESS_LINE,
+            (paleta.accent and 0x00FFFFFF) or 0x8C000000.toInt(),
+            (paleta.stroke and 0x00FFFFFF) or 0x4D000000,
+            densidad,
+            contorno,
+            ancho
+        )
+        barra.progress = barra.progress
+        val circulo = android.graphics.drawable.GradientDrawable()
+        circulo.shape = android.graphics.drawable.GradientDrawable.OVAL
+        circulo.setColor(paleta.accent)
+        circulo.setSize((10 * densidad).toInt(), (10 * densidad).toInt())
+        if (ancho > 0f) circulo.setStroke(ancho.toInt(), contorno)
+        barra.thumb = circulo
+        barra.thumbOffset = (5 * densidad).toInt()
+        barra.splitTrack = false
+    }
+
+    /**
+     * Interruptor Java fino: 16 dp de grosor y círculo de 12 dp (mitad),
+     * contorno global en pista y círculo, toque mínimo de 40 dp de alto.
+     */
+    private fun aplicarInterruptorFino(interruptor: android.widget.Switch) {
+        val contexto = interruptor.context
+        val densidad = contexto.resources.displayMetrics.density
+        val paleta = ThemeManager.load(contexto)
+        val contorno = colorContornoGlobal(paleta.accent)
+        val ancho = anchoContornoPx(densidad)
+        fun pista(color: Int, borde: Int): android.graphics.drawable.GradientDrawable {
+            val d = android.graphics.drawable.GradientDrawable()
+            d.shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            d.cornerRadius = 8 * densidad
+            d.setColor(color)
+            d.setSize((44 * densidad).toInt(), (16 * densidad).toInt())
+            if (ancho > 0f) d.setStroke(ancho.toInt(), borde)
+            return d
+        }
+        val pistas = android.graphics.drawable.StateListDrawable()
+        pistas.addState(
+            intArrayOf(android.R.attr.state_checked),
+            pista(
+                (paleta.accent and 0x00FFFFFF) or 0x59000000,
+                contorno
+            )
+        )
+        pistas.addState(
+            intArrayOf(),
+            pista(
+                (paleta.stroke and 0x00FFFFFF) or 0x4D000000,
+                colorContornoGlobal(paleta.stroke)
+            )
+        )
+        interruptor.trackDrawable = pistas
+        fun circulo(color: Int): android.graphics.drawable.GradientDrawable {
+            val d = android.graphics.drawable.GradientDrawable()
+            d.shape = android.graphics.drawable.GradientDrawable.OVAL
+            d.setColor(color)
+            d.setSize((12 * densidad).toInt(), (12 * densidad).toInt())
+            if (ancho > 0f) d.setStroke(ancho.toInt(), contorno)
+            return d
+        }
+        val circulos = android.graphics.drawable.StateListDrawable()
+        circulos.addState(
+            intArrayOf(android.R.attr.state_checked), circulo(paleta.accent)
+        )
+        circulos.addState(intArrayOf(), circulo(paleta.muted))
+        interruptor.thumbDrawable = circulos
+        interruptor.switchMinWidth = (44 * densidad).toInt()
+        interruptor.showText = false
+        interruptor.minHeight = (40 * densidad).toInt()
+    }
+
+    /**
+     * Barra de progreso Java fina: mitad de alto y contorno global. El
+     * indicador circular se escala a la mitad (trazo y tamaño).
+     */
+    private fun aplicarProgresoFino(barra: android.widget.ProgressBar) {
+        val contexto = barra.context
+        val densidad = contexto.resources.displayMetrics.density
+        val paleta = ThemeManager.load(contexto)
+        if (barra.isIndeterminate) {
+            barra.indeterminateDrawable?.setColorFilter(
+                paleta.accent, android.graphics.PorterDuff.Mode.SRC_IN
+            )
+            barra.scaleX = 0.5f
+            barra.scaleY = 0.5f
+            return
+        }
+        val modo = (barra.progressDrawable as? StyleProgressDrawable)?.mode
+            ?: StyleVisuals.PROGRESS_LINE
+        val progreso = barra.progress
+        barra.progressDrawable = StyleProgressDrawable(
+            modo,
+            (paleta.accent and 0x00FFFFFF) or 0xD9000000.toInt(),
+            (paleta.stroke and 0x00FFFFFF) or 0x59000000,
+            densidad,
+            colorContornoGlobal(paleta.accent),
+            anchoContornoPx(densidad)
+        )
+        barra.progress = progreso
+        if (barra.tag != "controlFino") {
+            barra.tag = "controlFino"
+            val lp = barra.layoutParams
+            if (lp != null) {
+                lp.height = if (lp.height > 0) {
+                    (lp.height / 2).coerceAtLeast((3 * densidad).toInt())
+                } else {
+                    (3 * densidad).toInt()
+                }
+                barra.layoutParams = lp
+            }
+        }
+    }
+
     private fun escalarInterno(
         vista: View?,
         factor: Float,
@@ -560,7 +699,10 @@ object AppearanceStore {
                     vista.paddingRight,
                     (8 * densidadVista).toInt() + extra
                 )
+                aplicarDeslizadorFino(vista)
             }
+            is android.widget.Switch -> aplicarInterruptorFino(vista)
+            is android.widget.ProgressBar -> aplicarProgresoFino(vista)
         }
         if (vista is ViewGroup) {
             for (i in 0 until vista.childCount) {

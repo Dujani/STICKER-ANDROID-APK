@@ -31,7 +31,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -352,18 +351,12 @@ internal fun MiuixLabSlider(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onChange,
-            valueRange = range,
+        ThinSlider(
+            value = value,
+            range = range,
+            palette = palette,
             steps = steps,
-            // Pista oscura, relleno tenue del color y pulgar en el color,
-            // como las tarjetas de categoría; nada de bloque sólido.
-            colors = top.yukonga.miuix.kmp.basic.SliderDefaults.sliderColors(
-                foregroundColor = Color(palette.accent).copy(alpha = 0.55f),
-                backgroundColor = Color(palette.stroke).copy(alpha = 0.30f),
-                thumbColor = Color(palette.accent)
-            )
+            onChange = onChange
         )
     }
 }
@@ -470,18 +463,10 @@ internal fun MiuixStylePreview(
                         contentColor = Color(palette.accent)
                     )
                 ) { Text("OK", fontFamily = appFontFamily(), fontSize = fspFuncion()) }
-                Switch(
+                ThinSwitch(
                     checked = true,
-                    onCheckedChange = { },
-                    colors = top.yukonga.miuix.kmp.basic.SwitchDefaults
-                        .switchColors(
-                            checkedThumbColor = Color(palette.accent),
-                            uncheckedThumbColor = Color(palette.muted),
-                            checkedTrackColor = Color(palette.accent)
-                                .copy(alpha = 0.35f),
-                            uncheckedTrackColor = Color(palette.stroke)
-                                .copy(alpha = 0.30f)
-                        )
+                    palette = palette,
+                    onChange = { }
                 )
             }
         }

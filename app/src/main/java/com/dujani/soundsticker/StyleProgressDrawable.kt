@@ -17,11 +17,14 @@ import android.graphics.drawable.Drawable
  * Se usa como `progressDrawable` de un `ProgressBar`: el nivel 0..10000 que
  * entrega Android se traduce directamente en la fracción pintada.
  */
-class StyleProgressDrawable(
-    private val mode: Int,
+class StyleProgressDrawable @JvmOverloads constructor(
+    val mode: Int,
     private val fill: Int,
     private val track: Int,
-    private val density: Float
+    private val density: Float,
+    /** Contorno global (intensidad/grosor/color de la personalización). */
+    private val outline: Int = 0,
+    private val outlineWidthPx: Float = 0f
 ) : Drawable() {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -43,6 +46,17 @@ class StyleProgressDrawable(
             StyleVisuals.PROGRESS_SEGMENTS -> drawSegments(canvas, fraction)
             StyleVisuals.PROGRESS_NEON -> drawNeon(canvas, fraction)
             else -> drawLine(canvas, fraction)
+        }
+        if (outlineWidthPx > 0f) {
+            rect.set(bounds)
+            val inset = outlineWidthPx / 2f
+            rect.inset(inset, inset)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = outlineWidthPx
+            paint.color = outline
+            val radius = rect.height() / 2f
+            canvas.drawRoundRect(rect, radius, radius, paint)
+            paint.style = Paint.Style.FILL
         }
     }
 

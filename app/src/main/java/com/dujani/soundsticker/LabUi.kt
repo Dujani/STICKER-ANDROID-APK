@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -618,12 +616,15 @@ fun LabProgress(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val alto = (4 + (StyleConfigStore.actual(context).controlScale - 1) * 2)
-        .coerceAtLeast(2)
+    // Mitad de grosor que antes, con el contorno global alrededor.
+    val alto = ((4 + (StyleConfigStore.actual(context).controlScale - 1) * 2)
+        .coerceAtLeast(2)) / 2f
+    val formaBarra = RoundedCornerShape(50)
+    val bordeBarra = labBorder(color.copy(alpha = 0.55f), formaBarra)
     if (LocalMiuixActive.current) {
         top.yukonga.miuix.kmp.basic.LinearProgressIndicator(
             progress = progress,
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().then(bordeBarra),
             colors = top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
                 .progressIndicatorColors(
                     foregroundColor = color.copy(alpha = 0.85f),
@@ -633,14 +634,14 @@ fun LabProgress(
         )
     } else if (progress == null) {
         androidx.compose.material3.LinearProgressIndicator(
-            modifier = modifier.fillMaxWidth().height(alto.dp),
+            modifier = modifier.fillMaxWidth().height(alto.dp).then(bordeBarra),
             color = color.copy(alpha = 0.85f),
             trackColor = Color(palette.stroke).copy(alpha = 0.35f)
         )
     } else {
         androidx.compose.material3.LinearProgressIndicator(
             progress = { progress.coerceIn(0f, 1f) },
-            modifier = modifier.fillMaxWidth().height(alto.dp),
+            modifier = modifier.fillMaxWidth().height(alto.dp).then(bordeBarra),
             color = color.copy(alpha = 0.85f),
             trackColor = Color(palette.stroke).copy(alpha = 0.35f)
         )
@@ -666,7 +667,9 @@ fun LabSpinner(
     } else {
         androidx.compose.material3.CircularProgressIndicator(
             modifier = modifier,
-            color = color
+            color = color,
+            // Trazo mitad de grosor, como el resto de barras.
+            strokeWidth = 2.dp
         )
     }
 }
@@ -806,10 +809,7 @@ fun LabSlider(
     steps: Int = 0,
     onChange: (Float) -> Unit
 ) {
-    if (LocalMiuixActive.current) {
-        MiuixLabSlider(label, value, range, palette, formato, steps, onChange)
-        return
-    }
+    // Mismo control fino en todos los estilos (mitad de grosor y círculo).
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -830,21 +830,12 @@ fun LabSlider(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onChange,
-            valueRange = range,
+        ThinSlider(
+            value = value,
+            range = range,
+            palette = palette,
             steps = steps,
-            colors = SliderDefaults.colors(
-                // Diseño de las tarjetas de categoría: pista oscura,
-                // relleno en el color sin bloque sólido gigante y pulgar
-                // en el mismo color.
-                thumbColor = Color(palette.accent),
-                activeTrackColor = Color(palette.accent).copy(alpha = 0.55f),
-                inactiveTrackColor = Color(palette.stroke).copy(alpha = 0.30f),
-                activeTickColor = Color.Transparent,
-                inactiveTickColor = Color.Transparent
-            )
+            onChange = onChange
         )
     }
 }

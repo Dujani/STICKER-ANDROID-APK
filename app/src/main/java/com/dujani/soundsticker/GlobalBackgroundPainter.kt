@@ -88,7 +88,7 @@ object BackgroundSceneFactory {
                 agregar(120, 1.4f, 5.2f)
                 agregar(10, 8f, 18f, variante = 1)
             }
-            "nevada" -> agregar(95, 2.2f, 7.5f)
+            "nevada" -> agregar(95, 3.2f, 10.5f)
             "lluvia" -> agregar(130, 3f, 10f)
             "ondas" -> agregar(6, 40f, 90f, variante = 0, colorMax = 4)
             "halloween" -> {
@@ -123,6 +123,8 @@ object BackgroundSceneFactory {
                 agregar(18, 4f, 11f, variante = 1, colorMax = 4)
                 agregar(9, 18f, 34f, variante = 2, colorMax = 5)
                 agregar(22, 1.4f, 3.4f, variante = 3, colorMax = 4)
+                // Pinitos verdes con esferas rojas y estrellita parpadeante.
+                agregar(14, 15f, 30f, variante = 4, colorMax = 3)
             }
             "ano_nuevo" -> {
                 agregar(120, 5f, 13f, variante = 0, colorMax = 6)
@@ -497,7 +499,8 @@ class BackgroundRenderer {
             ) * w
             val py = envolver(el.y + t * el.velocidad * 0.035f * signoY()) * h
             copo(canvas, px, py, el.tamano * densidadPx * escalaTamano,
-                conAlfa(Color.WHITE, 0.30f + 0.55f * el.profundidad))
+                conAlfa(Color.WHITE, 0.30f + 0.55f * el.profundidad),
+                el.giro + t * 14f * el.velocidad)
         }
     }
 
@@ -1210,6 +1213,23 @@ class BackgroundRenderer {
                     adorno(canvas, px, h * 0.02f, el.tamano * densidadPx * escalaTamano,
                         h * 0.16f + el.y * h * 0.16f, colorElemento(el.color))
                 }
+                4 -> {
+                    // Pinito verde cayendo/flotando con balanceo.
+                    val px = envolver(
+                        el.x + sin(t * 0.35f * el.velocidad + el.fase) * 0.045f
+                    ) * w
+                    val py = envolver(
+                        el.y + t * el.velocidad * 0.016f * signoY()
+                    ) * h
+                    pinoNavidad(
+                        canvas, px, py,
+                        el.tamano * densidadPx * escalaTamano *
+                            (0.6f + el.profundidad * 0.5f),
+                        sin(t * 0.9f + el.fase) * 7f,
+                        0.5f + 0.5f * sin(t * 2.2f + el.fase),
+                        el.color
+                    )
+                }
                 else -> {
                     val px = envolver(el.x + t * 0.005f) * w
                     val py = envolver(el.y + sin(t * 0.6f + el.fase) * 0.02f) * h
@@ -1275,8 +1295,13 @@ class BackgroundRenderer {
                     sin(t * 0.4f + el.fase) * 0.03f
             ) * h
             val pulso = 0.55f + 0.45f * (0.5f + 0.5f * sin(t * 0.8f + el.fase))
-            corazon(canvas, px, py, el.tamano * densidadPx * escalaTamano *
-                (0.6f + el.profundidad * 0.5f), colorCorazon(el.color), 0.35f + 0.55f * pulso)
+            corazonCupido(
+                canvas, px, py,
+                el.tamano * densidadPx * escalaTamano *
+                    (0.6f + el.profundidad * 0.5f),
+                colorCorazon(el.color), 0.35f + 0.55f * pulso,
+                sin(t * 6f * el.velocidad + el.fase)
+            )
         }
     }
 
@@ -1470,28 +1495,50 @@ class BackgroundRenderer {
         canvas.drawPath(camino, p)
     }
 
-    private fun copo(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
+    private fun copo(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        color: Int,
+        giro: Float = 0f
+    ) {
         if (r <= 0f) return
+        canvas.save()
+        canvas.rotate(giro, cx, cy)
         trazo.color = color
-        trazo.strokeWidth = max(0.8f, r * 0.16f)
-        for (i in 0 until 3) {
+        trazo.strokeWidth = max(0.8f, r * 0.13f)
+        for (i in 0 until 6) {
             val ang = i * Math.PI / 3
             val dx = (cos(ang) * r).toFloat()
             val dy = (sin(ang) * r).toFloat()
-            canvas.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, trazo)
-            var lado = -1f
-            while (lado <= 1f) {
-                val bx = cx + dx * 0.55f * lado
-                val by = cy + dy * 0.55f * lado
-                val bx2 = bx + (cos(ang + 0.9f) * r * 0.32f).toFloat()
-                val by2 = by + (sin(ang + 0.9f) * r * 0.32f).toFloat()
-                val bx3 = bx + (cos(ang - 0.9f) * r * 0.32f).toFloat()
-                val by3 = by + (sin(ang - 0.9f) * r * 0.32f).toFloat()
-                canvas.drawLine(bx, by, bx2, by2, trazo)
-                canvas.drawLine(bx, by, bx3, by3, trazo)
-                lado += 2f
+            canvas.drawLine(cx, cy, cx + dx, cy + dy, trazo)
+            // Dos niveles de ramitas en V: copo detallado, no una cruz.
+            for (nivel in 0 until 2) {
+                val base = 0.38f + nivel * 0.30f
+                val largo = r * (0.34f - nivel * 0.10f)
+                val bx = cx + dx * base
+                val by = cy + dy * base
+                canvas.drawLine(
+                    bx, by,
+                    bx + (cos(ang + 0.85f) * largo).toFloat(),
+                    by + (sin(ang + 0.85f) * largo).toFloat(), trazo
+                )
+                canvas.drawLine(
+                    bx, by,
+                    bx + (cos(ang - 0.85f) * largo).toFloat(),
+                    by + (sin(ang - 0.85f) * largo).toFloat(), trazo
+                )
             }
+            // Punta en rombo.
+            p.style = Paint.Style.FILL
+            p.color = color
+            canvas.drawCircle(cx + dx, cy + dy, max(0.7f, r * 0.07f), p)
         }
+        p.style = Paint.Style.FILL
+        p.color = color
+        canvas.drawCircle(cx, cy, max(0.8f, r * 0.10f), p)
+        canvas.restore()
     }
 
     private fun cristal(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
@@ -1551,6 +1598,12 @@ class BackgroundRenderer {
         camino.lineTo(cx + r * 0.06f, cy - r * 0.20f)
         camino.close()
         canvas.drawPath(camino, p)
+        // Cuerpo y ojos rojos brillantes.
+        rect.set(cx - r * 0.16f, cy - r * 0.22f, cx + r * 0.16f, cy + r * 0.34f)
+        canvas.drawOval(rect, p)
+        p.color = conAlfa(0xFFFF1744.toInt(), 0.95f)
+        canvas.drawCircle(cx - r * 0.07f, cy - r * 0.06f, max(0.8f, r * 0.045f), p)
+        canvas.drawCircle(cx + r * 0.07f, cy - r * 0.06f, max(0.8f, r * 0.045f), p)
     }
 
     private fun calavera(
@@ -1629,6 +1682,15 @@ class BackgroundRenderer {
         }
         p.color = conAlfa(if (indice % 2 == 0) 0xFFFFF176.toInt() else 0xFFFFB300.toInt(), 0.9f)
         canvas.drawCircle(cx, cy, r * 0.24f, p)
+        p.color = conAlfa(0xFF8D6E00.toInt(), 0.55f)
+        for (i in 0 until 5) {
+            val ang = i * Math.PI * 2 / 5
+            canvas.drawCircle(
+                cx + (cos(ang) * r * 0.11f).toFloat(),
+                cy + (sin(ang) * r * 0.11f).toFloat(),
+                r * 0.035f, p
+            )
+        }
         canvas.restore()
     }
 
@@ -1652,9 +1714,20 @@ class BackgroundRenderer {
         canvas.drawOval(rect, p)
         rect.set(cx, cy - r * 0.05f, cx + ala * 0.75f, cy + r * 0.55f)
         canvas.drawOval(rect, p)
+        // Manchas en las alas.
+        p.color = conAlfa(Color.WHITE, 0.35f)
+        canvas.drawCircle(cx - ala * 0.55f, cy - r * 0.22f, r * 0.10f, p)
+        canvas.drawCircle(cx + ala * 0.55f, cy - r * 0.22f, r * 0.10f, p)
         p.color = conAlfa(0xFF3E2723.toInt(), 0.8f)
         rect.set(cx - r * 0.06f, cy - r * 0.45f, cx + r * 0.06f, cy + r * 0.45f)
         canvas.drawRoundRect(rect, r * 0.06f, r * 0.06f, p)
+        // Antenas con puntita.
+        trazo.color = conAlfa(0xFF3E2723.toInt(), 0.8f)
+        trazo.strokeWidth = max(0.7f, r * 0.045f)
+        canvas.drawLine(cx, cy - r * 0.42f, cx - r * 0.28f, cy - r * 0.72f, trazo)
+        canvas.drawLine(cx, cy - r * 0.42f, cx + r * 0.28f, cy - r * 0.72f, trazo)
+        canvas.drawCircle(cx - r * 0.28f, cy - r * 0.72f, r * 0.055f, p)
+        canvas.drawCircle(cx + r * 0.28f, cy - r * 0.72f, r * 0.055f, p)
     }
 
     private fun hoja(canvas: Canvas, cx: Float, cy: Float, r: Float, giro: Float, color: Int) {
@@ -1722,6 +1795,152 @@ class BackgroundRenderer {
         camino.close()
         p.style = Paint.Style.FILL
         p.color = conAlfa(color, alfa)
+        canvas.drawPath(camino, p)
+    }
+
+    /**
+     * Pinito de Navidad: tres pisos verdes, tronco, esferas rojas (y alguna
+     * dorada/azul según variante) y estrellita dorada en la punta que
+     * parpadea con `parpadeo` (0..1). Balanceo con `giro` grados.
+     */
+    private fun pinoNavidad(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        giro: Float,
+        parpadeo: Float,
+        variante: Int
+    ) {
+        if (r <= 0f) return
+        canvas.save()
+        canvas.rotate(giro, cx, cy)
+        // Tronco.
+        p.style = Paint.Style.FILL
+        p.color = conAlfa(0xFF6D4C41.toInt(), 0.9f)
+        rect.set(cx - r * 0.10f, cy + r * 0.72f, cx + r * 0.10f, cy + r * 1.02f)
+        canvas.drawRect(rect, p)
+        // Tres pisos de ramas verdes, de abajo hacia arriba.
+        val verdes = intArrayOf(
+            0xFF1B5E20.toInt(), 0xFF2E7D32.toInt(), 0xFF43A047.toInt()
+        )
+        for (piso in 0 until 3) {
+            val ancho = r * (0.95f - piso * 0.26f)
+            val baseY = cy + r * (0.82f - piso * 0.52f)
+            val puntaY = baseY - r * 0.78f
+            camino.reset()
+            camino.moveTo(cx, puntaY)
+            camino.quadTo(cx + ancho * 0.55f, baseY - r * 0.28f, cx + ancho, baseY)
+            camino.quadTo(cx + ancho * 0.45f, baseY - r * 0.10f, cx, baseY - r * 0.06f)
+            camino.quadTo(cx - ancho * 0.45f, baseY - r * 0.10f, cx - ancho, baseY)
+            camino.quadTo(cx - ancho * 0.55f, baseY - r * 0.28f, cx, puntaY)
+            camino.close()
+            p.color = conAlfa(verdes[piso], 0.92f)
+            canvas.drawPath(camino, p)
+        }
+        // Esferas rojas con brillo (alguna dorada/azul según la variante).
+        val esferas = arrayOf(
+            floatArrayOf(-0.52f, 0.58f), floatArrayOf(0.30f, 0.66f),
+            floatArrayOf(0.62f, 0.38f), floatArrayOf(-0.28f, 0.24f),
+            floatArrayOf(0.12f, 0.02f), floatArrayOf(-0.42f, -0.28f),
+            floatArrayOf(0.34f, -0.42f), floatArrayOf(-0.10f, -0.62f)
+        )
+        for ((i, pos) in esferas.withIndex()) {
+            val ex = cx + pos[0] * r
+            val ey = cy + pos[1] * r
+            val color = when {
+                i % 4 == 3 && variante == 1 -> 0xFFFFCA28.toInt()
+                i % 4 == 3 && variante == 2 -> 0xFF42A5F5.toInt()
+                else -> 0xFFE53935.toInt()
+            }
+            p.color = conAlfa(color, 0.95f)
+            canvas.drawCircle(ex, ey, r * 0.11f, p)
+            p.color = conAlfa(Color.WHITE, 0.75f)
+            canvas.drawCircle(ex - r * 0.035f, ey - r * 0.035f, r * 0.032f, p)
+        }
+        // Estrellita dorada en la punta, parpadeando.
+        estrella(
+            canvas, cx, cy - r * 1.28f,
+            r * (0.20f + 0.13f * parpadeo),
+            0xFFFFD54F.toInt(), 0.45f + 0.55f * parpadeo
+        )
+        canvas.restore()
+    }
+
+    /**
+     * Corazón de San Valentín: rojo, con alitas blancas de ángel que
+     * aletean (`aleteo` -1..1) y flecha de cupido atravesándolo en diagonal.
+     */
+    private fun corazonCupido(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        color: Int,
+        alfa: Float,
+        aleteo: Float
+    ) {
+        if (r <= 0f) return
+        // Alitas blancas detrás del corazón, tres plumas por lado.
+        val batida = 0.55f + 0.45f * abs(aleteo)
+        p.style = Paint.Style.FILL
+        for (lado in intArrayOf(-1, 1)) {
+            for (pluma in 0 until 3) {
+                val largo = r * (1.05f - pluma * 0.22f) * batida
+                val altoPluma = r * 0.34f
+                val baseX = cx + lado * r * 0.55f
+                val baseY = cy - r * (0.30f - pluma * 0.22f)
+                camino.reset()
+                camino.moveTo(baseX, baseY)
+                camino.quadTo(
+                    baseX + lado * largo * 0.55f,
+                    baseY - altoPluma - r * 0.18f * abs(aleteo),
+                    baseX + lado * largo,
+                    baseY - altoPluma * 0.35f
+                )
+                camino.quadTo(
+                    baseX + lado * largo * 0.50f,
+                    baseY + altoPluma * 0.55f,
+                    baseX, baseY + altoPluma * 0.45f
+                )
+                camino.close()
+                p.color = conAlfa(Color.WHITE, alfa * (0.85f - pluma * 0.16f))
+                canvas.drawPath(camino, p)
+            }
+        }
+        // Corazón.
+        corazon(canvas, cx, cy, r, color, alfa)
+        // Brillo en el lóbulo izquierdo.
+        p.color = conAlfa(Color.WHITE, alfa * 0.45f)
+        canvas.drawCircle(cx - r * 0.42f, cy - r * 0.42f, r * 0.16f, p)
+        // Flecha de cupido en diagonal: punta arriba a la derecha,
+        // plumas abajo a la izquierda.
+        val x1 = cx - r * 1.25f
+        val y1 = cy + r * 0.85f
+        val x2 = cx + r * 1.25f
+        val y2 = cy - r * 0.85f
+        trazo.color = conAlfa(0xFFFFD54F.toInt(), alfa)
+        trazo.strokeWidth = max(1f, r * 0.09f)
+        canvas.drawLine(x1, y1, x2, y2, trazo)
+        // Punta triangular.
+        camino.reset()
+        camino.moveTo(x2 + r * 0.22f, y2 - r * 0.15f)
+        camino.lineTo(x2 - r * 0.16f, y2 - r * 0.20f)
+        camino.lineTo(x2 + r * 0.02f, y2 + r * 0.18f)
+        camino.close()
+        p.color = conAlfa(0xFFFFD54F.toInt(), alfa)
+        canvas.drawPath(camino, p)
+        // Plumas de la cola.
+        camino.reset()
+        camino.moveTo(x1, y1)
+        camino.lineTo(x1 - r * 0.34f, y1 - r * 0.02f)
+        camino.lineTo(x1 - r * 0.06f, y1 + r * 0.20f)
+        camino.close()
+        camino.moveTo(x1, y1)
+        camino.lineTo(x1 + r * 0.02f, y1 + r * 0.34f)
+        camino.lineTo(x1 - r * 0.20f, y1 + r * 0.06f)
+        camino.close()
+        p.color = conAlfa(0xFFFF80AB.toInt(), alfa)
         canvas.drawPath(camino, p)
     }
 
