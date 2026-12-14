@@ -1,22 +1,33 @@
 package com.dujani.soundsticker
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.view.View
+import java.util.function.BiConsumer
+import java.util.function.Consumer
+import java.util.function.IntConsumer
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
@@ -29,17 +40,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -91,6 +111,59 @@ object SeccionesPrincipalesCompose {
     /** Actualización estable pendiente (antes el contenido del banner). */
     class EstadoBanner {
         var info by mutableStateOf<Actualizaciones.Info?>(null)
+    }
+
+    /** Una miniatura de FOTOGRAMAS y si está seleccionada. */
+    class MiniaturaFotograma(
+        val bitmap: Bitmap?,
+        val seleccionada: Boolean
+    )
+
+    /**
+     * Estado observable de la tarjeta FOTOGRAMAS (antes `framesHint`,
+     * `framesRow`, chips de modo, caja de fragmento con su línea de
+     * tiempo y deslizadores, barra de selección y botón de crear MP4).
+     * La lógica sigue en MainActivity: aquí solo llega lo que se pinta.
+     */
+    class EstadoFotogramas {
+        var pistaTexto by mutableStateOf(
+            "Selecciona un vídeo para extraer los fotogramas."
+        )
+        var pistaColorRol by mutableStateOf("muted")
+        var modoVideo by mutableStateOf(false)
+        var miniaturas by mutableStateOf<List<MiniaturaFotograma>>(
+            emptyList()
+        )
+        var tiraFragmento by mutableStateOf<List<Bitmap>>(emptyList())
+        var fragmentoVisible by mutableStateOf(false)
+        var fragmentoInfo by mutableStateOf("")
+        var inicioProgreso by mutableStateOf(0)
+        var finProgreso by mutableStateOf(1000)
+        var inicioFraccion by mutableStateOf(0f)
+        var finFraccion by mutableStateOf(1f)
+        var seleccionVisible by mutableStateOf(false)
+        var seleccionTexto by mutableStateOf(
+            "AÑADIR STICKERS SELECCIONADOS"
+        )
+        var exportarHabilitado by mutableStateOf(true)
+
+        /** Como al reconstruir `buildUi`: vistas nuevas, estado inicial. */
+        fun reiniciar() {
+            pistaTexto = "Selecciona un vídeo para extraer los fotogramas."
+            pistaColorRol = "muted"
+            modoVideo = false
+            miniaturas = emptyList()
+            tiraFragmento = emptyList()
+            fragmentoVisible = false
+            fragmentoInfo = ""
+            inicioProgreso = 0
+            finProgreso = 1000
+            inicioFraccion = 0f
+            finFraccion = 1f
+            seleccionVisible = false
+            seleccionTexto = "AÑADIR STICKERS SELECCIONADOS"
+            exportarHabilitado = true
+        }
     }
 
     /**
@@ -272,6 +345,7 @@ object SeccionesPrincipalesCompose {
         colorTexto: Int,
         palette: ThemeManager.Palette,
         modifier: Modifier = Modifier,
+        habilitado: Boolean = true,
         onClick: () -> Unit
     ) {
         val context = LocalContext.current
@@ -290,6 +364,7 @@ object SeccionesPrincipalesCompose {
         }
         Box(
             modifier
+                .alpha(if (habilitado) 1f else 0.3f)
                 .fillMaxWidth()
                 .heightIn(
                     min = StyleConfigStore.controlHeightDp(context, 46).dp
@@ -302,6 +377,7 @@ object SeccionesPrincipalesCompose {
                     indication = ripple(
                         color = estilo.texto.copy(alpha = 0.2f)
                     ),
+                    enabled = habilitado,
                     onClick = onClick
                 )
                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -752,5 +828,480 @@ object SeccionesPrincipalesCompose {
                 .fillMaxWidth()
                 .padding(top = 18.dp)
         )
+    }
+
+    /** Texto sobre el acento, igual que `contrastText(ACCENT)` clásico. */
+    private fun contrasteSobre(color: Int): Color =
+        if (Color(color).luminance() > 0.5f) {
+            Color(0xFF07131B)
+        } else {
+            Color.White
+        }
+
+    /** Chip FOTOGRAMA / VÍDEO (antes `modeChip`). */
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun ChipModo(
+        etiqueta: String,
+        seleccionado: Boolean,
+        palette: ThemeManager.Palette,
+        modifier: Modifier = Modifier,
+        alPulsar: () -> Unit,
+        alPulsarLargo: (() -> Unit)? = null
+    ) {
+        val context = LocalContext.current
+        observarApariencia()
+        val forma = RoundedCornerShape(
+            (14f * ThemeManager.cornerScale(context)).dp
+        )
+        val fondo = if (seleccionado) {
+            Color(palette.accent).copy(alpha = 0x2E / 255f)
+        } else {
+            Color(palette.card)
+        }
+        val borde = if (seleccionado) {
+            Color(palette.accent)
+        } else {
+            Color(palette.stroke)
+        }
+        val tamano = fspFuncion()
+        Box(
+            modifier
+                .clip(forma)
+                .background(fondo)
+                .then(labBorder(borde, forma, 1.dp))
+                .combinedClickable(
+                    interactionSource = remember {
+                        MutableInteractionSource()
+                    },
+                    indication = null,
+                    onClick = alPulsar,
+                    onLongClick = alPulsarLargo
+                )
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                UiText.mayusculas(etiqueta).toString(),
+                color = if (seleccionado) {
+                    contrasteSobre(palette.accent)
+                } else {
+                    Color(palette.accent)
+                },
+                fontSize = tamano,
+                fontFamily = appFontFamily(),
+                fontWeight = pesoGlobal(),
+                letterSpacing = tamano * 0.08f,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+        }
+    }
+
+    /** Miniatura de fotograma: 78 dp, marco verde o rojo si elegida. */
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun Miniatura(
+        miniatura: MiniaturaFotograma,
+        palette: ThemeManager.Palette,
+        alPulsar: () -> Unit,
+        alPulsarLargo: () -> Unit
+    ) {
+        val context = LocalContext.current
+        observarApariencia()
+        val forma = RoundedCornerShape(
+            (12f * ThemeManager.cornerScale(context)).dp
+        )
+        val color = if (miniatura.seleccionada) {
+            palette.red
+        } else {
+            palette.green
+        }
+        val alfa = if (miniatura.seleccionada) 0x22 else 0x14
+        val grosor = if (miniatura.seleccionada) 2.dp else 1.5.dp
+        Box(
+            Modifier
+                .padding(end = 8.dp)
+                .size(78.dp)
+                .clip(forma)
+                .background(Color(color).copy(alpha = alfa / 255f))
+                .then(labBorder(Color(color), forma, grosor))
+                .combinedClickable(
+                    interactionSource = remember {
+                        MutableInteractionSource()
+                    },
+                    indication = null,
+                    onClick = alPulsar,
+                    onLongClick = alPulsarLargo
+                )
+                .padding(3.dp)
+        ) {
+            val bitmap = miniatura.bitmap
+            if (bitmap != null && !bitmap.isRecycled) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(forma)
+                )
+            }
+        }
+    }
+
+    /**
+     * Línea de tiempo del fragmento: tira de fotogramas con los dos
+     * marcadores rojos de 9 dp. El gesto es el clásico: al tocar se
+     * elige el marcador más cercano, arrastrar lo mueve (con el mínimo
+     * de 300 ms que aplica MainActivity), soltar tras arrastrar
+     * reproduce desde el inicio y tocar sin arrastrar abre el menú de
+     * vídeo. El historial se agrupa con [alEmpezar]/[alTerminar].
+     */
+    @Composable
+    private fun LineaFragmento(
+        estado: EstadoFotogramas,
+        palette: ThemeManager.Palette,
+        alEmpezar: Runnable,
+        alArrastrar: BiConsumer<Boolean, Float>,
+        alSoltarArrastrando: Runnable,
+        alTocar: Runnable,
+        alTerminar: Runnable
+    ) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val bajada = awaitPointerEvent()
+                            val cambio = bajada.changes
+                                .firstOrNull { it.pressed } ?: continue
+                            cambio.consume()
+                            alEmpezar.run()
+                            val ancho = size.width.toFloat()
+                            val marcador = 9.dp.toPx()
+                            val centro = 4.dp.toPx()
+                            val inicioX = (estado.inicioFraccion * ancho)
+                                .coerceIn(0f, ancho - marcador) + centro
+                            val finX = (estado.finFraccion * ancho -
+                                marcador)
+                                .coerceIn(0f, ancho - marcador) + centro
+                            val esInicio = abs(cambio.position.x - inicioX) <
+                                abs(cambio.position.x - finX)
+                            val abajoX = cambio.position.x
+                            var movido = false
+                            var terminado = false
+                            while (!terminado) {
+                                val evento = awaitPointerEvent()
+                                val actual = evento.changes
+                                    .firstOrNull { it.id == cambio.id }
+                                    ?: break
+                                if (actual.changedToUp()) {
+                                    actual.consume()
+                                    if (movido) {
+                                        alSoltarArrastrando.run()
+                                    } else {
+                                        alTocar.run()
+                                    }
+                                    alTerminar.run()
+                                    terminado = true
+                                } else if (!actual.pressed) {
+                                    // Cancelación: solo se cierra el gesto.
+                                    alTerminar.run()
+                                    terminado = true
+                                } else {
+                                    if (abs(actual.position.x - abajoX) >
+                                        4.dp.toPx()
+                                    ) {
+                                        movido = true
+                                    }
+                                    actual.consume()
+                                    if (ancho > 0f) {
+                                        alArrastrar.accept(
+                                            esInicio,
+                                            (actual.position.x / ancho)
+                                                .coerceIn(0f, 1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+        ) {
+            Row(Modifier.fillMaxSize()) {
+                for (bitmap in estado.tiraFragmento) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .padding(horizontal = 1.dp)
+                    ) {
+                        if (!bitmap.isRecycled) {
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                }
+            }
+            val anchoDp = maxWidth
+            val inicioX = (anchoDp * estado.inicioFraccion)
+                .coerceIn(0.dp, anchoDp - 9.dp)
+            val finX = (anchoDp * estado.finFraccion - 9.dp)
+                .coerceIn(0.dp, anchoDp - 9.dp)
+            Box(
+                Modifier
+                    .offset { IntOffset(inicioX.roundToPx(), 0) }
+                    .width(9.dp)
+                    .fillMaxHeight()
+                    .background(Color(palette.red))
+            )
+            Box(
+                Modifier
+                    .offset { IntOffset(finX.roundToPx(), 0) }
+                    .width(9.dp)
+                    .fillMaxHeight()
+                    .background(Color(palette.red))
+            )
+        }
+    }
+
+    /**
+     * Tarjeta FOTOGRAMAS completa: pista, miniaturas, chips
+     * FOTOGRAMA/VÍDEO, fragmento (línea de tiempo, INICIO/FIN con
+     * deslizadores finos 0–1000 e información), barra de selección,
+     * CENTRAR FOTOGRAMA / VÍDEO, CREAR VÍDEO MP4 512x512 y REENVIAR
+     * ÚLTIMO STICKER, en el mismo orden y con los mismos márgenes,
+     * colores y acciones que la tarjeta clásica.
+     */
+    @OptIn(ExperimentalFoundationApi::class)
+    @JvmStatic
+    fun tarjetaFotogramas(
+        activity: Activity,
+        propietario: PropietarioSecciones,
+        estado: EstadoFotogramas,
+        alMiniatura: IntConsumer,
+        alMiniaturaLarga: IntConsumer,
+        alModo: Consumer<Boolean>,
+        alModoVideoLargo: Runnable,
+        alLineaEmpezar: Runnable,
+        alLineaArrastrar: BiConsumer<Boolean, Float>,
+        alLineaSoltar: Runnable,
+        alLineaTocar: Runnable,
+        alLineaTerminar: Runnable,
+        alDeslizadorInicio: IntConsumer,
+        alDeslizadorFin: IntConsumer,
+        alDeslizadorEmpieza: Runnable,
+        alDeslizadorTermina: Runnable,
+        alFragmentoLargo: Runnable,
+        alSeleccionAccion: Runnable,
+        alSeleccionCancelar: Runnable,
+        alCentrar: Runnable,
+        alCrearMp4: Runnable,
+        alReenviar: Runnable
+    ): View = vista(activity, propietario) {
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        observarApariencia()
+        TarjetaPrincipal(palette) {
+            if (!estado.modoVideo) {
+                TextoPrincipal(
+                    estado.pistaTexto,
+                    colorDeRol(palette, estado.pistaColorRol),
+                    descripcion = true,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 10.dp, bottom = 2.dp)
+                ) {
+                    estado.miniaturas.forEachIndexed { indice, miniatura ->
+                        Miniatura(
+                            miniatura, palette,
+                            alPulsar = { alMiniatura.accept(indice) },
+                            alPulsarLargo = {
+                                alMiniaturaLarga.accept(indice)
+                            }
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth()) {
+                ChipModo(
+                    "FOTOGRAMA", !estado.modoVideo, palette,
+                    modifier = Modifier.weight(1f),
+                    alPulsar = { alModo.accept(false) }
+                )
+                Spacer(Modifier.width(8.dp))
+                ChipModo(
+                    "VÍDEO", estado.modoVideo, palette,
+                    modifier = Modifier.weight(1f),
+                    alPulsar = { alModo.accept(true) },
+                    alPulsarLargo = { alModoVideoLargo.run() }
+                )
+            }
+            if (estado.fragmentoVisible) {
+                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
+                LineaFragmento(
+                    estado, palette,
+                    alLineaEmpezar, alLineaArrastrar, alLineaSoltar,
+                    alLineaTocar, alLineaTerminar
+                )
+                val largoFragmento = Modifier.combinedClickable(
+                    interactionSource = remember {
+                        MutableInteractionSource()
+                    },
+                    indication = null,
+                    onClick = {},
+                    onLongClick = { alFragmentoLargo.run() }
+                )
+                TextoPrincipal(
+                    "INICIO", palette.red,
+                    tamanoBase = 8f,
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .then(largoFragmento)
+                )
+                var arrastrandoInicio by remember {
+                    mutableStateOf(false)
+                }
+                ThinSlider(
+                    value = estado.inicioProgreso.toFloat(),
+                    range = 0f..1000f,
+                    palette = palette,
+                    steps = 999,
+                    color = Color(palette.red),
+                    onFinished = {
+                        arrastrandoInicio = false
+                        alDeslizadorTermina.run()
+                    }
+                ) { valor ->
+                    if (!arrastrandoInicio) {
+                        arrastrandoInicio = true
+                        alDeslizadorEmpieza.run()
+                    }
+                    alDeslizadorInicio.accept(valor.toInt())
+                }
+                TextoPrincipal(
+                    "FIN", palette.red,
+                    tamanoBase = 8f,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .then(largoFragmento)
+                )
+                var arrastrandoFin by remember { mutableStateOf(false) }
+                ThinSlider(
+                    value = estado.finProgreso.toFloat(),
+                    range = 0f..1000f,
+                    palette = palette,
+                    steps = 999,
+                    color = Color(palette.red),
+                    onFinished = {
+                        arrastrandoFin = false
+                        alDeslizadorTermina.run()
+                    }
+                ) { valor ->
+                    if (!arrastrandoFin) {
+                        arrastrandoFin = true
+                        alDeslizadorEmpieza.run()
+                    }
+                    alDeslizadorFin.accept(valor.toInt())
+                }
+                TextoPrincipal(
+                    estado.fragmentoInfo, palette.muted,
+                    tamanoBase = 9f,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .then(largoFragmento)
+                )
+            }
+            if (estado.seleccionVisible) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BotonAccion(
+                        estado.seleccionTexto, true, palette.accent,
+                        palette.accent, palette,
+                        modifier = Modifier.weight(1f)
+                    ) { alSeleccionAccion.run() }
+                    Spacer(Modifier.width(8.dp))
+                    val formaCancelar = RoundedCornerShape(
+                        (12f * ThemeManager.cornerScale(context)).dp
+                    )
+                    val opacidad = ThemeManager.getCardOpacity(context)
+                        .coerceIn(30, 255)
+                    val cristal = ThemeManager.getUiStyle(context) ==
+                        ThemeManager.STYLE_GLASS
+                    val bordeCancelar = if (cristal) {
+                        labBlend(palette.accent, palette.text, 0.35f)
+                            .copy(alpha = 0x55 / 255f)
+                    } else {
+                        Color(palette.stroke)
+                    }
+                    val tamanoCancelar = fspFuncion()
+                    Box(
+                        Modifier
+                            .clip(formaCancelar)
+                            .background(
+                                Color(palette.card)
+                                    .copy(alpha = opacidad / 255f)
+                            )
+                            .then(
+                                labBorder(
+                                    bordeCancelar, formaCancelar, 1.dp
+                                )
+                            )
+                            .clickable(
+                                interactionSource = remember {
+                                    MutableInteractionSource()
+                                },
+                                indication = null,
+                                onClick = { alSeleccionCancelar.run() }
+                            )
+                            .padding(10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "CANCELAR",
+                            color = Color(palette.muted),
+                            fontSize = tamanoCancelar,
+                            fontFamily = appFontFamily(),
+                            fontWeight = pesoGlobal(),
+                            letterSpacing = tamanoCancelar * 0.08f,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            BotonAccion(
+                "CENTRAR FOTOGRAMA / VÍDEO", false, 0, palette.text,
+                palette
+            ) { alCentrar.run() }
+            Spacer(Modifier.height(8.dp))
+            BotonAccion(
+                "CREAR VÍDEO MP4 512x512", true, palette.accent,
+                palette.accent, palette,
+                habilitado = estado.exportarHabilitado
+            ) { alCrearMp4.run() }
+            Spacer(Modifier.height(8.dp))
+            BotonAccion(
+                "REENVIAR ÚLTIMO STICKER", false, 0, palette.green,
+                palette
+            ) { alReenviar.run() }
+        }
     }
 }

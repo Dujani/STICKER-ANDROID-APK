@@ -46,7 +46,6 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
-import android.widget.HorizontalScrollView;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -157,14 +156,6 @@ public class MainActivity extends Activity {
     private long sourceDurationMs;
     private long fragmentStartMs;
     private long fragmentEndMs;
-    private LinearLayout fragmentBox;
-    private FrameLayout fragmentTimeline;
-    private LinearLayout fragmentStrip;
-    private View fragmentStartMarker;
-    private View fragmentEndMarker;
-    private android.widget.SeekBar fragmentStartBar;
-    private android.widget.SeekBar fragmentEndBar;
-    private TextView fragmentInfo;
     private VideoView fragmentVideoView;
     private Uri fragmentVideoUri;
     private NativeVideoPlayer entregVideoView;
@@ -192,21 +183,17 @@ public class MainActivity extends Activity {
     private Runnable entregLoop;
     private Button entregPlayButton;
     private boolean entregPlaying;
-    private HorizontalScrollView framesScroll;
     private Runnable fragmentLoop;
     private static final int MOTION_TOTAL_SECONDS = 30;
     /** Serializa generaciones de audio: dos a la vez se pisaban los pares. */
     private static final Object MOTION_AUDIO_LOCK = new Object();
     private static final int[] MOTION_SEGMENTS = {5, 10, 20, 30};
 
-    private Button exportButton;
     private Button createMotionAudioShareButton;
-    private LinearLayout framesRow;
-    private TextView framesHint;
-    private TextView modeFrameChip;
-    private TextView modeVideoChip;
-    private LinearLayout framesActionBar;
-    private Button framesActionButton;
+    /** Tarjeta FOTOGRAMAS en Compose (2.65.40): estado observable. */
+    private final SeccionesPrincipalesCompose.EstadoFotogramas
+            estadoFotogramas =
+            new SeccionesPrincipalesCompose.EstadoFotogramas();
     private boolean stickerModeVideo;
     private final java.util.LinkedHashSet<Integer> selectedFrames = new java.util.LinkedHashSet<>();
     private boolean multiSelectMode;
@@ -1146,270 +1133,11 @@ public class MainActivity extends Activity {
                 propietarioSecciones, estadoFuente, this::pickVideo),
                 lpMatchWrapTop(dp(10)));
 
-        // Tarjeta 2: proceso
-        LinearLayout framesCard = card("01", "FOTOGRAMAS",
-                "Extrae 8 imágenes del vídeo y elige la que quieres como sticker.",
-                "Al elegir un vídeo se extraen 8 imágenes equidistantes con "
-                        + "MediaMetadataRetriever. Cada imagen se recorta al centro a 512×512 y "
-                        + "se muestra en miniatura.\n\n"
-                        + "Toca una miniatura para usarla como sticker estático y como portada "
-                        + "del pack. Debajo puedes cambiar el modo: FOTOGRAMA usa la imagen "
-                        + "elegida; VÍDEO usa el vídeo completo como sticker animado "
-                        + "(sin audio). La duración del modo VÍDEO se elige en ENTREGA: "
-                        + "5 s, 10 s, 20 s o 30 s; 10 s o menos es el límite garantizado por "
-                        + "WhatsApp y 20/30 s son experimentales.");
-        framesHint = new TextView(this);
-        framesHint.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
-        framesHint.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
-        framesHint.setTag(UiText.DESCRIPCION);
-        framesHint.setTextColor(MUTED);
-        framesHint.setText("Selecciona un vídeo para extraer los fotogramas.");
-        framesCard.addView(framesHint, lpMatchWrapTop(dp(10)));
-        framesScroll = new HorizontalScrollView(this);
-        framesScroll.setHorizontalScrollBarEnabled(false);
-        framesScroll.setClipToPadding(false);
-        framesRow = new LinearLayout(this);
-        framesRow.setOrientation(LinearLayout.HORIZONTAL);
-        framesRow.setPadding(0, dp(10), 0, dp(2));
-        framesScroll.addView(framesRow, new HorizontalScrollView.LayoutParams(
-                HorizontalScrollView.LayoutParams.WRAP_CONTENT,
-                HorizontalScrollView.LayoutParams.WRAP_CONTENT));
-        framesCard.addView(framesScroll, lpMatchWrap());
-
-        LinearLayout modeRow = new LinearLayout(this);
-        modeRow.setOrientation(LinearLayout.HORIZONTAL);
-        framesCard.addView(modeRow, lpMatchWrapTop(dp(12)));
-
-        modeFrameChip = modeChip("FOTOGRAMA", true);
-        modeFrameChip.setOnClickListener(v -> setStickerMode(false));
-        LinearLayout.LayoutParams frameChipLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        modeRow.addView(modeFrameChip, frameChipLp);
-
-        modeVideoChip = modeChip("VÍDEO", false);
-        modeVideoChip.setOnClickListener(v -> setStickerMode(true));
-        modeVideoChip.setOnLongClickListener(v -> {
-            showVideoMenu();
-            return true;
-        });
-        LinearLayout.LayoutParams videoChipLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        videoChipLp.leftMargin = dp(8);
-        modeRow.addView(modeVideoChip, videoChipLp);
-
-        fragmentBox = new LinearLayout(this);
-        fragmentBox.setOrientation(LinearLayout.VERTICAL);
-        fragmentBox.setVisibility(View.GONE);
-        fragmentTimeline = new FrameLayout(this);
-        fragmentStrip = new LinearLayout(this);
-        fragmentStrip.setOrientation(LinearLayout.HORIZONTAL);
-        fragmentTimeline.addView(fragmentStrip, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
-        fragmentStartMarker = new View(this);
-        fragmentStartMarker.setBackgroundColor(RED);
-        fragmentEndMarker = new View(this);
-        fragmentEndMarker.setBackgroundColor(RED);
-        fragmentTimeline.addView(fragmentStartMarker,
-                new FrameLayout.LayoutParams(dp(9), FrameLayout.LayoutParams.MATCH_PARENT));
-        fragmentTimeline.addView(fragmentEndMarker,
-                new FrameLayout.LayoutParams(dp(9), FrameLayout.LayoutParams.MATCH_PARENT));
-        fragmentTimeline.setOnTouchListener(new android.view.View.OnTouchListener() {
-            float downX;
-            boolean moved;
-            int dragMode;
-
-            @Override
-            public boolean onTouch(android.view.View view, android.view.MotionEvent event) {
-                if (sourceDurationMs <= 0) return false;
-                switch (event.getActionMasked()) {
-                    case android.view.MotionEvent.ACTION_DOWN:
-                        downX = event.getX();
-                        moved = false;
-                        beginEditDrag();
-                        float startX = fragmentStartMarker.getX() + dp(4);
-                        float endX = fragmentEndMarker.getX() + dp(4);
-                        float ds = Math.abs(downX - startX);
-                        float de = Math.abs(downX - endX);
-                        // Cualquier toque elige el marcador más cercano; si solo
-                        // se toca sin arrastrar se abre el menú al soltar.
-                        dragMode = ds < de ? 1 : 2;
-                        return true;
-                    case android.view.MotionEvent.ACTION_MOVE:
-                        if (dragMode == 0) return true;
-                        if (Math.abs(event.getX() - downX) > dp(4)) moved = true;
-                        int width = fragmentTimeline.getWidth();
-                        if (width > 0) {
-                            long t = (long) (Math.max(0, Math.min(width,
-                                    event.getX())) / (float) width * sourceDurationMs);
-                            if (dragMode == 1) {
-                                fragmentStartMs = Math.max(0,
-                                        Math.min(t, fragmentEndMs - 300));
-                            } else {
-                                fragmentEndMs = Math.min(sourceDurationMs,
-                                        Math.max(t, fragmentStartMs + 300));
-                            }
-                            updateFragmentBars();
-                        }
-                        return true;
-                    case android.view.MotionEvent.ACTION_UP:
-                        if (dragMode != 0 && moved) {
-                            if (fragmentVideoView != null) {
-                                fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
-                                fragmentVideoView.start();
-                            }
-                        } else {
-                            showVideoMenu();
-                        }
-                        commitEditDrag();
-                        dragMode = 0;
-                        return true;
-                    case android.view.MotionEvent.ACTION_CANCEL:
-                        commitEditDrag();
-                        dragMode = 0;
-                        return true;
-                }
-                return false;
-            }
-        });
-        LinearLayout.LayoutParams timelineLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
-        timelineLp.topMargin = dp(6);
-        fragmentBox.addView(fragmentTimeline, timelineLp);
-
-        TextView startLabel = new TextView(this);
-        startLabel.setText("INICIO");
-        startLabel.setTextSize(8);
-        startLabel.setTextColor(RED);
-        startLabel.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        fragmentBox.addView(startLabel, lpMatchWrapTop(dp(4)));
-        fragmentStartBar = new android.widget.SeekBar(this);
-        fragmentStartBar.setMax(1000);
-        fragmentStartBar.setProgressTintList(ColorStateList.valueOf(RED));
-        fragmentStartBar.setThumbTintList(ColorStateList.valueOf(RED));
-        fragmentStartBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(android.widget.SeekBar seekBar, int progress,
-                                          boolean fromUser) {
-                if (!fromUser || sourceDurationMs <= 0) return;
-                fragmentStartMs = sourceDurationMs * progress / 1000L;
-                if (fragmentStartMs > fragmentEndMs - 300) {
-                    fragmentStartMs = Math.max(0, fragmentEndMs - 300);
-                }
-                updateFragmentText();
-            }
-
-            @Override
-            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
-                beginEditDrag();
-            }
-
-            @Override
-            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
-                commitEditDrag();
-                if (fragmentVideoView != null && stickerModeVideo) {
-                    fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
-                    fragmentVideoView.start();
-                }
-            }
-        });
-        fragmentBox.addView(fragmentStartBar, lpMatchWrap());
-
-        TextView endLabel = new TextView(this);
-        endLabel.setText("FIN");
-        endLabel.setTextSize(8);
-        endLabel.setTextColor(RED);
-        endLabel.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        fragmentBox.addView(endLabel, lpMatchWrapTop(dp(2)));
-        fragmentEndBar = new android.widget.SeekBar(this);
-        fragmentEndBar.setMax(1000);
-        fragmentEndBar.setProgress(1000);
-        fragmentEndBar.setProgressTintList(ColorStateList.valueOf(RED));
-        fragmentEndBar.setThumbTintList(ColorStateList.valueOf(RED));
-        fragmentEndBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(android.widget.SeekBar seekBar, int progress,
-                                          boolean fromUser) {
-                if (!fromUser || sourceDurationMs <= 0) return;
-                fragmentEndMs = Math.max(300, sourceDurationMs * progress / 1000L);
-                if (fragmentEndMs < fragmentStartMs + 300) {
-                    fragmentEndMs = Math.min(sourceDurationMs, fragmentStartMs + 300);
-                }
-                updateFragmentText();
-            }
-
-            @Override
-            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
-                beginEditDrag();
-            }
-
-            @Override
-            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
-                commitEditDrag();
-                if (fragmentVideoView != null && stickerModeVideo) {
-                    fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
-                    fragmentVideoView.start();
-                }
-            }
-        });
-        fragmentBox.addView(fragmentEndBar, lpMatchWrap());
-
-        fragmentInfo = new TextView(this);
-        fragmentInfo.setTextSize(9);
-        fragmentInfo.setTextColor(MUTED);
-        fragmentInfo.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        fragmentBox.addView(fragmentInfo, lpMatchWrapTop(dp(2)));
-        fragmentBox.setOnLongClickListener(v -> {
-            showVideoMenu();
-            return true;
-        });
-        framesCard.addView(fragmentBox, lpMatchWrapTop(dp(4)));
-
-        framesActionBar = new LinearLayout(this);
-        framesActionBar.setOrientation(LinearLayout.HORIZONTAL);
-        framesActionBar.setGravity(Gravity.CENTER_VERTICAL);
-        framesActionBar.setVisibility(View.GONE);
-        framesActionButton = action("AÑADIR STICKERS SELECCIONADOS", true, ACCENT, contrastText(ACCENT));
-        framesActionButton.setOnClickListener(v -> {
-            if (deleteFrameMode) {
-                removeSelectedFrames();
-            } else {
-                addSelectedStickers();
-            }
-        });
-        framesActionBar.addView(framesActionButton, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView cancelFrames = new TextView(this);
-        cancelFrames.setText("CANCELAR");
-        cancelFrames.setTextSize(10);
-        cancelFrames.setLetterSpacing(0.08f);
-        cancelFrames.setTextColor(MUTED);
-        cancelFrames.setGravity(Gravity.CENTER);
-        cancelFrames.setPadding(dp(10), dp(10), dp(10), dp(10));
-        cancelFrames.setBackground(panelStroke(12));
-        cancelFrames.setOnClickListener(v -> exitFrameSelectionMode());
-        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        cancelLp.leftMargin = dp(8);
-        framesActionBar.addView(cancelFrames, cancelLp);
-        framesCard.addView(framesActionBar, lpMatchWrapTop(dp(8)));
-
-        Button centerFrame = action("CENTRAR FOTOGRAMA / VÍDEO", false, STROKE, TEXT);
-        centerFrame.setOnClickListener(v -> {
-            if (stickerModeVideo) {
-                showCropEditor(true, -1);
-            } else if (selectedFrameIndex >= 0) {
-                showCropEditor(false, selectedFrameIndex);
-            } else if (!frames.isEmpty()) {
-                selectSingleFrame(frames.size() / 2);
-                showCropEditor(false, selectedFrameIndex);
-            } else {
-                uiToast( "Elige un fotograma primero",
-                        Toast.LENGTH_SHORT).show();
-            }
-        });
-        framesCard.addView(centerFrame, lpMatchWrapTop(dp(8)));
+        // Tarjeta FOTOGRAMAS (Compose, 2.65.40): se monta más abajo en
+        // su sitio, tras ENTREGA. Como con las vistas clásicas, al
+        // reconstruir la pantalla su estado vuelve al inicial y
+        // applyThemeLive/updateUi/setStickerMode lo restauran.
+        estadoFotogramas.reiniciar();
 
         LinearLayout card2 = card("03", "PROCESO",
                 "Conversión en el dispositivo, sin recodificar a ciegas.",
@@ -1443,18 +1171,6 @@ public class MainActivity extends Activity {
                         + "que es el límite de WhatsApp para un sticker con sonido.\n\n"
                         + "El MP4 final conserva el audio y se puede usar en el creador "
                         + "nativo. Si lo desactivas, el sticker dura lo que dure el vídeo.", dp(10));
-
-        exportButton = action("CREAR VÍDEO MP4 512x512", true, ACCENT, contrastText(ACCENT));
-        exportButton.setOnClickListener(v -> {
-            testMode = false;
-            exportSticker();
-        });
-        addHelpRow(card2, exportButton, "CREAR VÍDEO MP4 512x512",
-                "Convierte el vídeo a un MP4 de sticker: 512×512, H.264 y AAC 48 kHz mono.\n\n"
-                        + "MediaCodec decodifica, OpenGL ES recorta y escala en la GPU, "
-                        + "MediaCodec vuelve a codificar y MediaMuxer empaqueta. Al terminar "
-                        + "se comprueba que el MP4 tenga pista de vídeo, muestras de audio y "
-                        + "se guarda una copia en la galería (Movies/SoundStickerStudio).", dp(14));
 
         progressBox = new LinearLayout(this);
         progressBox.setOrientation(LinearLayout.VERTICAL);
@@ -1490,12 +1206,10 @@ public class MainActivity extends Activity {
         card2.addView(progressBox, lpMatchWrapTop(dp(14)));
         // El antiguo apartado PROCESO se elimina de la pantalla. Sus controles
         // imprescindibles pasan a FUENTE; ENTREGA queda solo para el reproductor.
-        card2.removeView(exportButton);
         card2.removeView(loopSwitch);
         card2.removeView(progressBox);
-        // El botón de creación del MP4 se muestra justo debajo de
-        // «CENTRAR FOTOGRAMA / VÍDEO», conservando su diseño y su listener.
-        framesCard.addView(exportButton, lpMatchWrapTop(dp(8)));
+        // «CREAR VÍDEO MP4 512x512» vive en la tarjeta FOTOGRAMAS
+        // Compose, justo debajo de «CENTRAR FOTOGRAMA / VÍDEO».
         // El vídeo se carga automáticamente al elegirlo; estos controles
         // pertenecen a la generación del MP4 y se muestran en STICKERS.
 
@@ -1773,13 +1487,6 @@ public class MainActivity extends Activity {
         playerCard.addView(loopSwitch, lpMatchWrapTop(dp(8)));
         playerCard.addView(progressBox, lpMatchWrapTop(dp(8)));
 
-        // «REENVIAR ÚLTIMO STICKER» (Compose) se muestra inmediatamente
-        // debajo de «CREAR VÍDEO MP4 512x512», sin duplicarse ni cambiar
-        // su diseño: es el siguiente hijo de la tarjeta de fotogramas.
-        framesCard.addView(SeccionesPrincipalesCompose.botonAccion(this,
-                propietarioSecciones, "REENVIAR ÚLTIMO STICKER", "green",
-                this::resendLastSticker), lpMatchWrapTop(dp(8)));
-
         // Sección 5: archivos y herramientas (Compose).
         // ENTREGA (reproductor) queda por encima de FOTOGRAMAS, que ahora es
         // un apartado exterior con el mismo tratamiento que el resto.
@@ -1792,7 +1499,97 @@ public class MainActivity extends Activity {
                 propietarioSecciones, "FOTOGRAMAS",
                 "Extrae 8 imágenes del vídeo y elige la que quieres como sticker."),
                 lpMatchWrapTop(dp(20)));
-        root.addView(framesCard, lpMatchWrapTop(dp(10)));
+        root.addView(SeccionesPrincipalesCompose.tarjetaFotogramas(
+                this, propietarioSecciones, estadoFotogramas,
+                indice -> {
+                    if (multiSelectMode) {
+                        toggleFrameSelection(indice);
+                    } else {
+                        selectSingleFrame(indice);
+                    }
+                },
+                this::showFrameMenu,
+                this::setStickerMode,
+                this::showVideoMenu,
+                this::beginEditDrag,
+                (esInicio, fraccion) -> {
+                    if (sourceDurationMs <= 0) return;
+                    long t = (long) (fraccion * sourceDurationMs);
+                    if (esInicio) {
+                        fragmentStartMs = Math.max(0,
+                                Math.min(t, fragmentEndMs - 300));
+                    } else {
+                        fragmentEndMs = Math.min(sourceDurationMs,
+                                Math.max(t, fragmentStartMs + 300));
+                    }
+                    updateFragmentBars();
+                },
+                () -> {
+                    if (fragmentVideoView != null) {
+                        fragmentVideoView.seekTo(
+                                (int) Math.max(0, fragmentStartMs));
+                        fragmentVideoView.start();
+                    }
+                },
+                this::showVideoMenu,
+                this::commitEditDrag,
+                progreso -> {
+                    if (sourceDurationMs <= 0) return;
+                    estadoFotogramas.setInicioProgreso(progreso);
+                    fragmentStartMs = sourceDurationMs * progreso / 1000L;
+                    if (fragmentStartMs > fragmentEndMs - 300) {
+                        fragmentStartMs = Math.max(0, fragmentEndMs - 300);
+                    }
+                    updateFragmentText();
+                },
+                progreso -> {
+                    if (sourceDurationMs <= 0) return;
+                    estadoFotogramas.setFinProgreso(progreso);
+                    fragmentEndMs = Math.max(300,
+                            sourceDurationMs * progreso / 1000L);
+                    if (fragmentEndMs < fragmentStartMs + 300) {
+                        fragmentEndMs = Math.min(sourceDurationMs,
+                                fragmentStartMs + 300);
+                    }
+                    updateFragmentText();
+                },
+                this::beginEditDrag,
+                () -> {
+                    commitEditDrag();
+                    if (fragmentVideoView != null && stickerModeVideo) {
+                        fragmentVideoView.seekTo(
+                                (int) Math.max(0, fragmentStartMs));
+                        fragmentVideoView.start();
+                    }
+                },
+                this::showVideoMenu,
+                () -> {
+                    if (deleteFrameMode) {
+                        removeSelectedFrames();
+                    } else {
+                        addSelectedStickers();
+                    }
+                },
+                this::exitFrameSelectionMode,
+                () -> {
+                    if (stickerModeVideo) {
+                        showCropEditor(true, -1);
+                    } else if (selectedFrameIndex >= 0) {
+                        showCropEditor(false, selectedFrameIndex);
+                    } else if (!frames.isEmpty()) {
+                        selectSingleFrame(frames.size() / 2);
+                        showCropEditor(false, selectedFrameIndex);
+                    } else {
+                        uiToast("Elige un fotograma primero",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                },
+                () -> {
+                    testMode = false;
+                    exportSticker();
+                },
+                this::resendLastSticker),
+                lpMatchWrapTop(dp(10)));
         root.addView(SeccionesPrincipalesCompose.encabezadoSeccion(this,
                 propietarioSecciones, "PREPARAR PACKS",
                 "Genera packs para compartir sin instalarlos."),
@@ -1894,9 +1691,10 @@ public class MainActivity extends Activity {
             if (previousFrame >= 0 && previousFrame < frames.size()) {
                 selectedFrameIndex = previousFrame;
                 selectedFrameMs = previousFrameMs;
-                framesHint.setTextColor(ACCENT);
-                framesHint.setText("Fotograma elegido: " + formatTime(previousFrameMs)
-                        + " · mantén pulsada la miniatura para seleccionar y añadir.");
+                pistaFotogramas("Fotograma elegido: "
+                                + formatTime(previousFrameMs)
+                                + " · mantén pulsada la miniatura para seleccionar y añadir.",
+                        "accent");
             }
         }
 
@@ -1948,38 +1746,11 @@ public class MainActivity extends Activity {
         canvas.drawCircle(x, y, radius, paint);
     }
 
-    private TextView modeChip(String label, boolean selected) {
-        TextView chip = new TextView(this);
-        chip.setText(label);
-        chip.setTextSize(12);
-        chip.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        chip.setLetterSpacing(0.08f);
-        chip.setGravity(Gravity.CENTER);
-        chip.setPadding(dp(12), dp(11), dp(12), dp(11));
-        chip.setTextColor(selected ? contrastText(ACCENT) : ACCENT);
-        chip.setBackground(selected ? selectedOption(14) : roundStroke(CARD, 14, STROKE));
-        return chip;
-    }
-
     private void setStickerMode(boolean video) {
         if (stickerModeVideo != video) recordEdit();
         stickerModeVideo = video;
-        if (modeFrameChip != null) {
-            modeFrameChip.setTextColor(video ? ACCENT : contrastText(ACCENT));
-            modeFrameChip.setBackground(video ? roundStroke(CARD, 14, STROKE)
-                    : selectedOption(14));
-        }
-        if (modeVideoChip != null) {
-            modeVideoChip.setTextColor(video ? contrastText(ACCENT) : ACCENT);
-            modeVideoChip.setBackground(video ? selectedOption(14)
-                    : roundStroke(CARD, 14, STROKE));
-        }
-        if (framesScroll != null) framesScroll.setVisibility(video ? View.GONE : View.VISIBLE);
-        if (framesHint != null) framesHint.setVisibility(video ? View.GONE : View.VISIBLE);
-        if (framesActionBar != null && video) framesActionBar.setVisibility(View.GONE);
-        if (fragmentBox != null) {
-            fragmentBox.setVisibility(video ? View.VISIBLE : View.GONE);
-        }
+        estadoFotogramas.setModoVideo(video);
+        if (video) estadoFotogramas.setSeleccionVisible(false);
         if (!video && fragmentVideoView != null) {
             fragmentVideoView.pause();
             if (fragmentLoop != null) fragmentVideoView.removeCallbacks(fragmentLoop);
@@ -2131,59 +1902,47 @@ public class MainActivity extends Activity {
     }
 
     private void updateFragmentStrip() {
-        if (fragmentStrip == null) return;
-        fragmentStrip.removeAllViews();
-        if (frames.isEmpty()) return;
-        int max = Math.min(12, frames.size());
-        int step = Math.max(1, frames.size() / max);
-        for (int i = 0; i < frames.size() && fragmentStrip.getChildCount() < max;
-             i += step) {
-            ImageView image = new ImageView(this);
-            image.setImageBitmap(frames.get(i).bitmap);
-            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            image.setPadding(dp(1), 0, dp(1), 0);
-            fragmentStrip.addView(image, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        java.util.List<Bitmap> tira = new ArrayList<>();
+        if (!frames.isEmpty()) {
+            int max = Math.min(12, frames.size());
+            int step = Math.max(1, frames.size() / max);
+            for (int i = 0; i < frames.size() && tira.size() < max;
+                 i += step) {
+                tira.add(frames.get(i).bitmap);
+            }
         }
+        estadoFotogramas.setTiraFragmento(tira);
     }
 
     private void updateFragmentBars() {
-        if (fragmentStartBar == null || fragmentEndBar == null
-                || sourceDurationMs <= 0) return;
-        fragmentStartBar.setProgress((int) Math.max(0,
+        if (sourceDurationMs <= 0) return;
+        estadoFotogramas.setInicioProgreso((int) Math.max(0,
                 Math.min(1000, fragmentStartMs * 1000 / sourceDurationMs)));
-        fragmentEndBar.setProgress((int) Math.max(0,
+        estadoFotogramas.setFinProgreso((int) Math.max(0,
                 Math.min(1000, fragmentEndMs * 1000 / sourceDurationMs)));
         updateFragmentText();
     }
 
     private void updateFragmentText() {
-        if (fragmentInfo == null || sourceDurationMs <= 0) return;
+        if (sourceDurationMs <= 0) return;
         fragmentStartMs = Math.max(0, Math.min(fragmentStartMs, sourceDurationMs));
         fragmentEndMs = Math.max(300, Math.min(fragmentEndMs, sourceDurationMs));
         if (fragmentStartMs > fragmentEndMs - 300) {
             fragmentStartMs = Math.max(0, fragmentEndMs - 300);
         }
-        fragmentInfo.setText("INICIO " + formatTime(fragmentStartMs) + " · FIN "
-                + formatTime(fragmentEndMs) + " · FRAGMENTO "
+        estadoFotogramas.setFragmentoInfo("INICIO " + formatTime(fragmentStartMs)
+                + " · FIN " + formatTime(fragmentEndMs) + " · FRAGMENTO "
                 + formatTime(fragmentEndMs - fragmentStartMs));
+        estadoFotogramas.setInicioFraccion(
+                fragmentStartMs / (float) sourceDurationMs);
+        estadoFotogramas.setFinFraccion(
+                fragmentEndMs / (float) sourceDurationMs);
         updateMotionCards();
-        if (fragmentTimeline != null) {
-            fragmentTimeline.post(() -> {
-                int width = fragmentTimeline.getWidth();
-                if (width <= 0) return;
-                float startX = width * (fragmentStartMs / (float) sourceDurationMs);
-                float endX = width * (fragmentEndMs / (float) sourceDurationMs);
-                fragmentStartMarker.setX(Math.max(0, Math.min(width - dp(9), startX)));
-                fragmentEndMarker.setX(Math.max(0, Math.min(width - dp(9), endX - dp(9))));
-            });
-        }
     }
 
     private void updateFragmentUi() {
-        if (fragmentBox == null) return;
         boolean visible = stickerModeVideo && selectedVideo != null && sourceDurationMs > 0;
-        fragmentBox.setVisibility(visible ? View.VISIBLE : View.GONE);
+        estadoFotogramas.setFragmentoVisible(visible);
         if (!visible) {
             if (fragmentVideoView != null) fragmentVideoView.pause();
             return;
@@ -2202,13 +1961,19 @@ public class MainActivity extends Activity {
             fragmentStartMs = 0;
             fragmentEndMs = sourceDurationMs;
         }
-        fragmentStartBar.setProgress((int) Math.max(0,
+        estadoFotogramas.setInicioProgreso((int) Math.max(0,
                 Math.min(1000, fragmentStartMs * 1000 / sourceDurationMs)));
-        fragmentEndBar.setProgress((int) Math.max(0,
+        estadoFotogramas.setFinProgreso((int) Math.max(0,
                 Math.min(1000, fragmentEndMs * 1000 / sourceDurationMs)));
         updateFragmentStrip();
         updateFragmentText();
         updateMotionCards();
+    }
+
+    /** Pista de FOTOGRAMAS (antes `framesHint`): texto y color por rol. */
+    private void pistaFotogramas(String texto, String colorRol) {
+        estadoFotogramas.setPistaTexto(texto);
+        estadoFotogramas.setPistaColorRol(colorRol);
     }
 
     // ------------------------------------------------- historial universal
@@ -2308,26 +2073,7 @@ public class MainActivity extends Activity {
             } else {
                 prefs.edit().putString(PREF_VIDEO, selectedVideo.toString()).apply();
             }
-            if (modeFrameChip != null) {
-                modeFrameChip.setTextColor(stickerModeVideo ? ACCENT : contrastText(ACCENT));
-                modeFrameChip.setBackground(stickerModeVideo
-                        ? roundStroke(CARD, 14, STROKE) : selectedOption(14));
-            }
-            if (modeVideoChip != null) {
-                modeVideoChip.setTextColor(stickerModeVideo ? contrastText(ACCENT) : ACCENT);
-                modeVideoChip.setBackground(stickerModeVideo
-                        ? selectedOption(14) : roundStroke(CARD, 14, STROKE));
-            }
-            if (framesScroll != null) {
-                framesScroll.setVisibility(stickerModeVideo ? View.GONE : View.VISIBLE);
-            }
-            if (framesHint != null) {
-                framesHint.setVisibility(stickerModeVideo ? View.GONE : View.VISIBLE);
-            }
-            if (fragmentBox != null) {
-                fragmentBox.setVisibility(
-                        stickerModeVideo && selectedVideo != null ? View.VISIBLE : View.GONE);
-            }
+            estadoFotogramas.setModoVideo(stickerModeVideo);
             updateMotionCards();
             updateFragmentUi();
             updateEntregPlayer();
@@ -2347,8 +2093,7 @@ public class MainActivity extends Activity {
     private void restoreFramesFor(EditHistory.State state) {
         if (state.video == null) {
             clearFrames();
-            framesHint.setTextColor(MUTED);
-            framesHint.setText("Selecciona un vídeo para extraer los fotogramas.");
+            pistaFotogramas("Selecciona un vídeo para extraer los fotogramas.", "muted");
             return;
         }
         List<Long> current = new ArrayList<>();
@@ -2365,8 +2110,7 @@ public class MainActivity extends Activity {
         final Uri uri = state.video;
         final List<Long> expected = new ArrayList<>(state.frameTimes);
         clearFrames();
-        framesHint.setTextColor(MUTED);
-        framesHint.setText("Restaurando fotogramas…");
+        pistaFotogramas("Restaurando fotogramas…", "muted");
         new Thread(() -> {
             List<FrameExtractor.Frame> rebuilt = new ArrayList<>();
             String error = null;
@@ -2398,15 +2142,11 @@ public class MainActivity extends Activity {
                 updateFragmentStrip();
                 if (frames.isEmpty()) {
                     selectedFrameIndex = -1;
-                    framesHint.setTextColor(AMBER);
-                    framesHint.setText(failure == null
-                            ? "No quedan fotogramas."
-                            : "No se pudieron restaurar: " + failure);
+                    pistaFotogramas(failure == null ? "No quedan fotogramas." : "No se pudieron restaurar: " + failure, "amber");
                 } else {
                     int index = Math.max(0, Math.min(frames.size() / 2, frames.size() - 1));
                     selectSingleFrame(index);
-                    framesHint.setTextColor(MUTED);
-                    framesHint.setText("Fotogramas restaurados · toca uno o mantén pulsado.");
+                    pistaFotogramas("Fotogramas restaurados · toca uno o mantén pulsado.", "muted");
                 }
                 updateEntregFramePreview();
                 updateUi();
@@ -2649,8 +2389,7 @@ public class MainActivity extends Activity {
         updateFragmentUi();
         estadoFuente.setTexto("SIN ARCHIVO\n—");
         estadoFuente.setColorRol("muted");
-        framesHint.setTextColor(MUTED);
-        framesHint.setText("Selecciona un vídeo para extraer los fotogramas.");
+        pistaFotogramas("Selecciona un vídeo para extraer los fotogramas.", "muted");
         updateUi();
         setStatus("VÍDEO ELIMINADO\nElige otro vídeo en FUENTE.");
     }
@@ -3292,11 +3031,11 @@ public class MainActivity extends Activity {
         if (selectedVideo == null) {
             estadoFuente.setTexto("SIN ARCHIVO\n—");
         }
-        exportButton.setEnabled(selectedVideo != null && !exporting);
+        estadoFotogramas.setExportarHabilitado(
+                selectedVideo != null && !exporting);
         if (createMotionAudioShareButton != null) {
             createMotionAudioShareButton.setEnabled(hasVideo && !exporting);
         }
-        exportButton.setAlpha(exportButton.isEnabled() ? 1f : 0.3f);
         if (createMotionAudioShareButton != null) {
             createMotionAudioShareButton.setAlpha(
                     createMotionAudioShareButton.isEnabled() ? 1f : 0.3f);
@@ -8015,11 +7754,11 @@ public class MainActivity extends Activity {
             if (frame.bitmap != null && !frame.bitmap.isRecycled()) frame.bitmap.recycle();
         }
         frames.clear();
-        framesRow.removeAllViews();
+        estadoFotogramas.setMiniaturas(new ArrayList<>());
         selectedFrames.clear();
         multiSelectMode = false;
         deleteFrameMode = false;
-        if (framesActionBar != null) framesActionBar.setVisibility(View.GONE);
+        estadoFotogramas.setSeleccionVisible(false);
         selectedFrameIndex = -1;
         selectedFrameMs = 0;
         if (selectedFrame512 != null) {
@@ -8029,8 +7768,7 @@ public class MainActivity extends Activity {
     }
 
     private void extractFrames(final Uri uri) {
-        framesHint.setTextColor(MUTED);
-        framesHint.setText("Extrayendo fotogramas…");
+        pistaFotogramas("Extrayendo fotogramas…", "muted");
         new Thread(() -> {
             try {
                 long duration = FrameExtractor.durationMs(this, uri);
@@ -8050,7 +7788,7 @@ public class MainActivity extends Activity {
                         selectedFrames.clear();
                         multiSelectMode = false;
                         deleteFrameMode = false;
-                        framesActionBar.setVisibility(View.GONE);
+                        estadoFotogramas.setSeleccionVisible(false);
                         long previousSource = sourceDurationMs;
                         if (finalDuration > 0) {
                             sourceDurationMs = Math.max(sourceDurationMs, finalDuration);
@@ -8063,9 +7801,11 @@ public class MainActivity extends Activity {
                         updateMotionCards();
                         updateEntregPlayer();
                         if (frames.isEmpty()) {
-                            framesHint.setText("No hay fotogramas.");
+                            pistaFotogramas("No hay fotogramas.",
+                                    estadoFotogramas.getPistaColorRol());
                         } else {
-                            framesHint.setText("Toca un fotograma o mantén pulsado para más opciones.");
+                            pistaFotogramas("Toca un fotograma o mantén pulsado para más opciones.",
+                                    estadoFotogramas.getPistaColorRol());
                             populateFrames();
                             selectSingleFrame(frames.size() / 2);
                             updateFragmentUi();
@@ -8075,60 +7815,34 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    framesHint.setTextColor(AMBER);
-                    framesHint.setText("No se pudieron extraer fotogramas: " + e.getMessage());
+                    pistaFotogramas("No se pudieron extraer fotogramas: " + e.getMessage(), "amber");
                 });
             }
         }, "frames").start();
     }
 
     private void populateFrames() {
-        framesRow.removeAllViews();
+        java.util.List<SeccionesPrincipalesCompose.MiniaturaFotograma>
+                miniaturas = new ArrayList<>();
         for (int i = 0; i < frames.size(); i++) {
-            FrameExtractor.Frame frame = frames.get(i);
-            ImageView image = new ImageView(this);
-            image.setImageBitmap(frame.bitmap);
-            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            image.setClipToOutline(true);
-            image.setPadding(dp(3), dp(3), dp(3), dp(3));
-            image.setBackground(frameBackground(selectedFrames.contains(i)));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(78), dp(78));
-            lp.rightMargin = dp(8);
-            image.setLayoutParams(lp);
-            final int index = i;
-            image.setOnClickListener(v -> {
-                if (multiSelectMode) {
-                    toggleFrameSelection(index);
-                } else {
-                    selectSingleFrame(index);
-                }
-            });
-            image.setOnLongClickListener(v -> {
-                showFrameMenu(image, index);
-                return true;
-            });
-            framesRow.addView(image);
+            miniaturas.add(new SeccionesPrincipalesCompose
+                    .MiniaturaFotograma(frames.get(i).bitmap,
+                    selectedFrames.contains(i)));
         }
-    }
-
-    private GradientDrawable frameBackground(boolean selected) {
-        return selected ? roundStroke(withAlpha(RED, 0x22), 12, RED, 2f)
-                : roundStroke(withAlpha(GREEN, 0x14), 12, GREEN, 1.5f);
+        estadoFotogramas.setMiniaturas(miniaturas);
     }
 
     private void selectSingleFrame(int index) {
         if (index < 0 || index >= frames.size()) return;
         multiSelectMode = false;
         deleteFrameMode = false;
-        framesActionBar.setVisibility(View.GONE);
+        estadoFotogramas.setSeleccionVisible(false);
         selectedFrames.clear();
         selectedFrames.add(index);
         selectedFrameIndex = index;
         selectedFrameMs = frames.get(index).timeMs;
         populateFrames();
-        framesHint.setTextColor(ACCENT);
-        framesHint.setText("Fotograma elegido: " + formatTime(selectedFrameMs)
-                + " · mantén pulsada la miniatura para seleccionar y añadir.");
+        pistaFotogramas("Fotograma elegido: " + formatTime(selectedFrameMs) + " · mantén pulsada la miniatura para seleccionar y añadir.", "accent");
         loadFramePreview(index);
     }
 
@@ -8142,10 +7856,7 @@ public class MainActivity extends Activity {
         selectedFrameIndex = index;
         selectedFrameMs = frames.get(index).timeMs;
         populateFrames();
-        framesHint.setTextColor(ACCENT);
-        framesHint.setText(selectedFrames.size() + " seleccionados · "
-                + (deleteFrameMode ? "pulsa ELIMINAR SELECCIONADAS"
-                : "pulsa AÑADIR STICKERS SELECCIONADOS"));
+        pistaFotogramas(selectedFrames.size() + " seleccionados · " + (deleteFrameMode ? "pulsa ELIMINAR SELECCIONADAS" : "pulsa AÑADIR STICKERS SELECCIONADOS"), "accent");
         loadFramePreview(index);
     }
 
@@ -8159,27 +7870,24 @@ public class MainActivity extends Activity {
             selectedFrameMs = frames.get(index).timeMs;
             loadFramePreview(index);
         }
-        framesActionBar.setVisibility(View.VISIBLE);
-        framesActionButton.setText(delete ? "ELIMINAR SELECCIONADAS"
+        estadoFotogramas.setSeleccionVisible(true);
+        estadoFotogramas.setSeleccionTexto(delete
+                ? "ELIMINAR SELECCIONADAS"
                 : "AÑADIR STICKERS SELECCIONADOS");
         populateFrames();
-        framesHint.setTextColor(ACCENT);
-        framesHint.setText(delete
-                ? "Selecciona las imágenes y pulsa ELIMINAR SELECCIONADAS."
-                : "Selecciona varias imágenes y pulsa AÑADIR STICKERS SELECCIONADOS.");
+        pistaFotogramas(delete ? "Selecciona las imágenes y pulsa ELIMINAR SELECCIONADAS." : "Selecciona varias imágenes y pulsa AÑADIR STICKERS SELECCIONADOS.", "accent");
     }
 
     private void exitFrameSelectionMode() {
         multiSelectMode = false;
         deleteFrameMode = false;
-        framesActionBar.setVisibility(View.GONE);
+        estadoFotogramas.setSeleccionVisible(false);
         selectedFrames.clear();
         if (selectedFrameIndex >= 0 && selectedFrameIndex < frames.size()) {
             selectedFrames.add(selectedFrameIndex);
         }
         populateFrames();
-        framesHint.setTextColor(MUTED);
-        framesHint.setText("Toca un fotograma o mantén pulsado para más opciones.");
+        pistaFotogramas("Toca un fotograma o mantén pulsado para más opciones.", "muted");
     }
 
     private void showCropEditor(final boolean forVideo, final int frameIndex) {
@@ -8378,8 +8086,7 @@ public class MainActivity extends Activity {
         final java.util.List<Long> times = new ArrayList<>();
         for (FrameExtractor.Frame frame : frames) times.add(frame.timeMs);
         final int expected = frames.size();
-        framesHint.setTextColor(MUTED);
-        framesHint.setText("Aplicando encuadre a los fotogramas…");
+        pistaFotogramas("Aplicando encuadre a los fotogramas…", "muted");
         new Thread(() -> {
             java.util.List<FrameExtractor.Frame> updated = new ArrayList<>();
             try {
@@ -8393,8 +8100,7 @@ public class MainActivity extends Activity {
                     if (frame.bitmap != null) frame.bitmap.recycle();
                 }
                 runOnUiThread(() -> {
-                    framesHint.setTextColor(AMBER);
-                    framesHint.setText("No se pudo aplicar el encuadre: " + e.getMessage());
+                    pistaFotogramas("No se pudo aplicar el encuadre: " + e.getMessage(), "amber");
                 });
                 return;
             }
@@ -8414,14 +8120,13 @@ public class MainActivity extends Activity {
                 frames.addAll(updated);
                 populateFrames();
                 updateFragmentStrip();
-                framesHint.setTextColor(MUTED);
-                framesHint.setText("Toca un fotograma o mantén pulsado para más opciones.");
+                pistaFotogramas("Toca un fotograma o mantén pulsado para más opciones.", "muted");
                 updateEntregFramePreview();
             });
         }, "crop-thumbs").start();
     }
 
-    private void showFrameMenu(View anchor, int index) {
+    private void showFrameMenu(int index) {
         if (index < 0 || index >= frames.size()) return;
         // Fase 4 (2.65.37): lo pinta Compose (DialogosInternosCompose)
         // con la misma cabecera, filas y acciones que el menú clásico.
@@ -8460,8 +8165,7 @@ public class MainActivity extends Activity {
         selectedFrameIndex = -1;
         if (frames.isEmpty()) {
             clearFrames();
-            framesHint.setTextColor(AMBER);
-            framesHint.setText("No quedan fotogramas. Elige otro vídeo.");
+            pistaFotogramas("No quedan fotogramas. Elige otro vídeo.", "amber");
             return;
         }
         exitFrameSelectionMode();
@@ -8487,11 +8191,10 @@ public class MainActivity extends Activity {
         selectedFrameIndex = -1;
         multiSelectMode = false;
         deleteFrameMode = false;
-        framesActionBar.setVisibility(View.GONE);
+        estadoFotogramas.setSeleccionVisible(false);
         populateFrames();
         if (frames.isEmpty()) {
-            framesHint.setTextColor(AMBER);
-            framesHint.setText("No quedan fotogramas. Elige otro vídeo.");
+            pistaFotogramas("No quedan fotogramas. Elige otro vídeo.", "amber");
         } else {
             selectSingleFrame(0);
             updateUi();
@@ -9192,8 +8895,9 @@ public class MainActivity extends Activity {
                                     + "duration=" + sourceDurationMs + "\n"
                                     + "frames=" + frames.size() + "\n"
                                     + "selectedFrame=" + selectedFrameIndex + "\n"
-                                    + "export=" + (exportButton != null
-                                    && exportButton.isEnabled()) + "\n"
+                                    + "export="
+                                    + estadoFotogramas.getExportarHabilitado()
+                                    + "\n"
                                     + "motionAudio=" + (createMotionAudioShareButton != null
                                     && createMotionAudioShareButton.isEnabled());
                             writeTestReport("auto_load_test.txt", report);

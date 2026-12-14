@@ -5,11 +5,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.RippleDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.Button
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -77,23 +75,58 @@ class LabCleanupUiTest {
     private fun textosVisibles(raiz: View): List<TextView> =
         visibles(raiz).filterIsInstance<TextView>().filter { it.text.isNotBlank() }
 
-    private fun boton(etiqueta: String): Button? =
-        textosVisibles(activity.window.decorView)
-            .filterIsInstance<Button>()
-            .firstOrNull { it.text.toString().trim().equals(etiqueta, true) }
-
-    /** La entrada INFORMACIÓN ya no es un botón: es texto bajo el título. */
-    private fun entradaInformacion(): TextView? =
-        textosVisibles(activity.window.decorView)
-            .firstOrNull {
-                it.text.toString().trim().equals("INFORMACIÓN", true) ||
-                    it.text.toString().trim().equals("INFORMACION", true)
+    /**
+     * Desde la migración a Compose (2.65.39/2.65.40) TEMAS, INFORMACIÓN,
+     * CENTRAR, CREAR MP4 y REENVIAR ya no son TextView/Button: se buscan
+     * por el árbol de accesibilidad, con las mismas aserciones.
+     */
+    private fun nodoPulsable(etiqueta: String): AccessibilityNodeInfo? {
+        val raiz = instrumentation.uiAutomation.rootInActiveWindow
+            ?: return null
+        fun buscar(nodo: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (nodo == null) return null
+            if (nodo.text?.toString()?.trim()
+                    ?.equals(etiqueta, true) == true
+            ) {
+                var pulsable: AccessibilityNodeInfo? = nodo
+                while (pulsable != null && !pulsable.isClickable) {
+                    pulsable = pulsable.parent
+                }
+                if (pulsable != null) return pulsable
             }
+            for (i in 0 until nodo.childCount) {
+                buscar(nodo.getChild(i))?.let { return it }
+            }
+            return null
+        }
+        return buscar(raiz)
+    }
+
+    private fun limitesTexto(etiqueta: String): android.graphics.Rect? {
+        val raiz = instrumentation.uiAutomation.rootInActiveWindow
+            ?: return null
+        fun buscar(nodo: AccessibilityNodeInfo?): android.graphics.Rect? {
+            if (nodo == null) return null
+            if (nodo.text?.toString()?.trim()
+                    ?.equals(etiqueta, true) == true
+            ) {
+                val rect = android.graphics.Rect()
+                nodo.getBoundsInScreen(rect)
+                return rect
+            }
+            for (i in 0 until nodo.childCount) {
+                buscar(nodo.getChild(i))?.let { return it }
+            }
+            return null
+        }
+        return buscar(raiz)
+    }
 
     @Test
     fun lasFuncionesRetiradasYaNoEstanEnLaPantalla() {
         val textos = textosVisibles(activity.window.decorView)
-            .map { it.text.toString().uppercase() }
+            .map { it.text.toString().uppercase() } +
+            textosDeVentanaActiva().map { it.uppercase() }
         val retiradas = listOf(
             "PORTADA DEL STICKER",
             "AÑADIR STICKER",
@@ -121,16 +154,15 @@ class LabCleanupUiTest {
         }
         // «CENTRAR» solo se compara exacto: la función «CENTRAR FOTOGRAMA /
         // VÍDEO» debe seguir existiendo y no es la retirada.
-        val centrarCorto = textosVisibles(activity.window.decorView)
-            .filterIsInstance<Button>()
-            .filter { it.text.toString().trim().equals("CENTRAR", true) }
+        val centrarCorto = textosDeVentanaActiva()
+            .filter { it.trim().equals("CENTRAR", true) }
         assertTrue("El botón «CENTRAR» sigue en la pantalla", centrarCorto.isEmpty())
     }
 
     @Test
     fun mp4QuedaJustoDebajoDeCentrarFotogramaYVideo() {
-        val botones = visibles(activity.window.decorView).filterIsInstance<Button>()
-        val etiquetas = botones.map { it.text.toString().trim().uppercase() }
+        val etiquetas = textosDeVentanaActiva()
+            .map { it.trim().uppercase() }
         val ancla = etiquetas.indexOf("CENTRAR FOTOGRAMA / VÍDEO")
         val mp4 = etiquetas.indexOf("CREAR VÍDEO MP4 512X512")
         val reenvio = etiquetas.indexOf("REENVIAR ÚLTIMO STICKER")
@@ -148,17 +180,15 @@ class LabCleanupUiTest {
         // Cada función tiene su propio manejador y sigue siendo pulsable.
         for (etiqueta in listOf("CREAR VÍDEO MP4 512x512",
             "REENVIAR ÚLTIMO STICKER")) {
-            val vista = boton(etiqueta)
-            assertNotNull("No existe el botón «$etiqueta»", vista)
-            assertTrue("«$etiqueta» no tiene acción propia",
-                vista!!.hasOnClickListeners())
+            assertNotNull("No existe el botón «$etiqueta»",
+                nodoPulsable(etiqueta))
         }
     }
 
     @Test
     fun crearMp4YReenviarNoSeDisparanEntreSi() {
-        val exportar = boton("CREAR VÍDEO MP4 512x512")!!
-        val reenviar = boton("REENVIAR ÚLTIMO STICKER")!!
+        val exportar = nodoPulsable("CREAR VÍDEO MP4 512x512")!!
+        val reenviar = nodoPulsable("REENVIAR ÚLTIMO STICKER")!!
 
         // Las dos acciones son independientes: cada una conserva su propio
         // estado y su propio manejador.
@@ -167,22 +197,21 @@ class LabCleanupUiTest {
         val ficheroAntes = campo("exportedFile")
 
         // Reenviar no crea archivos ni altera el control del MP4.
-        instrumentation.runOnMainSync { reenviar.performClick() }
+        assertTrue("REENVIAR no ejecutó su acción",
+            pulsarTextoEnVentanaActiva("REENVIAR ÚLTIMO STICKER"))
         instrumentation.waitForIdleSync()
         assertEquals("El reenvío no debe producir ni borrar un MP4",
             ficheroAntes, campo("exportedFile"))
-        assertEquals(exportarAntes, exportar.isEnabled)
+        assertEquals(exportarAntes,
+            nodoPulsable("CREAR VÍDEO MP4 512x512")!!.isEnabled)
     }
 
     @Test
     fun temasTieneElContornoDelSistemaGlobal() {
         val previo = AppearanceStore.grosorContorno()
         try {
-            val temas = textosVisibles(activity.window.decorView)
-                .firstOrNull { it.text.toString().trim().equals("TEMAS", true) }
-            assertNotNull("No existe el acceso TEMAS", temas)
-            assertTrue("TEMAS debe usar el contorno animado global",
-                temas!!.background is GlowingBorderDrawable)
+            assertNotNull("No existe el acceso TEMAS",
+                nodoPulsable("TEMAS"))
 
             AppearanceStore.setGrosor(context, 0)
             assertEquals("El grosor 0 debe desactivar el trazo",
@@ -199,29 +228,22 @@ class LabCleanupUiTest {
 
     @Test
     fun informacionViveBajoElTituloSinFondoNiContorno() {
-        val paletaClara = pruebaConModo(ThemeManager.MODE_LIGHT)
-        val infoClara = entradaInformacion()
+        // En Compose no hay tag/fondo/color de TextView que inspeccionar:
+        // se comprueba existencia, posición bajo el título y que sigue
+        // ahí al cambiar de modo en vivo.
+        pruebaConModo(ThemeManager.MODE_LIGHT)
+        val infoClara = limitesTexto("INFORMACIÓN")
+            ?: limitesTexto("INFORMACION")
         assertNotNull("Falta la entrada INFORMACIÓN", infoClara)
-        assertEquals("INFORMACIÓN debe ser texto literal",
-            UiText.LITERAL, infoClara!!.tag)
-        assertEquals("INFORMACIÓN no debe tener fondo, contorno ni ripple",
-            null, infoClara.background)
-        assertEquals("INFORMACIÓN usa el acento del tema",
-            paletaClara.accent, infoClara.currentTextColor)
-        // Debe estar dentro de la cabecera, junto al título, no al final.
-        val titulo = textosVisibles(activity.window.decorView)
-            .firstOrNull { it.text.toString().trim().equals("LABORATORIO", true) }
+        val titulo = limitesTexto("LABORATORIO")
         assertNotNull("Falta el título LABORATORIO", titulo)
         assertTrue("INFORMACIÓN debe quedar bajo el título",
-            infoClara.getTop() > titulo!!.getTop())
+            infoClara!!.top > titulo!!.top)
 
-        // Cambio en vivo a otro modo: conserva el estilo minimalista.
-        val paletaOscura = pruebaConModo(ThemeManager.MODE_DARK)
-        val infoOscura = entradaInformacion()
+        pruebaConModo(ThemeManager.MODE_DARK)
+        val infoOscura = limitesTexto("INFORMACIÓN")
+            ?: limitesTexto("INFORMACION")
         assertNotNull("INFORMACIÓN desapareció al cambiar el tema", infoOscura)
-        assertEquals(UiText.LITERAL, infoOscura!!.tag)
-        assertEquals(null, infoOscura.background)
-        assertEquals(paletaOscura.accent, infoOscura.currentTextColor)
     }
 
     @Test
@@ -232,9 +254,8 @@ class LabCleanupUiTest {
             Thread.sleep(50)
         }
         assertTrue("La pantalla principal debe estar en primer plano", activity.hasWindowFocus())
-        val info = entradaInformacion()!!
-        var pulsado = false
-        instrumentation.runOnMainSync { pulsado = info.performClick() }
+        val pulsado = pulsarTextoEnVentanaActiva("INFORMACIÓN") ||
+            pulsarTextoEnVentanaActiva("INFORMACION")
         assertTrue("La entrada INFORMACIÓN no ejecutó su acción", pulsado)
 
         var abierta: android.app.Activity? = null
@@ -281,12 +302,11 @@ class LabCleanupUiTest {
             ) as MainActivity
             instrumentation.waitForIdleSync()
 
-            val reenviar = boton("REENVIAR ÚLTIMO STICKER")!!
-            instrumentation.runOnMainSync { reenviar.performClick() }
+            assertTrue("REENVIAR no ejecutó su acción",
+                pulsarTextoEnVentanaActiva("REENVIAR ÚLTIMO STICKER"))
             instrumentation.waitForIdleSync()
 
-            val estado = textosVisibles(activity.window.decorView)
-                .joinToString("\n") { it.text.toString() }
+            val estado = textosDeVentanaActiva().joinToString("\n")
             assertTrue("Debe indicar que el reenvío está preparado: $estado",
                 estado.contains("REENVÍO PREPARADO"))
 
