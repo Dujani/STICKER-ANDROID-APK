@@ -289,7 +289,7 @@ private fun TerminalScreen(
                 activaId = siguiente.id
                 terminalView?.attachSession(siguiente.session)
                 TerminalActivity.sesionPrueba = siguiente.session
-                estado = "Sesión ${siguiente.id} · sh"
+                estado = "Sesión ${siguiente.id}"
             }
         }
 
@@ -377,7 +377,7 @@ private fun TerminalScreen(
             sesiones.add(SesionAbierta(id, nueva))
             activaId = id
             if (!automatica || comandoAutomatico == null) {
-                estado = "Sesión $id · sh"
+                estado = "Sesión $id"
             }
             view.attachSession(nueva)
             TerminalActivity.sesionPrueba = nueva
@@ -392,7 +392,7 @@ private fun TerminalScreen(
         activaId = id
         terminalView?.attachSession(item.session)
         TerminalActivity.sesionPrueba = item.session
-        estado = "Sesión $id · sh"
+        estado = "Sesión $id"
         terminalView?.requestFocus()
     }
 
@@ -413,7 +413,7 @@ private fun TerminalScreen(
             activaId = siguiente.id
             terminalView?.attachSession(siguiente.session)
             TerminalActivity.sesionPrueba = siguiente.session
-            estado = "Sesión ${siguiente.id} · sh"
+            estado = "Sesión ${siguiente.id}"
         }
     }
 
@@ -470,7 +470,9 @@ private fun TerminalScreen(
                         style = LabActionStyle.OUTLINE_MUTED,
                         palette = palette,
                         onClick = { cambiarLetras(-1) },
-                        compact = true
+                        compact = true,
+                        mini = true,
+                        modifier = Modifier.width(30.dp)
                     )
                     // Valor centrado uniformemente entre los botones − y +.
                     Text(
@@ -486,7 +488,9 @@ private fun TerminalScreen(
                         style = LabActionStyle.OUTLINE_MUTED,
                         palette = palette,
                         onClick = { cambiarLetras(1) },
-                        compact = true
+                        compact = true,
+                        mini = true,
+                        modifier = Modifier.width(30.dp)
                     )
                     Spacer(Modifier.width(6.dp))
                     LabAction(
@@ -575,7 +579,7 @@ private fun TerminalScreen(
                                     ) = false
 
                                     override fun onEmulatorSet() {
-                                        if (activaId > 0) estado = "Sesión $activaId · sh"
+                                        if (activaId > 0) estado = "Sesión $activaId"
                                     }
 
                                     override fun logError(tag: String, message: String) = Unit
@@ -758,7 +762,11 @@ private fun TerminalScreen(
                             label = "VOLVER",
                             style = LabActionStyle.OUTLINE_ACCENT,
                             palette = palette,
-                            onClick = onBack,
+                            // VOLVER regresa a la terminal sin cerrarla:
+                            // solo se oculta el resultado; la sesión y su
+                            // información quedan intactas para leerlas.
+                            // Salir de la terminal es solo con SALIR.
+                            onClick = { resultadoAutoLeido = false },
                             compact = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -891,7 +899,7 @@ private fun TerminalScreen(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "Los binarios viven en lib/ del APK; los guiones se interpretan con sh.",
+                "Los binarios viven en lib/ del APK; los guiones se interpretan.",
                 color = Color(palette.muted),
                 fontSize = fsp(7.5f),
             )

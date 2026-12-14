@@ -683,7 +683,7 @@ public final class StickerPackBuilder {
             throw new IOException("No se pudo crear la carpeta del pack animado");
         }
         int total = segments.size();
-        // Segmentos en paralelo acotado a 2: cada uno usa su propio
+        // Segmentos en paralelo acotado a 3: cada uno usa su propio
         // extractor/decodificador/codificador VP8 y su archivo destino; el
         // orden del pack se conserva por índice. Antes era secuencial y el
         // tiempo crecía linealmente con el número de stickers.
@@ -691,7 +691,7 @@ public final class StickerPackBuilder {
         final int[] progresoSegmento = new int[total];
         java.util.concurrent.ExecutorService poolSegmentos =
                 java.util.concurrent.Executors.newFixedThreadPool(
-                        Math.max(1, Math.min(2, total)));
+                        Math.max(1, Math.min(3, total)));
         try {
             java.util.List<java.util.concurrent.Future<?>> futuros =
                     new java.util.ArrayList<>();
@@ -708,17 +708,26 @@ public final class StickerPackBuilder {
                     WebpOptimizer.optimizar(context, source, startUs, endUs,
                             out, ajustes, (percent, stage) -> {
                                 synchronized (progresoSegmento) {
-                                    progresoSegmento[index] = percent;
+                                    // Monotónico por segmento y texto estable:
+                                    // antes cada hilo en paralelo imponía su
+                                    // propio «Sticker X/Y» y el texto parpadeaba
+                                    // entre segmentos.
+                                    if (percent > progresoSegmento[index]) {
+                                        progresoSegmento[index] = percent;
+                                    }
                                     int suma = 0;
+                                    int hechos = 0;
                                     for (int valor : progresoSegmento) {
                                         suma += valor;
+                                        if (valor >= 100) hechos++;
                                     }
                                     if (listener != null) {
+                                        int actual = Math.min(total, hechos + 1);
                                         listener.onProgress(suma / total,
-                                                "Sticker " + (index + 1) + "/"
+                                                "Sticker " + actual + "/"
                                                         + total + " · "
                                                         + segment.durationSeconds
-                                                        + " s · " + stage);
+                                                        + " s · creando animación…");
                                     }
                                 }
                             });

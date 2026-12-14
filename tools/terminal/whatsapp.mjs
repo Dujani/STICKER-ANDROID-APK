@@ -2537,6 +2537,14 @@ function jidPropio(sock) {
  * servidor. No se inventa la entrega: si no llega el recibo, el estado se
  * queda en «aceptado por el servidor».
  */
+/** Texto visible del recibo: el mensaje ya fue aceptado y enviado. */
+function textoRecibo(estado) {
+  if (estado === 'sin_confirmacion' || estado === 'aceptado_por_servidor') {
+    return 'aceptado por el servidor y enviado'
+  }
+  return estado
+}
+
 function estadoDeRecibo(codigo) {
   if (codigo >= 4) return 'leido'
   if (codigo >= 3) return 'entregado'
@@ -2909,14 +2917,14 @@ async function enviar() {
       process.stdout.write('  2. AUDIO VÁLIDO: OpusHead/OpusTags, CRC, granule y EOS comprobados\n')
       process.stdout.write('  3. INTEGRADO: audioMessage dentro de audioStickerMessage (campo 134)\n')
       process.stdout.write('  4. ENVIADO: WhatsApp aceptó el mensaje\n')
-      process.stdout.write(`  5. RECIBIDO: ${recibo.estado}\n`)
+      process.stdout.write(`  5. RECIBIDO: ${textoRecibo(recibo.estado)}\n`)
       process.stdout.write('  6. REPRODUCIDO: pendiente de verificación en el dispositivo receptor\n')
       process.stdout.write('SOUND STICKER CON AUDIO INTEGRADO (BAILEYS) ENVIADO\n')
       process.stdout.write(`Mensaje: ${resultado.messageId}\n`)
       process.stdout.write(`Destino: ${destinatario.nombre} (${destinatario.jid})\n`)
       process.stdout.write(`WebP: ${resultado.webpBytes} bytes · ${resultado.width}×${resultado.height}\n`)
       process.stdout.write(`Audio: ${resultado.audioBytes} bytes · integrado en el mensaje\n`)
-      process.stdout.write(`Estado: ${recibo.estado}\n`)
+      process.stdout.write(`Estado: ${textoRecibo(recibo.estado)}\n`)
       escribirResultado({
         ok: true,
         modo: 'nativo',
@@ -3011,7 +3019,7 @@ async function enviar() {
     process.stdout.write(`Archivo: ${archivo}\n`)
     process.stdout.write(`Destino: ${destinatario.nombre} (${destinatario.jid})\n`)
     process.stdout.write(`Mensaje: ${messageId || 'sin messageId'}\n`)
-    process.stdout.write(`Estado: ${recibo.estado}\n`)
+    process.stdout.write(`Estado: ${textoRecibo(recibo.estado)}\n`)
     process.stdout.write('Un archivo por operación, como exige WhatsApp.\n')
     escribirResultado({
       ok: Boolean(messageId),
@@ -3164,7 +3172,7 @@ async function enviarAudio() {
       process.stdout.write('  2. AUDIO VÁLIDO: OpusHead/OpusTags, CRC, granule y EOS comprobados\n')
       process.stdout.write('  3. INTEGRADO: audioMessage dentro de audioStickerMessage (campo 134)\n')
       process.stdout.write('  4. ENVIADO: WhatsApp aceptó el mensaje\n')
-      process.stdout.write(`  5. RECIBIDO: ${recibo.estado}\n`)
+      process.stdout.write(`  5. RECIBIDO: ${textoRecibo(recibo.estado)}\n`)
       process.stdout.write('  6. REPRODUCIDO: pendiente de verificación en el dispositivo receptor\n')
       process.stdout.write('SOUND STICKER CON AUDIO INTEGRADO (BAILEYS) ENVIADO\n')
       process.stdout.write('─────────────────────────────────────────\n')
@@ -3174,7 +3182,7 @@ async function enviarAudio() {
       process.stdout.write(`WebP: ${resultado.webpBytes} bytes · ${resultado.width}×${resultado.height}\n`)
       process.stdout.write(`Audio: ${resultado.audioBytes} bytes · dentro del mismo mensaje\n`)
       process.stdout.write(`AudioMessage: ${resultado.audioSeconds}s · waveform ${resultado.waveformBytes} barras\n`)
-      process.stdout.write(`Estado: ${recibo.estado}\n`)
+      process.stdout.write(`Estado: ${textoRecibo(recibo.estado)}\n`)
       process.stdout.write('Formato: audioStickerMessage (campo 134), sin ZIP.\n')
       process.stdout.write('Aviso: la reproducción depende del despliegue de Meta en el receptor.\n')
       escribirResultado({
@@ -3550,7 +3558,7 @@ async function enviarSeleccion() {
               }
             })
             process.stdout.write(`${etiqueta} → INTEGRADO + ENVIADO ${r.messageId} · ` +
-              `RECIBIDO: ${recibo.estado}\n`)
+              `RECIBIDO: ${textoRecibo(recibo.estado)}\n`)
           } else {
             const separado = await enviarParSeparado(sock, destino.jid, {
               webpBuffer: item.webpBuffer,
@@ -3787,7 +3795,7 @@ async function enviarLote() {
           etapas
         })
         process.stdout.write(`${etiqueta} → INTEGRADO + ENVIADO ${resultado.messageId}\n`)
-        process.stdout.write(`${etiqueta} → RECIBIDO: ${recibo.estado} · ` +
+        process.stdout.write(`${etiqueta} → RECIBIDO: ${textoRecibo(recibo.estado)} · ` +
           `REPRODUCIDO: pendiente de verificación\n`)
       } else {
         const separado = await enviarParSeparado(sock, destino.jid, {

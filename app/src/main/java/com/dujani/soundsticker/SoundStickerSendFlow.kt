@@ -50,8 +50,8 @@ object SoundStickerSendFlow {
                 estado == "leido" -> "Leído por WhatsApp."
                 estado == "entregado" -> "Entregado por WhatsApp."
                 estado == "aceptado_por_servidor" ->
-                    "Aceptado por el servidor; sin recibo de entrega."
-                messageId != null -> "Aceptado; recibo pendiente."
+                    "Aceptado por el servidor y enviado."
+                messageId != null -> "Aceptado por el servidor y enviado."
                 else -> "Sin confirmación."
             }
     }
@@ -115,9 +115,9 @@ object SoundStickerSendFlow {
             get() = when (estado) {
                 "leido" -> "Leído (recibo de WhatsApp)."
                 "entregado" -> "Entregado (recibo de WhatsApp)."
-                "aceptado_por_servidor" -> "Aceptado por el servidor; sin recibo de entrega."
+                "aceptado_por_servidor" -> "Aceptado por el servidor."
                 "parcial" -> "Envío parcial."
-                null -> if (ok) "Aceptado por el servidor; sin recibo de entrega."
+                null -> if (ok) "Aceptado por el servidor."
                 else "Sin confirmación."
                 else -> "Sin confirmación."
             }
@@ -129,7 +129,7 @@ object SoundStickerSendFlow {
             ) {
                 "Confirmada (recibo de WhatsApp)."
             } else if (ok) {
-                "Pendiente de recibo."
+                "Aceptado por el servidor y enviado."
             } else {
                 "No confirmada."
             }

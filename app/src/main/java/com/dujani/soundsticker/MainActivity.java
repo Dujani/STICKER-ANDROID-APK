@@ -5159,25 +5159,62 @@ public class MainActivity extends Activity {
      * La única barra de progreso observa el estado compartido. Todos los
      * módulos reportan en StickerProgress; aquí solo se refleja el valor real.
      */
+    private final android.os.Handler progressHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private ProgresoSticker progressPendiente;
+    private boolean progressProgramado;
+    private long progressUltimoMs;
+    private int progressUltimoValor = -1;
+    private String progressUltimaEtapa = "";
+
     private void bindProgress() {
         if (progressSubscription != null) return;
         progressSubscription = StickerProgress.INSTANCE.observar(state -> {
             if (state == null || state.getNombre() == null
                     || state.getNombre().isEmpty()) return;
-            runOnUiThread(() -> {
-                if (progressBox == null || progress == null || stage == null) return;
+            // Los codificadores reportan por fotograma desde varios hilos:
+            // encolar un runOnUiThread por reporte saturaba el hilo
+            // principal y el texto/barra parpadeaban o parecían estáticos.
+            // Se coalescen los reportes y se pinta como máximo cada 90 ms
+            // con el último valor real; el 100 % y los errores pintan ya.
+            synchronized (progressHandler) {
+                progressPendiente = state;
+                if (progressProgramado) return;
+                progressProgramado = true;
+            }
+            long ahora = System.currentTimeMillis();
+            long espera = (state.getPorcentaje() >= 100 || state.getError() != null)
+                    ? 0 : Math.max(0, 90 - (ahora - progressUltimoMs));
+            progressHandler.postDelayed(() -> {
+                ProgresoSticker ultimo;
+                synchronized (progressHandler) {
+                    ultimo = progressPendiente;
+                    progressPendiente = null;
+                    progressProgramado = false;
+                }
+                if (ultimo == null || progressBox == null || progress == null
+                        || stage == null) return;
+                progressUltimoMs = System.currentTimeMillis();
                 progressBox.setVisibility(View.VISIBLE);
-                progress.setProgress(state.getPorcentaje());
-                if (progressPercent != null) {
-                    progressPercent.setText(state.getPorcentaje() + "%");
+                if (ultimo.getPorcentaje() != progressUltimoValor) {
+                    progressUltimoValor = ultimo.getPorcentaje();
+                    progress.setProgress(ultimo.getPorcentaje());
+                    if (progressPercent != null) {
+                        progressPercent.setText(ultimo.getPorcentaje() + "%");
+                    }
                 }
-                String etapa = state.getEtapa() == null || state.getEtapa().isEmpty()
-                        ? "PREPARANDO…" : state.getEtapa();
-                if (state.getError() != null && !state.getError().isEmpty()) {
-                    etapa = "ERROR · " + state.getError();
+                String etapa = ultimo.getEtapa() == null
+                        || ultimo.getEtapa().isEmpty()
+                        ? "PREPARANDO…" : ultimo.getEtapa();
+                if (ultimo.getError() != null && !ultimo.getError().isEmpty()) {
+                    etapa = "ERROR · " + ultimo.getError();
                 }
-                stage.setText(etapa.toUpperCase(Locale.US));
-            });
+                etapa = etapa.toUpperCase(Locale.US);
+                if (!etapa.equals(progressUltimaEtapa)) {
+                    progressUltimaEtapa = etapa;
+                    stage.setText(etapa);
+                }
+            }, espera);
         });
     }
 
@@ -5185,6 +5222,8 @@ public class MainActivity extends Activity {
     private String beginProgress(String nombre) {
         currentProgressId = StickerProgress.INSTANCE.iniciar(nombre);
         if (progressBox != null) progressBox.setVisibility(View.VISIBLE);
+        progressUltimoValor = 0;
+        progressUltimaEtapa = "PREPARANDO…";
         if (progress != null) progress.setProgress(0);
         if (progressPercent != null) progressPercent.setText("0%");
         if (stage != null) stage.setText("PREPARANDO…");
@@ -5711,7 +5750,7 @@ public class MainActivity extends Activity {
                     }
                     final java.util.concurrent.atomic.AtomicInteger completados =
                             new java.util.concurrent.atomic.AtomicInteger();
-                    int hilosAudio = Math.max(1, Math.min(3, total));
+                    int hilosAudio = Math.max(1, Math.min(4, total));
                     java.util.concurrent.ExecutorService poolAudio =
                             java.util.concurrent.Executors.newFixedThreadPool(
                                     hilosAudio);

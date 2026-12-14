@@ -265,6 +265,31 @@ public final class WebpOptimizer {
                 return Integer.compare(a.nivel, b.nivel);
             });
         }
+        // Progreso continuo entre intentos: cada codificación candidata
+        // reiniciaba el porcentaje a 0 y la barra global (monotónica) se
+        // quedaba estática en el máximo del primer intento mientras se
+        // probaban perfiles. Ahora cada intento ocupa la mitad del tramo
+        // restante hasta 97: el avance nunca retrocede ni se congela y
+        // solo llega a 100 cuando el candidato elegido ya está guardado.
+        final int[] intentoGlobal = {0};
+        final int[] progresoMaximo = {0};
+        final int[] ultimoPercent = {-1};
+        AnimatedWebpEncoder.Listener progreso = listener == null ? null
+                : (percent, stage) -> {
+                    // Un percent que retrocede = nueva codificación candidata.
+                    if (percent < ultimoPercent[0]) intentoGlobal[0]++;
+                    ultimoPercent[0] = percent;
+                    int n = intentoGlobal[0];
+                    double base = 97.0 * (1.0 - Math.pow(0.5, n));
+                    double tramo = 97.0 * Math.pow(0.5, n + 1);
+                    int mapeado = (int) Math.round(
+                            base + tramo * Math.max(0, Math.min(100, percent)) / 100.0);
+                    synchronized (progresoMaximo) {
+                        if (mapeado <= progresoMaximo[0]) return;
+                        progresoMaximo[0] = mapeado;
+                    }
+                    listener.onProgress(mapeado, stage);
+                };
         for (Perfil perfil : ordenPerfiles) {
             if (perfil.nivel < nivelInicial) continue;
             double bps = objetivo * 8.0 * 0.90 / segundos;
@@ -301,7 +326,7 @@ public final class WebpOptimizer {
                 try {
                     duracionCandidatoMs = AnimatedWebpEncoder.encode(
                             context, source, startUs, endUs,
-                            temporal, opciones, listener);
+                            temporal, opciones, progreso);
                 } catch (IllegalStateException e) {
                     trazaArchivo(context, "codec nivel " + perfil.nivel + " " + e + " " + java.util.Arrays.toString(e.getStackTrace()));
                     // Códec liberado por el sistema a mitad de codificación
@@ -314,7 +339,7 @@ public final class WebpOptimizer {
                     try {
                         duracionCandidatoMs = AnimatedWebpEncoder.encode(
                                 context, source, startUs, endUs,
-                                temporal, opciones, listener);
+                                temporal, opciones, progreso);
                     } catch (IllegalStateException e2) {
                         temporal.delete();
                         // Este nivel hace fallar al códec de forma
@@ -414,6 +439,7 @@ public final class WebpOptimizer {
             copiar(temporalFinal, salida);
             temporalFinal.delete();
         }
+        if (listener != null) listener.onProgress(100, "creando animación…");
         resultado.archivo = salida;
         resultado.bytes = (int) salida.length();
         resultado.nivel = mejor.nivel;

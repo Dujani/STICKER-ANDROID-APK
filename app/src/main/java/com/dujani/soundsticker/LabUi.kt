@@ -696,10 +696,11 @@ fun LabAction(
     onClick: () -> Unit,
     enabled: Boolean = true,
     compact: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    mini: Boolean = false
 ) {
     if (LocalMiuixActive.current) {
-        MiuixLabAction(label, style, palette, onClick, enabled, compact, modifier)
+        MiuixLabAction(label, style, palette, onClick, enabled, compact, modifier, mini)
         return
     }
     val color = when (style) {
@@ -724,7 +725,7 @@ fun LabAction(
         modifier
             .heightIn(
                 min = StyleConfigStore.controlHeightDp(
-                    LocalContext.current, if (compact) 40 else 46
+                    LocalContext.current, if (mini) 28 else if (compact) 40 else 46
                 ).dp
             )
             .clip(shape)
@@ -734,8 +735,8 @@ fun LabAction(
             .then(labBorder(Color(color).copy(alpha = alpha), shape, 1.5.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(
-                horizontal = if (compact) 8.dp else 14.dp,
-                vertical = if (compact) 8.dp else 10.dp
+                horizontal = if (mini) 6.dp else if (compact) 8.dp else 14.dp,
+                vertical = if (mini) 4.dp else if (compact) 8.dp else 10.dp
             ),
         contentAlignment = Alignment.Center
     ) {

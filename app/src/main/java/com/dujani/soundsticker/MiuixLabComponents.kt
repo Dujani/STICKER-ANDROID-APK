@@ -216,7 +216,8 @@ internal fun MiuixLabAction(
     onClick: () -> Unit,
     enabled: Boolean,
     compact: Boolean,
-    modifier: Modifier
+    modifier: Modifier,
+    mini: Boolean = false
 ) {
     val color = when (style) {
         LabActionStyle.FILLED_ACCENT, LabActionStyle.OUTLINE_ACCENT -> palette.accent
@@ -235,7 +236,7 @@ internal fun MiuixLabAction(
     // La escala de controles (compacto/normal/amplio) se aplica a todos los
     // botones MIUIX, no solo a la vista previa del panel.
     val alto = StyleConfigStore.controlHeightDp(
-        context, if (compact) 40 else 46
+        context, if (mini) 28 else if (compact) 40 else 46
     ).dp
     if (filled) {
         Button(

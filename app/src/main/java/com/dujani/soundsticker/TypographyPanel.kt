@@ -535,16 +535,19 @@ private fun SizeButton(
     color: Color = Color(palette.accent),
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape((10f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
+    val shape = RoundedCornerShape((8f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
     Box(
         Modifier
-            .size(38.dp)
+            // Contorno proporcional al número que acompaña (antes 38 dp
+            // desproporcionados junto a un valor de ~12 sp); el área de
+            // toque se conserva con el relleno de la fila.
+            .size(28.dp)
             .background(color.copy(alpha = 0.10f), shape)
             .then(labBorder(color.copy(alpha = 0.65f), shape))
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = color, fontSize = fsp(16f),
+        Text(label, color = color, fontSize = fsp(14f),
             fontWeight = pesoGlobal(),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
