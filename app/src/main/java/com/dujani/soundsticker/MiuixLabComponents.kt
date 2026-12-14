@@ -243,18 +243,30 @@ internal fun MiuixLabAction(
             )
         }
     } else {
-        TextButton(
-            text = label,
+        // Button (no TextButton): el texto de TextButton se alineaba a la
+        // izquierda dentro del ancho completo; aquí va centrado horizontal
+        // y verticalmente, también en etiquetas de dos líneas.
+        Button(
             onClick = onClick,
             modifier = modifier,
             enabled = enabled,
             cornerRadius = shape,
             minHeight = alto,
-            minWidth = 0.dp,
-            colors = ButtonDefaults.textButtonColors(
-                textColor = Color(color)
+            colors = ButtonDefaults.buttonColors(
+                color = Color(StyleConfigStore.surfaceColor(context, palette)),
+                contentColor = Color(color)
             )
-        )
+        ) {
+            Text(
+                label,
+                modifier = Modifier.fillMaxWidth(),
+                fontSize = fspFuncion(),
+                fontFamily = appFontFamily(),
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2
+            )
+        }
     }
 }
 
@@ -269,18 +281,28 @@ internal fun MiuixLabChip(
     onClick: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    TextButton(
-        text = if (!enabled && hint != null) label + " · N/D" else label,
+    Button(
         onClick = onClick,
         enabled = enabled,
         cornerRadius = (StyleConfigStore.controlRadius(context, 24f) *
             ThemeManager.cornerScale(context)).dp,
         minHeight = StyleConfigStore.controlHeightDp(context, 36).dp,
-        minWidth = 0.dp,
-        colors = ButtonDefaults.textButtonColors(
-            textColor = if (selected) color else Color(palette.muted)
+        colors = ButtonDefaults.buttonColors(
+            color = if (selected) color.copy(alpha = 0.18f)
+                else Color(StyleConfigStore.surfaceColor(context, palette)),
+            contentColor = if (selected) color else Color(palette.muted)
         )
-    )
+    ) {
+        Text(
+            if (!enabled && hint != null) label + " · N/D" else label,
+            modifier = Modifier.fillMaxWidth(),
+            fontSize = fsp(UiText.FUNCTION_SP),
+            fontFamily = appFontFamily(),
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            textAlign = TextAlign.Center,
+            maxLines = 2
+        )
+    }
 }
 
 @Composable

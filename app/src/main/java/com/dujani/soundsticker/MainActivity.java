@@ -279,6 +279,7 @@ public class MainActivity extends Activity {
         updateUi();
         mostrarSelectorModoSiHaceFalta();
         buscarActualizacion();
+        comprobarApiAudioWhatsApp();
         if (selectedVideo != null) {
             probeSource(selectedVideo);
             extractFrames(selectedVideo);
@@ -6139,7 +6140,8 @@ public class MainActivity extends Activity {
         });
         panel.addView(add, lpMatchWrapTop(dp(6)));
 
-        Button addWithAudio = action("AÑADIR PACK ANIMADO A WHATSAPP (CON AUDIO)",
+        Button addWithAudio = action(
+                WhatsAppAudioApiDetector.etiquetaPackConAudio(this),
                 false, GREEN, GREEN);
         addWithAudio.setOnClickListener(v -> {
             dialog.dismiss();
@@ -6632,7 +6634,7 @@ public class MainActivity extends Activity {
                 + "y grupos y buscar por nombre, número o JID.\n\n"
                 + "El envío es en serie, respeta el ritmo de WhatsApp y muestra un "
                 + "resultado por destinatario. Un fallo en uno no detiene a los demás.\n\n"
-                + "AUDIO INTEGRADO (NATIVO, PREDETERMINADO): un solo "
+                + "AUDIO INTEGRADO (BAILEYS, PREDETERMINADO): un solo "
                 + "audioStickerMessage por sticker, con el Ogg completo y su "
                 + "duración. La reproducción la decide el cliente de WhatsApp.\n\n"
                 + "Desmarcado: sticker + nota de voz (separado), como alternativa.");
@@ -6642,7 +6644,7 @@ public class MainActivity extends Activity {
         panel.addView(note);
 
         final CheckBox modoNativo = new CheckBox(this);
-        modoNativo.setText("Audio integrado en el sticker (nativo)");
+        modoNativo.setText("Audio integrado en el sticker (Baileys)");
         modoNativo.setTextSize(9);
         modoNativo.setTextColor(TEXT);
         modoNativo.setChecked(ExperimentalAudio.INSTANCE.activo(this));
@@ -9454,6 +9456,26 @@ public class MainActivity extends Activity {
      * del pack nativo: se añade el pack animado silencioso y se conserva el
      * audio en el MP4/sound sticker para compartirlo aparte.
      */
+    /**
+     * Detección al abrir de la API oficial de stickers con audio: si
+     * WhatsApp la libera y la señal aparece, se avisa una vez y la opción
+     * de pack con audio deja de decir «próximamente, esperando API».
+     */
+    private void comprobarApiAudioWhatsApp() {
+        new Thread(() -> {
+            boolean novedad = WhatsAppAudioApiDetector
+                    .comprobarAlAbrir(this);
+            if (!novedad) return;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                uiToast("WhatsApp ya ofrece la API de stickers con audio: "
+                        + "la opción «AÑADIR PACK ANIMADO A WHATSAPP "
+                        + "(CON AUDIO)» ya está habilitada.",
+                        Toast.LENGTH_LONG).show();
+            });
+        }, "detectar-api-audio-whatsapp").start();
+    }
+
     void addAnimatedPackWithAudio(final StickerPackBuilder.Pack pack,
                                   final SoundStickerWriter.SoundSticker sound) {
         addAnimatedPackWithAudio(pack, sound,
@@ -9505,14 +9527,39 @@ public class MainActivity extends Activity {
                 + validation.message
                 + "\n\nPuedes compartir el MP4 con audio como archivo multimedia.";
         explanation += "\n\nCAPACIDADES\n" + capabilities.summary;
-        explanation += "\n\nAUDIO NATIVO\n"
-                + AudioStickerProviderAdapter.Registry.current(this)
-                .unavailableReason(this);
+        boolean apiAudio = WhatsAppAudioApiDetector.disponible(this);
+        explanation += "\n\nAUDIO EN PACK (API OFICIAL)\n"
+                + (apiAudio
+                ? "WhatsApp ya ofrece la API de stickers con audio en este "
+                + "dispositivo: puedes añadir el pack con su audio por la "
+                + "ruta oficial."
+                : AudioStickerProviderAdapter.Registry.current(this)
+                .unavailableReason(this)
+                + " Mientras tanto, la opción se marca «(próximamente, "
+                + "esperando API)» y el audio se envía con Baileys.");
         body.setText(explanation);
         body.setTextSize(9);
         body.setTextColor(TEXT);
         body.setPadding(0, dp(8), 0, dp(8));
         panel.addView(body);
+
+        if (apiAudio) {
+            Button official = action(
+                    "AÑADIR PACK CON AUDIO (API OFICIAL)", true,
+                    GREEN, contrastText(GREEN));
+            official.setOnClickListener(v -> {
+                dialog.dismiss();
+                AudioStickerProviderAdapter.Result r =
+                        AudioStickerProviderAdapter.Registry.current(this)
+                                .attachAudio(this, pack.id, "", null, 0, 0);
+                uiToast(r.message, Toast.LENGTH_LONG).show();
+                if (r.ok) {
+                    pendingPackAnimated = true;
+                    launchAddPack(pack, packages.get(0));
+                }
+            });
+            panel.addView(official, lpMatchWrapTop(dp(6)));
+        }
 
         Button soundNow = action("AÑADIR CON AUDIO (BAILEYS) · AUTOMÁTICO", true,
                 AMBER, contrastText(AMBER));
@@ -9972,10 +10019,18 @@ public class MainActivity extends Activity {
             panel.addView(share, lpMatchWrapTop(dp(6)));
         }
 
-        Button nativeAudio = action("C · STICKER SONORO NATIVO (NO DISPONIBLE)",
+        boolean apiAudioDisponible = adapter.isAvailable(this);
+        Button nativeAudio = action(apiAudioDisponible
+                        ? "C · STICKER CON AUDIO (API OFICIAL)"
+                        : "C · STICKER SONORO NATIVO (NO DISPONIBLE) "
+                        + "(próximamente, esperando API)",
                 false, STROKE, MUTED);
         nativeAudio.setOnClickListener(v -> uiToast(
-                adapter.unavailableReason(this), Toast.LENGTH_LONG).show());
+                apiAudioDisponible
+                        ? "WhatsApp ya ofrece la API de stickers con audio: "
+                        + "usa «AÑADIR PACK ANIMADO A WHATSAPP (CON AUDIO)»."
+                        : adapter.unavailableReason(this),
+                Toast.LENGTH_LONG).show());
         panel.addView(nativeAudio, lpMatchWrapTop(dp(6)));
 
         Button close = action("CERRAR", false, STROKE, TEXT);

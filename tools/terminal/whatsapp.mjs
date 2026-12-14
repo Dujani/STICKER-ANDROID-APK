@@ -2790,7 +2790,7 @@ async function enviar() {
   const modo = (parametro('--modo') || 'nativo').toLowerCase()
 
   if (audio && modo !== 'separado' && modo !== 'nativo') {
-    error('--modo debe ser "nativo" (audio integrado) o "separado" (sticker + nota de voz).')
+    error('--modo debe ser "nativo" (audio integrado vía Baileys) o "separado" (sticker + nota de voz, vía Baileys).')
     return SALIDA_USO
   }
   if ([chat, grupo, jidDestino].filter(Boolean).length !== 1) {
@@ -2911,7 +2911,7 @@ async function enviar() {
       process.stdout.write('  4. ENVIADO: WhatsApp aceptó el mensaje\n')
       process.stdout.write(`  5. RECIBIDO: ${recibo.estado}\n`)
       process.stdout.write('  6. REPRODUCIDO: pendiente de verificación en el dispositivo receptor\n')
-      process.stdout.write('SOUND STICKER NATIVO ENVIADO (EXPERIMENTAL)\n')
+      process.stdout.write('SOUND STICKER CON AUDIO INTEGRADO (BAILEYS) ENVIADO\n')
       process.stdout.write(`Mensaje: ${resultado.messageId}\n`)
       process.stdout.write(`Destino: ${destinatario.nombre} (${destinatario.jid})\n`)
       process.stdout.write(`WebP: ${resultado.webpBytes} bytes · ${resultado.width}×${resultado.height}\n`)
@@ -3048,7 +3048,7 @@ async function enviarAudio() {
   const modo = (parametro('--modo') || 'nativo').toLowerCase()
 
   if (modo !== 'separado' && modo !== 'nativo') {
-    error('--modo debe ser "nativo" (audio integrado) o "separado" (sticker + nota de voz).')
+    error('--modo debe ser "nativo" (audio integrado vía Baileys) o "separado" (sticker + nota de voz, vía Baileys).')
     return SALIDA_USO
   }
   if ([chat, grupo, jidDestino].filter(Boolean).length !== 1) {
@@ -3166,7 +3166,7 @@ async function enviarAudio() {
       process.stdout.write('  4. ENVIADO: WhatsApp aceptó el mensaje\n')
       process.stdout.write(`  5. RECIBIDO: ${recibo.estado}\n`)
       process.stdout.write('  6. REPRODUCIDO: pendiente de verificación en el dispositivo receptor\n')
-      process.stdout.write('SOUND STICKER NATIVO ENVIADO (EXPERIMENTAL)\n')
+      process.stdout.write('SOUND STICKER CON AUDIO INTEGRADO (BAILEYS) ENVIADO\n')
       process.stdout.write('─────────────────────────────────────────\n')
       process.stdout.write(`Mensaje: ${resultado.messageId}\n`)
       process.stdout.write(`Destino: ${destinatario.nombre} (${destinatario.jid})\n`)
@@ -3388,7 +3388,7 @@ async function enviarSeleccion() {
     return SALIDA_USO
   }
   if (modo !== 'separado' && modo !== 'nativo') {
-    error('--modo debe ser "nativo" (audio integrado) o "separado" (sticker + nota de voz).')
+    error('--modo debe ser "nativo" (audio integrado vía Baileys) o "separado" (sticker + nota de voz, vía Baileys).')
     return SALIDA_USO
   }
   if (!!paresDir === !!webpRuta) {
@@ -3498,7 +3498,7 @@ async function enviarSeleccion() {
   let totalOk = 0
   let totalFallos = 0
   process.stdout.write(`SELECCIÓN MÚLTIPLE · ${destinos.length} destinatario(s) · ` +
-    `${items.length} sticker(s) por destinatario · modo ${modo.toUpperCase()}\n`)
+    `${items.length} sticker(s) por destinatario · modo ${modo === 'nativo' ? 'BAILEYS (audio integrado)' : 'BAILEYS (separado)'}\n`)
   process.stdout.write('──────────────────────────────────────────────\n')
 
   for (let d = 0; d < destinos.length; d += 1) {
@@ -3660,7 +3660,7 @@ async function enviarLote() {
     .map((n) => n.trim())
 
   if (modo !== 'separado' && modo !== 'nativo') {
-    error('--modo debe ser "nativo" (audio integrado) o "separado" (sticker + nota de voz).')
+    error('--modo debe ser "nativo" (audio integrado vía Baileys) o "separado" (sticker + nota de voz, vía Baileys).')
     return SALIDA_USO
   }
   if ([chat, grupo, jidDestino].filter(Boolean).length !== 1) {

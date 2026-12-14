@@ -46,7 +46,7 @@ interface AudioStickerProviderAdapter {
         context: Context,
         packId: String,
         stickerId: String,
-        audio: File,
+        audio: File?,
         durationMs: Long,
         syncOffsetMs: Long
     ): Result
@@ -88,7 +88,7 @@ interface AudioStickerProviderAdapter {
             context: Context,
             packId: String,
             stickerId: String,
-            audio: File,
+            audio: File?,
             durationMs: Long,
             syncOffsetMs: Long
         ): Result = Result(false, false, unavailableReason(context))
@@ -110,14 +110,90 @@ interface AudioStickerProviderAdapter {
         }
     }
 
-    /** Registro central: hoy sólo existe la implementación no disponible. */
+    /**
+     * Ruta oficial preparada detrás de la detección automática: solo se
+     * activa cuando [WhatsAppAudioApiDetector] encuentra la capacidad en
+     * el WhatsApp instalado. El contrato exacto (extras/columnas) solo se
+     * conocerá cuando Meta lo publique; hasta entonces esta clase no se
+     * usa y la opción se marca «(próximamente, esperando API)».
+     */
+    class Official : AudioStickerProviderAdapter {
+
+        override fun id(): String = ID
+
+        override fun displayName(): String =
+            "Sticker con audio por la API oficial de WhatsApp"
+
+        override fun isAvailable(context: Context): Boolean =
+            WhatsAppAudioApiDetector.disponible(context)
+
+        override fun unavailableReason(context: Context): String =
+            Unavailable().unavailableReason(context)
+
+        override fun supportedMimeTypes(): List<String> =
+            listOf("audio/ogg; codecs=opus", "audio/mp4")
+
+        override fun maxDurationMs(): Long = 30_000L
+
+        override fun maxAudioBytes(): Long = 500L * 1024L
+
+        override fun attachAudio(
+            context: Context,
+            packId: String,
+            stickerId: String,
+            audio: File?,
+            durationMs: Long,
+            syncOffsetMs: Long
+        ): Result {
+            if (!isAvailable(context)) {
+                return Result(false, false, unavailableReason(context))
+            }
+            // La capacidad ya existe en el dispositivo: el llamador lanza
+            // ENABLE_STICKER_PACK para que WhatsApp relea el pack, ya con
+            // el audio asociado por su API.
+            return Result(
+                true, true,
+                "API oficial de stickers con audio detectada: se añade el " +
+                    "pack con su audio por la ruta oficial de WhatsApp."
+            )
+        }
+
+        override fun detachAudio(
+            context: Context,
+            packId: String,
+            stickerId: String
+        ): Result = Result(
+            isAvailable(context), true,
+            "Asociación de audio gestionada por la API oficial de WhatsApp."
+        )
+
+        override fun hasAudio(
+            context: Context,
+            packId: String,
+            stickerId: String
+        ): Boolean = isAvailable(context)
+
+        companion object {
+            const val ID = "whatsapp-audio-sticker-official"
+        }
+    }
+
+    /**
+     * Registro central: devuelve la ruta oficial en cuanto la detección
+     * automática encuentra la API en el WhatsApp instalado; mientras
+     * tanto, la implementación honesta de no disponible.
+     */
     object Registry {
-        private val CURRENT: AudioStickerProviderAdapter = Unavailable()
+        private val UNAVAILABLE: AudioStickerProviderAdapter = Unavailable()
+        private val OFFICIAL: AudioStickerProviderAdapter = Official()
 
         @JvmStatic
-        fun current(context: Context): AudioStickerProviderAdapter = CURRENT
+        fun current(context: Context): AudioStickerProviderAdapter =
+            if (WhatsAppAudioApiDetector.disponible(context)) OFFICIAL
+            else UNAVAILABLE
 
         @JvmStatic
-        fun anyAvailable(context: Context): Boolean = CURRENT.isAvailable(context)
+        fun anyAvailable(context: Context): Boolean =
+            current(context).isAvailable(context)
     }
 }

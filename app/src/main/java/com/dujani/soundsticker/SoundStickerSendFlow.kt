@@ -157,7 +157,7 @@ object SoundStickerSendFlow {
             get() = if (separado || modo == "separado") {
                 "Sticker + nota de voz (2 mensajes). El audio no va incrustado."
             } else if (modo == "nativo") {
-                "Sound sticker nativo (1 mensaje). Reproducción sujeta al despliegue de Meta."
+                "Sound sticker con audio integrado vía Baileys (1 mensaje). Reproducción sujeta al despliegue de Meta."
             } else {
                 "Entrega no confirmada."
             }
