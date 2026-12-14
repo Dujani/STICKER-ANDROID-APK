@@ -1,16 +1,47 @@
 package com.dujani.soundsticker
 
 import android.content.Intent
-import android.graphics.Typeface
+import android.content.pm.PackageManager
 import android.os.Bundle
-import android.view.Gravity
-import android.view.ViewGroup
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,24 +54,29 @@ import rikka.shizuku.Shizuku
  * Se puede abrir desde la terminal con `sticker shizuku panel`. El diálogo de
  * permiso lo muestra Shizuku; esta pantalla solo lo solicita y explica el
  * resultado. No se declara «concedido» hasta que Shizuku lo confirma.
+ *
+ * Migrada a Kotlin + Jetpack Compose (fase 1) conservando los mismos textos,
+ * botones, acciones, permiso y estados que la versión de vistas clásicas:
+ * fondo animado global, tarjeta con degradado y contorno, textos
+ * seleccionables en mayúsculas de presentación y tipografía global. La
+ * lógica sigue en [ShizukuEngine] y [ShizukuBridge], sin tocar.
  */
 class ShizukuActivity : ComponentActivity() {
 
-    private lateinit var estadoView: TextView
-    private lateinit var salidaView: TextView
-    private var firmaTema = 0
+    private var estadoTexto by mutableStateOf("Comprobando…")
+    private var salidaTexto by mutableStateOf("Sin lecturas todavía.")
 
     private val escuchaPermiso = Shizuku.OnRequestPermissionResultListener { codigo, resultado ->
         if (codigo == ShizukuEngine.CODIGO_PERMISO) {
             actualizarEstado()
-            val texto = if (resultado == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            val texto = if (resultado == PackageManager.PERMISSION_GRANTED) {
                 "Permiso de Shizuku concedido."
             } else {
                 "Permiso de Shizuku denegado."
             }
             Toast.makeText(this, texto, Toast.LENGTH_LONG).show()
-            if (resultado == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                salidaView.text = "Permiso concedido. Ya puedes leer props, logcat y ajustes."
+            if (resultado == PackageManager.PERMISSION_GRANTED) {
+                salidaTexto = "Permiso concedido. Ya puedes leer props, logcat y ajustes."
             }
         }
     }
@@ -48,51 +84,27 @@ class ShizukuActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppearanceStore.cargarBloqueante(this)
-        val palette = ThemeManager.load(this)
         StyleConfigStore.aplicarBarrasDeEstilo(this)
-        setContentView(construirUi(palette))
-        firmaTema = firmaTema()
-        UiText.aplicar(findViewById(android.R.id.content))
-        AppearanceStore.escalar(findViewById(android.R.id.content))
+        setContent {
+            AppTypographyScope {
+                MiuixAppTheme {
+                    PantallaShizuku()
+                }
+            }
+        }
         Shizuku.addRequestPermissionResultListener(escuchaPermiso)
         actualizarEstado()
         if (intent.getBooleanExtra("solicitar", false)) {
-            salidaView.post { pedirPermiso() }
+            window.decorView.post { pedirPermiso() }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        // Sin recrear la actividad al cambiar el tema: Compose observa la
+        // paleta, la tipografía, el contorno y el estilo en tiempo real.
         StyleConfigStore.aplicarBarrasDeEstilo(this)
-        if (firmaTema() != firmaTema) {
-            firmaTema = firmaTema()
-            recreate()
-            return
-        }
         AppearanceStore.iniciar(this)
-        UiText.aplicar(findViewById(android.R.id.content))
-        AppearanceStore.escalar(findViewById(android.R.id.content))
-    }
-
-    private fun firmaTema(): Int {
-        val p = ThemeManager.load(this)
-        var firma = 17
-        for (color in intArrayOf(
-            p.bg, p.card, p.stroke, p.text, p.muted, p.accent,
-            p.green, p.amber, p.red
-        )) firma = firma * 31 + color
-        firma = firma * 31 + ThemeManager.getUiStyle(this)
-        firma = firma * 31 + ThemeManager.getMode(this)
-        // Opciones personalizadas y tipografía: al cambiarlas en TEMAS y
-        // volver, la pantalla se reconstruye con los valores nuevos.
-        firma = firma * 31 + StyleConfigStore.signature(this).hashCode()
-        val tipo = AppearanceStore.estado.value.typography
-        firma = firma * 31 + tipo.sizeSp.hashCode()
-        firma = firma * 31 + tipo.family.hashCode()
-        firma = firma * 31 + tipo.weight
-        firma = firma * 31 + tipo.functionsSp.hashCode()
-        firma = firma * 31 + tipo.descriptionsSp.hashCode()
-        return firma
     }
 
     override fun onDestroy() {
@@ -104,147 +116,202 @@ class ShizukuActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun superficie(palette: ThemeManager.Palette, radio: Float) =
-        android.graphics.drawable.GradientDrawable(
-            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-            intArrayOf(
-                StyleConfigStore.conOpacidadTarjeta(this, palette.card),
-                StyleConfigStore.conOpacidadTarjeta(this, palette.bg)
-            )
-        ).apply {
-            cornerRadius = radio * resources.displayMetrics.density *
-                ThemeManager.cornerScale(this@ShizukuActivity)
-            setStroke(
-                (OutlineIntensity.ancho(1f) *
-                    resources.displayMetrics.density).toInt(),
-                OutlineIntensity.color(palette.stroke)
-            )
-        }
+    @Composable
+    private fun PantallaShizuku() {
+        val context = LocalContext.current
+        val palette = rememberLabPalette()
+        val apariencia by AppearanceStore.estado.collectAsState()
+        val estiloActual by StyleConfigStore.estado.collectAsState()
+        val escala = apariencia.typography.sizeSp / UiText.FUNCTION_SP
+        val tamanoTitulo = 24f * escala
+        val tamanoDescripcion = apariencia.typography.descriptionsSp * escala
+        val tamanoFuncion = apariencia.typography.functionsSp * escala
+        val tamanoSalida = 11.5f * escala
 
-    private fun construirUi(palette: ThemeManager.Palette): android.widget.FrameLayout {
-        val raiz = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(18))
-            background = superficie(palette, 20f)
-        }
-
-        raiz.addView(TextView(this).apply {
-            text = "Shizuku"
-            textSize = 24f
-            setTextColor(palette.text)
-            setTypeface(typeface, Typeface.BOLD)
-        })
-
-        raiz.addView(TextView(this).apply {
-            text = "Lectura de propiedades, logcat y ajustes con el privilegio real " +
-                "que tenga Shizuku (ADB o root). No se inventan datos."
-            textSize = 13f
-            setTextColor(palette.muted)
-            setPadding(0, dp(6), 0, dp(14))
-            tag = UiText.DESCRIPCION
-        })
-
-        estadoView = TextView(this).apply {
-            text = "Comprobando…"
-            textSize = 13f
-            setTextColor(palette.text)
-            setTextIsSelectable(true)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = superficie(palette, 14f)
-            tag = UiText.DESCRIPCION
-        }
-        raiz.addView(estadoView, LayoutParamsGrande())
-
-        raiz.addView(boton("Solicitar permiso") { pedirPermiso() })
-        raiz.addView(boton("Actualizar estado") { actualizarEstado() })
-        raiz.addView(boton("Propiedades y A/B") {
-            ejecutar("propiedades") { ShizukuEngine.props() }
-        })
-        raiz.addView(boton("Logcat de WhatsApp") {
-            ejecutar("logcat") { ShizukuEngine.logcatWhatsApp(500) }
-        })
-        raiz.addView(boton("Preferencias y ajustes") {
-            ejecutar("preferencias") { ShizukuEngine.prefs(this) }
-        })
-        raiz.addView(boton("Diagnóstico completo") {
-            ejecutar("diagnóstico") { ShizukuEngine.diagnostico(this) }
-        })
-        raiz.addView(boton("Guardar diagnóstico en registros") {
-            ejecutar("guardar diagnóstico") {
-                val f = ShizukuEngine.guardarDiagnostico(this)
-                "Guardado en:\n${f.absolutePath}\n\n" + f.readText().take(4000)
-            }
-        })
-        raiz.addView(boton("Abrir Shizuku") { abrirShizuku() })
-
-        salidaView = TextView(this).apply {
-            text = "Sin lecturas todavía."
-            textSize = 11.5f
-            setTextColor(palette.text)
-            setTextIsSelectable(true)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = superficie(palette, 14f)
-        }
-        raiz.addView(salidaView, LayoutParamsGrande())
-
-        val scroll = ScrollView(this).apply { addView(raiz) }
-        val shell = android.widget.FrameLayout(this)
-        val fondo = GlobalBackgroundView(this, palette)
-        val desenfoque = StyleConfigStore.blurDp(this)
-        if (desenfoque > 0) {
-            runCatching {
-                val px = desenfoque * 0.8f * resources.displayMetrics.density
-                fondo.setRenderEffect(
-                    android.graphics.RenderEffect.createBlurEffect(
-                        px, px, android.graphics.Shader.TileMode.CLAMP
-                    )
+        Box(Modifier.fillMaxSize()) {
+            GlobalAnimatedBackground(palette)
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(14.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                val forma = RoundedCornerShape(
+                    (20f * ThemeManager.cornerScale(context)).dp
                 )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(forma)
+                        .background(superficie(context, palette))
+                        .then(bordeClasico(palette.stroke, forma))
+                        .padding(18.dp)
+                ) {
+                    Text(
+                        UiText.mayusculas("Shizuku").toString(),
+                        color = Color(palette.text),
+                        fontSize = tamanoTitulo.sp,
+                        lineHeight = (tamanoTitulo * 1.3f).sp
+                    )
+                    Text(
+                        UiText.mayusculas(
+                            "Lectura de propiedades, logcat y ajustes con el privilegio real " +
+                                "que tenga Shizuku (ADB o root). No se inventan datos."
+                        ).toString(),
+                        color = Color(palette.muted),
+                        fontSize = tamanoDescripcion.sp,
+                        lineHeight = (tamanoDescripcion * 1.3f).sp,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 14.dp)
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+                    SuperficieTexto(
+                        texto = estadoTexto,
+                        palette = palette,
+                        tamano = tamanoDescripcion,
+                        colorTexto = Color(palette.text)
+                    )
+                    Spacer(Modifier.height(8.dp))
+
+                    BotonShizuku("Solicitar permiso", palette, tamanoFuncion) {
+                        pedirPermiso()
+                    }
+                    BotonShizuku("Actualizar estado", palette, tamanoFuncion) {
+                        actualizarEstado()
+                    }
+                    BotonShizuku("Propiedades y A/B", palette, tamanoFuncion) {
+                        ejecutar("propiedades") { ShizukuEngine.props() }
+                    }
+                    BotonShizuku("Logcat de WhatsApp", palette, tamanoFuncion) {
+                        ejecutar("logcat") { ShizukuEngine.logcatWhatsApp(500) }
+                    }
+                    BotonShizuku("Preferencias y ajustes", palette, tamanoFuncion) {
+                        ejecutar("preferencias") { ShizukuEngine.prefs(this@ShizukuActivity) }
+                    }
+                    BotonShizuku("Diagnóstico completo", palette, tamanoFuncion) {
+                        ejecutar("diagnóstico") { ShizukuEngine.diagnostico(this@ShizukuActivity) }
+                    }
+                    BotonShizuku(
+                        "Guardar diagnóstico en registros",
+                        palette,
+                        tamanoFuncion
+                    ) {
+                        ejecutar("guardar diagnóstico") {
+                            val f = ShizukuEngine.guardarDiagnostico(this@ShizukuActivity)
+                            "Guardado en:\n${f.absolutePath}\n\n" + f.readText().take(4000)
+                        }
+                    }
+                    BotonShizuku("Abrir Shizuku", palette, tamanoFuncion) {
+                        abrirShizuku()
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    SuperficieTexto(
+                        texto = salidaTexto,
+                        palette = palette,
+                        tamano = tamanoSalida,
+                        colorTexto = Color(palette.text)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
             }
         }
-        shell.addView(
-            fondo,
-            android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-        shell.addView(
-            scroll,
-            android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(dp(14), dp(14), dp(14), dp(14)) }
-        )
-        return shell
+        // La lectura de estiloActual mantiene viva la suscripción anterior.
+        check(estiloActual.isNotEmpty() || estiloActual.isEmpty())
     }
 
-    private fun boton(texto: String, accion: () -> Unit): Button =
-        Button(this).apply {
-            text = texto
-            isAllCaps = false
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            val p = ThemeManager.load(this@ShizukuActivity)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(
-                    StyleConfigStore.conOpacidadTarjeta(
-                        this@ShizukuActivity, p.accent
+    @Composable
+    private fun SuperficieTexto(
+        texto: String,
+        palette: ThemeManager.Palette,
+        tamano: Float,
+        colorTexto: Color
+    ) {
+        val context = LocalContext.current
+        val forma = RoundedCornerShape(
+            (14f * ThemeManager.cornerScale(context)).dp
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(forma)
+                .background(superficie(context, palette))
+                .then(bordeClasico(palette.stroke, forma))
+                .padding(12.dp)
+        ) {
+            SelectionContainer {
+                Text(
+                    UiText.mayusculas(texto).toString(),
+                    color = colorTexto,
+                    fontSize = tamano.sp,
+                    lineHeight = (tamano * 1.3f).sp
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun BotonShizuku(
+        texto: String,
+        palette: ThemeManager.Palette,
+        tamanoFuncion: Float,
+        onClick: () -> Unit
+    ) {
+        val context = LocalContext.current
+        val forma = RoundedCornerShape(
+            StyleConfigStore.controlRadius(context, 14f)
+                .times(ThemeManager.cornerScale(context)).dp
+        )
+        val colorTexto = if (
+            androidx.core.graphics.ColorUtils.calculateLuminance(palette.accent) > 0.5
+        ) {
+            Color.Black
+        } else {
+            Color.White
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(
+                    min = StyleConfigStore.controlHeightDp(context, 46).dp
+                )
+                .clip(forma)
+                .background(
+                    Color(
+                        StyleConfigStore.conOpacidadTarjeta(context, palette.accent)
                     )
                 )
-                cornerRadius = StyleConfigStore.controlRadius(
-                    this@ShizukuActivity, 14f
-                ) * resources.displayMetrics.density *
-                    ThemeManager.cornerScale(this@ShizukuActivity)
-            }
-            minHeight = dp(StyleConfigStore.controlHeightDp(this@ShizukuActivity, 46))
-            tag = UiText.FUNCION
-            typeface = AppearanceStore.fuenteActual(this@ShizukuActivity)
-            setTextColor(if (androidx.core.graphics.ColorUtils.calculateLuminance(p.accent) > 0.5) {
-                android.graphics.Color.BLACK
-            } else {
-                android.graphics.Color.WHITE
-            })
-            setOnClickListener { accion() }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(color = colorTexto),
+                    role = Role.Button,
+                    onClick = onClick
+                )
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(
+                UiText.mayusculas(texto).toString(),
+                color = colorTexto,
+                fontSize = tamanoFuncion.sp,
+                lineHeight = (tamanoFuncion * 1.3f).sp,
+                textAlign = TextAlign.Start
+            )
         }
+    }
+
+    /** Degradado de tarjeta clásico: tarjeta → fondo, con opacidad elegida. */
+    private fun superficie(
+        context: android.content.Context,
+        palette: ThemeManager.Palette
+    ): Brush = Brush.linearGradient(
+        colors = listOf(
+            Color(StyleConfigStore.conOpacidadTarjeta(context, palette.card)),
+            Color(StyleConfigStore.conOpacidadTarjeta(context, palette.bg))
+        ),
+        start = Offset.Zero,
+        end = Offset.Infinite
+    )
 
     private fun actualizarEstado() {
         lifecycleScope.launch {
@@ -252,32 +319,32 @@ class ShizukuActivity : ComponentActivity() {
                 runCatching { ShizukuEngine.estado(this@ShizukuActivity) }
                     .getOrElse { "ERROR: ${it.message}" }
             }
-            estadoView.text = texto
+            estadoTexto = texto
         }
     }
 
     private fun pedirPermiso() {
         try {
             if (ShizukuEngine.permisoConcedido()) {
-                salidaView.text = "El permiso ya está concedido."
+                salidaTexto = "El permiso ya está concedido."
                 actualizarEstado()
                 return
             }
             ShizukuEngine.solicitarPermiso()
-            salidaView.text = "Esperando la respuesta de Shizuku…"
+            salidaTexto = "Esperando la respuesta de Shizuku…"
         } catch (t: Throwable) {
-            salidaView.text = "No se pudo solicitar el permiso: ${t.message}\n\n" +
+            salidaTexto = "No se pudo solicitar el permiso: ${t.message}\n\n" +
                 "Abre Shizuku, pulsa Iniciar y vuelve a intentarlo."
         }
     }
 
     private fun ejecutar(titulo: String, bloque: () -> String) {
-        salidaView.text = "Leyendo $titulo…"
+        salidaTexto = "Leyendo $titulo…"
         lifecycleScope.launch {
             val texto = withContext(Dispatchers.IO) {
                 runCatching(bloque).getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
             }
-            salidaView.text = texto
+            salidaTexto = texto
         }
     }
 
@@ -293,13 +360,22 @@ class ShizukuActivity : ComponentActivity() {
             Toast.makeText(this, "No se pudo abrir Shizuku: ${t.message}", Toast.LENGTH_LONG).show()
         }
     }
+}
 
-    private fun dp(valor: Int): Int =
-        (valor * resources.displayMetrics.density).toInt()
-
-    private fun LayoutParamsGrande(): LinearLayout.LayoutParams =
-        LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(0, dp(8), 0, dp(8)) }
+/**
+ * Contorno global con la misma fórmula que la vista clásica
+ * ([OutlineIntensity]): grosor elegido en dp e intensidad como alfa.
+ * A 0 en cualquiera de los dos controles no se dibuja nada.
+ */
+@Composable
+private fun bordeClasico(colorBase: Int, forma: Shape): Modifier {
+    val apariencia by AppearanceStore.estado.collectAsState()
+    if (apariencia.outlineIntensity <= 0 || apariencia.outlineThickness <= 0) {
+        return Modifier
+    }
+    return Modifier.border(
+        apariencia.outlineThickness.dp,
+        Color(OutlineIntensity.color(colorBase)),
+        forma
+    )
 }
