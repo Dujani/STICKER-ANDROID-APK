@@ -92,6 +92,11 @@ public final class UniversalZip {
                 media, mediaName, sounds);
     }
 
+    // El contenido (WebP, Ogg/Opus, MP4, PNG) ya está comprimido: deflatar
+    // a nivel por defecto era CPU casi pura sin reducir tamaño (medido en
+    // Termux: 0,36 s frente a 0,03 s para 7 MB incompresibles, mismo
+    // tamaño). NO_COMPRESSION mantiene el método DEFLATED, compatible con
+    // cualquier lector ZIP/STK.
     public static File writeZip(Context context, StickerPackBuilder.Pack pack,
                                 List<StickerPackBuilder.StickerFile> stickers,
                                 File media, String mediaName,
@@ -102,7 +107,7 @@ public final class UniversalZip {
                 context, FileNaming.Category.ZIP, dir);
         return writeArchive(context, pack, stickers, media, mediaName,
                 sounds == null ? new ArrayList<>() : sounds,
-                reservation, null, Deflater.DEFAULT_COMPRESSION, false);
+                reservation, null, Deflater.NO_COMPRESSION, false);
     }
 
     /**
@@ -121,7 +126,7 @@ public final class UniversalZip {
         return writeArchive(context, pack,
                 pack == null ? null : pack.stickers, media, mediaName,
                 sounds == null ? new ArrayList<>() : sounds,
-                reservation, null, Deflater.DEFAULT_COMPRESSION, true);
+                reservation, null, Deflater.NO_COMPRESSION, true);
     }
 
     // ------------------------------------------------------------------ STK
@@ -145,7 +150,7 @@ public final class UniversalZip {
         return writeArchive(context, pack, stickers,
                 media, mediaName,
                 sound == null ? new ArrayList<>() : Collections.singletonList(sound),
-                reservation, "package", Deflater.DEFAULT_COMPRESSION, false);
+                reservation, "package", Deflater.NO_COMPRESSION, false);
     }
 
     /** .stk con un único sticker, sin agruparlo con el resto del pack. */
@@ -162,7 +167,7 @@ public final class UniversalZip {
                 context, FileNaming.Category.STK_SINGLE, dir);
         return writeArchive(context, pack, one, media, mediaName,
                 sound == null ? new ArrayList<>() : Collections.singletonList(sound),
-                reservation, "single", Deflater.DEFAULT_COMPRESSION, false);
+                reservation, "single", Deflater.NO_COMPRESSION, false);
     }
 
     /** Compatibilidad con llamadas antiguas: ahora genera un STK real. */

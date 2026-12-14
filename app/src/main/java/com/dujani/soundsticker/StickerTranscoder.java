@@ -120,6 +120,24 @@ public final class StickerTranscoder {
     }
 
     /**
+     * Igual que la variante con transformación. Con {@code conAudio=false}
+     * (sticker animado sin audio) no se decodifica ni codifica audio ni se
+     * exige pista de audio: antes se hacía todo ese trabajo y el intermedio
+     * se borraba después.
+     */
+    public static Result transcode(Context context, Uri input, File output,
+                                   boolean loopToFill, long maxDurationUs,
+                                   long startUs, StickerTransformConfig transform,
+                                   boolean conAudio, Listener listener)
+            throws IOException {
+        StickerTransformConfig config = transform == null
+                ? StickerTransformConfig.centro() : transform;
+        return transcode(context, input, output, loopToFill, maxDurationUs,
+                startUs, config.videoTrack, config.videoCrop, conAudio,
+                listener);
+    }
+
+    /**
      * @param track seguimiento por fotogramas clave; si es null se usa [crop]
      *              para todo el clip. El tiempo de cada clave está en
      *              milisegundos del vídeo original.
@@ -127,6 +145,14 @@ public final class StickerTranscoder {
     public static Result transcode(Context context, Uri input, File output, boolean loopToFill,
                                    long maxDurationUs, long startUs, MotionTrack track,
                                    CropSettings crop, Listener listener) throws IOException {
+        return transcode(context, input, output, loopToFill, maxDurationUs,
+                startUs, track, crop, true, listener);
+    }
+
+    public static Result transcode(Context context, Uri input, File output, boolean loopToFill,
+                                   long maxDurationUs, long startUs, MotionTrack track,
+                                   CropSettings crop, boolean conAudio,
+                                   Listener listener) throws IOException {
         final String operation = MediaTrace.newOperation("TX");
         MediaTrace.log(context, operation, "start input=" + input + " output=" + output
                 + " loop=" + loopToFill + " startUs=" + startUs
@@ -145,7 +171,7 @@ public final class StickerTranscoder {
                 throw new IOException("El archivo no tiene una pista de vídeo compatible");
             }
             int audioTrack = findTrack(audioExtractor, "audio/");
-            if (audioTrack < 0) {
+            if (conAudio && audioTrack < 0) {
                 throw new IOException("El vídeo no tiene audio. Un sticker con sonido "
                         + "necesita una pista de audio.");
             }
@@ -155,35 +181,68 @@ public final class StickerTranscoder {
                 MediaTrace.log(context, operation, "seek solicitado startUs=" + startUs);
             }
 
-            progress(listener, 2, "Preparando audio…");
-            AudioData audio = encodeAudio(audioExtractor, audioTrack, loopToFill,
-                    maxDurationUs, startUs, listener);
-            MediaTrace.log(context, operation, "audio samples=" + audio.samples.size()
-                    + " format=" + audio.format + " peak=" + audio.peak);
+            // Audio y vídeo en paralelo: extractores y códecs independientes.
+            // Antes eran dos fases secuenciales completas.
+            java.util.concurrent.Future<AudioData> futuroAudio = null;
+            java.util.concurrent.ExecutorService poolAudio = null;
+            if (conAudio) {
+                progress(listener, 2, "Preparando audio…");
+                poolAudio = java.util.concurrent.Executors
+                        .newSingleThreadExecutor();
+                final int pistaAudio = audioTrack;
+                futuroAudio = poolAudio.submit(() -> encodeAudio(audioExtractor,
+                        pistaAudio, loopToFill, maxDurationUs, startUs,
+                        listener));
+            }
 
             progress(listener, 25, "Procesando vídeo…");
-            VideoData video = encodeVideo(videoExtractor, videoTrack, loopToFill,
-                    maxDurationUs, startUs, track, crop, listener);
+            VideoData video;
+            AudioData audio = null;
+            try {
+                video = encodeVideo(videoExtractor, videoTrack, loopToFill,
+                        maxDurationUs, startUs, track, crop, listener);
+                if (futuroAudio != null) {
+                    try {
+                        audio = futuroAudio.get();
+                    } catch (Exception e) {
+                        Throwable causa = e.getCause() == null ? e : e.getCause();
+                        if (causa instanceof IOException) {
+                            throw (IOException) causa;
+                        }
+                        throw new IOException("No se pudo procesar el audio: "
+                                + causa.getMessage(), causa);
+                    }
+                }
+            } finally {
+                if (poolAudio != null) poolAudio.shutdown();
+            }
+            if (audio != null) {
+                MediaTrace.log(context, operation, "audio samples="
+                        + audio.samples.size() + " format=" + audio.format
+                        + " peak=" + audio.peak);
+            }
             MediaTrace.log(context, operation, "video samples=" + video.samples.size()
                     + " lastPtsUs=" + video.lastPtsUs + " format=" + video.format);
 
             progress(listener, 92, "Empaquetando MP4…");
             if (listener != null) {
                 listener.onDebug("vídeo: " + video.samples.size() + " muestras, "
-                        + video.lastPtsUs / 1000 + " ms; audio: " + audio.samples.size()
+                        + video.lastPtsUs / 1000 + " ms; audio: "
+                        + (audio == null ? 0 : audio.samples.size())
                         + " muestras");
             }
             long duration = mux(output, video, audio);
             MediaTrace.log(context, operation, "mux durationUs=" + duration
                     + " bytes=" + output.length());
-            verify(output, context, operation, duration);
+            verify(output, context, operation, duration, conAudio);
             MediaTrace.log(context, operation, "verify OK output=" + output
                     + " bytes=" + output.length());
 
             progress(listener, 100, "Sticker listo");
-            Result result = new Result(duration, SIZE, SIZE, audio.peak);
-            result.audioRmsDbfs = audio.rmsDbfs;
-            result.audioMissingMs = audio.missingMs;
+            Result result = new Result(duration, SIZE, SIZE,
+                    audio == null ? 0f : audio.peak);
+            result.audioRmsDbfs = audio == null ? -120.0 : audio.rmsDbfs;
+            result.audioMissingMs = audio == null ? 0L : audio.missingMs;
             return result;
         } finally {
             videoExtractor.release();
@@ -1066,7 +1125,7 @@ public final class StickerTranscoder {
 
     /** Comprueba que el MP4 final tenga vídeo y audio reales. */
     private static void verify(File file, Context context, String operation,
-                               long expectedDurationUs)
+                               long expectedDurationUs, boolean conAudio)
             throws IOException {
         MediaExtractor extractor = new MediaExtractor();
         try {
@@ -1096,6 +1155,7 @@ public final class StickerTranscoder {
                 }
             }
             if (!hasVideo) throw new IOException("El MP4 se generó sin pista de vídeo");
+            if (!conAudio) return;
             if (!hasAudio) throw new IOException("El MP4 se generó sin pista de audio");
             // Decodificación completa del intermedio: una primera muestra
             // no prueba que el audio llegue al final.
@@ -1123,18 +1183,21 @@ public final class StickerTranscoder {
             muxer = new MediaMuxer(output.getAbsolutePath(),
                     MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             int videoTrack = muxer.addTrack(video.format);
-            int audioTrack = muxer.addTrack(audio.format);
+            int audioTrack = audio == null ? -1 : muxer.addTrack(audio.format);
             muxer.setOrientationHint(0);
             muxer.start();
 
-            List<Sample> merged = new ArrayList<>(video.samples.size() + audio.samples.size());
+            List<Sample> merged = new ArrayList<>(video.samples.size()
+                    + (audio == null ? 0 : audio.samples.size()));
             for (Sample sample : video.samples) {
                 sample.track = videoTrack;
                 merged.add(sample);
             }
-            for (Sample sample : audio.samples) {
-                sample.track = audioTrack;
-                merged.add(sample);
+            if (audio != null) {
+                for (Sample sample : audio.samples) {
+                    sample.track = audioTrack;
+                    merged.add(sample);
+                }
             }
             merged.sort(Comparator.comparingLong(sample -> sample.ptsUs));
 

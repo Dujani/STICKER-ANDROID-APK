@@ -44,7 +44,25 @@ public final class WebpOptimizer {
     private WebpOptimizer() {
     }
 
+    private static final Object CANDADO_ARCHIVOS = new Object();
+
+    /**
+     * Semilla por duración: perfil y bitrate ganadores del último sticker
+     * de esa duración. Los segmentos de un mismo vídeo se parecen; empezar
+     * por el ganador evita recorrer la escalera en cada sticker. La
+     * aceptación no cambia (cabe + SSIM + duración exacta) y si la semilla
+     * no sirve se recorre la escalera completa como antes.
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, double[]>
+            SEMILLA_POR_DURACION = new java.util.concurrent.ConcurrentHashMap<>();
+
     private static void trazaArchivo(Context context, String texto) {
+        synchronized (CANDADO_ARCHIVOS) {
+            trazaArchivoInterno(context, texto);
+        }
+    }
+
+    private static void trazaArchivoInterno(Context context, String texto) {
         try {
             File f = new File(context.getFilesDir(), "webp-intentos.log");
             try (FileOutputStream out = new FileOutputStream(f, true)) {
@@ -233,11 +251,30 @@ public final class WebpOptimizer {
         // En duraciones largas los niveles altos nunca caben: se empieza
         // donde hay posibilidad real, sin perder minutos por sticker.
         int nivelInicial = segundos > 25 ? 11 : (segundos > 15 ? 7 : 1);
-        for (Perfil perfil : perfiles()) {
+        int claveDuracion = (int) Math.round(segundos);
+        double[] semilla = SEMILLA_POR_DURACION.get(claveDuracion);
+        java.util.List<Perfil> ordenPerfiles = perfiles();
+        if (semilla != null && semilla[0] >= nivelInicial) {
+            // El perfil ganador anterior va primero; el resto conserva su
+            // orden como caída completa si la semilla no cabe o no da la
+            // calidad exigida.
+            ordenPerfiles.sort((a, b) -> {
+                boolean aSemilla = a.nivel == (int) semilla[0];
+                boolean bSemilla = b.nivel == (int) semilla[0];
+                if (aSemilla != bSemilla) return aSemilla ? -1 : 1;
+                return Integer.compare(a.nivel, b.nivel);
+            });
+        }
+        for (Perfil perfil : ordenPerfiles) {
             if (perfil.nivel < nivelInicial) continue;
             double bps = objetivo * 8.0 * 0.90 / segundos;
             bps = bps * perfil.factorBitrate;
+            if (semilla != null && perfil.nivel == (int) semilla[0]
+                    && semilla[1] > 0) {
+                bps = semilla[1];
+            }
             bps = Math.max(12_000, Math.min(1_200_000, bps));
+            boolean rellenoHecho = false;
             boolean perfilConCalidad = false;
             boolean codecFalloEnPerfil = false;
             int bytesPrevios = Integer.MAX_VALUE;
@@ -331,8 +368,14 @@ public final class WebpOptimizer {
                     }
                     // Hay margen de tamaño: se sube la calidad en vez de bajar
                     // de nivel, para no degradar la imagen sin necesidad.
-                    if (registro.bytes < objetivo * 0.88 && bps < 1_150_000) {
-                        bps = Math.min(1_200_000, bps * 1.18);
+                    // Salto dirigido en un solo intento (antes pasos del
+                    // +18 % que podían costar 2-3 codificaciones completas).
+                    if (!rellenoHecho && registro.bytes < objetivo * 0.88
+                            && bps < 1_150_000) {
+                        rellenoHecho = true;
+                        double factor = Math.max(1.05, Math.min(2.2,
+                                objetivo * 0.97 / Math.max(1, registro.bytes)));
+                        bps = Math.min(1_200_000, bps * factor);
                         continue;
                     }
                     break;
@@ -385,6 +428,8 @@ public final class WebpOptimizer {
         resultado.calidadSuficiente = mejor.calidadSuficiente;
         resultado.duracionMs = mejor.duracionMs;
         resultado.medicionReal = mejor.ssim > 0;
+        SEMILLA_POR_DURACION.put(claveDuracion,
+                new double[]{mejor.nivel, mejor.bitrate});
         resultado.informe = construirInforme(resultado);
         guardarInforme(context, resultado.informe);
         return resultado;
@@ -453,6 +498,13 @@ public final class WebpOptimizer {
     }
 
     private static void guardarInforme(Context context, JSONObject informe) {
+        synchronized (CANDADO_ARCHIVOS) {
+            guardarInformeInterno(context, informe);
+        }
+    }
+
+    private static void guardarInformeInterno(Context context,
+                                               JSONObject informe) {
         try {
             File dir = carpetaInformes(context);
             String texto = informe.toString(2);

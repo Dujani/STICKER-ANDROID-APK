@@ -447,17 +447,45 @@ public final class StickerPackBuilder {
         if (!extracted.isEmpty()) {
             tray = Bitmap.createScaledBitmap(extracted.get(0).bitmap, 96, 96, true);
         }
-        int done = 0;
-        for (FrameExtractor.Frame frame : extracted) {
-            String fileName = "sticker_" + (done + 1) + ".webp";
-            writeWebp(frame.bitmap, new File(dir, fileName));
-            frame.bitmap.recycle();
-            pack.stickers.add(new StickerFile(fileName, "🎬",
-                    "Sticker"));
-            done++;
-            if (listener != null) {
-                listener.onProgress(done, count);
+        // Compresión WebP en paralelo acotado: cada fotograma es
+        // independiente y el orden del pack se conserva por índice.
+        int totalFrames = extracted.size();
+        java.util.concurrent.ExecutorService poolFrames =
+                java.util.concurrent.Executors.newFixedThreadPool(
+                        Math.max(1, Math.min(3, totalFrames)));
+        try {
+            java.util.List<java.util.concurrent.Future<?>> futuros =
+                    new java.util.ArrayList<>();
+            java.util.concurrent.atomic.AtomicInteger hechos =
+                    new java.util.concurrent.atomic.AtomicInteger();
+            for (int idx = 0; idx < totalFrames; idx++) {
+                final int indice = idx;
+                final FrameExtractor.Frame frame = extracted.get(idx);
+                futuros.add(poolFrames.submit(() -> {
+                    String fileName = "sticker_" + (indice + 1) + ".webp";
+                    writeWebp(frame.bitmap, new File(dir, fileName));
+                    frame.bitmap.recycle();
+                    int done = hechos.incrementAndGet();
+                    if (listener != null) {
+                        listener.onProgress(done, count);
+                    }
+                    return null;
+                }));
             }
+            for (java.util.concurrent.Future<?> futuro : futuros) {
+                try {
+                    futuro.get();
+                } catch (Exception e) {
+                    throw new IOException("No se pudo comprimir un fotograma: "
+                            + e.getMessage(), e);
+                }
+            }
+        } finally {
+            poolFrames.shutdown();
+        }
+        for (int idx = 0; idx < totalFrames; idx++) {
+            pack.stickers.add(new StickerFile("sticker_" + (idx + 1) + ".webp",
+                    "🎬", "Sticker"));
         }
         while (pack.stickers.size() < 3) {
             String fileName = "sticker_" + (pack.stickers.size() + 1) + ".webp";
@@ -655,26 +683,71 @@ public final class StickerPackBuilder {
             throw new IOException("No se pudo crear la carpeta del pack animado");
         }
         int total = segments.size();
+        // Segmentos en paralelo acotado a 2: cada uno usa su propio
+        // extractor/decodificador/codificador VP8 y su archivo destino; el
+        // orden del pack se conserva por índice. Antes era secuencial y el
+        // tiempo crecía linealmente con el número de stickers.
+        final WebpOptimizer.Ajustes ajustes = WebpOptimizer.leerAjustes(context);
+        final int[] progresoSegmento = new int[total];
+        java.util.concurrent.ExecutorService poolSegmentos =
+                java.util.concurrent.Executors.newFixedThreadPool(
+                        Math.max(1, Math.min(2, total)));
+        try {
+            java.util.List<java.util.concurrent.Future<?>> futuros =
+                    new java.util.ArrayList<>();
+            for (int i = 0; i < total; i++) {
+                final int index = i;
+                final StickerPlan.Segment segment = segments.get(i);
+                futuros.add(poolSegmentos.submit(() -> {
+                    String fileName = "sticker_" + (index + 1) + ".webp";
+                    File out = new File(dir, fileName);
+                    long startUs = Math.max(0,
+                            (segment.startMs - baseOffsetMs) * 1000L);
+                    long endUs = Math.max(startUs + 300_000L,
+                            (segment.endMs - baseOffsetMs) * 1000L);
+                    WebpOptimizer.optimizar(context, source, startUs, endUs,
+                            out, ajustes, (percent, stage) -> {
+                                synchronized (progresoSegmento) {
+                                    progresoSegmento[index] = percent;
+                                    int suma = 0;
+                                    for (int valor : progresoSegmento) {
+                                        suma += valor;
+                                    }
+                                    if (listener != null) {
+                                        listener.onProgress(suma / total,
+                                                "Sticker " + (index + 1) + "/"
+                                                        + total + " · "
+                                                        + segment.durationSeconds
+                                                        + " s · " + stage);
+                                    }
+                                }
+                            });
+                    validateWebp(out);
+                    return null;
+                }));
+            }
+            for (java.util.concurrent.Future<?> futuro : futuros) {
+                try {
+                    futuro.get();
+                } catch (Exception e) {
+                    Throwable causa = e.getCause() == null ? e : e.getCause();
+                    if (causa instanceof IOException) {
+                        throw (IOException) causa;
+                    }
+                    throw new IOException("No se pudo crear un sticker animado: "
+                            + causa.getMessage(), causa);
+                }
+            }
+        } finally {
+            poolSegmentos.shutdown();
+        }
         for (int i = 0; i < total; i++) {
             StickerPlan.Segment segment = segments.get(i);
-            String fileName = "sticker_" + (i + 1) + ".webp";
-            File out = new File(dir, fileName);
             long startUs = Math.max(0, (segment.startMs - baseOffsetMs) * 1000L);
             long endUs = Math.max(startUs + 300_000L,
                     (segment.endMs - baseOffsetMs) * 1000L);
-            final int index = i;
-            WebpOptimizer.optimizar(context, source, startUs, endUs, out,
-                    WebpOptimizer.leerAjustes(context), (percent, stage) -> {
-                        if (listener != null) {
-                            listener.onProgress((index * 100 + percent) / total,
-                                    "Sticker " + (index + 1) + "/" + total
-                                            + " · " + segment.durationSeconds
-                                            + " s · " + stage);
-                        }
-                    });
-            validateWebp(out);
-            pack.stickers.add(new StickerFile(fileName, "🎬",
-                    "Sticker animado"));
+            pack.stickers.add(new StickerFile("sticker_" + (i + 1) + ".webp",
+                    "🎬", "Sticker animado"));
             pack.segmentStartsMs.add(startUs / 1000L);
             pack.segmentDurationsMs.add(
                     (int) Math.max(1L, (endUs - startUs) / 1000L));

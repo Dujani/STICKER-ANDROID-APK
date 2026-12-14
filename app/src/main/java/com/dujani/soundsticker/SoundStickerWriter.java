@@ -322,6 +322,19 @@ public final class SoundStickerWriter {
      * comprobación un par roto viajaba en silencio y el sticker llegaba mudo.
      */
     public static String validarPar(File webp, File ogg) {
+        return validarPar(webp, ogg, true);
+    }
+
+    /**
+     * Igual que {@link #validarPar(File, File)}. Con
+     * {@code decodificarCompleto=false} se omite la decodificación PCM
+     * completa: solo es seguro cuando ese mismo Ogg ya fue decodificado y
+     * comparado en esta operación (encodeReport) y el hash EXIF prueba que
+     * el archivo final es byte a byte el ya decodificado. Para pares leídos
+     * de disco se usa siempre la validación completa.
+     */
+    public static String validarPar(File webp, File ogg,
+                                    boolean decodificarCompleto) {
         if (webp == null || !webp.isFile() || webp.length() == 0) {
             return "falta el WebP del sticker";
         }
@@ -349,6 +362,7 @@ public final class SoundStickerWriter {
             return "duración del audio (" + oggValido.durationMs
                     + " ms) distinta de la del sticker (" + duracionWebp + " ms)";
         }
+        if (!decodificarCompleto) return null;
         // Decodificación completa: la estructura puede ser perfecta con el
         // audio mudo o truncado; solo el PCM decodificado lo demuestra.
         AudioProbe.Decoded decoded = AudioProbe.decodificarCompleto(ogg);

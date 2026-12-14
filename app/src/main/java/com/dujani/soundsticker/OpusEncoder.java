@@ -44,6 +44,8 @@ public final class OpusEncoder {
         public long faltanMs;
         public double rmsDecodificadoDbfs = -120.0;
         public long muestrasDecodificadas;
+        /** Duración exacta del Ogg ya validado (granule), en ms. */
+        public long duracionOggMs = -1L;
         public String motivo = "";
     }
 
@@ -313,6 +315,7 @@ public final class OpusEncoder {
                 writer = null;
 
                 OggOpusValidator.Result valido = OggOpusValidator.validar(output);
+                report.duracionOggMs = valido.durationMs;
                 if (!valido.valido) {
                     output.delete();
                     report.motivo = "Ogg/Opus rechazado: " + valido.motivo;

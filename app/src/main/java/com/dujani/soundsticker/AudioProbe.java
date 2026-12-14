@@ -84,8 +84,11 @@ public final class AudioProbe {
             boolean inputDone = false;
             boolean outputDone = false;
             long deadline = System.currentTimeMillis() + 60_000L;
-            java.util.List<Double> windowSums = new java.util.ArrayList<>();
-            java.util.List<Long> windowCounts = new java.util.ArrayList<>();
+            // Acumuladores primitivos: antes cada muestra hacía get/set con
+            // boxing sobre listas (240k-1,44M operaciones por decodificación).
+            double[] windowSums = new double[64];
+            long[] windowCounts = new long[64];
+            int windowTotal = 0;
             double sumSquares = 0;
             long totalFrames = 0;
             int peak = 0;
@@ -147,13 +150,19 @@ public final class AudioProbe {
                                     peak = Math.max(peak, Math.abs(value));
                                     sumSquares += (double) value * value;
                                     int w = (int) (totalFrames / windowFrames);
-                                    while (windowSums.size() <= w) {
-                                        windowSums.add(0.0);
-                                        windowCounts.add(0L);
+                                    if (w >= windowSums.length) {
+                                        int nuevoTamano = Math.max(w + 1,
+                                                windowSums.length * 2);
+                                        windowSums = java.util.Arrays.copyOf(
+                                                windowSums, nuevoTamano);
+                                        windowCounts = java.util.Arrays.copyOf(
+                                                windowCounts, nuevoTamano);
                                     }
-                                    windowSums.set(w, windowSums.get(w)
-                                            + (double) value * value);
-                                    windowCounts.set(w, windowCounts.get(w) + 1);
+                                    if (w + 1 > windowTotal) {
+                                        windowTotal = w + 1;
+                                    }
+                                    windowSums[w] += (double) value * value;
+                                    windowCounts[w]++;
                                     totalFrames++;
                                 }
                             } else {
@@ -165,13 +174,19 @@ public final class AudioProbe {
                                     peak = Math.max(peak, Math.abs(value));
                                     sumSquares += (double) value * value;
                                     int w = (int) (totalFrames / windowFrames);
-                                    while (windowSums.size() <= w) {
-                                        windowSums.add(0.0);
-                                        windowCounts.add(0L);
+                                    if (w >= windowSums.length) {
+                                        int nuevoTamano = Math.max(w + 1,
+                                                windowSums.length * 2);
+                                        windowSums = java.util.Arrays.copyOf(
+                                                windowSums, nuevoTamano);
+                                        windowCounts = java.util.Arrays.copyOf(
+                                                windowCounts, nuevoTamano);
                                     }
-                                    windowSums.set(w, windowSums.get(w)
-                                            + (double) value * value);
-                                    windowCounts.set(w, windowCounts.get(w) + 1);
+                                    if (w + 1 > windowTotal) {
+                                        windowTotal = w + 1;
+                                    }
+                                    windowSums[w] += (double) value * value;
+                                    windowCounts[w]++;
                                     totalFrames++;
                                 }
                             }
@@ -185,11 +200,11 @@ public final class AudioProbe {
             out.peak = peak;
             double rms = totalFrames == 0 ? 0 : Math.sqrt(sumSquares / totalFrames);
             out.rmsDbfs = rms <= 0 ? -120.0 : 20.0 * Math.log10(rms / 32768.0);
-            out.windowRmsDbfs = new double[windowSums.size()];
-            for (int i = 0; i < windowSums.size(); i++) {
-                long count = windowCounts.get(i);
+            out.windowRmsDbfs = new double[windowTotal];
+            for (int i = 0; i < windowTotal; i++) {
+                long count = windowCounts[i];
                 double wrms = count == 0 ? 0
-                        : Math.sqrt(windowSums.get(i) / count);
+                        : Math.sqrt(windowSums[i] / count);
                 out.windowRmsDbfs[i] = wrms <= 0 ? -120.0
                         : 20.0 * Math.log10(wrms / 32768.0);
             }

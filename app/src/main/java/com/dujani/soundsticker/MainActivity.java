@@ -1090,6 +1090,11 @@ public class MainActivity extends Activity {
         // Al volver a primer plano se comprueba de inmediato si hay una
         // actualización recién subida, y mientras la app está visible se
         // repite cada minuto: se detecta sin esperar ni reiniciar la app.
+        if (menuResultadoPendiente != null) {
+            Runnable pendiente = menuResultadoPendiente;
+            menuResultadoPendiente = null;
+            new Handler(Looper.getMainLooper()).postDelayed(pendiente, 350);
+        }
         buscarActualizacion(false);
         handlerActualizaciones.removeCallbacks(comprobacionPeriodica);
         handlerActualizaciones.postDelayed(
@@ -3144,13 +3149,13 @@ public class MainActivity extends Activity {
         return panel;
     }
 
-    private void showDialogWindow(Dialog dialog, View content) {
+    private boolean showDialogWindow(Dialog dialog, View content) {
         if (isFinishing() || isDestroyed()) {
             try {
                 dialog.dismiss();
             } catch (RuntimeException ignored) {
             }
-            return;
+            return false;
         }
         try {
             UiText.INSTANCE.aplicar(content);
@@ -3165,11 +3170,15 @@ public class MainActivity extends Activity {
         } catch (WindowManager.BadTokenException | IllegalStateException e) {
             // La actividad se cerró o pasó a segundo plano mientras se
             // preparaba el diálogo (p. ej. al terminar un ZIP en segundo plano).
+            // Antes este fallo se tragaba en silencio y el menú de resultado
+            // no aparecía nunca; ahora se registra y el llamador puede
+            // reintentarlo al volver a primer plano.
+            trace("dialogo no mostrado: " + e);
             try {
                 dialog.dismiss();
             } catch (RuntimeException ignored) {
             }
-            return;
+            return false;
         }
         Window window = dialog.getWindow();
         if (window != null) {
@@ -3183,6 +3192,7 @@ public class MainActivity extends Activity {
             window.setAttributes(params);
             StyleConfigStore.aplicarDesenfoqueVentana(window, this);
         }
+        return dialog.isShowing();
     }
 
     /**
@@ -3204,6 +3214,36 @@ public class MainActivity extends Activity {
     }
 
     private Dialog temaDialog;
+
+    /** Menú de resultado que no pudo mostrarse (app en segundo plano). */
+    private Runnable menuResultadoPendiente;
+
+    /**
+     * Muestra el menú de «Sticker con audio» al terminar la creación. Si la
+     * ventana no puede mostrarse en ese momento (segundo plano, token
+     * inválido, excepción al construirlo), queda pendiente y se abre en
+     * cuanto la actividad vuelve a primer plano: nunca desaparece en
+     * silencio como ocurría antes.
+     */
+    private void mostrarMenuResultado(final StickerPackBuilder.Pack pack,
+                                      final File zip,
+                                      final SoundStickerWriter.SoundSticker sound,
+                                      final File motionMedia,
+                                      final int pares, final int total,
+                                      final java.util.List<String> fallos) {
+        boolean mostrado = false;
+        try {
+            mostrado = showMotionAudioResult(pack, zip, sound, motionMedia,
+                    pares, total, fallos);
+        } catch (RuntimeException e) {
+            trace("menu resultado error: " + e);
+        }
+        if (!mostrado) {
+            menuResultadoPendiente = () -> mostrarMenuResultado(pack, zip,
+                    sound, motionMedia, pares, total, fallos);
+            trace("menu resultado pendiente hasta volver a primer plano");
+        }
+    }
 
     private void showThemeDialog() {
         Dialog dialog = new Dialog(this);
@@ -5222,9 +5262,16 @@ public class MainActivity extends Activity {
                     } else if (pendingSendChat) {
                         pendingSendChat = false;
                         new PackSendController(this).show(pack);
+                    } else if (packValido) {
+                        // Como antes: al terminar la creación normal se abre
+                        // automáticamente su menú, sin obligar a pulsar
+                        // REENVIAR ÚLTIMO STICKER.
+                        setStatus("PACK DE IMÁGENES LISTO PARA COMPARTIR\n«"
+                                + pack.name + "»");
+                        new PackSendController(this).show(pack);
                     } else {
-                        setStatus("PACK DE IMÁGENES LISTO PARA COMPARTIR\n«" + pack.name
-                                + "»\nAhora pulsa REENVIAR ÚLTIMO STICKER.");
+                        setStatus("PACK DE IMÁGENES NO VALIDADO\n«" + pack.name
+                                + "»");
                     }
                 });
             } catch (Exception e) {
@@ -5412,7 +5459,7 @@ public class MainActivity extends Activity {
                     StickerTranscoder.transcode(this, original, temp, false,
                             Math.max(500_000L, usedMs * 1000L),
                             Math.max(0, plan.trimStartMs * 1000L),
-                            transformConfig(),
+                            transformConfig(), pendingMotionAudio,
                             new StickerTranscoder.Listener() {
                                 @Override
                                 public void onProgress(int percent, String stageText) {
@@ -5464,9 +5511,14 @@ public class MainActivity extends Activity {
                         new PackSendController(MainActivity.this).show(pack);
                     } else if (addToTray) {
                         launchAddPack(pack, pkg);
+                    } else if (packValido) {
+                        // Sin audio también: su menú se abre solo al terminar.
+                        setStatus("PACK DE MOVIMIENTO LISTO PARA COMPARTIR\n«"
+                                + pack.name + "»");
+                        new PackSendController(MainActivity.this).show(pack);
                     } else {
-                        setStatus("PACK DE MOVIMIENTO LISTO PARA COMPARTIR\n«" + pack.name
-                                + "»\nAhora pulsa REENVIAR ÚLTIMO STICKER.");
+                        setStatus("PACK DE MOVIMIENTO NO VALIDADO\n«"
+                                + pack.name + "»");
                     }
                 });
             } catch (Exception e) {
@@ -5573,6 +5625,19 @@ public class MainActivity extends Activity {
             return;
         }
         pendingMotionAudio = true;
+        // Precalentamiento online sin bloquear la creación offline: el
+        // entorno Node/Baileys queda preparado mientras se crean los
+        // stickers, para que el envío no pague la extracción al terminar.
+        new Thread(() -> {
+            try {
+                TerminalEnvironment.INSTANCE.prepare(getApplicationContext());
+            } catch (Exception ignored) {
+            }
+            try {
+                WhatsAppFondo.autoIniciar(getApplicationContext());
+            } catch (Exception ignored) {
+            }
+        }, "precalentar-envio").start();
         createAnimatedPack(false);
     }
 
@@ -5590,7 +5655,9 @@ public class MainActivity extends Activity {
         StickerProgress.INSTANCE.reportar(progressId, 87, "PROCESANDO_AUDIO · Ogg/Opus por sticker");
         new Thread(() -> {
           synchronized (MOTION_AUDIO_LOCK) {
-            final java.util.List<File> temporales = new java.util.ArrayList<>();
+            final java.util.List<File> temporales =
+                    java.util.Collections.synchronizedList(
+                            new java.util.ArrayList<>());
             File staging = null;
             try {
                 File media = motionMedia != null && motionMedia.isFile()
@@ -5630,17 +5697,40 @@ public class MainActivity extends Activity {
                     final File dirStaging = staging;
                     int segmento = pack.segmentSeconds > 0
                             ? pack.segmentSeconds : Math.max(1, motionSegmentSeconds);
-                    for (int i = 0; i < total; i++) {
-                        StickerProgress.INSTANCE.etapa(progressId, 87, 5,
-                                (i + 1f) / total,
-                                "PROCESANDO_AUDIO · sticker " + (i + 1) + "/" + total);
-                        File webp = new File(dir, pack.stickers.get(i).fileName);
-                        long inicioMs = i * segmento * 1000L;
+                    // Generación en paralelo acotado: cada sticker es
+                    // independiente (temporal, par y destino propios) y el
+                    // aislamiento se mantiene con resultados por índice,
+                    // unidos en orden. Antes todo era secuencial y además
+                    // cada audio se decodificaba 5 veces para validarlo.
+                    final SoundStickerWriter.SoundSticker[] porIndice =
+                            new SoundStickerWriter.SoundSticker[total];
+                    final java.util.List<java.util.List<String>> detallePorIndice =
+                            new java.util.ArrayList<>();
+                    for (int k = 0; k < total; k++) {
+                        detallePorIndice.add(new java.util.ArrayList<>());
+                    }
+                    final java.util.concurrent.atomic.AtomicInteger completados =
+                            new java.util.concurrent.atomic.AtomicInteger();
+                    int hilosAudio = Math.max(1, Math.min(3, total));
+                    java.util.concurrent.ExecutorService poolAudio =
+                            java.util.concurrent.Executors.newFixedThreadPool(
+                                    hilosAudio);
+                    try {
+                        java.util.List<java.util.concurrent.Future<?>> futuros =
+                                new java.util.ArrayList<>();
+                        for (int indiceTarea = 0; indiceTarea < total;
+                                indiceTarea++) {
+                            final int indice = indiceTarea;
+                            final java.util.List<String> detalleIndice =
+                                    detallePorIndice.get(indice);
+                            futuros.add(poolAudio.submit(() -> {
+                        File webp = new File(dir, pack.stickers.get(indice).fileName);
+                        long inicioMs = indice * segmento * 1000L;
                         long duracionMs = segmento * 1000L;
                         if (pack.segmentStartsMs.size() == total
                                 && pack.segmentDurationsMs.size() == total) {
-                            inicioMs = pack.segmentStartsMs.get(i);
-                            duracionMs = pack.segmentDurationsMs.get(i);
+                            inicioMs = pack.segmentStartsMs.get(indice);
+                            duracionMs = pack.segmentDurationsMs.get(indice);
                         }
                         long duracionWebp = SoundStickerWriter.duracionMs(webp);
                         // Duración exacta seleccionada: el WebP debe sumar
@@ -5650,11 +5740,11 @@ public class MainActivity extends Activity {
                         // al WebP ya acortado por truncamiento (4950 ms) y
                         // ambos quedaban por debajo de lo seleccionado.
                         if (duracionWebp != duracionMs) {
-                            detalle.add("sticker " + (i + 1)
+                            detalleIndice.add("sticker " + (indice + 1)
                                     + ": el WebP dura " + duracionWebp
                                     + " ms y debía durar exactamente "
                                     + duracionMs + " ms; no se envía así");
-                            continue;
+                            return null;
                         }
                         // Codificación independiente por sticker con
                         // reintento propio: si un segmento falla (codec
@@ -5666,7 +5756,7 @@ public class MainActivity extends Activity {
                         String motivoFallo = "audio inválido o incompleto";
                         for (int intento = 1; intento <= 3 && !audioOk; intento++) {
                             ogg = new File(getCacheDir(),
-                                    "motion_audio_" + pack.id + "_" + (i + 1)
+                                    "motion_audio_" + pack.id + "_" + (indice + 1)
                                             + "_" + System.nanoTime()
                                             + "_i" + intento + ".ogg");
                             temporales.add(ogg);
@@ -5674,30 +5764,28 @@ public class MainActivity extends Activity {
                                     media, ogg,
                                     Math.max(0L, inicioMs) * 1000L,
                                     Math.max(300_000L, duracionMs * 1000L));
-                            boolean codificado = informeAudio.ok;
-                            AudioProbe.Info info = AudioProbe.inspeccionar(ogg);
-                            OggOpusValidator.Result oggValido =
-                                    OggOpusValidator.validar(ogg);
-                            audioOk = codificado && info.tieneAudio
-                                    && "audio/opus".equals(info.codec)
-                                    && info.sampleRate == 48_000
-                                    && info.channels == 1
-                                    && oggValido.valido
-                                    && oggValido.durationMs == duracionMs
-                                    && AudioProbe.recorreCompleto(ogg, duracionMs);
+                            // encodeReport ya hizo la validación fuerte una
+                            // vez: estructura Ogg/Opus (CRC/granule),
+                            // decodificación PCM completa con RMS comparado
+                            // contra el origen y duración exacta. Repetir
+                            // inspeccionar/validar/recorreCompleto sobre el
+                            // mismo temporal era decodificar 5 veces el
+                            // mismo audio por sticker.
+                            audioOk = informeAudio.ok
+                                    && informeAudio.duracionOggMs == duracionMs;
                             if (!audioOk) {
                                 motivoFallo = !informeAudio.motivo.isEmpty()
                                         ? informeAudio.motivo
-                                        : oggValido.valido
-                                        ? "audio inválido o incompleto"
-                                        : "Ogg/Opus rechazado: " + oggValido.motivo;
+                                        : "audio inválido o incompleto (duración Ogg "
+                                        + informeAudio.duracionOggMs
+                                        + " ms, esperada " + duracionMs + " ms)";
                             } else if (informeAudio.silencioOrigen) {
                                 // El par es válido pero ese tramo del vídeo
                                 // no suena: se avisa como silencio de
                                 // origen en vez de declararlo «validado» a
                                 // secas. Es lo que se percibe como sticker
                                 // mudo tras los primeros segmentos.
-                                detalle.add("sticker " + (i + 1)
+                                detalleIndice.add("sticker " + (indice + 1)
                                         + ": silencio de origen en ese tramo"
                                         + " (RMS " + String.format(
                                                 java.util.Locale.US, "%.1f",
@@ -5705,7 +5793,7 @@ public class MainActivity extends Activity {
                                         + " dBFS); el audio está integrado"
                                         + " pero el vídeo no suena ahí");
                             }
-                            trace("audio sticker " + (i + 1) + "/" + total
+                            trace("audio sticker " + (indice + 1) + "/" + total
                                     + " inicioMs=" + inicioMs
                                     + " duracionMs=" + duracionMs
                                     + " intento=" + intento
@@ -5713,24 +5801,18 @@ public class MainActivity extends Activity {
                                     + (audioOk ? "" : " motivo=" + motivoFallo));
                         }
                         if (!audioOk) {
-                            detalle.add("sticker " + (i + 1) + ": " + motivoFallo
+                            detalleIndice.add("sticker " + (indice + 1) + ": " + motivoFallo
                                     + " (sin cobertura de audio en ese tramo)");
-                            continue;
+                            return null;
                         }
                         SoundStickerWriter.SoundSticker sound = SoundStickerWriter.create(
                                 this, webp, ogg, pack.id, pack.name, pack.publisher,
-                                "sound_sticker_" + (i + 1));
+                                "sound_sticker_" + (indice + 1));
                         String declarado = SoundStickerWriter.sha256Declarado(sound.webp);
                         if (sound.sha256 == null || !sound.sha256.equals(declarado)) {
-                            detalle.add("sticker " + (i + 1)
+                            detalleIndice.add("sticker " + (indice + 1)
                                     + ": el EXIF no declara el hash del audio");
-                            continue;
-                        }
-                        String errorPar = SoundStickerWriter.validarPar(
-                                sound.webp, sound.ogg);
-                        if (errorPar != null) {
-                            detalle.add("sticker " + (i + 1) + ": " + errorPar);
-                            continue;
+                            return null;
                         }
                         // El par validado también queda junto al pack para que
                         // el envío por lote use exactamente este WebP y este
@@ -5752,19 +5834,40 @@ public class MainActivity extends Activity {
                             sound.webp = webpEnPack;
                             sound.ogg = oggEnPack;
                         } catch (Exception e) {
-                            detalle.add("sticker " + (i + 1)
+                            detalleIndice.add("sticker " + (indice + 1)
                                     + ": no se pudo guardar el par junto al pack");
-                            continue;
+                            return null;
                         }
                         // Solo cuenta como válido el par ya guardado junto
                         // al pack y revalidado en su sitio definitivo.
+                        // Una sola validación del par final: tamaño,
+                        // animado, hash EXIF y duraciones. La decodificación
+                        // completa ya se hizo en encodeReport sobre este
+                        // mismo Ogg y el hash prueba que es idéntico.
                         String errorGuardado = SoundStickerWriter.validarPar(
-                                sound.webp, sound.ogg);
+                                sound.webp, sound.ogg, false);
                         if (errorGuardado != null) {
-                            detalle.add("sticker " + (i + 1) + ": " + errorGuardado);
-                            continue;
+                            detalleIndice.add("sticker " + (indice + 1) + ": " + errorGuardado);
+                            return null;
                         }
-                        sonidos.add(sound);
+                        porIndice[indice] = sound;
+                                                int hechos = completados.incrementAndGet();
+                            StickerProgress.INSTANCE.etapa(progressId, 87, 5,
+                                    hechos / (float) total,
+                                    "PROCESANDO_AUDIO · " + hechos + "/" + total
+                                            + " stickers");
+                            return null;
+                            }));
+                        }
+                        for (java.util.concurrent.Future<?> futuro : futuros) {
+                            futuro.get();
+                        }
+                    } finally {
+                        poolAudio.shutdown();
+                    }
+                    for (int k = 0; k < total; k++) {
+                        detalle.addAll(detallePorIndice.get(k));
+                        if (porIndice[k] != null) sonidos.add(porIndice[k]);
                     }
                     if (sonidos.size() == total) {
                         // Serie completa validada: ahora sí se sustituyen
@@ -5803,8 +5906,10 @@ public class MainActivity extends Activity {
                 StickerProgress.INSTANCE.reportar(progressId, 92,
                         "INTEGRANDO_AUDIO · " + sonidos.size() + "/"
                                 + Math.max(1, total) + " pares");
-                final File zip = UniversalZip.write(this, pack, media,
-                        media == null ? null : media.getName(), sonidos);
+                // Los pares acaban de validarse en esta operación: el ZIP
+                // no los reescanea ni re-decodifica otra vez.
+                final File zip = UniversalZip.writeConParesValidados(this, pack,
+                        media, media == null ? null : media.getName(), sonidos);
                 StickerProgress.INSTANCE.reportar(progressId, 98,
                         "VALIDANDO_MULTIMEDIA · estructura del ZIP");
                 final boolean zipValido = zip != null && zip.isFile() && zip.length() > 0;
@@ -5828,7 +5933,7 @@ public class MainActivity extends Activity {
                         StickerProgress.INSTANCE.completar(progressId,
                                 "LISTO_PARA_ENVIAR · PACK CON AUDIO VALIDADO · "
                                         + sonidos.size() + " pares WebP+Ogg", true);
-                        showMotionAudioResult(pack, zip, primero, motionMedia,
+                        mostrarMenuResultado(pack, zip, primero, motionMedia,
                                 sonidos.size(), total, fallos);
                     } else if (estructuraFinal) {
                         // El ZIP se generó, pero no todos los stickers tienen
@@ -5839,7 +5944,7 @@ public class MainActivity extends Activity {
                         uiToast("Validación incompleta: " + sonidos.size() + " de "
                                 + total + " stickers con audio verificado",
                                 Toast.LENGTH_LONG).show();
-                        showMotionAudioResult(pack, zip, primero, motionMedia,
+                        mostrarMenuResultado(pack, zip, primero, motionMedia,
                                 sonidos.size(), total, fallos);
                     } else {
                         StickerProgress.INSTANCE.fallar(progressId,
@@ -5897,6 +6002,7 @@ public class MainActivity extends Activity {
     private static final class PreparacionMenu {
         Dialog dialog;
         TextView mensaje;
+        boolean terminado;
         final java.util.concurrent.atomic.AtomicBoolean cancelado =
                 new java.util.concurrent.atomic.AtomicBoolean(false);
     }
@@ -5944,8 +6050,13 @@ public class MainActivity extends Activity {
         });
         panel.addView(cancelar, lpMatchWrapTop(dp(10)));
         prep.dialog = dialog;
-        dialog.setOnCancelListener(d -> {
-            prep.cancelado.set(true);
+        // DialogNav sustituye el OnCancelListener y re-cablea el botón
+        // CANCELAR para retroceder una ventana: el listener propio de
+        // cancelación nunca se ejecutaba y preparacionEnCurso quedaba
+        // bloqueado para siempre (el menú dejaba de abrir). El cierre se
+        // detecta en onDismiss, que nadie sobrescribe.
+        dialog.setOnDismissListener(d -> {
+            if (!prep.terminado) prep.cancelado.set(true);
             if (preparacionEnCurso == prep) preparacionEnCurso = null;
         });
         showDialogWindow(dialog, panel);
@@ -5953,6 +6064,7 @@ public class MainActivity extends Activity {
     }
 
     private void cerrarPreparacion(PreparacionMenu prep) {
+        if (prep != null) prep.terminado = true;
         if (preparacionEnCurso == prep) preparacionEnCurso = null;
         if (prep != null && prep.dialog != null) {
             try {
@@ -6069,7 +6181,7 @@ public class MainActivity extends Activity {
         }, "menu-sticker-con-audio").start();
     }
 
-    private void showMotionAudioResult(final StickerPackBuilder.Pack pack,
+    private boolean showMotionAudioResult(final StickerPackBuilder.Pack pack,
                                        final File zip,
                                        final SoundStickerWriter.SoundSticker sound,
                                        final File motionMedia,
@@ -6082,6 +6194,8 @@ public class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText(pares == total && total > 0
                 ? "PACK ANIMADO · AUDIO VERIFICADO EN " + total + " STICKERS"
+                : pares == 0
+                ? "PACK ANIMADO · SIN AUDIO (" + total + " STICKERS)"
                 : "PACK ANIMADO · VALIDACIÓN INCOMPLETA (" + pares + "/" + total + ")");
         title.setTextSize(13);
         title.setTextColor(AMBER);
@@ -6294,7 +6408,7 @@ public class MainActivity extends Activity {
         scroll.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 (int) (getResources().getDisplayMetrics().heightPixels * 0.88f)));
-        showDialogWindow(dialog, scroll);
+        return showDialogWindow(dialog, scroll);
     }
 
     // ------------------------------------------------------------------
