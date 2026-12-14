@@ -3928,146 +3928,52 @@ public class MainActivity extends Activity {
 
     /** Detalle: notas completas, metadatos y descarga verificada. */
     private boolean showUpdateDialog(final Actualizaciones.Info info) {
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView heading = new TextView(this);
-        heading.setText("ACTUALIZACIÓN v" + info.getVersion());
-        heading.setTextSize(13);
-        heading.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
-        heading.setTextColor(ACCENT);
-        LinearLayout.LayoutParams headingLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        header.addView(heading, headingLp);
-        TextView close = new TextView(this);
-        close.setText("×");
-        close.setTextSize(22);
-        close.setTextColor(MUTED);
-        close.setGravity(Gravity.CENTER);
-        close.setBackground(panelStroke(10));
-        close.setOnClickListener(v -> dialog.dismiss());
-        header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
-        panel.addView(header);
-
-        TextView meta = new TextView(this);
-        meta.setText("Publicada: " + Actualizaciones.INSTANCE.fechaLegible(info.getPublicada())
-                + "\nTamaño: " + Actualizaciones.INSTANCE.formatoBytes(info.getTamano())
-                + "\nAPK: " + info.getApkNombre()
-                + "\nSHA-256 del release: " + info.getSha256());
-        meta.setTextSize(9);
-        meta.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
-        meta.setTextColor(MUTED);
-        meta.setPadding(0, dp(8), 0, dp(6));
-        panel.addView(meta);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(220)));
-        TextView notas = new TextView(this);
-        notas.setText(info.getNotas().isEmpty()
-                ? "El release no publicó notas." : info.getNotas());
-        notas.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
-        notas.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
-        notas.setTextColor(TEXT);
-        notas.setLineSpacing(dp(2), 1f);
-        scroll.addView(notas);
-        panel.addView(scroll);
-
-        final TextView estado = new TextView(this);
-        estado.setText("Se comprobarán arquitectura, espacio, SHA-256, paquete y firma. "
-                + "La actualización conserva todos tus datos.");
-        estado.setTextSize(9);
-        estado.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
-        estado.setTextColor(MUTED);
-        estado.setPadding(0, dp(8), 0, dp(4));
-        panel.addView(estado);
-
-        final ProgressBar progresoDescarga = new ProgressBar(
-                this, null, android.R.attr.progressBarStyleHorizontal);
-        progresoDescarga.setMax(100);
-        progresoDescarga.setProgress(0);
-        progresoDescarga.setVisibility(View.GONE);
-        panel.addView(progresoDescarga, lpMatchWrapTop(dp(8)));
-        final TextView porcentajeDescarga = new TextView(this);
-        porcentajeDescarga.setText("0 %");
-        porcentajeDescarga.setTextSize(12);
-        porcentajeDescarga.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
-        porcentajeDescarga.setTextColor(ACCENT);
-        porcentajeDescarga.setGravity(Gravity.CENTER);
-        porcentajeDescarga.setPadding(0, dp(4), 0, dp(2));
-        porcentajeDescarga.setVisibility(View.GONE);
-        panel.addView(porcentajeDescarga);
-
-        final Button descargar = action("DESCARGAR E INSTALAR", true,
-                ACCENT, contrastText(ACCENT));
-        final Button ahoraNo = action("AHORA NO", false, STROKE, TEXT);
-        ahoraNo.setOnClickListener(v -> dialog.dismiss());
-        descargar.setOnClickListener(v -> {
-            descargar.setEnabled(false);
-            ahoraNo.setEnabled(false);
-            descargar.setText("DESCARGANDO…");
-            estado.setTextColor(ACCENT);
-            estado.setText("Descargando " + info.getApkNombre() + " ("
-                    + Actualizaciones.INSTANCE.formatoBytes(info.getTamano()) + ")…");
-            progresoDescarga.setProgress(0);
-            progresoDescarga.setVisibility(View.VISIBLE);
-            porcentajeDescarga.setText("0 %");
-            porcentajeDescarga.setVisibility(View.VISIBLE);
-            new Thread(() -> {
-                try {
-                    File apk = Actualizaciones.INSTANCE.descargarBloqueante(
-                            this, info, (descargados, total) -> {
-                                int porcentaje = Actualizaciones.INSTANCE
-                                        .porcentajeDescarga(descargados, total);
-                                runOnUiThread(() -> {
-                                    progresoDescarga.setProgress(porcentaje);
-                                    porcentajeDescarga.setText(porcentaje + " %");
+        // Fase 4: lo pinta Compose; detectar y avisar no descarga ni
+        // instala nada: solo si el usuario acepta empieza la descarga,
+        // con progreso 0-100 y verificación SHA-256 antes de instalar.
+        final File[] apkDescargado = new File[1];
+        return AyudaModoActualizacionCompose.mostrarActualizacion(this,
+                info.getVersion(),
+                "Publicada: " + Actualizaciones.INSTANCE.fechaLegible(info.getPublicada())
+                        + "\nTamaño: " + Actualizaciones.INSTANCE.formatoBytes(info.getTamano())
+                        + "\nAPK: " + info.getApkNombre()
+                        + "\nSHA-256 del release: " + info.getSha256(),
+                info.getNotas().isEmpty()
+                        ? "El release no publicó notas." : info.getNotas(),
+                "Descargando " + info.getApkNombre() + " ("
+                        + Actualizaciones.INSTANCE.formatoBytes(info.getTamano()) + ")…",
+                control -> new Thread(() -> {
+                    try {
+                        File apk = Actualizaciones.INSTANCE.descargarBloqueante(
+                                this, info, (descargados, total) -> {
+                                    int porcentaje = Actualizaciones.INSTANCE
+                                            .porcentajeDescarga(descargados, total);
+                                    runOnUiThread(() -> control.progreso(porcentaje));
                                 });
-                            });
-                    runOnUiThread(() -> {
-                        progresoDescarga.setProgress(100);
-                        porcentajeDescarga.setText("100 %");
-                        estado.setTextColor(GREEN);
-                        estado.setText("VERIFICADO · abriendo el instalador del sistema.\n"
-                                + "Acepta la actualización: tus datos se conservan.");
-                        descargar.setText("ABRIR INSTALADOR");
-                        descargar.setEnabled(true);
-                        ahoraNo.setEnabled(true);
-                        descargar.setOnClickListener(w -> {
+                        apkDescargado[0] = apk;
+                        runOnUiThread(() -> {
+                            control.exito();
                             try {
                                 Actualizaciones.INSTANCE.instalarBloqueante(this, apk);
                             } catch (Exception e) {
-                                estado.setTextColor(RED);
-                                estado.setText("NO SE INSTALÓ: " + e.getMessage());
+                                control.errorInstalacion(
+                                        "NO SE INSTALÓ: " + e.getMessage());
                             }
                         });
-                        try {
-                            Actualizaciones.INSTANCE.instalarBloqueante(this, apk);
-                        } catch (Exception e) {
-                            estado.setTextColor(RED);
-                            estado.setText("NO SE INSTALÓ: " + e.getMessage());
-                        }
-                    });
-                } catch (Exception e) {
-                    runOnUiThread(() -> {
-                        estado.setTextColor(RED);
-                        estado.setText("NO SE INSTALÓ: " + e.getMessage());
-                        descargar.setText("REINTENTAR DESCARGA");
-                        descargar.setEnabled(true);
-                        ahoraNo.setEnabled(true);
-                    });
-                }
-            }, "descargar-actualizacion").start();
-        });
-        panel.addView(descargar, lpMatchWrapTop(dp(6)));
-        panel.addView(ahoraNo, lpMatchWrapTop(dp(6)));
-
-        showDialogWindow(dialog, panel);
-        return dialog.isShowing();
+                    } catch (Exception e) {
+                        runOnUiThread(() ->
+                                control.error("NO SE INSTALÓ: " + e.getMessage()));
+                    }
+                }, "descargar-actualizacion").start(),
+                () -> {
+                    try {
+                        Actualizaciones.INSTANCE.instalarBloqueante(
+                                this, apkDescargado[0]);
+                        return null;
+                    } catch (Exception e) {
+                        return "NO SE INSTALÓ: " + e.getMessage();
+                    }
+                });
     }
 
     /** Asistente del primer arranque: una elección explícita, sin adivinar. */
@@ -4086,180 +3992,29 @@ public class MainActivity extends Activity {
      * de red se consideran habilitadas.
      */
     private void showModoDialog(final boolean inicial) {
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView badge = new TextView(this);
-        badge.setText("◐");
-        badge.setTextSize(16);
-        badge.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        badge.setTextColor(contrastText(ACCENT));
-        badge.setGravity(Gravity.CENTER);
-        badge.setBackground(outlined(ACCENT, 20));
-        header.addView(badge, new LinearLayout.LayoutParams(dp(34), dp(34)));
-
-        TextView heading = new TextView(this);
-        heading.setText(inicial ? "BIENVENIDO · ELIGE TU MODO" : "MODO DE OPERACIÓN");
-        heading.setTextSize(13);
-        heading.setLetterSpacing(0.08f);
-        heading.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        heading.setTextColor(ACCENT);
-        LinearLayout.LayoutParams headingLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        headingLp.leftMargin = dp(10);
-        header.addView(heading, headingLp);
-
-        if (!inicial) {
-            TextView close = new TextView(this);
-            close.setText("×");
-            close.setTextSize(22);
-            close.setTextColor(MUTED);
-            close.setGravity(Gravity.CENTER);
-            close.setBackground(panelStroke(10));
-            close.setOnClickListener(v -> dialog.dismiss());
-            header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
-        }
-        panel.addView(header);
-
-        TextView body = new TextView(this);
-        body.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
-        body.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
-        body.setTextColor(TEXT);
-        body.setLineSpacing(dp(3), 1f);
-        body.setText("OFFLINE COMPLETO\n"
-                + "Todo el trabajo local queda idéntico: elegir vídeo, recortar, "
-                + "fotogramas, WebP animado, audio Ogg/Opus a 32 kbps, validadores, "
-                + "packs, ZIP, guardar y compartir archivos. No se descarga ni se "
-                + "desactiva ningún motor. Vincular o enviar por WhatsApp y buscar "
-                + "actualizaciones quedan marcados como «REQUIERE CONEXIÓN A INTERNET».\n\n"
-                + "ONLINE COMPLETO\n"
-                + "Lo mismo, y además se habilitan las funciones de red: vincular "
-                + "WhatsApp, enviar stickers y comprobar versiones nuevas en GitHub.\n\n"
-                + "Puedes cambiar cuando quieras. Packs, perfiles, sesión de WhatsApp "
-                + "y ajustes se conservan; no se instala un segundo motor.");
-        body.setPadding(0, dp(12), 0, dp(4));
-        panel.addView(body);
-
-        String actual = ModoOperacion.INSTANCE.leer(this);
-        Button offline = action("OFFLINE COMPLETO",
-                ModoOperacion.OFFLINE.equals(actual), GREEN, contrastText(GREEN));
-        offline.setOnClickListener(v -> {
-            ModoOperacion.INSTANCE.guardar(this, ModoOperacion.OFFLINE);
-            dialog.dismiss();
-            actualizarEntradaModo();
-            setStatus("MODO OFFLINE COMPLETO\n"
-                    + "Funciones locales idénticas y sin conexión.\n"
-                    + "WhatsApp y actualizaciones requieren Internet.");
-        });
-        panel.addView(offline, lpMatchWrapTop(dp(10)));
-
-        Button online = action("ONLINE COMPLETO",
-                ModoOperacion.ONLINE.equals(actual), ACCENT, contrastText(ACCENT));
-        online.setOnClickListener(v -> {
-            ModoOperacion.INSTANCE.guardar(this, ModoOperacion.ONLINE);
-            dialog.dismiss();
-            actualizarEntradaModo();
-            setStatus("MODO ONLINE COMPLETO\n"
-                    + "Funciones locales y de red habilitadas.\n"
-                    + "Ningún dato existente se modificó.");
-        });
-        panel.addView(online, lpMatchWrapTop(dp(8)));
-
-        if (inicial) {
-            Button despues = action("ELEGIR DESPUÉS", false, 0, MUTED);
-            despues.setOnClickListener(v -> {
-                dialog.dismiss();
-                setStatus("MODO SIN ELEGIR\n"
-                        + "Puedes elegirlo en cualquier momento con MODO, en la cabecera.");
-            });
-            panel.addView(despues, lpMatchWrapTop(dp(8)));
-        }
-
-        dialog.setCancelable(!inicial);
-        showDialogWindow(dialog, panel);
+        // Fase 4: lo pinta Compose con los mismos textos y opciones.
+        AyudaModoActualizacionCompose.mostrarModo(this, inicial,
+                ModoOperacion.INSTANCE.leer(this),
+                modo -> {
+                    ModoOperacion.INSTANCE.guardar(this, modo);
+                    actualizarEntradaModo();
+                    if (ModoOperacion.OFFLINE.equals(modo)) {
+                        setStatus("MODO OFFLINE COMPLETO\n"
+                                + "Funciones locales idénticas y sin conexión.\n"
+                                + "WhatsApp y actualizaciones requieren Internet.");
+                    } else {
+                        setStatus("MODO ONLINE COMPLETO\n"
+                                + "Funciones locales y de red habilitadas.\n"
+                                + "Ningún dato existente se modificó.");
+                    }
+                },
+                () -> setStatus("MODO SIN ELEGIR\n"
+                        + "Puedes elegirlo en cualquier momento con MODO, en la cabecera."));
     }
 
     private void showHelp(String title, String message) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-
-        LinearLayout panel = dialogPanel();
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView badge = new TextView(this);
-        badge.setText("i");
-        badge.setTextSize(16);
-        badge.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        badge.setTextColor(contrastText(ACCENT));
-        badge.setGravity(Gravity.CENTER);
-        badge.setBackground(outlined(ACCENT, 20));
-        header.addView(badge, new LinearLayout.LayoutParams(dp(34), dp(34)));
-
-        TextView heading = new TextView(this);
-        heading.setText(title);
-        heading.setTextSize(14);
-        heading.setLetterSpacing(0.1f);
-        heading.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        heading.setTextColor(ACCENT);
-        LinearLayout.LayoutParams headingLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        headingLp.leftMargin = dp(10);
-        header.addView(heading, headingLp);
-
-        TextView close = new TextView(this);
-        close.setText("×");
-        close.setTextSize(22);
-        close.setTextColor(MUTED);
-        close.setGravity(Gravity.CENTER);
-        close.setBackground(panelStroke(10));
-        close.setOnClickListener(v -> dialog.dismiss());
-        header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
-        panel.addView(header);
-
-        View divider = new View(this);
-        divider.setBackgroundColor(withAlpha(ACCENT, 0x44));
-        LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
-        dividerLp.topMargin = dp(12);
-        panel.addView(divider, dividerLp);
-
-        TextView body = new TextView(this);
-        body.setText(message);
-        body.setTextSize(12);
-        body.setTextColor(TEXT);
-        body.setLineSpacing(dp(2), 1f);
-        body.setTextIsSelectable(true);
-        body.setPadding(0, dp(12), 0, dp(4));
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(body, new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        scrollLp.topMargin = dp(4);
-        panel.addView(scroll, scrollLp);
-        scroll.post(() -> {
-            int maxHeight = dp(360);
-            if (body.getHeight() > maxHeight) {
-                ViewGroup.LayoutParams params = scroll.getLayoutParams();
-                params.height = maxHeight;
-                scroll.setLayoutParams(params);
-            }
-        });
-
-        Button ok = action("ENTENDIDO", true, ACCENT, contrastText(ACCENT));
-        ok.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(ok, lpMatchWrapTop(dp(14)));
-
-        showDialogWindow(dialog, panel);
+        // Fase 4: lo pinta Compose con la misma cabecera y texto.
+        AyudaModoActualizacionCompose.mostrarAyuda(this, title, message);
     }
 
     private String optionKeyFor(String label) {

@@ -3,6 +3,7 @@ package com.dujani.soundsticker
 import android.app.Activity
 import android.app.Dialog
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -754,3 +755,453 @@ object DestinosCompose {
         }
     }
 }
+
+/**
+ * Ayuda, selector de modo y diálogo de actualización (fase 4, subfase
+ * b): antes los pintaba MainActivity con vistas clásicas. Mismos
+ * textos, cabecera con distintivo y «×», botones y ventana; la
+ * descarga/verificación/instalación sigue en MainActivity y solo
+ * empieza si el usuario acepta, con progreso 0–100 en el diálogo.
+ */
+object AyudaModoActualizacionCompose {
+
+    @Composable
+    fun Cabecera(
+        distintivo: String?,
+        tamanoDistintivo: Float,
+        colorDistintivoRol: String,
+        titulo: String,
+        tamanoTitulo: Float,
+        conCerrar: Boolean,
+        atras: () -> Unit
+    ) {
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            if (distintivo != null) {
+                val forma = RoundedCornerShape(
+                    (20f * ThemeManager.cornerScale(context)).dp
+                )
+                Box(
+                    Modifier
+                        .height(34.dp)
+                        .clip(forma)
+                        .background(Color(palette.accent))
+                        .then(
+                            labBorder(
+                                Color(palette.accent), forma, 1.5.dp
+                            )
+                        ),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    TextoEnvio(
+                        distintivo,
+                        if (colorDistintivoRol == "text") {
+                            palette.text
+                        } else {
+                            contrasteSobre(palette.accent)
+                        },
+                        tamanoBase = tamanoDistintivo,
+                        modifier = Modifier.padding(horizontal = 11.dp)
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .padding(start = if (distintivo != null) 10.dp else 0.dp)
+            ) {
+                TituloEnvio(titulo, palette.accent, tamanoBase = tamanoTitulo)
+            }
+            if (conCerrar) {
+                val formaCerrar = RoundedCornerShape(
+                    (10f * ThemeManager.cornerScale(context)).dp
+                )
+                Box(
+                    Modifier
+                        .height(32.dp)
+                        .clip(formaCerrar)
+                        .background(
+                            Color(
+                                StyleConfigStore.conOpacidadTarjeta(
+                                    context, palette.card
+                                )
+                            )
+                        )
+                        .then(
+                            labBorder(
+                                Color(palette.stroke), formaCerrar, 1.dp
+                            )
+                        )
+                        .clickable { atras() }
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    TextoEnvio("×", palette.muted, tamanoBase = 22f)
+                }
+            }
+        }
+    }
+
+    private fun contrasteSobre(fondo: Int): Int =
+        if (Color(fondo).let {
+                0.2126 * it.red + 0.7152 * it.green + 0.0722 * it.blue
+            } > 0.5
+        ) {
+            0xFF07131B.toInt()
+        } else {
+            android.graphics.Color.WHITE
+        }
+
+    @JvmStatic
+    fun mostrarAyuda(
+        activity: Activity,
+        titulo: String,
+        mensaje: String
+    ): Dialog? = mostrarDialogoCompose(activity) { atras, cerrar ->
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        PanelEnvio(
+            palette,
+            variantePrincipal = true,
+            rellenoHorizontal = 20,
+            rellenoVertical = 18
+        ) {
+            Cabecera("i", 16f, "contraste", titulo, 14f, true, atras)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .height(1.dp)
+                    .background(
+                        Color(palette.accent).copy(alpha = 0x44 / 255f)
+                    )
+            )
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                TextoEnvio(
+                    mensaje,
+                    palette.text,
+                    tamanoBase = 12f,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                    seleccionable = true
+                )
+            }
+            BotonEnvio(
+                "ENTENDIDO",
+                estiloAccionPrincipal(
+                    context, "ENTENDIDO", true,
+                    palette.accent, palette.accent, palette
+                ),
+                margenSuperiorDp = 14,
+                rellenoHorizontal = 14,
+                rellenoVertical = 10,
+                espaciadoLetras = true,
+                onClick = cerrar
+            )
+        }
+    }
+
+    @JvmStatic
+    fun mostrarModo(
+        activity: Activity,
+        inicial: Boolean,
+        modoActual: String,
+        alElegir: java.util.function.Consumer<String>,
+        alDespues: Runnable
+    ): Dialog? = mostrarDialogoCompose(activity) { atras, cerrar ->
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        val altoPantalla = LocalConfiguration.current.screenHeightDp
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = (altoPantalla * 0.88f).dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            PanelEnvio(
+                palette,
+                variantePrincipal = true,
+                rellenoHorizontal = 20,
+                rellenoVertical = 18
+            ) {
+                Cabecera(
+                    "◐", 16f, "contraste",
+                    if (inicial) {
+                        "BIENVENIDO · ELIGE TU MODO"
+                    } else {
+                        "MODO DE OPERACIÓN"
+                    },
+                    13f, !inicial, atras
+                )
+                TextoEnvio(
+                    "OFFLINE COMPLETO\n" +
+                        "Todo el trabajo local queda idéntico: elegir vídeo, recortar, " +
+                        "fotogramas, WebP animado, audio Ogg/Opus a 32 kbps, validadores, " +
+                        "packs, ZIP, guardar y compartir archivos. No se descarga ni se " +
+                        "desactiva ningún motor. Vincular o enviar por WhatsApp y buscar " +
+                        "actualizaciones quedan marcados como «REQUIERE CONEXIÓN A INTERNET».\n\n" +
+                        "ONLINE COMPLETO\n" +
+                        "Lo mismo, y además se habilitan las funciones de red: vincular " +
+                        "WhatsApp, enviar stickers y comprobar versiones nuevas en GitHub.\n\n" +
+                        "Puedes cambiar cuando quieras. Packs, perfiles, sesión de WhatsApp " +
+                        "y ajustes se conservan; no se instala un segundo motor.",
+                    palette.text,
+                    tamanoBase = AppearanceStore.descripcionesSp(),
+                    descripcion = true,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+                )
+                BotonEnvio(
+                    "OFFLINE COMPLETO",
+                    estiloAccionPrincipal(
+                        context, "OFFLINE COMPLETO",
+                        modoActual == ModoOperacion.OFFLINE,
+                        palette.green, palette.green, palette
+                    ),
+                    margenSuperiorDp = 10,
+                    rellenoHorizontal = 14,
+                    rellenoVertical = 10,
+                    espaciadoLetras = true,
+                    onClick = {
+                        cerrar()
+                        alElegir.accept(ModoOperacion.OFFLINE)
+                    }
+                )
+                BotonEnvio(
+                    "ONLINE COMPLETO",
+                    estiloAccionPrincipal(
+                        context, "ONLINE COMPLETO",
+                        modoActual == ModoOperacion.ONLINE,
+                        palette.accent, palette.accent, palette
+                    ),
+                    margenSuperiorDp = 8,
+                    rellenoHorizontal = 14,
+                    rellenoVertical = 10,
+                    espaciadoLetras = true,
+                    onClick = {
+                        cerrar()
+                        alElegir.accept(ModoOperacion.ONLINE)
+                    }
+                )
+                if (inicial) {
+                    BotonEnvio(
+                        "ELEGIR DESPUÉS",
+                        estiloAccionPrincipal(
+                            context, "ELEGIR DESPUÉS", false,
+                            palette.muted, palette.muted, palette
+                        ),
+                        margenSuperiorDp = 8,
+                        rellenoHorizontal = 14,
+                        rellenoVertical = 10,
+                        espaciadoLetras = true,
+                        onClick = {
+                            cerrar()
+                            alDespues.run()
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    /** Control del progreso que MainActivity alimenta al descargar. */
+    interface ControlDescarga {
+        fun progreso(porcentaje: Int)
+        fun exito()
+        fun error(mensaje: String)
+
+        /** Fallo al abrir el instalador: se conserva ABRIR INSTALADOR. */
+        fun errorInstalacion(mensaje: String)
+    }
+
+    fun interface AlDescargar {
+        fun descargar(control: ControlDescarga)
+    }
+
+    fun interface AlAbrirInstalador {
+        /** Null si se abrió; si no, mensaje de error a mostrar. */
+        fun abrir(): String?
+    }
+
+    @JvmStatic
+    fun mostrarActualizacion(
+        activity: Activity,
+        version: String,
+        meta: String,
+        notas: String,
+        textoDescargando: String,
+        alDescargar: AlDescargar,
+        alAbrirInstalador: AlAbrirInstalador
+    ): Boolean {
+        val dialog = mostrarDialogoCompose(activity) { atras, cerrar ->
+            val palette = rememberLabPalette()
+            val context = LocalContext.current
+            var estado by remember {
+                mutableStateOf(
+                    "Se comprobarán arquitectura, espacio, SHA-256, paquete y firma. " +
+                        "La actualización conserva todos tus datos."
+                )
+            }
+            var colorEstado by remember { mutableStateOf("muted") }
+            var porcentaje by remember { mutableStateOf(-1) }
+            var etiquetaDescargar by remember {
+                mutableStateOf("DESCARGAR E INSTALAR")
+            }
+            var descargando by remember { mutableStateOf(false) }
+            var listo by remember { mutableStateOf(false) }
+            val altoPantalla = LocalConfiguration.current.screenHeightDp
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = (altoPantalla * 0.88f).dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                PanelEnvio(
+                    palette,
+                    variantePrincipal = true,
+                    rellenoHorizontal = 20,
+                    rellenoVertical = 18
+                ) {
+                    Cabecera(
+                        null, 16f, "contraste",
+                        "ACTUALIZACIÓN v" + version, 13f, true, atras
+                    )
+                    TextoEnvio(
+                        meta,
+                        palette.muted,
+                        tamanoBase = 9f,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)
+                    )
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(220.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        TextoEnvio(
+                            notas,
+                            palette.text,
+                            tamanoBase = AppearanceStore.descripcionesSp(),
+                            descripcion = true
+                        )
+                    }
+                    TextoEnvio(
+                        estado,
+                        when (colorEstado) {
+                            "accent" -> palette.accent
+                            "green" -> palette.green
+                            "red" -> palette.red
+                            else -> palette.muted
+                        },
+                        tamanoBase = 9f,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                    )
+                    if (porcentaje >= 0) {
+                        Spacer(Modifier.height(8.dp))
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { porcentaje / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color(palette.accent),
+                            trackColor = Color(palette.stroke)
+                        )
+                        TextoEnvio(
+                            porcentaje.toString() + " %",
+                            palette.accent,
+                            tamanoBase = 12f,
+                            centrado = true,
+                            modifier = Modifier.padding(
+                                top = 4.dp, bottom = 2.dp
+                            )
+                        )
+                    }
+                    BotonEnvio(
+                        etiquetaDescargar,
+                        estiloAccionPrincipal(
+                            context, etiquetaDescargar, true,
+                            palette.accent, palette.accent, palette
+                        ),
+                        margenSuperiorDp = 6,
+                        habilitado = !descargando,
+                        rellenoHorizontal = 14,
+                        rellenoVertical = 10,
+                        espaciadoLetras = true,
+                        onClick = {
+                            if (listo) {
+                                val fallo = alAbrirInstalador.abrir()
+                                if (fallo != null) {
+                                    colorEstado = "red"
+                                    estado = fallo
+                                }
+                            } else {
+                                descargando = true
+                                etiquetaDescargar = "DESCARGANDO…"
+                                colorEstado = "accent"
+                                estado = textoDescargando
+                                porcentaje = 0
+                                alDescargar.descargar(
+                                    object : ControlDescarga {
+                                        override fun progreso(p: Int) {
+                                            porcentaje = p
+                                        }
+
+                                        override fun exito() {
+                                            porcentaje = 100
+                                            colorEstado = "green"
+                                            estado =
+                                                "VERIFICADO · abriendo el instalador del sistema.\n" +
+                                                    "Acepta la actualización: tus datos se conservan."
+                                            etiquetaDescargar =
+                                                "ABRIR INSTALADOR"
+                                            descargando = false
+                                            listo = true
+                                        }
+
+                                        override fun error(
+                                            mensaje: String
+                                        ) {
+                                            colorEstado = "red"
+                                            estado = mensaje
+                                            etiquetaDescargar =
+                                                "REINTENTAR DESCARGA"
+                                            descargando = false
+                                        }
+
+                                        override fun errorInstalacion(
+                                            mensaje: String
+                                        ) {
+                                            colorEstado = "red"
+                                            estado = mensaje
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    )
+                    BotonEnvio(
+                        "AHORA NO",
+                        estiloAccionPrincipal(
+                            context, "AHORA NO", false,
+                            palette.text, palette.text, palette
+                        ),
+                        margenSuperiorDp = 6,
+                        habilitado = !descargando,
+                        rellenoHorizontal = 14,
+                        rellenoVertical = 10,
+                        espaciadoLetras = true,
+                        onClick = cerrar
+                    )
+                }
+            }
+        }
+        return dialog != null && dialog.isShowing
+    }
+}
+
