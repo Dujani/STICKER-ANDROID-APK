@@ -29,7 +29,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 
 /**
- * Controlador único de "Enviar pack a chat o grupo".
+ * Controlador del «MENÚ» de envío de packs y stickers.
  * Detecta si el pack es de imágenes o de movimiento/vídeo y ofrece solo las
  * modalidades compatibles.
  */
@@ -43,21 +43,24 @@ public final class PackSendController {
         this.palette = ThemeManager.load(activity);
     }
 
-    /** Abre directamente las opciones de pack completo (enlace, ZIP, .STK, añadir, .webp). */
+    /**
+     * El antiguo menú «PACK COMPLETO DE VÍDEOS/IMÁGENES» se eliminó por
+     * completo (pedido de Dujani): el flujo llega directamente al menú de
+     * envío que queda, que ya cubre ZIP, .STK, enlace de pack, añadir a
+     * WhatsApp con/sin audio y compartir WebP.
+     */
     public void showFullOptions(StickerPackBuilder.Pack pack) {
-        if (pack == null || !PackTypeDetector.isValid(pack)) {
-            message("PACK VACÍO", "No hay stickers para enviar.");
-            return;
-        }
-        PackValidator.Result validation = PackValidator.validate(activity, pack);
-        if (!validation.ok) {
-            message("PACK NO COMPATIBLE CON WHATSAPP", validation.message);
-            return;
-        }
-        if (PackTypeDetector.isAnimated(pack)) showFullVideo(pack);
-        else showFullImage(pack);
+        show(pack);
     }
 
+    /**
+     * El menú «ENVIAR PACK A CHAT O GRUPO» se eliminó por completo
+     * (pedido de Dujani, 2026-12-14): la entrada se llama solo «MENÚ» y
+     * abre directamente el menú de «Sticker con audio»
+     * (MainActivity.abrirMenuStickerConAudio), que ya cubre enviar ZIP a
+     * chat o grupo, .STK, compartir, añadir pack con/sin audio, enlace
+     * de pack, compartir WebP y guardar ZIP.
+     */
     public void show(StickerPackBuilder.Pack pack) {
         if (pack == null) {
             message("NO HAY PACK PARA ENVIAR",
@@ -69,116 +72,12 @@ public final class PackSendController {
             message("PACK VACÍO", "El pack no contiene stickers. Vuelve a crearlo.");
             return;
         }
-        PackValidator.Result validation = PackValidator.validate(activity, pack);
-        if (!validation.ok) {
-            message("PACK NO COMPATIBLE CON WHATSAPP",
-                    validation.message + "\n\nCorrige el pack y vuelve a intentarlo. "
-                            + "WhatsApp exige 3–30 stickers, 512×512, WebP estático ≤100 KB "
-                            + "o animado ≤500 KB y portada PNG 96×96 ≤50 KB.");
-            return;
+        if (activity instanceof MainActivity) {
+            ((MainActivity) activity).abrirMenuStickerConAudio(pack, null, null);
+        } else {
+            message("MENÚ NO DISPONIBLE",
+                    "Abre el menú desde la pantalla principal de la app.");
         }
-        boolean video = PackTypeDetector.isAnimated(pack);
-        Dialog dialog = new Dialog(activity);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = panel();
-
-        TextView title = new TextView(activity);
-        title.setText("ENVIAR PACK A CHAT O GRUPO");
-        title.setTextSize(13);
-        title.setLetterSpacing(0.1f);
-        title.setTextColor(palette.accent);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
-        panel.addView(title);
-
-        TextView name = new TextView(activity);
-        name.setText(PackTypeDetector.label(pack));
-        name.setTextSize(9);
-        name.setTextColor(palette.muted);
-        name.setPadding(0, dp(5), 0, dp(3));
-        panel.addView(name);
-        panel.addView(PackPreview.summary(activity, pack), lp(dp(4)));
-
-        Button individual = option(video ? "ENVIAR VÍDEO INDIVIDUAL"
-                : "ENVIAR STICKER INDIVIDUAL", palette.accent, () -> {
-            dialog.dismiss();
-            showItemPicker(pack);
-        });
-        panel.addView(individual, lp(dp(6)));
-
-        Button full = option(video ? "ENVIAR PACK COMPLETO DE VÍDEOS"
-                : "ENVIAR PACK COMPLETO", palette.green, () -> {
-            dialog.dismiss();
-            if (video) showFullVideo(pack);
-            else showFullImage(pack);
-        });
-        panel.addView(full, lp(dp(6)));
-
-        if (video) {
-            Button videoAudio = option("ENVIAR PACK DE VÍDEO CON AUDIO",
-                    palette.amber, () -> {
-                dialog.dismiss();
-                if (activity instanceof MainActivity) {
-                    ((MainActivity) activity).createMotionAudioPack();
-                }
-            });
-            panel.addView(videoAudio, lp(dp(6)));
-
-            Button addWithAudio = option(
-                    "AÑADIR CON AUDIO (BAILEYS)",
-                    palette.green, () -> {
-                dialog.dismiss();
-                if (activity instanceof MainActivity) {
-                    ((MainActivity) activity).iniciarEnvioSoundSticker(pack, null, null);
-                }
-            });
-            panel.addView(addWithAudio, lp(dp(6)));
-        }
-
-        Button modes = option("MODALIDADES: A PACK · B VÍDEO · C AUDIO NATIVO",
-                palette.accent, () -> {
-            dialog.dismiss();
-            if (activity instanceof MainActivity) {
-                ((MainActivity) activity).showAddPackModes(pack);
-            } else {
-                WhatsAppIntegrationManager.addPackToWhatsApp(activity, pack);
-            }
-        });
-        panel.addView(modes, lp(dp(6)));
-
-        Button zip = option("ENVIAR TODO EN ZIP (WEBP + VÍDEO/AUDIO)",
-                palette.amber, () -> {
-            dialog.dismiss();
-            shareUniversalZip(pack, false);
-        });
-        panel.addView(zip, lp(dp(6)));
-
-        Button stk = option("ENVIAR .STK (ABRE SOLO CON LA APP)", palette.muted, () -> {
-            dialog.dismiss();
-            confirmStk(pack);
-        });
-        panel.addView(stk, lp(dp(6)));
-
-        Button export = option("EXPORTAR CON FORMATO… (ZIP/STK/WEBP)",
-                palette.green, () -> {
-            dialog.dismiss();
-            if (activity instanceof MainActivity) {
-                ((MainActivity) activity).showExportFormatFor(pack,
-                        new ArrayList<>(pack.stickers));
-            }
-        });
-        panel.addView(export, lp(dp(6)));
-
-        Button explorer = option("BUSCAR ZIP/.STK EN EL TELÉFONO", palette.muted,
-                () -> {
-                    dialog.dismiss();
-                    openFileExplorer();
-                });
-        panel.addView(explorer, lp(dp(6)));
-
-        Button cancel = option("CANCELAR", palette.muted, dialog::dismiss);
-        panel.addView(cancel, lp(dp(12)));
-
-        show(dialog, panel);
     }
 
     private void showItemPicker(StickerPackBuilder.Pack pack) {
@@ -568,190 +467,6 @@ public final class PackSendController {
                 });
             }
         }, "single-pack").start();
-    }
-
-    private void showFullImage(StickerPackBuilder.Pack pack) {
-        Dialog dialog = new Dialog(activity);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = panel();
-
-        TextView title = new TextView(activity);
-        title.setText("PACK COMPLETO DE IMÁGENES");
-        title.setTextSize(13);
-        title.setTextColor(palette.accent);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
-        panel.addView(title);
-        panel.addView(PackPreview.summary(activity, pack), lp(dp(6)));
-
-        TextView desc = new TextView(activity);
-        desc.setText("Incluye portada, nombre, autor y los " + pack.stickers.size()
-                + " stickers. Para que otra persona lo reciba completo, comparte el "
-                + "enlace de pack: su app lo descarga y lo añade a su WhatsApp.");
-        desc.setTextSize(9);
-        desc.setTextColor(palette.muted);
-        desc.setPadding(0, dp(6), 0, dp(6));
-        panel.addView(desc);
-
-        Button link = option("CREAR ENLACE DE PACK (APP LINK)", palette.accent, () -> {
-            dialog.dismiss();
-            confirmUpload(pack, false);
-        });
-        panel.addView(link, lp(dp(6)));
-
-        Button zip = option("ENVIAR TODO EN ZIP (WEBP + VÍDEO/AUDIO)", palette.amber, () -> {
-            dialog.dismiss();
-            shareUniversalZip(pack, false);
-        });
-        panel.addView(zip, lp(dp(6)));
-
-        Button stk = option("ENVIAR .STK (ABRE SOLO CON LA APP)", palette.muted, () -> {
-            dialog.dismiss();
-            confirmStk(pack);
-        });
-        panel.addView(stk, lp(dp(6)));
-
-        Button explorer = option("BUSCAR ZIP/.STK EN EL TELÉFONO", palette.muted, () -> {
-            dialog.dismiss();
-            openFileExplorer();
-        });
-        panel.addView(explorer, lp(dp(6)));
-
-        Button add = option("AÑADIR PACK A WHATSAPP", palette.green, () -> {
-            dialog.dismiss();
-            if (activity instanceof MainActivity) {
-                ((MainActivity) activity).showAddPackModes(pack);
-            } else {
-                WhatsAppIntegrationManager.addPackToWhatsApp(activity, pack);
-            }
-        });
-        panel.addView(add, lp(dp(6)));
-
-        Button share = option("ENVIAR PACK (.WASTICKERS) A WHATSAPP",
-                palette.muted, () -> {
-            dialog.dismiss();
-            WhatsAppIntegrationManager.shareAllWebps(activity, pack);
-        });
-        panel.addView(share, lp(dp(6)));
-
-        Button shareOther = option("COMPARTIR TODOS LOS .WEBP CON OTRA APP",
-                palette.amber, () -> {
-            dialog.dismiss();
-            WhatsAppIntegrationManager.shareWebpsAny(activity, pack,
-                    new ArrayList<>(pack.stickers));
-        });
-        panel.addView(shareOther, lp(dp(6)));
-
-        TextView note = new TextView(activity);
-        note.setText("WhatsApp solo acepta 1 archivo por envío externo, así que se "
-                + "envía el pack completo como un único .wastickers (portada, nombre, autor "
-                + "y los " + pack.stickers.size() + " stickers). El destinatario lo abre con "
-                + "esta app para añadirlo. Formato validado: 512×512 WebP estático ≤100 KB, "
-                + "3–30 stickers y portada PNG 96×96 ≤50 KB.");
-        note.setTextSize(8);
-        note.setTextColor(palette.muted);
-        note.setPadding(0, dp(8), 0, 0);
-        panel.addView(note);
-
-        Button cancel = option("CANCELAR", palette.muted, dialog::dismiss);
-        panel.addView(cancel, lp(dp(10)));
-        show(dialog, panel);
-    }
-
-    private void showFullVideo(StickerPackBuilder.Pack pack) {
-        Dialog dialog = new Dialog(activity);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = panel();
-
-        TextView title = new TextView(activity);
-        title.setText("PACK COMPLETO DE VÍDEOS");
-        title.setTextSize(13);
-        title.setTextColor(palette.accent);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(activity));
-        panel.addView(title);
-        panel.addView(PackPreview.summary(activity, pack), lp(dp(6)));
-
-        TextView desc = new TextView(activity);
-        desc.setText("Se enviarán los " + pack.stickers.size() + " WebP animados del pack. "
-                + "Los packs de movimiento son WebP sin audio; WhatsApp no permite audio "
-                + "en el contrato de packs. Para audio usa el MP4 y el creador nativo.");
-        desc.setTextSize(9);
-        desc.setTextColor(palette.muted);
-        desc.setPadding(0, dp(6), 0, dp(6));
-        panel.addView(desc);
-
-        Button link = option("CREAR ENLACE DE PACK (APP LINK)", palette.accent, () -> {
-            dialog.dismiss();
-            confirmUpload(pack, true);
-        });
-        panel.addView(link, lp(dp(6)));
-
-        Button zip = option("ENVIAR TODO EN ZIP (WEBP + VÍDEO/AUDIO)", palette.amber, () -> {
-            dialog.dismiss();
-            shareUniversalZip(pack, false);
-        });
-        panel.addView(zip, lp(dp(6)));
-
-        Button stk = option("ENVIAR .STK (ABRE SOLO CON LA APP)", palette.muted, () -> {
-            dialog.dismiss();
-            confirmStk(pack);
-        });
-        panel.addView(stk, lp(dp(6)));
-
-        Button explorer = option("BUSCAR ZIP/.STK EN EL TELÉFONO", palette.muted, () -> {
-            dialog.dismiss();
-            openFileExplorer();
-        });
-        panel.addView(explorer, lp(dp(6)));
-
-        Button add = option("AÑADIR PACK A WHATSAPP (API OFICIAL)", palette.green, () -> {
-            dialog.dismiss();
-            if (activity instanceof MainActivity) {
-                ((MainActivity) activity).showAddPackModes(pack);
-            } else {
-                WhatsAppIntegrationManager.addPackToWhatsApp(activity, pack);
-            }
-        });
-        panel.addView(add, lp(dp(6)));
-
-        Button addWithAudio = option(
-                "AÑADIR CON AUDIO (BAILEYS)", palette.green, () -> {
-            dialog.dismiss();
-            if (activity instanceof MainActivity) {
-                ((MainActivity) activity).iniciarEnvioSoundSticker(pack, null, null);
-            }
-        });
-        panel.addView(addWithAudio, lp(dp(6)));
-
-        Button share = option("ENVIAR PACK ANIMADO (.WASTICKERS) A WHATSAPP",
-                palette.muted, () -> {
-            dialog.dismiss();
-            WhatsAppIntegrationManager.shareAllWebps(activity, pack);
-        });
-        panel.addView(share, lp(dp(6)));
-
-        Button shareOther = option("COMPARTIR TODOS LOS WEBP CON OTRA APP",
-                palette.amber, () -> {
-            dialog.dismiss();
-            WhatsAppIntegrationManager.shareWebpsAny(activity, pack,
-                    new ArrayList<>(pack.stickers));
-        });
-        panel.addView(shareOther, lp(dp(6)));
-
-        TextView note = new TextView(activity);
-        note.setText("Formato validado: 512×512 WebP animado ≤500 KB y ≤10 s por sticker, "
-                + "3–30 stickers, portada PNG 96×96 ≤50 KB. El enlace importa el pack en "
-                + "el teléfono del destinatario y le ofrece añadirlo a WhatsApp con "
-                + "ENABLE_STICKER_PACK. No se envía ningún MP4 como pack nativo. "
-                + "El envío directo a WhatsApp es un único .wastickers porque la app externa "
-                + "no puede mandar varios archivos en el mismo envío.");
-        note.setTextSize(8);
-        note.setTextColor(palette.muted);
-        note.setPadding(0, dp(8), 0, 0);
-        panel.addView(note);
-
-        Button cancel = option("CANCELAR", palette.muted, dialog::dismiss);
-        panel.addView(cancel, lp(dp(10)));
-        show(dialog, panel);
     }
 
     private void confirmStk(StickerPackBuilder.Pack pack) {
@@ -1156,7 +871,9 @@ public final class PackSendController {
             AppearanceStore.INSTANCE.escalar(panel);
             dialog.setContentView(panel);
             dialog.setCanceledOnTouchOutside(true);
+            DialogNav.preparar(activity, dialog, panel);
             dialog.show();
+            DialogNav.mostrado(activity, dialog);
         } catch (WindowManager.BadTokenException | IllegalStateException e) {
             try {
                 dialog.dismiss();

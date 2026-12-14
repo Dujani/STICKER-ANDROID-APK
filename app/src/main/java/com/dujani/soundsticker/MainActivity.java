@@ -583,7 +583,7 @@ public class MainActivity extends Activity {
             launchAddPack(pack, whatsAppPackage());
         });
         panel.addView(add, lpMatchWrapTop(dp(6)));
-        Button send = action("VER OPCIONES DE ENVÍO", true, ACCENT, contrastText(ACCENT));
+        Button send = action("MENÚ", true, ACCENT, contrastText(ACCENT));
         send.setOnClickListener(v -> {
             dialog.dismiss();
             new PackSendController(this).show(pack);
@@ -745,7 +745,7 @@ public class MainActivity extends Activity {
                 launchAddPack(pack, whatsAppPackage());
             });
             panel.addView(add, lpMatchWrapTop(dp(6)));
-            Button options = action("ENVIAR A CHAT O GRUPO (PACK/ZIP/.STK)", true,
+            Button options = action("MENÚ", true,
                     ACCENT, contrastText(ACCENT));
             options.setOnClickListener(v -> {
                 dialog.dismiss();
@@ -1969,8 +1969,9 @@ public class MainActivity extends Activity {
         addHelpRow(framesCard, resendButton, "REENVIAR ÚLTIMO STICKER",
                 "Reutiliza el último sticker creado y validado (estático, animado o "
                         + "con audio). Comprueba que sus archivos siguen existiendo y "
-                        + "abre los mismos menús de envío: pack, sticker individual, "
-                        + "ZIP/.STK/WebP y envío con audio por WhatsApp o Baileys.",
+                        + "abre el menú completo de Sticker con audio: enviar ZIP a "
+                        + "chat o grupo, .STK, compartir, añadir pack con/sin audio, "
+                        + "enlace de pack y guardar ZIP.",
                 dp(8));
 
         // Sección 5: archivos y herramientas.
@@ -2163,6 +2164,19 @@ public class MainActivity extends Activity {
             final int target = scrollY;
             mainScroll.post(() -> mainScroll.scrollTo(0, target));
         }
+        // buildUi recrea la vista previa: restaurar el encuadre guardado
+        // para que el centrado no se pierda al aplicar un tema/color.
+        if (selectedVideo != null) {
+            entregPosterKey = null;
+            updateEntregPlayer();
+            updateEntregFramePreview();
+            if (entregCropGuide != null) {
+                entregCropGuide.setVideoSize(entregVideoWidth, entregVideoHeight);
+                entregCropGuide.setCrop(
+                        transformConfig().cropVideoAt(fragmentStartMs));
+                entregCropGuide.setVisibility(View.VISIBLE);
+            }
+        }
         // La firma queda sincronizada para no reconstruir dos veces al volver.
         themeSignature = themeSignature();
     }
@@ -2279,6 +2293,19 @@ public class MainActivity extends Activity {
                 posterLp.gravity = Gravity.CENTER;
                 entregPoster.setLayoutParams(posterLp);
             }
+            if (entregCropGuide != null) {
+                // La guía del encuadre ocupa exactamente el área del vídeo:
+                // si quedara a pantalla completa, el cuadrado centrado se
+                // vería desplazado o desaparecería al salir del editor.
+                FrameLayout.LayoutParams guideLp =
+                        (FrameLayout.LayoutParams) entregCropGuide.getLayoutParams();
+                guideLp.width = targetW;
+                guideLp.height = targetH;
+                guideLp.gravity = Gravity.CENTER;
+                entregCropGuide.setLayoutParams(guideLp);
+                entregCropGuide.setVideoSize(entregVideoWidth, entregVideoHeight);
+                entregCropGuide.setCrop(transformConfig().cropVideoAt(fragmentStartMs));
+            }
         });
     }
 
@@ -2304,7 +2331,8 @@ public class MainActivity extends Activity {
         }
         updateEntregFramePreview();
         if (entregPoster != null) {
-            final String key = selectedVideo + "#" + fragmentStartMs;
+            final String key = selectedVideo + "#" + fragmentStartMs
+                    + "#" + transformConfig().firma();
             if (!key.equals(entregPosterKey)) {
                 entregPosterKey = key;
                 FrameExtractor.Frame nearest = null;
@@ -3127,7 +3155,11 @@ public class MainActivity extends Activity {
             AppearanceStore.INSTANCE.escalar(content);
             dialog.setContentView(content);
             dialog.setCanceledOnTouchOutside(true);
+            // Retroceso ventana a ventana: CANCELAR/CERRAR/Atrás vuelven al
+            // menú anterior en vez de saltar a la interfaz principal.
+            DialogNav.preparar(this, dialog, content);
             dialog.show();
+            DialogNav.mostrado(this, dialog);
         } catch (WindowManager.BadTokenException | IllegalStateException e) {
             // La actividad se cerró o pasó a segundo plano mientras se
             // preparaba el diálogo (p. ej. al terminar un ZIP en segundo plano).
@@ -3165,12 +3197,16 @@ public class MainActivity extends Activity {
         UiText.INSTANCE.aplicar(content);
         AppearanceStore.INSTANCE.escalar(content);
         dialog.setContentView(content);
+        DialogNav.preparar(this, dialog, content);
         StyleConfigStore.aplicarDesenfoqueVentana(dialog.getWindow(), this);
     }
+
+    private Dialog temaDialog;
 
     private void showThemeDialog() {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        temaDialog = dialog;
         showDialogWindow(dialog, buildThemePanel(dialog));
     }
 
@@ -3224,17 +3260,15 @@ public class MainActivity extends Activity {
 
         Button themesButton = action("TEMAS, FONDOS Y ESTILO", false, 0, ACCENT);
         themesButton.setOnClickListener(v -> {
-            dialog.dismiss();
+            // No cerrar TEMA: al volver de Temas se sigue en esta ventana y
+            // Atrás retrocede paso a paso hasta el menú principal.
             startActivityForResult(new android.content.Intent(
                     this, ThemePresetActivity.class), REQUEST_THEME_PRESET);
         });
         content.addView(themesButton, lpMatchWrapTop(dp(8)));
 
-        Button optionsButton = action("FONDOS DE LAS OPCIONES", false, 0, ACCENT);
-        optionsButton.setOnClickListener(v -> {
-            dialog.dismiss();
-            showOptionBackgroundsDialog();
-        });
+        Button optionsButton = action("PERSONALIZAR COLORES", false, 0, ACCENT);
+        optionsButton.setOnClickListener(v -> showOptionBackgroundsDialog());
         content.addView(optionsButton, lpMatchWrapTop(dp(8)));
 
         if (mode == ThemeManager.MODE_CUSTOM) {
@@ -3480,13 +3514,19 @@ public class MainActivity extends Activity {
     private void showOptionBackgroundsDialog() {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        DialogNav.alVolver(dialog,
+                () -> refreshDialogContent(dialog, buildOptionBackgroundsPanel(dialog)));
+        showDialogWindow(dialog, buildOptionBackgroundsPanel(dialog));
+    }
+
+    private LinearLayout buildOptionBackgroundsPanel(Dialog dialog) {
         LinearLayout panel = dialogPanel();
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText("FONDOS DE LAS OPCIONES");
+        title.setText("PERSONALIZAR COLORES");
         title.setTextSize(13);
         title.setLetterSpacing(0.1f);
         title.setTextColor(ACCENT);
@@ -3522,8 +3562,8 @@ public class MainActivity extends Activity {
             chip.setBackground(selected ? selectedOption(10) : panelStroke(10));
             chip.setOnClickListener(v -> {
                 ThemeManager.setGlobalOptionMode(this, value);
-                dialog.dismiss();
                 applyThemeLive();
+                refreshDialogContent(dialog, buildOptionBackgroundsPanel(dialog));
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -3558,10 +3598,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(20), dp(20));
             swLp.leftMargin = dp(8);
             row.addView(swatch, swLp);
-            row.setOnClickListener(v -> {
-                dialog.dismiss();
-                showOptionStyleDialog(key, label);
-            });
+            row.setOnClickListener(v -> showOptionStyleDialog(key, label));
             list.addView(row, lpMatchWrapTop(dp(5)));
         }
         ScrollView scroll = new ScrollView(this);
@@ -3577,8 +3614,8 @@ public class MainActivity extends Activity {
         Button reset = action("RESTABLECER TODO", false, 0, MUTED);
         reset.setOnClickListener(v -> {
             ThemeManager.clearOptionOverrides(this);
-            dialog.dismiss();
             applyThemeLive();
+            refreshDialogContent(dialog, buildOptionBackgroundsPanel(dialog));
         });
         actions.addView(reset, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -3589,7 +3626,7 @@ public class MainActivity extends Activity {
         closeLp.leftMargin = dp(8);
         actions.addView(closeButton, closeLp);
 
-        showDialogWindow(dialog, panel);
+        return panel;
     }
 
     private void showOptionStyleDialog(String key, String label) {
@@ -3702,8 +3739,10 @@ public class MainActivity extends Activity {
             ThemeManager.setOptionColor(this, key, ThemeManager.COLOR_2, c2[0]);
             ThemeManager.setOptionColor(this, key, ThemeManager.COLOR_BORDER, stroke[0]);
             ThemeManager.setOptionOutline(this, key, outline[0]);
-            dialog.dismiss();
             applyThemeLive();
+            // Aplicar no cierra hasta la principal: retrocede a
+            // PERSONALIZAR COLORES, que se repinta al volver.
+            DialogNav.atras(this, dialog);
         });
         LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -4458,7 +4497,14 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
 
         if (requestCode == REQUEST_THEME_PRESET) {
-            if (resultCode == RESULT_OK) applyThemeLive();
+            if (resultCode == RESULT_OK) {
+                applyThemeLive();
+                // La ventana TEMA sigue abierta debajo: se repinta con el
+                // tema nuevo sin cerrarla ni volver a la principal.
+                if (temaDialog != null && temaDialog.isShowing()) {
+                    refreshDialogContent(temaDialog, buildThemePanel(temaDialog));
+                }
+            }
             return;
         }
 
@@ -5752,6 +5798,60 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Abre el menú de «Sticker con audio» (showMotionAudioResult) para un
+     * pack ya creado: genera el ZIP universal con los pares WebP+Ogg
+     * íntegros del pack y muestra ese mismo menú, con todos los temas
+     * globales (dialogPanel/action/showDialogWindow aplican estilo,
+     * tipografía, opacidad, desenfoque y tamaño de controles).
+     * Lo usan la entrada «MENÚ» y «REENVIAR ÚLTIMO STICKER».
+     */
+    void abrirMenuStickerConAudio(final StickerPackBuilder.Pack pack,
+                                  final SoundStickerWriter.SoundSticker soundPreferido,
+                                  final File media) {
+        if (pack == null || pack.stickers == null || pack.stickers.isEmpty()) {
+            uiToast("No hay pack para abrir el menú", Toast.LENGTH_LONG).show();
+            return;
+        }
+        setStatus("PREPARANDO MENÚ\nGenerando el ZIP con los pares "
+                + "WebP+Ogg verificados del pack…");
+        new Thread(() -> {
+            try {
+                java.util.List<SoundStickerWriter.SoundSticker> pares =
+                        UniversalZip.paresCompletosDelPack(this, pack);
+                if (pares.isEmpty() && soundPreferido != null
+                        && soundPreferido.webp != null
+                        && soundPreferido.webp.isFile()
+                        && soundPreferido.ogg != null
+                        && soundPreferido.ogg.isFile()) {
+                    pares = new ArrayList<>();
+                    pares.add(soundPreferido);
+                }
+                final File zip = UniversalZip.write(this, pack, media,
+                        media == null ? null : media.getName(), pares);
+                if (zip == null || !zip.isFile() || zip.length() <= 0) {
+                    throw new java.io.IOException(
+                            "El ZIP generado no superó la validación");
+                }
+                final SoundStickerWriter.SoundSticker primero =
+                        pares.isEmpty() ? null : pares.get(0);
+                final int total = pack.stickers.size();
+                final int conAudio = pares.size();
+                runOnUiThread(() -> showMotionAudioResult(pack, zip, primero,
+                        media, conAudio, total, new ArrayList<>()));
+            } catch (Exception e) {
+                final String text = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                trace("menu sticker con audio error: " + text);
+                runOnUiThread(() -> {
+                    uiToast("No se pudo abrir el menú: " + text,
+                            Toast.LENGTH_LONG).show();
+                    setStatus("MENÚ NO DISPONIBLE\n" + text);
+                });
+            }
+        }, "menu-sticker-con-audio").start();
+    }
+
     private void showMotionAudioResult(final StickerPackBuilder.Pack pack,
                                        final File zip,
                                        final SoundStickerWriter.SoundSticker sound,
@@ -5930,13 +6030,6 @@ public class MainActivity extends Activity {
                 this, pack, new ArrayList<>(pack.stickers)));
         panel.addView(webps, lpMatchWrapTop(dp(6)));
 
-        Button explorer = action("BUSCAR ZIP/.STK EN EL TELÉFONO", false, STROKE, TEXT);
-        explorer.setOnClickListener(v -> {
-            dialog.dismiss();
-            openStickerFilePicker();
-        });
-        panel.addView(explorer, lpMatchWrapTop(dp(6)));
-
         Button saveAs = action("GUARDAR ZIP COMO… (ELEGIR CARPETA)", false,
                 STROKE, TEXT);
         saveAs.setOnClickListener(v -> saveFileWithPicker(zip, "application/zip"));
@@ -5954,13 +6047,6 @@ public class MainActivity extends Activity {
             }
         });
         panel.addView(saveDownloads, lpMatchWrapTop(dp(6)));
-
-        Button options = action("VER TODAS LAS OPCIONES", false, STROKE, TEXT);
-        options.setOnClickListener(v -> {
-            dialog.dismiss();
-            new PackSendController(this).showFullOptions(pack);
-        });
-        panel.addView(options, lpMatchWrapTop(dp(6)));
 
         Button close = action("CERRAR", false, STROKE, TEXT);
         close.setOnClickListener(v -> dialog.dismiss());
@@ -9518,9 +9604,9 @@ public class MainActivity extends Activity {
      * Reenvío del último sticker realmente creado y validado.
      *
      * No duplica ningún motor: la referencia persistente entrega el pack y
-     * los archivos ya verificados; este método abre los mismos menús de envío
-     * (PackSendController para pack/sticker/ZIP/.STK/WebP y el flujo de audio
-     * de WhatsApp/Baileys). Nunca declara un envío como completado.
+     * los archivos ya verificados; este método abre directamente el menú
+     * completo de «Sticker con audio». Nunca declara un envío como
+     * completado.
      */
     private void resendLastSticker() {
         final LastStickerStore.Resuelto ultimo = LastStickerStore.resolve(this);
@@ -9531,7 +9617,7 @@ public class MainActivity extends Activity {
                     Toast.LENGTH_LONG).show();
             setStatus("SIN STICKER PARA REENVIAR\nCrea un sticker estático, animado "
                     + "o con audio. Cuando exista, REENVIAR ÚLTIMO STICKER abrirá "
-                    + "los menús de envío.");
+                    + "el menú de Sticker con audio.");
             return;
         }
         final boolean conAudio = ultimo.conAudio();
@@ -9539,64 +9625,22 @@ public class MainActivity extends Activity {
                 ? "ANIMADO CON AUDIO"
                 : (LastStickerStore.KIND_ANIMATED.equals(ultimo.kind)
                 ? "ANIMADO SIN AUDIO" : "ESTÁTICO SIN AUDIO");
-
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("REENVIAR ÚLTIMO STICKER");
-        title.setTextSize(13);
-        title.setTextColor(ACCENT);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-
-        TextView detail = new TextView(this);
-        detail.setText("Sticker: " + ultimo.sticker.fileName + "\n"
-                + "Tipo: " + tipo + "\n"
-                + "Pack: " + ultimo.pack.name + "\n\n"
-                + "Preparado, todavía no enviado. Elige el mecanismo y después el "
-                + "chat, grupo o contacto. El resultado real se muestra al terminar.");
-        detail.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
-        detail.setTag(UiText.DESCRIPCION);
-        detail.setTextColor(TEXT);
-        detail.setPadding(0, dp(10), 0, dp(4));
-        panel.addView(detail);
-
-        if (conAudio) {
-            Button audio = action("ENVIAR CON AUDIO · WHATSAPP / BAILEYS",
-                    true, AMBER, contrastText(AMBER));
-            audio.setOnClickListener(v -> {
-                dialog.dismiss();
-                if (ultimo.sound == null || ultimo.sound.webp == null
-                        || !ultimo.sound.webp.isFile()
-                        || ultimo.sound.ogg == null || !ultimo.sound.ogg.isFile()) {
-                    uiToast("El audio del último sticker ya no está disponible. "
-                            + "No se enviará una versión sin sonido.",
-                            Toast.LENGTH_LONG).show();
-                    setStatus("AUDIO NO DISPONIBLE\nEl par WebP+Ogg del último "
-                            + "sticker ya no existe. No se envía nada.");
-                    return;
-                }
-                iniciarEnvioSoundSticker(ultimo.pack, ultimo.sound, ultimo.media);
-            });
-            panel.addView(audio, lpMatchWrapTop(dp(8)));
+        if (LastStickerStore.KIND_AUDIO.equals(ultimo.kind) && !conAudio) {
+            // Nunca degradar a una versión muda: si el par ya no existe,
+            // se informa y no se abre ningún menú de envío silencioso.
+            uiToast("El audio del último sticker ya no está disponible. "
+                    + "No se enviará una versión sin sonido.",
+                    Toast.LENGTH_LONG).show();
+            setStatus("AUDIO NO DISPONIBLE\nEl par WebP+Ogg del último "
+                    + "sticker ya no existe. No se envía nada.");
+            return;
         }
-
-        Button packMenu = action("MENÚ DE ENVÍO",
-                true, ACCENT, contrastText(ACCENT));
-        packMenu.setOnClickListener(v -> {
-            dialog.dismiss();
-            new PackSendController(this).show(ultimo.pack);
-        });
-        panel.addView(packMenu, lpMatchWrapTop(dp(6)));
-
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(6)));
-
-        showDialogWindow(dialog, panel);
+        // Pedido de Dujani (2026-12-14): «REENVIAR ÚLTIMO STICKER» abre
+        // directamente el menú completo de «Sticker con audio», con todos
+        // los temas globales aplicados, sin menú intermedio.
         setStatus("REENVÍO PREPARADO\n" + ultimo.sticker.fileName + " · " + tipo
                 + "\nAún no se ha enviado nada. Elige mecanismo y destinatario.");
+        abrirMenuStickerConAudio(ultimo.pack, ultimo.sound, ultimo.media);
     }
 
     private void sharePackToChat() {
@@ -10242,9 +10286,13 @@ public class MainActivity extends Activity {
     /** Refresca las vistas después de cambiar el seguimiento. */
     private void refreshAfterTracking() {
         if (entregCropGuide != null) {
+            entregCropGuide.setVideoSize(entregVideoWidth, entregVideoHeight);
             entregCropGuide.setCrop(videoTrack.isEmpty()
                     ? videoCrop : videoTrack.cropAt(fragmentStartMs));
+            entregCropGuide.setVisibility(View.VISIBLE);
         }
+        entregPosterKey = null;
+        updateEntregPlayer();
         updateEntregFramePreview();
         if (selectedFrameIndex >= 0 && selectedFrameIndex < frames.size()) {
             loadFramePreview(selectedFrameIndex);
@@ -10289,6 +10337,18 @@ public class MainActivity extends Activity {
             frameCrops.put(time, value.copy());
         }
         updateEntregFramePreview();
+        // El centrado persiste en la vista previa principal al salir del
+        // editor: guía visible con el encuadre guardado y póster regenerado.
+        entregPosterKey = null;
+        updateEntregPlayer();
+        if (entregCropGuide != null) {
+            entregCropGuide.setVideoSize(entregVideoWidth, entregVideoHeight);
+            entregCropGuide.setCrop(transformConfig().cropVideoAt(fragmentStartMs));
+            entregCropGuide.setVisibility(View.VISIBLE);
+        }
+        if (entregPoster != null && !entregPlaying) {
+            entregPoster.setVisibility(View.VISIBLE);
+        }
         if (selectedFrameIndex >= 0 && selectedFrameIndex < frames.size()) {
             loadFramePreview(selectedFrameIndex);
         }

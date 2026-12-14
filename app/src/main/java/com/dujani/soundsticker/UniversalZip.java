@@ -298,7 +298,7 @@ public final class UniversalZip {
      * orden numérico. Si existe algún par pero no cubre todos los stickers
      * del pack, se rechaza la exportación en vez de empaquetar mudos.
      */
-    static List<SoundStickerWriter.SoundSticker> paresCompletosDelPack(
+    public static List<SoundStickerWriter.SoundSticker> paresCompletosDelPack(
             Context context, StickerPackBuilder.Pack pack) throws IOException {
         List<SoundStickerWriter.SoundSticker> pares = new ArrayList<>();
         if (pack == null || pack.stickers == null || pack.stickers.isEmpty()) {
