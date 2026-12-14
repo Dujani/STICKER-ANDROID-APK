@@ -2832,6 +2832,7 @@ public class MainActivity extends Activity {
         info.setTextSize(9);
         info.setTextColor(MUTED);
         info.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
+        info.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         final Runnable refresh = () -> {
             if (values[0] > values[1] - 300) values[0] = Math.max(0, values[1] - 300);
             info.setText("INICIO " + formatTime(values[0]) + " · FIN "
@@ -5806,6 +5807,97 @@ public class MainActivity extends Activity {
      * tipografía, opacidad, desenfoque y tamaño de controles).
      * Lo usan la entrada «MENÚ» y «REENVIAR ÚLTIMO STICKER».
      */
+    /** Diálogo «preparando» inmediato y cancelable del menú con audio. */
+    private static final class PreparacionMenu {
+        Dialog dialog;
+        TextView mensaje;
+        final java.util.concurrent.atomic.AtomicBoolean cancelado =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+    }
+
+    // Caché del último menú preparado: reabrir el mismo pack no regenera
+    // el ZIP ni revalida los pares (huella por nombre/tamaño/fecha).
+    private String menuCacheHuella;
+    private File menuCacheZip;
+    private java.util.List<SoundStickerWriter.SoundSticker> menuCachePares;
+    private PreparacionMenu preparacionEnCurso;
+
+    private PreparacionMenu mostrarPreparandoMenu(String texto) {
+        PreparacionMenu prep = new PreparacionMenu();
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = dialogPanel();
+        TextView title = new TextView(this);
+        title.setText("MENÚ DE ENVÍO");
+        title.setTextSize(13);
+        title.setTextColor(ACCENT);
+        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
+        panel.addView(title);
+        ProgressBar barra = new ProgressBar(this);
+        barra.setIndeterminate(true);
+        barra.getIndeterminateDrawable().setColorFilter(ACCENT,
+                android.graphics.PorterDuff.Mode.SRC_IN);
+        LinearLayout.LayoutParams barraLp = new LinearLayout.LayoutParams(
+                dp(44), dp(44));
+        barraLp.gravity = Gravity.CENTER_HORIZONTAL;
+        barraLp.topMargin = dp(14);
+        panel.addView(barra, barraLp);
+        prep.mensaje = new TextView(this);
+        prep.mensaje.setText(texto);
+        prep.mensaje.setTextSize(10);
+        prep.mensaje.setTextColor(TEXT);
+        prep.mensaje.setGravity(Gravity.CENTER);
+        prep.mensaje.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
+        prep.mensaje.setPadding(0, dp(12), 0, dp(4));
+        panel.addView(prep.mensaje);
+        Button cancelar = action("CANCELAR", false, STROKE, TEXT);
+        cancelar.setOnClickListener(v -> {
+            prep.cancelado.set(true);
+            if (preparacionEnCurso == prep) preparacionEnCurso = null;
+            dialog.dismiss();
+        });
+        panel.addView(cancelar, lpMatchWrapTop(dp(10)));
+        prep.dialog = dialog;
+        dialog.setOnCancelListener(d -> {
+            prep.cancelado.set(true);
+            if (preparacionEnCurso == prep) preparacionEnCurso = null;
+        });
+        showDialogWindow(dialog, panel);
+        return prep;
+    }
+
+    private void cerrarPreparacion(PreparacionMenu prep) {
+        if (preparacionEnCurso == prep) preparacionEnCurso = null;
+        if (prep != null && prep.dialog != null) {
+            try {
+                prep.dialog.dismiss();
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
+    private String huellaMenu(StickerPackBuilder.Pack pack, File media) {
+        StringBuilder huella = new StringBuilder();
+        huella.append(pack.id).append('|').append(pack.stickers.size());
+        File dir = StickerPackBuilder.dir(this, pack.id);
+        File[] archivos = dir.listFiles();
+        if (archivos != null) {
+            java.util.Arrays.sort(archivos,
+                    java.util.Comparator.comparing(File::getName));
+            for (File archivo : archivos) {
+                huella.append('|').append(archivo.getName())
+                        .append(':').append(archivo.length())
+                        .append(':').append(archivo.lastModified());
+            }
+        }
+        if (media != null) {
+            huella.append("|media:").append(media.getAbsolutePath())
+                    .append(':').append(media.length())
+                    .append(':').append(media.lastModified());
+        }
+        return huella.toString();
+    }
+
     void abrirMenuStickerConAudio(final StickerPackBuilder.Pack pack,
                                   final SoundStickerWriter.SoundSticker soundPreferido,
                                   final File media) {
@@ -5813,37 +5905,76 @@ public class MainActivity extends Activity {
             uiToast("No hay pack para abrir el menú", Toast.LENGTH_LONG).show();
             return;
         }
-        setStatus("PREPARANDO MENÚ\nGenerando el ZIP con los pares "
-                + "WebP+Ogg verificados del pack…");
+        if (preparacionEnCurso != null) return;
+        PreparacionMenu prep = mostrarPreparandoMenu(
+                "Preparando el menú con los pares WebP+Ogg verificados…");
+        preparacionEnCurso = prep;
+        prepararMenuAsync(prep, pack, soundPreferido, media);
+    }
+
+    private void prepararMenuAsync(final PreparacionMenu prep,
+                                   final StickerPackBuilder.Pack pack,
+                                   final SoundStickerWriter.SoundSticker soundPreferido,
+                                   final File media) {
         new Thread(() -> {
             try {
-                java.util.List<SoundStickerWriter.SoundSticker> pares =
-                        UniversalZip.paresCompletosDelPack(this, pack);
-                if (pares.isEmpty() && soundPreferido != null
-                        && soundPreferido.webp != null
-                        && soundPreferido.webp.isFile()
-                        && soundPreferido.ogg != null
-                        && soundPreferido.ogg.isFile()) {
-                    pares = new ArrayList<>();
-                    pares.add(soundPreferido);
+                String huella = huellaMenu(pack, media);
+                File zip;
+                java.util.List<SoundStickerWriter.SoundSticker> pares;
+                if (huella.equals(menuCacheHuella) && menuCacheZip != null
+                        && menuCacheZip.isFile() && menuCacheZip.length() > 0
+                        && menuCachePares != null) {
+                    // Reapertura instantánea: mismo pack sin cambios.
+                    zip = menuCacheZip;
+                    pares = menuCachePares;
+                } else {
+                    pares = UniversalZip.paresCompletosDelPack(this, pack);
+                    boolean validados = true;
+                    if (pares.isEmpty() && soundPreferido != null
+                            && soundPreferido.webp != null
+                            && soundPreferido.webp.isFile()
+                            && soundPreferido.ogg != null
+                            && soundPreferido.ogg.isFile()) {
+                        pares = new ArrayList<>();
+                        pares.add(soundPreferido);
+                        validados = false;
+                    }
+                    if (prep.cancelado.get()) return;
+                    zip = validados
+                            ? UniversalZip.writeConParesValidados(this, pack,
+                                    media, media == null ? null : media.getName(),
+                                    pares)
+                            : UniversalZip.write(this, pack, media,
+                                    media == null ? null : media.getName(),
+                                    pares);
+                    if (zip == null || !zip.isFile() || zip.length() <= 0) {
+                        throw new java.io.IOException(
+                                "El ZIP generado no superó la validación");
+                    }
+                    menuCacheHuella = huella;
+                    menuCacheZip = zip;
+                    menuCachePares = pares;
                 }
-                final File zip = UniversalZip.write(this, pack, media,
-                        media == null ? null : media.getName(), pares);
-                if (zip == null || !zip.isFile() || zip.length() <= 0) {
-                    throw new java.io.IOException(
-                            "El ZIP generado no superó la validación");
-                }
+                if (prep.cancelado.get()) return;
+                final File zipFinal = zip;
                 final SoundStickerWriter.SoundSticker primero =
                         pares.isEmpty() ? null : pares.get(0);
                 final int total = pack.stickers.size();
                 final int conAudio = pares.size();
-                runOnUiThread(() -> showMotionAudioResult(pack, zip, primero,
-                        media, conAudio, total, new ArrayList<>()));
+                runOnUiThread(() -> {
+                    cerrarPreparacion(prep);
+                    if (!prep.cancelado.get()) {
+                        showMotionAudioResult(pack, zipFinal, primero,
+                                media, conAudio, total, new ArrayList<>());
+                    }
+                });
             } catch (Exception e) {
                 final String text = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
                 trace("menu sticker con audio error: " + text);
                 runOnUiThread(() -> {
+                    cerrarPreparacion(prep);
+                    if (prep.cancelado.get()) return;
                     uiToast("No se pudo abrir el menú: " + text,
                             Toast.LENGTH_LONG).show();
                     setStatus("MENÚ NO DISPONIBLE\n" + text);
@@ -5884,7 +6015,7 @@ public class MainActivity extends Activity {
         ImageView preview = new ImageView(this);
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
         preview.setBackground(panelStroke(14));
-        PackPreview.bind(preview, previewFile, true, 170);
+        PackPreview.bindAsync(preview, previewFile, true, 170);
         LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(dp(170), dp(170));
         previewLp.gravity = Gravity.CENTER_HORIZONTAL;
         previewLp.topMargin = dp(6);
@@ -6061,15 +6192,22 @@ public class MainActivity extends Activity {
                 player[0] = null;
             }
         });
+        // Scroll propio del menú con altura fija: el gesto desplaza el
+        // contenido del menú, nunca la interfaz principal de fondo. Antes
+        // el ScrollView medía todo el contenido (sin rango de scroll) y la
+        // ventana lo recortaba.
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setNestedScrollingEnabled(true);
+        panel.setLayoutParams(new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.WRAP_CONTENT));
         scroll.addView(panel);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.88f)));
         showDialogWindow(dialog, scroll);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            WindowManager.LayoutParams params = window.getAttributes();
-            params.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.90f);
-            window.setAttributes(params);
-        }
     }
 
     // ------------------------------------------------------------------
@@ -9609,38 +9747,59 @@ public class MainActivity extends Activity {
      * completado.
      */
     private void resendLastSticker() {
-        final LastStickerStore.Resuelto ultimo = LastStickerStore.resolve(this);
-        final File webp = ultimo == null ? null : ultimo.webp(this);
-        if (ultimo == null || ultimo.pack == null || ultimo.sticker == null
-                || webp == null || !webp.isFile() || webp.length() <= 0) {
-            uiToast("No hay ningún sticker válido para reenviar. Crea uno primero.",
-                    Toast.LENGTH_LONG).show();
-            setStatus("SIN STICKER PARA REENVIAR\nCrea un sticker estático, animado "
-                    + "o con audio. Cuando exista, REENVIAR ÚLTIMO STICKER abrirá "
-                    + "el menú de Sticker con audio.");
-            return;
-        }
-        final boolean conAudio = ultimo.conAudio();
-        final String tipo = conAudio
-                ? "ANIMADO CON AUDIO"
-                : (LastStickerStore.KIND_ANIMATED.equals(ultimo.kind)
-                ? "ANIMADO SIN AUDIO" : "ESTÁTICO SIN AUDIO");
-        if (LastStickerStore.KIND_AUDIO.equals(ultimo.kind) && !conAudio) {
-            // Nunca degradar a una versión muda: si el par ya no existe,
-            // se informa y no se abre ningún menú de envío silencioso.
-            uiToast("El audio del último sticker ya no está disponible. "
-                    + "No se enviará una versión sin sonido.",
-                    Toast.LENGTH_LONG).show();
-            setStatus("AUDIO NO DISPONIBLE\nEl par WebP+Ogg del último "
-                    + "sticker ya no existe. No se envía nada.");
-            return;
-        }
-        // Pedido de Dujani (2026-12-14): «REENVIAR ÚLTIMO STICKER» abre
-        // directamente el menú completo de «Sticker con audio», con todos
-        // los temas globales aplicados, sin menú intermedio.
-        setStatus("REENVÍO PREPARADO\n" + ultimo.sticker.fileName + " · " + tipo
-                + "\nAún no se ha enviado nada. Elige mecanismo y destinatario.");
-        abrirMenuStickerConAudio(ultimo.pack, ultimo.sound, ultimo.media);
+        if (preparacionEnCurso != null) return;
+        // Diálogo inmediato: resolver el último sticker (cargar pack,
+        // validar par) y preparar el menú ocurre en segundo plano, sin
+        // congelar la interfaz al tocar el botón.
+        final PreparacionMenu prep = mostrarPreparandoMenu(
+                "Preparando el último sticker…");
+        preparacionEnCurso = prep;
+        new Thread(() -> {
+            final LastStickerStore.Resuelto ultimo =
+                    LastStickerStore.resolve(this);
+            final File webp = ultimo == null ? null : ultimo.webp(this);
+            runOnUiThread(() -> {
+                if (prep.cancelado.get()) {
+                    cerrarPreparacion(prep);
+                    return;
+                }
+                if (ultimo == null || ultimo.pack == null
+                        || ultimo.sticker == null || webp == null
+                        || !webp.isFile() || webp.length() <= 0) {
+                    cerrarPreparacion(prep);
+                    uiToast("No hay ningún sticker válido para reenviar. Crea uno primero.",
+                            Toast.LENGTH_LONG).show();
+                    setStatus("SIN STICKER PARA REENVIAR\nCrea un sticker estático, animado "
+                            + "o con audio. Cuando exista, REENVIAR ÚLTIMO STICKER abrirá "
+                            + "el menú de Sticker con audio.");
+                    return;
+                }
+                final boolean conAudio = ultimo.conAudio();
+                final String tipo = conAudio
+                        ? "ANIMADO CON AUDIO"
+                        : (LastStickerStore.KIND_ANIMATED.equals(ultimo.kind)
+                        ? "ANIMADO SIN AUDIO" : "ESTÁTICO SIN AUDIO");
+                if (LastStickerStore.KIND_AUDIO.equals(ultimo.kind) && !conAudio) {
+                    // Nunca degradar a una versión muda: si el par ya no existe,
+                    // se informa y no se abre ningún menú de envío silencioso.
+                    cerrarPreparacion(prep);
+                    uiToast("El audio del último sticker ya no está disponible. "
+                            + "No se enviará una versión sin sonido.",
+                            Toast.LENGTH_LONG).show();
+                    setStatus("AUDIO NO DISPONIBLE\nEl par WebP+Ogg del último "
+                            + "sticker ya no existe. No se envía nada.");
+                    return;
+                }
+                setStatus("REENVÍO PREPARADO\n" + ultimo.sticker.fileName
+                        + " · " + tipo
+                        + "\nAún no se ha enviado nada. Elige mecanismo y destinatario.");
+                if (prep.mensaje != null) {
+                    prep.mensaje.setText(
+                            "Preparando el menú con los pares WebP+Ogg verificados…");
+                }
+                prepararMenuAsync(prep, ultimo.pack, ultimo.sound, ultimo.media);
+            });
+        }, "reenviar-ultimo-sticker").start();
     }
 
     private void sharePackToChat() {

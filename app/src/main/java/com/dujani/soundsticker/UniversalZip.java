@@ -102,7 +102,26 @@ public final class UniversalZip {
                 context, FileNaming.Category.ZIP, dir);
         return writeArchive(context, pack, stickers, media, mediaName,
                 sounds == null ? new ArrayList<>() : sounds,
-                reservation, null, Deflater.DEFAULT_COMPRESSION);
+                reservation, null, Deflater.DEFAULT_COMPRESSION, false);
+    }
+
+    /**
+     * ZIP cuyos pares ya pasaron {@link #paresCompletosDelPack} en esta
+     * misma operación: no se vuelven a escanear ni a validar (la validación
+     * completa decodifica cada Ogg; repetirla tres veces por apertura del
+     * menú lo hacía tardar mucho). Solo debe usarse con pares recién
+     * validados por paresCompletosDelPack.
+     */
+    public static File writeConParesValidados(Context context,
+            StickerPackBuilder.Pack pack, File media, String mediaName,
+            List<SoundStickerWriter.SoundSticker> sounds) throws IOException {
+        File dir = sharedDir(context);
+        FileNaming.Reservation reservation = FileNaming.reserve(
+                context, FileNaming.Category.ZIP, dir);
+        return writeArchive(context, pack,
+                pack == null ? null : pack.stickers, media, mediaName,
+                sounds == null ? new ArrayList<>() : sounds,
+                reservation, null, Deflater.DEFAULT_COMPRESSION, true);
     }
 
     // ------------------------------------------------------------------ STK
@@ -126,7 +145,7 @@ public final class UniversalZip {
         return writeArchive(context, pack, stickers,
                 media, mediaName,
                 sound == null ? new ArrayList<>() : Collections.singletonList(sound),
-                reservation, "package", Deflater.DEFAULT_COMPRESSION);
+                reservation, "package", Deflater.DEFAULT_COMPRESSION, false);
     }
 
     /** .stk con un único sticker, sin agruparlo con el resto del pack. */
@@ -143,7 +162,7 @@ public final class UniversalZip {
                 context, FileNaming.Category.STK_SINGLE, dir);
         return writeArchive(context, pack, one, media, mediaName,
                 sound == null ? new ArrayList<>() : Collections.singletonList(sound),
-                reservation, "single", Deflater.DEFAULT_COMPRESSION);
+                reservation, "single", Deflater.DEFAULT_COMPRESSION, false);
     }
 
     /** Compatibilidad con llamadas antiguas: ahora genera un STK real. */
@@ -188,7 +207,8 @@ public final class UniversalZip {
                                      File media, String mediaName,
                                      List<SoundStickerWriter.SoundSticker> sounds,
                                      FileNaming.Reservation reservation,
-                                     String stkType, int compression) throws IOException {
+                                     String stkType, int compression,
+                                     boolean paresValidados) throws IOException {
         File trayTemp = null;
         try {
             List<ExportSticker> entries = collectEntries(context, pack, stickers,
@@ -197,7 +217,7 @@ public final class UniversalZip {
             // Un paquete incluye TODOS los pares con audio guardados junto
             // al pack, no solo el primero que pasara el llamador: antes el
             // ZIP/STK llevaba un único par y el resto quedaba mudo.
-            if (!"single".equals(stkType) && pack != null) {
+            if (!paresValidados && !"single".equals(stkType) && pack != null) {
                 // Los pares pasados explícitamente desde fuera del pack
                 // (p. ej. la carpeta de staging de una regeneración) son
                 // autoritativos: sustituirlos por los viejos del pack
@@ -222,7 +242,9 @@ public final class UniversalZip {
             // Todos los pares se validan antes de empaquetar, también los
             // pasados explícitamente: duración de audio exactamente igual
             // a la del sticker, hash y límite incluidos.
-            for (SoundStickerWriter.SoundSticker sound : sounds) {
+            for (SoundStickerWriter.SoundSticker sound : paresValidados
+                    ? java.util.Collections.<SoundStickerWriter.SoundSticker>emptyList()
+                    : sounds) {
                 String motivoPar = SoundStickerWriter.validarPar(
                         sound.webp, sound.ogg);
                 if (motivoPar != null) {
