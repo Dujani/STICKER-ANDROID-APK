@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -155,12 +156,16 @@ private fun PantallaDebug() {
                     .then(bordeClasico(palette.stroke, forma))
                     .padding(16.dp)
             ) {
-                Text(
-                    UiText.mayusculas("Diagnóstico (debug)").toString(),
-                    color = Color(palette.text),
-                    fontSize = tamanoTitulo.sp,
-                    lineHeight = (tamanoTitulo * 1.3f).sp
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconoLaboratorioAnimado(palette)
+                    Text(
+                        UiText.mayusculas("Diagnóstico (debug)").toString(),
+                        color = Color(palette.text),
+                        fontSize = tamanoTitulo.sp,
+                        lineHeight = (tamanoTitulo * 1.3f).sp,
+                        modifier = Modifier.padding(start = 12.dp)
+                    )
+                }
                 // El informe clásico llevaba 24 px (no dp) arriba y abajo.
                 val rellenoInforme = with(LocalDensity.current) { 24.toDp() }
                 SelectionContainer {

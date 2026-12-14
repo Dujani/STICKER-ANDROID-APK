@@ -808,39 +808,10 @@ object AyudaModoActualizacionCompose {
             Modifier.fillMaxWidth(),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
-            if (distintivo != null) {
-                val forma = RoundedCornerShape(
-                    (20f * ThemeManager.cornerScale(context)).dp
-                )
-                Box(
-                    Modifier
-                        .height(34.dp)
-                        .clip(forma)
-                        .background(Color(palette.accent))
-                        .then(
-                            labBorder(
-                                Color(palette.accent), forma, 1.5.dp
-                            )
-                        ),
-                    contentAlignment = androidx.compose.ui.Alignment.Center
-                ) {
-                    TextoEnvio(
-                        distintivo,
-                        if (colorDistintivoRol == "text") {
-                            palette.text
-                        } else {
-                            contrasteSobre(palette.accent)
-                        },
-                        tamanoBase = tamanoDistintivo,
-                        modifier = Modifier.padding(horizontal = 11.dp)
-                    )
-                }
-            }
-            Box(
-                Modifier
-                    .weight(1f)
-                    .padding(start = if (distintivo != null) 10.dp else 0.dp)
-            ) {
+            // TituloEnvio ya lleva el icono animado con contorno de la
+            // cabecera principal; el distintivo ya no se pinta para no
+            // saturar el encabezado.
+            Box(Modifier.weight(1f)) {
                 TituloEnvio(titulo, palette.accent, tamanoBase = tamanoTitulo)
             }
             if (conCerrar) {

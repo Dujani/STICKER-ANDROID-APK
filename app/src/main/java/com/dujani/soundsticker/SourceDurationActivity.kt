@@ -92,8 +92,8 @@ fun SourceDurationScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("◈", color = Color(palette.amber), fontSize = fsp(16f), fontFamily = appFontFamily())
-                    Spacer(Modifier.width(7.dp))
+                    IconoLaboratorioAnimado(palette)
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             "FUENTE Y DURACIÓN",

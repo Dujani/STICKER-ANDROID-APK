@@ -2,6 +2,7 @@ package com.dujani.soundsticker.dashboard;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -23,18 +24,13 @@ public final class EqualizerView extends View {
 
     private static final int BARRAS = 5;
 
-    private static final int[] NEON = {
-            0xFF00E5FF, // cian eléctrico
-            0xFF2979FF, // azul neón
-            0xFF7C4DFF, // violeta
-            0xFFD500F9, // morado
-            0xFFFF00E5, // magenta
-            0xFFFF4081, // rosa eléctrico
-            0xFF39FF14, // verde neón
-            0xFF1DE9B6, // turquesa
-            0xFFFF9100, // naranja neón
-            0xFFFFFF00  // amarillo fluorescente
-    };
+    /**
+     * Paleta del icono derivada del tema activo: acento, verde, ámbar y
+     * rojo de la paleta con rotaciones de tono, para que al aplicar un
+     * tema o personalizar colores el icono cambie con él, igual en la
+     * cabecera principal y en los demás encabezados.
+     */
+    private final int[] paletaNeon;
 
     private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -68,6 +64,7 @@ public final class EqualizerView extends View {
         super(context);
         this.neon = neon;
         scheme = DashboardTheme.scheme(context);
+        paletaNeon = paletaDelTema(scheme);
         // Solo «reducir movimiento» pausa: areAnimatorsEnabled() se pone a
         // falso con ahorro de batería y congelaba el icono sin reanudar.
         animationsEnabled = DashboardTheme.animationsEnabled(context);
@@ -92,21 +89,46 @@ public final class EqualizerView extends View {
         start = SystemClock.uptimeMillis();
     }
 
+    private static int[] paletaDelTema(DashboardTheme.Scheme scheme) {
+        return new int[]{
+                vivo(scheme.accent, 0f),
+                vivo(scheme.accent, 45f),
+                vivo(scheme.green, 0f),
+                vivo(scheme.accent, -45f),
+                vivo(scheme.amber, 0f),
+                vivo(scheme.red, 0f),
+                vivo(scheme.green, 60f),
+                vivo(scheme.accent, 110f),
+                vivo(scheme.amber, -40f),
+                vivo(scheme.red, 50f)
+        };
+    }
+
+    /** Mismo color del tema, tono rotado y saturación/brillo vivos. */
+    private static int vivo(int color, float giroTono) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(color, hsv);
+        hsv[0] = (hsv[0] + giroTono + 360f) % 360f;
+        hsv[1] = Math.max(hsv[1], 0.75f);
+        hsv[2] = Math.max(hsv[2], 0.85f);
+        return Color.HSVToColor(hsv);
+    }
+
     private void iniciarNeon() {
         if (neonIniciado) return;
         neonIniciado = true;
         long ahora = SystemClock.uptimeMillis();
         for (int i = 0; i < BARRAS; i++) {
-            int color = NEON[(i * 2 + 1) % NEON.length];
+            int color = paletaNeon[(i * 2 + 1) % paletaNeon.length];
             colorActual[i] = color;
             colorOrigen[i] = color;
             colorDestino[i] = color;
             transicionInicio[i] = ahora;
             transicionDuracion[i] = 0L;
         }
-        puntoActual = NEON[0];
+        puntoActual = paletaNeon[0];
         puntoOrigen = puntoActual;
-        puntoDestino = NEON[NEON.length / 2];
+        puntoDestino = paletaNeon[paletaNeon.length / 2];
         puntoInicio = ahora;
         puntoDuracion = 1200L;
         if (animationsEnabled) {
@@ -122,7 +144,7 @@ public final class EqualizerView extends View {
         int siguiente = anterior;
         int intentos = 0;
         while (siguiente == anterior && intentos++ < 12) {
-            siguiente = NEON[random.nextInt(NEON.length)];
+            siguiente = paletaNeon[random.nextInt(paletaNeon.length)];
         }
         colorOrigen[barra] = anterior;
         colorDestino[barra] = siguiente;
@@ -136,7 +158,7 @@ public final class EqualizerView extends View {
         int siguiente = anterior;
         int intentos = 0;
         while (siguiente == anterior && intentos++ < 12) {
-            siguiente = NEON[random.nextInt(NEON.length)];
+            siguiente = paletaNeon[random.nextInt(paletaNeon.length)];
         }
         puntoOrigen = anterior;
         puntoDestino = siguiente;

@@ -104,6 +104,7 @@ import com.dujani.soundsticker.MiuixAppTheme
 import com.dujani.soundsticker.OutlineIntensity
 import com.dujani.soundsticker.StyleConfigStore
 import com.dujani.soundsticker.ThemeManager
+import com.dujani.soundsticker.IconoLaboratorioAnimado
 import com.dujani.soundsticker.fsp
 import com.dujani.soundsticker.rememberLabPalette
 import java.io.File
@@ -559,47 +560,8 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val formaIcono = RoundedCornerShape(scheme.cornerDp(18f).dp)
-            Box(
-                Modifier
-                    .size(64.dp)
-                    .shadow(8.dp, formaIcono, clip = false)
-                    .clip(formaIcono)
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                ComposeColor(scheme.accent),
-                                ComposeColor(scheme.navy),
-                                ComposeColor(scheme.bgTop)
-                            )
-                        )
-                    )
-                    .then(
-                        bordeContorno(
-                            OutlineIntensity.color(
-                                DashboardTheme.withAlpha(scheme.accent, 0x77),
-                                0x77
-                            ),
-                            formaIcono
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                // Misma animación que el icono principal del Laboratorio: se
-                // reutiliza EqualizerView en modo neón, sin variantes
-                // estáticas. Se recrea si cambia la firma del tema.
-                key(scheme.signature) {
-                    AndroidView(
-                        factory = { contexto ->
-                            EqualizerView(contexto, true).apply {
-                                contentDescription =
-                                    "Icono de ecualizador StickerTech"
-                            }
-                        },
-                        modifier = Modifier.size(46.dp)
-                    )
-                }
-            }
+            // El mismo icono animado con contorno de la cabecera principal.
+            IconoLaboratorioAnimado(rememberLabPalette())
             Column(
                 Modifier
                     .weight(1f)

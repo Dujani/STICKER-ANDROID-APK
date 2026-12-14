@@ -436,42 +436,18 @@ object SeccionesPrincipalesCompose {
         val context = LocalContext.current
         observarApariencia()
         val logoAncho = if (compacta) 56 else 64
-        val formaLogo = RoundedCornerShape(
-            (14f * ThemeManager.cornerScale(context)).dp
-        )
         Row(
             Modifier
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                Modifier
-                    .width(logoAncho.dp)
-                    .fillMaxHeight()
-                    .clip(formaLogo)
-                    .background(Color(palette.card))
-                    .then(
-                        labBorder(
-                            labBlend(palette.card, palette.text, 0.35f)
-                                .copy(alpha = 0xAA / 255f),
-                            formaLogo, 1.dp
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                AndroidView(
-                    factory = { contexto ->
-                        EqualizerView(contexto, true).apply {
-                            contentDescription =
-                                "Icono de ecualizador StickerTech"
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(4.dp)
-                )
-            }
+        IconoLaboratorioAnimado(
+            palette,
+            Modifier
+                .width(logoAncho.dp)
+                .fillMaxHeight()
+        )
             Column(
                 Modifier
                     .weight(1f)

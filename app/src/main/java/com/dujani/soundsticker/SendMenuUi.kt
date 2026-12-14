@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -440,16 +441,31 @@ fun PanelEnvio(
     )
 }
 
-/** Título de diálogo de envío (13 sp de base, jerarquía propia). */
+/**
+ * Título de diálogo de envío (13 sp de base, jerarquía propia), con el
+ * mismo icono animado con contorno de la cabecera principal a su
+ * izquierda: mismo tamaño, movimiento, colores del tema y contorno en
+ * todos los encabezados de menús y submenús.
+ */
 @Composable
 fun TituloEnvio(texto: String, color: Int, tamanoBase: Float = 13f) {
-    Text(
-        UiText.mayusculas(texto).toString(),
-        color = Color(color),
-        fontSize = fsp(tamanoBase),
-        fontFamily = appFontFamily(),
-        fontWeight = pesoGlobal()
-    )
+    val palette = rememberLabPalette()
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconoLaboratorioAnimado(palette)
+        Text(
+            UiText.mayusculas(texto).toString(),
+            color = Color(color),
+            fontSize = fsp(tamanoBase),
+            fontFamily = appFontFamily(),
+            fontWeight = pesoGlobal(),
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 12.dp)
+        )
+    }
 }
 
 /** Texto informativo de diálogo de envío, en mayúsculas de presentación. */

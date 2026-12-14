@@ -54,16 +54,8 @@ internal fun MiuixLabHeader(
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.ui.viewinterop.AndroidView(
-                factory = { contexto ->
-                    com.dujani.soundsticker.dashboard.EqualizerView(contexto, true).apply {
-                        contentDescription = "Icono de ecualizador StickerTech"
-                    }
-                },
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape((14f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
-            )
+            // El mismo icono animado con contorno de la cabecera principal.
+            IconoLaboratorioAnimado(palette)
             Column(
                 Modifier
                     .weight(1f)

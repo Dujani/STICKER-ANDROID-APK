@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -136,6 +137,60 @@ fun LabLegacyBackground(palette: ThemeManager.Palette) {
     )
 }
 
+/** Firma de colores del tema para recrear el icono al cambiar la paleta. */
+fun firmaPaletaIcono(palette: ThemeManager.Palette): String =
+    palette.bg.toString() + ":" + palette.card + ":" + palette.accent +
+        ":" + palette.text + ":" + palette.green + ":" + palette.amber +
+        ":" + palette.red
+
+/**
+ * Icono animado con contorno de la cabecera principal, tal cual: mismo
+ * tamaño por defecto (64 dp), mismo movimiento (EqualizerView en modo
+ * neón), mismos colores derivados del tema y mismo contorno global.
+ * Se usa en la cabecera principal y en los encabezados de los demás
+ * menús y submenús; al cambiar el tema/personalización se recrea con
+ * los colores nuevos, igual que en la cabecera principal.
+ */
+@Composable
+fun IconoLaboratorioAnimado(
+    palette: ThemeManager.Palette,
+    modifier: Modifier = Modifier.size(64.dp)
+) {
+    val context = LocalContext.current
+    val forma = RoundedCornerShape(
+        (14f * ThemeManager.cornerScale(context)).dp
+    )
+    Box(
+        modifier
+            .clip(forma)
+            .background(Color(palette.card))
+            .then(
+                labBorder(
+                    labBlend(palette.card, palette.text, 0.35f)
+                        .copy(alpha = 0xAA / 255f),
+                    forma, 1.dp
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        key(firmaPaletaIcono(palette)) {
+            AndroidView(
+                factory = { contexto ->
+                    com.dujani.soundsticker.dashboard.EqualizerView(
+                        contexto, true
+                    ).apply {
+                        contentDescription =
+                            "Icono de ecualizador StickerTech"
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(4.dp)
+            )
+        }
+    }
+}
+
 @Composable
 fun LabHeader(
     palette: ThemeManager.Palette,
@@ -149,19 +204,8 @@ fun LabHeader(
     }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // Misma implementación y mismos parámetros que el icono animado de
-            // la interfaz principal (EqualizerView en modo neón). No es una
-            // versión estática ni una animación distinta.
-            AndroidView(
-                factory = { contexto ->
-                    com.dujani.soundsticker.dashboard.EqualizerView(contexto, true).apply {
-                        contentDescription = "Icono de ecualizador StickerTech"
-                    }
-                },
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape((14f * ThemeManager.cornerScale(LocalContext.current)).dp))
-            )
+            // El mismo icono animado con contorno de la cabecera principal.
+            IconoLaboratorioAnimado(palette)
             Column(
                 Modifier
                     .weight(1f)

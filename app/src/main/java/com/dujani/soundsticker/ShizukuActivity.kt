@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -147,12 +148,16 @@ class ShizukuActivity : ComponentActivity() {
                         .then(bordeClasico(palette.stroke, forma))
                         .padding(18.dp)
                 ) {
-                    Text(
-                        UiText.mayusculas("Shizuku").toString(),
-                        color = Color(palette.text),
-                        fontSize = tamanoTitulo.sp,
-                        lineHeight = (tamanoTitulo * 1.3f).sp
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconoLaboratorioAnimado(palette)
+                        Text(
+                            UiText.mayusculas("Shizuku").toString(),
+                            color = Color(palette.text),
+                            fontSize = tamanoTitulo.sp,
+                            lineHeight = (tamanoTitulo * 1.3f).sp,
+                            modifier = Modifier.padding(start = 12.dp)
+                        )
+                    }
                     Text(
                         UiText.mayusculas(
                             "Lectura de propiedades, logcat y ajustes con el privilegio real " +

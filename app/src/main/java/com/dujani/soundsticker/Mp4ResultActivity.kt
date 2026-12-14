@@ -68,8 +68,8 @@ private fun Mp4ResultScreen(paths: List<String>) {
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("◈", color = Color(palette.amber), fontSize = fsp(16f))
-                    Spacer(Modifier.width(7.dp))
+                    IconoLaboratorioAnimado(palette)
+                    Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
                             "MP4 GENERADOS",
