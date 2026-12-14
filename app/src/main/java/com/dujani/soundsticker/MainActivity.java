@@ -2801,7 +2801,7 @@ public class MainActivity extends Activity {
                 "Quitar el vídeo de la app", RED, dialog,
                 this::removeSelectedVideo);
 
-        Button cancel = action("CANCELAR", false, 0, MUTED);
+        Button cancel = temaActionButton("CANCELAR", MUTED, false);
         cancel.setOnClickListener(v -> dialog.dismiss());
         panel.addView(cancel, lpMatchWrapTop(dp(12)));
 
@@ -3262,7 +3262,7 @@ public class MainActivity extends Activity {
                 mode == ThemeManager.MODE_DARK, ThemeManager.MODE_DARK, dialog));
         addTemaGrid(content, modeRows);
 
-        Button themesButton = action("TEMAS, FONDOS Y ESTILO", false, 0, ACCENT);
+        Button themesButton = temaActionButton("TEMAS, FONDOS Y ESTILO", ACCENT, true);
         themesButton.setOnClickListener(v -> {
             // No cerrar TEMA: al volver de Temas se sigue en esta ventana y
             // Atrás retrocede paso a paso hasta el menú principal.
@@ -3271,7 +3271,7 @@ public class MainActivity extends Activity {
         });
         content.addView(themesButton, lpMatchWrapTop(dp(8)));
 
-        Button optionsButton = action("PERSONALIZAR COLORES", false, 0, ACCENT);
+        Button optionsButton = temaActionButton("PERSONALIZAR COLORES", ACCENT, false);
         optionsButton.setOnClickListener(v -> showOptionBackgroundsDialog());
         content.addView(optionsButton, lpMatchWrapTop(dp(8)));
 
@@ -3324,7 +3324,7 @@ public class MainActivity extends Activity {
         themeScrollLp.topMargin = dp(6);
         panel.addView(themeScroll, themeScrollLp);
 
-        Button closeButton = action("CERRAR", true, ACCENT, contrastText(ACCENT));
+        Button closeButton = temaActionButton("CERRAR", ACCENT, true);
         closeButton.setOnClickListener(v -> dialog.dismiss());
         panel.addView(closeButton, lpMatchWrapTop(dp(12)));
         return panel;
@@ -3535,7 +3535,7 @@ public class MainActivity extends Activity {
         cancel.setOnClickListener(v -> dialog.dismiss());
         actions.addView(cancel, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        Button apply = action("APLICAR", true, ACCENT, contrastText(ACCENT));
+        Button apply = temaActionButton("APLICAR", ACCENT, true);
         apply.setOnClickListener(v -> {
             int color = Color.rgb(rgb[0], rgb[1], rgb[2]);
             onApply.accept(color);
@@ -3652,7 +3652,7 @@ public class MainActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         panel.addView(actions, lpMatchWrapTop(dp(10)));
-        Button reset = action("RESTABLECER TODO", false, 0, MUTED);
+        Button reset = temaActionButton("RESTABLECER TODO", MUTED, false);
         reset.setOnClickListener(v -> {
             ThemeManager.clearOptionOverrides(this);
             applyThemeLive();
@@ -4410,8 +4410,49 @@ public class MainActivity extends Activity {
 
     /** Opción seleccionada: relleno + contorno visible que sigue al tema. */
     private GradientDrawable selectedOption(float radiusDp) {
-        return roundStroke(ACCENT, radiusDp,
-                withAlpha(blend(ACCENT, TEXT, 0.30f), 0xCC));
+        // Opción seleccionada como en las tarjetas de categoría: fondo
+        // tenue del color y contorno en ese color, sin relleno sólido.
+        return roundStroke(withAlpha(ACCENT, 0x2E), radiusDp, ACCENT);
+    }
+
+    /**
+     * Acción de Temas con el diseño de las tarjetas de categoría:
+     * superficie oscura translúcida, contorno en el color de la sección y
+     * texto centrado; la principal se resalta con fondo tenue del color y
+     * texto en ese color, la secundaria va en texto secundario. No usa el
+     * estilo por opción (sólido/degradado), que pintaba la entrada
+     * «TEMAS, FONDOS Y ESTILO» como un bloque sólido.
+     */
+    private Button temaActionButton(String label, int color, boolean primary) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setSingleLine(false);
+        button.setMaxLines(2);
+        button.setEllipsize(null);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setGravity(Gravity.CENTER);
+        button.setTextSize(AppearanceStore.INSTANCE.funcionesSp()
+                * AppearanceStore.INSTANCE.factorGlobal());
+        button.setLetterSpacing(0.1f);
+        button.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+        button.setTextScaleX(AppearanceStore.INSTANCE.anchoTexto());
+        button.setTag(UiText.FUNCION);
+        boolean miuix = ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX;
+        float radius = StyleConfigStore.INSTANCE.controlRadius(
+                this, miuix ? 24 : 14);
+        int fill = primary ? withAlpha(color, 0x2E) : withAlpha(BG, 0x59);
+        int stroke = primary ? color : withAlpha(STROKE, 0x8C);
+        GradientDrawable shape = animatedRound(fill, radius, stroke, 1.5f);
+        button.setTextColor(primary ? color : MUTED);
+        button.setPadding(dp(14), dp(10), dp(14), dp(10));
+        button.setMinHeight(dp(StyleConfigStore.controlHeightDp(this, 46)));
+        button.setStateListAnimator(null);
+        RippleDrawable ripple = new RippleDrawable(
+                ColorStateList.valueOf(withAlpha(color, 0x33)), shape, null);
+        button.setBackground(ripple);
+        return button;
     }
 
     private TextView sectionLabel(String text) {

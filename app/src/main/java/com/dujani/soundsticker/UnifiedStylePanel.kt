@@ -57,8 +57,8 @@ fun UnifiedStylePanel(
     // ---------------------------------------------------------------- 01
     // Selección global. Es la única entrada: no hay otra pantalla ni otro
     // estado para elegir el estilo de interfaz.
-    TemaTileTitle("01 · ESTILO DE INTERFAZ", palette, Color(palette.accent))
-    Spacer(Modifier.height(6.dp))
+    // Sin encabezado interno: la tarjeta numerada «07 ESTILO DE INTERFAZ»
+    // ya nombra la sección; repetirlo aquí duplicaba el nombre.
     val estilos = listOf(
         Triple(
             ThemeManager.STYLE_M3,
@@ -91,7 +91,7 @@ fun UnifiedStylePanel(
                     "● ACTIVO",
                     color = Color(palette.green),
                     fontSize = fsp(8f),
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = pesoGlobal(),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -139,7 +139,7 @@ Color(palette.card).copy(
                             "Aa",
                             color = Color(palette.accent),
                             fontSize = fsp(10f),
-                            fontWeight = FontWeight.Bold
+                            fontWeight = pesoGlobal()
                         )
                     }
                     Text(
@@ -154,7 +154,7 @@ Color(palette.card).copy(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            LabAction(
+            TemaAction(
                 if (activo) "ESTILO ACTIVO" else "APLICAR $nombre",
                 if (activo) LabActionStyle.OUTLINE_GREEN
                 else LabActionStyle.FILLED_ACCENT,

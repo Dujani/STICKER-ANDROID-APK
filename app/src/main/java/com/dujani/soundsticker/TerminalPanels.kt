@@ -743,12 +743,14 @@ private fun PanelPerfil(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .border(
-                                width = 1.dp,
-                                color = Color(
-                                    if (enUso) palette.accent else palette.stroke
-                                ),
-                                shape = RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
+                            .then(
+                                labBorder(
+                                    Color(
+                                        if (enUso) palette.accent
+                                        else palette.stroke
+                                    ),
+                                    RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
+                                )
                             )
                             .padding(10.dp)
                     ) {

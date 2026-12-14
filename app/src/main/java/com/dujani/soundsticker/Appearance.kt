@@ -1142,6 +1142,17 @@ fun fspDescripcion(): androidx.compose.ui.unit.TextUnit {
     return (tipografia.descriptionsSp * escala).coerceAtLeast(1f).sp
 }
 
+/**
+ * Peso global elegido en TEMAS → TIPOGRAFÍA. Ningún texto Compose fija
+ * Bold/Medium/Normal por su cuenta: todos leen este peso y se repintan al
+ * cambiarlo, igual que la familia y el tamaño.
+ */
+@androidx.compose.runtime.Composable
+fun pesoGlobal(): androidx.compose.ui.text.font.FontWeight {
+    val estado = AppearanceStore.estado.collectAsState().value
+    return androidx.compose.ui.text.font.FontWeight(estado.typography.weight)
+}
+
 @androidx.compose.runtime.Composable
 fun appFontFamily(): androidx.compose.ui.text.font.FontFamily {
     val estado = AppearanceStore.estado.collectAsState().value

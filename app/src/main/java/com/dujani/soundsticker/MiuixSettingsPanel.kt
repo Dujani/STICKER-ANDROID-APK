@@ -1,7 +1,14 @@
 package com.dujani.soundsticker
 
 import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +30,8 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.basic.SliderDefaults
+import top.yukonga.miuix.kmp.basic.SwitchDefaults
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -79,31 +88,31 @@ fun MiuixSettingsPanel(
                         Spacer(Modifier.height(8.dp))
                         Row(
                             Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Button(
-                                onClick = { },
-                                cornerRadius = radius,
-                                minHeight = StyleConfigStore.controlHeightDp(contexto, 40).dp,
-                                colors = ButtonDefaults.buttonColorsPrimary()
-                            ) { Text("Botón") }
-                            Spacer(Modifier.width(8.dp))
-                            Button(
-                                onClick = { },
-                                cornerRadius = radius,
-                                minHeight = StyleConfigStore.controlHeightDp(contexto, 40).dp,
-                                colors = ButtonDefaults.buttonColors()
-                            ) { Text("Secundario") }
-                            Spacer(Modifier.width(8.dp))
-                            Switch(checked = true, onCheckedChange = { })
+                            TemaOption(
+                                "Botón", true, palette, Color(palette.accent),
+                                modifier = Modifier.weight(1f)
+                            ) { }
+                            TemaOption(
+                                "Secundario", false, palette,
+                                Color(palette.accent),
+                                modifier = Modifier.weight(1f)
+                            ) { }
+                            Switch(
+                                checked = true,
+                                onCheckedChange = { },
+                                colors = coloresInterruptorTema(palette)
+                            )
                         }
                         Spacer(Modifier.height(8.dp))
                         Slider(
                             value = 0.62f,
                             onValueChange = { },
                             valueRange = 0f..1f,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = coloresDeslizadorTema(palette)
                         )
                 }
                 Spacer(Modifier.height(10.dp))
@@ -168,19 +177,36 @@ fun MiuixSettingsPanel(
                             palette.accent, palette.green, palette.amber,
                             palette.section[3], palette.red
                         ).forEach { color ->
-                            Button(
-                                onClick = { onCambio { it.copy(seed = color) } },
-                                modifier = Modifier.weight(1f),
-                                cornerRadius = radius,
-                                colors = ButtonDefaults.buttonColors(
-                                    color = Color(color),
-                                    contentColor = Color(contraste(color))
-                                )
+                            val forma = RoundedCornerShape(radius)
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .heightIn(
+                                        min = StyleConfigStore
+                                            .controlHeightDp(contexto, 40).dp
+                                    )
+                                    .clip(forma)
+                                    .background(
+                                        Color(color).copy(
+                                            alpha = if (ajustes.seed == color) {
+                                                0.35f
+                                            } else {
+                                                0.12f
+                                            }
+                                        )
+                                    )
+                                    .then(labBorder(Color(color), forma))
+                                    .clickable {
+                                        onCambio { it.copy(seed = color) }
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     if (ajustes.seed == color) "✓" else " ",
+                                    color = Color(color),
                                     fontSize = fsp(13f),
-                fontFamily = appFontFamily()
+                                    fontFamily = appFontFamily(),
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
@@ -254,28 +280,20 @@ fun MiuixSettingsPanel(
 
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onAplicar,
-                    modifier = Modifier.weight(1f),
-                    cornerRadius = radius,
-                    minHeight = StyleConfigStore.controlHeightDp(contexto, 46).dp,
-                    colors = ButtonDefaults.buttonColorsPrimary()
-                ) {
-                    Text("APLICAR MIUIX", modifier = Modifier.fillMaxWidth(),
-                        fontFamily = appFontFamily(), fontWeight = FontWeight.Medium,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
-                Button(
-                    onClick = onDesactivar,
-                    modifier = Modifier.weight(1f),
-                    cornerRadius = radius,
-                    minHeight = StyleConfigStore.controlHeightDp(contexto, 46).dp,
-                    colors = ButtonDefaults.buttonColors()
-                ) {
-                    Text("DESACTIVAR", modifier = Modifier.fillMaxWidth(),
-                        fontFamily = appFontFamily(), fontWeight = FontWeight.Medium,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
+                TemaAction(
+                    "APLICAR MIUIX",
+                    LabActionStyle.FILLED_ACCENT,
+                    palette,
+                    onAplicar,
+                    modifier = Modifier.weight(1f)
+                )
+                TemaAction(
+                    "DESACTIVAR",
+                    LabActionStyle.OUTLINE_MUTED,
+                    palette,
+                    onDesactivar,
+                    modifier = Modifier.weight(1f)
+                )
             }
             Spacer(Modifier.height(6.dp))
             TemaHelp(
@@ -304,7 +322,7 @@ private fun TarjetaSwitch(
             title,
             fontSize = fsp(11f),
             fontFamily = appFontFamily(),
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = pesoGlobal(),
             color = Color(palette.text),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
@@ -323,7 +341,11 @@ private fun TarjetaSwitch(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center
         ) {
-            Switch(checked = checked, onCheckedChange = null)
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+                colors = coloresInterruptorTema(palette)
+            )
         }
     }
 }
@@ -345,7 +367,8 @@ private fun FilaSlider(
         value = value,
         onValueChange = onChange,
         valueRange = rango,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
+        colors = coloresDeslizadorTema(palette)
     )
 }
 
@@ -355,3 +378,24 @@ private fun contraste(color: Int): Int {
         0.114f * AndroidColor.blue(color)) / 255f
     return if (luminancia > 0.55f) 0xFF101418.toInt() else 0xFFFFFFFF.toInt()
 }
+
+/** Interruptor con los colores de la categoría: pista tenue, pulgar en el color. */
+@Composable
+private fun coloresInterruptorTema(
+    palette: ThemeManager.Palette
+) = SwitchDefaults.switchColors(
+    checkedThumbColor = Color(palette.accent),
+    uncheckedThumbColor = Color(palette.muted),
+    checkedTrackColor = Color(palette.accent).copy(alpha = 0.35f),
+    uncheckedTrackColor = Color(palette.stroke).copy(alpha = 0.30f)
+)
+
+/** Deslizador con pista oscura, relleno tenue del color y pulgar en el color. */
+@Composable
+private fun coloresDeslizadorTema(
+    palette: ThemeManager.Palette
+) = SliderDefaults.sliderColors(
+    foregroundColor = Color(palette.accent).copy(alpha = 0.55f),
+    backgroundColor = Color(palette.stroke).copy(alpha = 0.30f),
+    thumbColor = Color(palette.accent)
+)

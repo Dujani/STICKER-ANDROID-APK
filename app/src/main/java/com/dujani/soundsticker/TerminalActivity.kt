@@ -629,7 +629,7 @@ private fun TerminalScreen(
                             }
                         ),
                         fontSize = fsp(12f),
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                        fontWeight = pesoGlobal()
                     )
                     if (envio != null && envio.destinos.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
@@ -639,7 +639,7 @@ private fun TerminalScreen(
                                 " · con fallos: ${envio.conFallos}",
                             color = Color(palette.text),
                             fontSize = fsp(10f),
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                            fontWeight = pesoGlobal()
                         )
                         envio.destinos.forEach { destino ->
                             Spacer(Modifier.height(5.dp))

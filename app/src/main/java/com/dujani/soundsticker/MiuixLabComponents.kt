@@ -75,7 +75,7 @@ internal fun MiuixLabHeader(
                     color = Color(palette.text),
                     fontSize = fsp(18f),
                     fontFamily = appFontFamily(),
-                    fontWeight = FontWeight.Bold
+                    fontWeight = pesoGlobal()
                 )
                 Text(
                     "de stickers",
@@ -103,7 +103,7 @@ internal fun MiuixLabHeader(
             color = Color(palette.accent),
             fontSize = fsp(13f),
             fontFamily = appFontFamily(),
-            fontWeight = FontWeight.Bold
+            fontWeight = pesoGlobal()
         )
         Text(
             subtitle,
@@ -131,8 +131,8 @@ internal fun MiuixLabCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .border(1.5.dp, sectionColor.copy(alpha = 0.55f),
-                RoundedCornerShape(radius)),
+            .then(labBorder(sectionColor.copy(alpha = 0.55f),
+                RoundedCornerShape(radius))),
         cornerRadius = radius,
         colors = CardDefaults.defaultColors(
             color = Color(StyleConfigStore.surfaceColor(contexto, palette)),
@@ -146,26 +146,28 @@ internal fun MiuixLabCard(
                 horizontalArrangement = if (centerTitle) Arrangement.Center
                 else Arrangement.Start
             ) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape((10f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
-                        .padding(4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        number,
-                        color = sectionColor,
-                        fontSize = fsp(11f),
-                        fontWeight = FontWeight.Bold
-                    )
+                if (number.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape((10f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
+                            .padding(4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            number,
+                            color = sectionColor,
+                            fontSize = fsp(11f),
+                            fontWeight = pesoGlobal()
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
                 }
-                Spacer(Modifier.width(10.dp))
                 Text(
                     title,
                     color = sectionColor,
                     fontSize = fsp(12f),
                     fontFamily = appFontFamily(),
-                    fontWeight = FontWeight.Bold
+                    fontWeight = pesoGlobal()
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -184,9 +186,9 @@ internal fun MiuixLabSurface(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .border(1.5.dp, Color(palette.accent).copy(alpha = 0.45f),
+            .then(labBorder(Color(palette.accent).copy(alpha = 0.45f),
                 RoundedCornerShape(
-                    (20f * ThemeManager.cornerScale(contexto)).dp)),
+                    (20f * ThemeManager.cornerScale(contexto)).dp))),
         cornerRadius = (20f * ThemeManager.cornerScale(contexto)).dp,
         colors = CardDefaults.defaultColors(
             color = Color(StyleConfigStore.surfaceColor(contexto, palette)),
@@ -252,7 +254,7 @@ internal fun MiuixLabAction(
                 label,
                 fontSize = fspFuncion(),
                 fontFamily = appFontFamily(),
-                fontWeight = FontWeight.Bold,
+                fontWeight = pesoGlobal(),
                 textAlign = TextAlign.Center
             )
         }
@@ -276,7 +278,7 @@ internal fun MiuixLabAction(
                 modifier = Modifier.fillMaxWidth(),
                 fontSize = fspFuncion(),
                 fontFamily = appFontFamily(),
-                fontWeight = FontWeight.Bold,
+                fontWeight = pesoGlobal(),
                 textAlign = TextAlign.Center,
                 maxLines = 2
             )
@@ -312,7 +314,7 @@ internal fun MiuixLabChip(
             modifier = Modifier.fillMaxWidth(),
             fontSize = fsp(UiText.FUNCTION_SP),
             fontFamily = appFontFamily(),
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            fontWeight = pesoGlobal(),
             textAlign = TextAlign.Center,
             maxLines = 2
         )
@@ -337,7 +339,7 @@ internal fun MiuixLabSlider(
             label,
             color = Color(palette.accent),
             fontSize = fsp(UiText.FUNCTION_SP),
-            fontWeight = FontWeight.Bold,
+            fontWeight = pesoGlobal(),
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
                 fontFamily = appFontFamily()
@@ -354,7 +356,14 @@ internal fun MiuixLabSlider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,
             valueRange = range,
-            steps = steps
+            steps = steps,
+            // Pista oscura, relleno tenue del color y pulgar en el color,
+            // como las tarjetas de categoría; nada de bloque sólido.
+            colors = top.yukonga.miuix.kmp.basic.SliderDefaults.sliderColors(
+                foregroundColor = Color(palette.accent).copy(alpha = 0.55f),
+                backgroundColor = Color(palette.stroke).copy(alpha = 0.30f),
+                thumbColor = Color(palette.accent)
+            )
         )
     }
 }
@@ -456,9 +465,24 @@ internal fun MiuixStylePreview(
                     onClick = { },
                     cornerRadius = (8 + ajustes.cornerPercent * 0.24f).dp,
                     minHeight = 30.dp,
-                    colors = ButtonDefaults.buttonColorsPrimary()
+                    colors = ButtonDefaults.buttonColors(
+                        color = Color(palette.accent).copy(alpha = 0.18f),
+                        contentColor = Color(palette.accent)
+                    )
                 ) { Text("OK", fontFamily = appFontFamily(), fontSize = fspFuncion()) }
-                Switch(checked = true, onCheckedChange = { })
+                Switch(
+                    checked = true,
+                    onCheckedChange = { },
+                    colors = top.yukonga.miuix.kmp.basic.SwitchDefaults
+                        .switchColors(
+                            checkedThumbColor = Color(palette.accent),
+                            uncheckedThumbColor = Color(palette.muted),
+                            checkedTrackColor = Color(palette.accent)
+                                .copy(alpha = 0.35f),
+                            uncheckedTrackColor = Color(palette.stroke)
+                                .copy(alpha = 0.30f)
+                        )
+                )
             }
         }
     }
@@ -511,7 +535,7 @@ internal fun MiuixLabDialog(
                             color = Color(palette.accent),
                             fontSize = fsp(12f),
                             fontFamily = appFontFamily(),
-                            fontWeight = FontWeight.Bold
+                            fontWeight = pesoGlobal()
                         )
                         TextButton(
                             text = "×",

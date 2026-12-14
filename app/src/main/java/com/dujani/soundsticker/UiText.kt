@@ -105,8 +105,15 @@ object UiText {
 
     fun funcional(vista: TextView?) {
         if (vista == null) return
-        vista.setTextSize(TypedValue.COMPLEX_UNIT_SP, FUNCTION_SP)
-        vista.typeface = FUNCTION_TYPEFACE
+        // Sin excepciones: tamaño de funciones principales, familia, peso,
+        // cursiva y ancho son los personalizados en TEMAS → TIPOGRAFÍA,
+        // no un 12 sp sans-serif-medium fijo.
+        vista.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            AppearanceStore.funcionesSp() * AppearanceStore.factorGlobal()
+        )
+        vista.typeface = AppearanceStore.fuenteActual(vista.context)
+        vista.setTextScaleX(AppearanceStore.anchoTexto())
     }
 
     private class Mayusculas : TransformationMethod {

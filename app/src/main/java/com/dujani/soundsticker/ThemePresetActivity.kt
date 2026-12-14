@@ -480,14 +480,14 @@ class ThemePresetActivity : ComponentActivity() {
                     )
                     Spacer(Modifier.height(16.dp))
                     LabActionsRow {
-                        LabAction(
+                        TemaAction(
                             activity.getString(R.string.theme_cancel),
                             LabActionStyle.OUTLINE_MUTED,
                             palette,
                             { confirmReset = false },
                             modifier = Modifier.weight(1f)
                         )
-                        LabAction(
+                        TemaAction(
                             activity.getString(R.string.theme_reset_do),
                             LabActionStyle.FILLED_RED,
                             palette,
@@ -599,7 +599,7 @@ private fun ThemePresetScreen(
             item {
                 LabCard(
                     palette = palette,
-                    number = "01",
+                    number = "",
                     title = stringResource(R.string.theme_card_random),
                     sectionColor = Color(palette.accent),
                     centerTitle = true
@@ -645,7 +645,7 @@ private fun ThemePresetScreen(
             item {
                 LabCard(
                     palette = palette,
-                    number = "02",
+                    number = "",
                     title = stringResource(R.string.theme_card_bg),
                     sectionColor = Color(palette.green),
                     centerTitle = true
@@ -653,10 +653,11 @@ private fun ThemePresetScreen(
                     TemaHelp(stringResource(R.string.theme_bg_help), palette)
                     Spacer(Modifier.height(8.dp))
                     TemaTile(palette, accent = Color(palette.green)) {
-                        TemaTileTitle("FONDO ANIMADO", palette, Color(palette.green))
-                        Spacer(Modifier.height(6.dp))
+                        // Solo el encabezado numerado «02 FONDO ANIMADO»
+                        // nombra la sección; la activación es una única
+                        // opción de estado sin repetir el nombre.
                         TemaOption(
-                            if (ajustes.enabled) "FONDO ACTIVADO" else "FONDO DESACTIVADO",
+                            if (ajustes.enabled) "ACTIVADO" else "DESACTIVADO",
                             ajustes.enabled,
                             palette,
                             Color(palette.green)
@@ -925,7 +926,7 @@ private fun ThemePresetScreen(
             item {
                 LabCard(
                     palette = palette,
-                    number = "03",
+                    number = "",
                     title = stringResource(R.string.language_card),
                     sectionColor = Color(palette.red),
                     centerTitle = true
@@ -958,7 +959,7 @@ private fun ThemePresetScreen(
             item {
                 LabCard(
                     palette = palette,
-                    number = "04",
+                    number = "",
                     title = stringResource(R.string.theme_card_archive),
                     sectionColor = Color(palette.amber),
                     centerTitle = true
@@ -967,7 +968,7 @@ private fun ThemePresetScreen(
                     Spacer(Modifier.height(12.dp))
                     TemaGrid2(3) { indice ->
                         if (indice == 0) {
-                            LabAction(
+                            TemaAction(
                                 stringResource(R.string.theme_save),
                                 LabActionStyle.FILLED_GREEN,
                                 palette,
@@ -976,7 +977,7 @@ private fun ThemePresetScreen(
                             )
                         }
                         if (indice == 1) {
-                            LabAction(
+                            TemaAction(
                                 stringResource(R.string.theme_restore),
                                 LabActionStyle.OUTLINE_GREEN,
                                 palette,
@@ -985,7 +986,7 @@ private fun ThemePresetScreen(
                             )
                         }
                         if (indice == 2) {
-                            LabAction(
+                            TemaAction(
                                 stringResource(R.string.theme_reset),
                                 LabActionStyle.OUTLINE_RED,
                                 palette,
@@ -1004,7 +1005,7 @@ private fun ThemePresetScreen(
             item {
                 LabCard(
                     palette = palette,
-                    number = "07",
+                    number = "",
                     title = stringResource(R.string.ui_style_card),
                     sectionColor = Color(palette.accent),
                     centerTitle = true

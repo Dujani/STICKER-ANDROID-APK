@@ -174,7 +174,7 @@ fun LabHeader(
                     color = Color(palette.text),
                     fontSize = fsp(18f),
                     fontFamily = appFontFamily(),
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = pesoGlobal(),
                     letterSpacing = fsp(0.5f)
                 )
                 Text(
@@ -204,7 +204,7 @@ fun LabHeader(
                         "✕",
                         color = Color(palette.accent),
                         fontSize = fsp(15f),
-                        fontWeight = FontWeight.Bold
+                        fontWeight = pesoGlobal()
                     )
                 }
             }
@@ -215,7 +215,7 @@ fun LabHeader(
             color = Color(palette.accent),
             fontSize = fsp(13f),
             fontFamily = appFontFamily(),
-            fontWeight = FontWeight.Bold,
+            fontWeight = pesoGlobal(),
             letterSpacing = fsp(1.4f)
         )
         Text(
@@ -264,7 +264,7 @@ fun LabCard(
             horizontalArrangement = if (centerTitle) Arrangement.Center
             else Arrangement.Start
         ) {
-            Box(
+            if (number.isNotEmpty()) Box(
                 Modifier
                     .size(32.dp, 24.dp)
                     .clip(RoundedCornerShape((10f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
@@ -277,13 +277,13 @@ fun LabCard(
                     fontSize = fsp(11f),
                 )
             }
-            Spacer(Modifier.width(12.dp))
+            if (number.isNotEmpty()) Spacer(Modifier.width(12.dp))
             Text(
                 title,
                 color = sectionColor,
                 fontSize = fsp(12f),
                 fontFamily = appFontFamily(),
-                fontWeight = FontWeight.Bold,
+                fontWeight = pesoGlobal(),
                 letterSpacing = fsp(2f)
             )
         }
@@ -450,8 +450,89 @@ fun TemaOption(
             color = if (selected) accent else Color(palette.muted),
             fontSize = fsp(UiText.FUNCTION_SP),
             fontFamily = appFontFamily(),
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            fontWeight = pesoGlobal(),
             letterSpacing = fsp(0.6f),
+            textAlign = TextAlign.Center,
+            maxLines = 2
+        )
+    }
+}
+
+/**
+ * Acción de Temas con el diseño de las tarjetas de categoría: superficie
+ * oscura translúcida, contorno en el color de la sección y texto centrado.
+ * La acción principal (estilos FILLED_*) se resalta con fondo tenue del
+ * color y texto en ese color, como la opción seleccionada; la secundaria
+ * va sobre superficie oscura con contorno. Sustituye a los botones grandes
+ * de relleno sólido dentro de «TEMAS, FONDOS Y ESTILO» en cualquier estilo
+ * de interfaz, y responde a colores, opacidad, redondeo, contornos y
+ * tipografía personalizados en tiempo real.
+ */
+@Composable
+fun TemaAction(
+    label: String,
+    style: LabActionStyle,
+    palette: ThemeManager.Palette,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val color = when (style) {
+        LabActionStyle.FILLED_ACCENT, LabActionStyle.OUTLINE_ACCENT -> palette.accent
+        LabActionStyle.OUTLINE_GREEN, LabActionStyle.FILLED_GREEN -> palette.green
+        LabActionStyle.OUTLINE_AMBER -> palette.amber
+        LabActionStyle.OUTLINE_WHITE -> palette.text
+        LabActionStyle.OUTLINE_MUTED -> palette.muted
+        LabActionStyle.FILLED_RED, LabActionStyle.OUTLINE_RED -> palette.red
+    }
+    val principal = style == LabActionStyle.FILLED_ACCENT ||
+        style == LabActionStyle.FILLED_GREEN ||
+        style == LabActionStyle.FILLED_RED
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(
+        StyleConfigStore.controlRadius(context, 12f)
+            .times(ThemeManager.cornerScale(context)).dp
+    )
+    Box(
+        modifier
+            .heightIn(
+                min = StyleConfigStore.controlHeightDp(
+                    context, if (compact) 40 else 46
+                ).dp
+            )
+            .alpha(if (enabled) 1f else 0.35f)
+            .clip(shape)
+            .background(
+                if (principal) Color(color).copy(alpha = 0.18f)
+                else Color(palette.bg).copy(alpha = 0.35f)
+            )
+            .then(
+                labBorder(
+                    if (principal) Color(color)
+                    else Color(palette.stroke).copy(alpha = 0.55f),
+                    shape,
+                    if (principal) 1.5.dp else 1.dp
+                )
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(
+                horizontal = if (compact) 8.dp else 14.dp,
+                vertical = if (compact) 8.dp else 10.dp
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (style == LabActionStyle.OUTLINE_MUTED && !principal) {
+                Color(palette.muted)
+            } else {
+                Color(color)
+            },
+            fontSize = fspFuncion(),
+            fontFamily = appFontFamily(),
+            fontWeight = pesoGlobal(),
+            letterSpacing = if (compact) fsp(0.5f) else fsp(1f),
             textAlign = TextAlign.Center,
             maxLines = 2
         )
@@ -487,7 +568,7 @@ fun TemaTileTitle(
         color = accent,
         fontSize = fsp(UiText.FUNCTION_SP),
         fontFamily = appFontFamily(),
-        fontWeight = FontWeight.Bold,
+        fontWeight = pesoGlobal(),
         letterSpacing = fsp(0.8f),
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth()
@@ -545,7 +626,7 @@ fun LabProgress(
             modifier = modifier.fillMaxWidth(),
             colors = top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
                 .progressIndicatorColors(
-                    foregroundColor = color,
+                    foregroundColor = color.copy(alpha = 0.85f),
                     backgroundColor = Color(palette.stroke).copy(alpha = 0.35f)
                 ),
             height = alto.dp
@@ -553,14 +634,14 @@ fun LabProgress(
     } else if (progress == null) {
         androidx.compose.material3.LinearProgressIndicator(
             modifier = modifier.fillMaxWidth().height(alto.dp),
-            color = color,
+            color = color.copy(alpha = 0.85f),
             trackColor = Color(palette.stroke).copy(alpha = 0.35f)
         )
     } else {
         androidx.compose.material3.LinearProgressIndicator(
             progress = { progress.coerceIn(0f, 1f) },
             modifier = modifier.fillMaxWidth().height(alto.dp),
-            color = color,
+            color = color.copy(alpha = 0.85f),
             trackColor = Color(palette.stroke).copy(alpha = 0.35f)
         )
     }
@@ -578,7 +659,7 @@ fun LabSpinner(
             modifier = modifier,
             colors = top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
                 .progressIndicatorColors(
-                    foregroundColor = color,
+                    foregroundColor = color.copy(alpha = 0.85f),
                     backgroundColor = Color(palette.stroke).copy(alpha = 0.35f)
                 )
         )
@@ -660,7 +741,7 @@ fun LabAction(
             color = content.copy(alpha = alpha),
             fontSize = fspFuncion(),
             fontFamily = appFontFamily(),
-            fontWeight = FontWeight.Bold,
+            fontWeight = pesoGlobal(),
             letterSpacing = if (compact) fsp(0.5f) else fsp(1f),
             textAlign = TextAlign.Center,
             // Hasta dos líneas: con los tamaños grandes la etiqueta se reparte
@@ -709,7 +790,7 @@ fun LabChip(
             color = if (selected) color else Color(palette.muted),
             fontSize = fsp(UiText.FUNCTION_SP),
             fontFamily = appFontFamily(),
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            fontWeight = pesoGlobal(),
             letterSpacing = fsp(0.6f)
         )
     }
@@ -737,7 +818,7 @@ fun LabSlider(
             label,
             color = Color(palette.accent),
             fontSize = fsp(UiText.FUNCTION_SP),
-            fontWeight = FontWeight.Bold,
+            fontWeight = pesoGlobal(),
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
                 letterSpacing = fsp(0.8f)
@@ -755,9 +836,12 @@ fun LabSlider(
             valueRange = range,
             steps = steps,
             colors = SliderDefaults.colors(
+                // Diseño de las tarjetas de categoría: pista oscura,
+                // relleno en el color sin bloque sólido gigante y pulgar
+                // en el mismo color.
                 thumbColor = Color(palette.accent),
-                activeTrackColor = Color(palette.accent),
-                inactiveTrackColor = Color(palette.stroke),
+                activeTrackColor = Color(palette.accent).copy(alpha = 0.55f),
+                inactiveTrackColor = Color(palette.stroke).copy(alpha = 0.30f),
                 activeTickColor = Color.Transparent,
                 inactiveTickColor = Color.Transparent
             )
@@ -847,7 +931,7 @@ fun LabMessage(
             color = color,
             fontSize = fsp(UiText.FUNCTION_SP),
             fontFamily = appFontFamily(),
-            fontWeight = FontWeight.Bold,
+            fontWeight = pesoGlobal(),
             modifier = Modifier
                 .clickable { onDismiss() }
                 .padding(4.dp)
@@ -923,7 +1007,7 @@ fun LabDialog(
                         color = Color(palette.accent),
                         fontSize = fsp(12f),
                         fontFamily = appFontFamily(),
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = pesoGlobal(),
                         letterSpacing = fsp(1.2f)
                     )
                     Text(

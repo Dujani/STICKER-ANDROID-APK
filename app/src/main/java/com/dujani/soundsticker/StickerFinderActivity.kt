@@ -458,7 +458,7 @@ private fun FileRow(
                     modifier = Modifier.weight(1f, fill = false),
                     color = Color(palette.text),
                     fontSize = fsp(10f),
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = pesoGlobal(),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -527,7 +527,7 @@ private fun ImportOutcomesDialog(
                         outcome.name,
                         color = Color(palette.text),
                         fontSize = fsp(9.5f),
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = pesoGlobal(),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )

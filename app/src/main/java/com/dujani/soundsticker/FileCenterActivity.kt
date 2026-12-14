@@ -188,7 +188,7 @@ private fun FileCenterScreen(
                                 "${state.files.size} archivos",
                                 color = Color(palette.text),
                                 fontSize = fsp(11f),
-                                fontWeight = FontWeight.Bold
+                                fontWeight = pesoGlobal()
                             )
                             Text(
                                 ShareableFiles.formatSize(totalBytes),
@@ -608,7 +608,7 @@ private fun FileCenterScreen(
                 file.name,
                 color = Color(palette.text),
                 fontSize = fsp(10.5f),
-                fontWeight = FontWeight.Bold
+                fontWeight = pesoGlobal()
             )
             Text(
                 "${ShareableFiles.formatSize(file.length())} · " +
@@ -1015,7 +1015,7 @@ private fun SelectableRow(
                 title,
                 color = Color(palette.text),
                 fontSize = fsp(9.5f),
-                fontWeight = FontWeight.Bold,
+                fontWeight = pesoGlobal(),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1053,7 +1053,7 @@ private fun FileCenterRow(
                 modifier = Modifier.weight(1f),
                 color = Color(palette.text),
                 fontSize = fsp(10f),
-                fontWeight = FontWeight.Bold,
+                fontWeight = pesoGlobal(),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )

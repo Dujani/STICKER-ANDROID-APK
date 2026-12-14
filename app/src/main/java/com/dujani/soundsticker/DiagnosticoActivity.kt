@@ -248,7 +248,7 @@ private fun Resumen(etiqueta: String, valor: Int, color: Color) {
             valor.toString(),
             color = color,
             fontSize = fsp(20f),
-            fontWeight = FontWeight.Bold,
+            fontWeight = pesoGlobal(),
         )
         Text(
             etiqueta,
@@ -286,7 +286,7 @@ private fun PruebaCard(prueba: DiagnosticoStore.Prueba, palette: ThemeManager.Pa
                     prueba.estado,
                     color = Color(color),
                     fontSize = fsp(8f),
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = pesoGlobal(),
                 )
             }
             Spacer(Modifier.width(8.dp))

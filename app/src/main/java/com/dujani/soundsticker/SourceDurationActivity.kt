@@ -99,7 +99,7 @@ fun SourceDurationScreen(
                             "FUENTE Y DURACIÓN",
                             color = Color(palette.accent),
                             fontSize = fsp(15f), fontFamily = appFontFamily(),
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = pesoGlobal(),
                             letterSpacing = fsp(1.3f)
                         )
                         Text(
@@ -189,7 +189,7 @@ private fun SourceCard(
             Text(
                 "01 · FUENTE",
                 fontSize = fsp(9f), fontFamily = appFontFamily(),
-                fontWeight = FontWeight.Bold,
+                fontWeight = pesoGlobal(),
                 color = Color(palette.accent),
                 letterSpacing = fsp(0.8f)
             )
@@ -207,7 +207,7 @@ private fun SourceCard(
                 Text(
                     state.name,
                     fontSize = fsp(10f), fontFamily = appFontFamily(),
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = pesoGlobal(),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -247,7 +247,7 @@ private fun DurationCard(
             Text(
                 "02 · DURACIÓN DE STICKERS",
                 fontSize = fsp(9f), fontFamily = appFontFamily(),
-                fontWeight = FontWeight.Bold,
+                fontWeight = pesoGlobal(),
                 color = Color(palette.green),
                 letterSpacing = fsp(0.8f)
             )
@@ -319,7 +319,7 @@ private fun ExportCard(
             Text(
                 "03 · GENERAR MP4",
                 fontSize = fsp(9f), fontFamily = appFontFamily(),
-                fontWeight = FontWeight.Bold,
+                fontWeight = pesoGlobal(),
                 color = Color(palette.green),
                 letterSpacing = fsp(0.8f)
             )

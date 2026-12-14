@@ -78,8 +78,7 @@ fun InfiniteThemePanel(
             as android.content.ClipboardManager
     }
 
-    TemaTileTitle("COMBINACIÓN INFINITA", palette, Color(palette.accent))
-    Spacer(Modifier.height(4.dp))
+    // Sin título interno: la tarjeta numerada de la sección ya la nombra.
     TemaHelp(
         "Generador procedural con semilla reproducible. Combina armonía " +
             "cromática, fondos, superficies, contornos, gradientes, barras y " +
@@ -94,14 +93,14 @@ fun InfiniteThemePanel(
 
     Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        LabAction(
+        TemaAction(
             "GENERAR NUEVA",
             LabActionStyle.FILLED_ACCENT,
             palette,
             onGenerar,
             modifier = Modifier.weight(1f)
         )
-        LabAction(
+        TemaAction(
             "MÚLTIPLES · ${settings.multiCount}",
             LabActionStyle.OUTLINE_GREEN,
             palette,
@@ -111,7 +110,7 @@ fun InfiniteThemePanel(
     }
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        LabAction(
+        TemaAction(
             if (autoActiva && !autoPausada) "PAUSAR" else "AUTO ∞",
             if (autoActiva && !autoPausada) LabActionStyle.OUTLINE_AMBER
             else LabActionStyle.FILLED_GREEN,
@@ -123,7 +122,7 @@ fun InfiniteThemePanel(
             },
             modifier = Modifier.weight(1f)
         )
-        LabAction(
+        TemaAction(
             "DETENER",
             LabActionStyle.OUTLINE_RED,
             palette,
@@ -145,7 +144,7 @@ fun InfiniteThemePanel(
 
     Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        LabAction(
+        TemaAction(
             "APLICAR COMBINACIÓN",
             LabActionStyle.FILLED_ACCENT,
             palette,
@@ -153,7 +152,7 @@ fun InfiniteThemePanel(
             enabled = combinacion != null,
             modifier = Modifier.weight(1f)
         )
-        LabAction(
+        TemaAction(
             "ANTERIOR",
             LabActionStyle.OUTLINE_MUTED,
             palette,
@@ -284,14 +283,14 @@ fun InfiniteThemePanel(
 
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        LabAction(
+        TemaAction(
             "GUARDAR COMO TEMA",
             LabActionStyle.FILLED_GREEN,
             palette,
             onGuardarTema,
             modifier = Modifier.weight(1f)
         )
-        LabAction(
+        TemaAction(
             "★ FAVORITO",
             LabActionStyle.OUTLINE_AMBER,
             palette,
@@ -302,14 +301,14 @@ fun InfiniteThemePanel(
     }
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        LabAction(
+        TemaAction(
             "DUPLICAR TEMA",
             LabActionStyle.OUTLINE_ACCENT,
             palette,
             onDuplicar,
             modifier = Modifier.weight(1f)
         )
-        LabAction(
+        TemaAction(
             if (modoEdicion) "CERRAR EDITOR" else "EDITAR COMBINACIÓN",
             LabActionStyle.OUTLINE_WHITE,
             palette,
@@ -319,14 +318,14 @@ fun InfiniteThemePanel(
     }
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        LabAction(
+        TemaAction(
             "EXPORTAR TEMA",
             LabActionStyle.OUTLINE_GREEN,
             palette,
             onExportar,
             modifier = Modifier.weight(1f)
         )
-        LabAction(
+        TemaAction(
             "IMPORTAR TEMA",
             LabActionStyle.OUTLINE_GREEN,
             palette,
@@ -383,7 +382,7 @@ fun InfiniteThemePanel(
         )
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            LabAction(
+            TemaAction(
                 "COPIAR ${formatoAccion.label}",
                 LabActionStyle.OUTLINE_ACCENT,
                 palette,
@@ -397,7 +396,7 @@ fun InfiniteThemePanel(
                 },
                 modifier = Modifier.weight(1f)
             )
-            LabAction(
+            TemaAction(
                 "PEGAR EN ACENTO",
                 LabActionStyle.OUTLINE_AMBER,
                 palette,
@@ -511,7 +510,7 @@ private fun PrevisualizacionCombinacion(
             c.name,
             color = Color(p.text),
             fontSize = fsp(10f),
-            fontWeight = FontWeight.Bold,
+            fontWeight = pesoGlobal(),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )

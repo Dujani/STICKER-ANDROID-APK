@@ -82,7 +82,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
 
     LabCard(
         palette = palette,
-        number = "05",
+        number = "",
         title = androidx.compose.ui.res.stringResource(R.string.typography_card),
         sectionColor = Color(palette.accent),
         centerTitle = true
@@ -124,7 +124,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 SizeButton("+", palette) {
                     AppearanceStore.setTamano(context, tipografia.sizeSp + 1f)
                 }
-                LabAction(
+                TemaAction(
                     androidx.compose.ui.res.stringResource(R.string.typography_reset),
                     LabActionStyle.OUTLINE_MUTED,
                     palette,
@@ -162,7 +162,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                         color = Color(palette.accent),
                         fontSize = fsp(12f)
                     )
-                    LabAction(
+                    TemaAction(
                         "RESTABLECER",
                         LabActionStyle.OUTLINE_MUTED,
                         palette,
@@ -201,7 +201,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                     color = Color(palette.green),
                     fontSize = fsp(12f)
                 )
-                LabAction(
+                TemaAction(
                     "RESTABLECER",
                     LabActionStyle.OUTLINE_MUTED,
                     palette,
@@ -520,7 +520,7 @@ private fun SizeButton(label: String, palette: ThemeManager.Palette, onClick: ()
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = Color(palette.accent), fontSize = fsp(16f),
-            fontWeight = FontWeight.Bold)
+            fontWeight = pesoGlobal())
     }
 }
 
@@ -573,7 +573,7 @@ private fun FontRow(
             color = if (seleccionada) Color(palette.accent) else Color(palette.muted),
             fontSize = fsp(10f),
             fontFamily = familiaDeInfo(context, info, recarga),
-            fontWeight = if (seleccionada) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = pesoGlobal(),
             maxLines = 2,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
@@ -800,7 +800,7 @@ fun ContourCard(palette: ThemeManager.Palette) {
     val estado by AppearanceStore.estado.collectAsStateWithLifecycle()
     LabCard(
         palette = palette,
-        number = "06",
+        number = "",
         title = androidx.compose.ui.res.stringResource(R.string.typography_contour_card),
         sectionColor = Color(palette.green),
         centerTitle = true
@@ -866,7 +866,7 @@ fun ContourCard(palette: ThemeManager.Palette) {
         // esta tarjeta creaba dos controles para el mismo valor.
         TemaHelp(
             "El redondeo de esquinas se configura por estilo en " +
-                "ESTILO DE INTERFAZ (tarjeta 07).",
+                "ESTILO DE INTERFAZ.",
             palette
         )
     }

@@ -76,7 +76,7 @@ private fun Mp4ResultScreen(paths: List<String>) {
                             color = Color(palette.accent),
                             fontSize = fsp(15f),
                             fontFamily = appFontFamily(),
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = pesoGlobal(),
                             letterSpacing = fsp(1.3f)
                         )
                         Text(
@@ -106,7 +106,7 @@ private fun Mp4ResultScreen(paths: List<String>) {
                                     file.name,
                                     fontSize = fsp(10f),
                             fontFamily = appFontFamily(),
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = pesoGlobal(),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
