@@ -47,12 +47,9 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Spinner;
-import android.widget.Switch;
 import android.widget.MediaController;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -137,11 +134,9 @@ public class MainActivity extends Activity {
             new SeccionesPrincipalesCompose.EstadoRegistro();
     private SeccionesPrincipalesCompose.PropietarioSecciones propietarioSecciones;
     private View bannerActualizacionView;
-    private TextView stage;
-    private TextView specs;
-    private LinearLayout progressBox;
-    private ProgressBar progress;
-    private Switch loopSwitch;
+    /** Tarjeta ENTREGA en Compose (2.65.41): estado observable. */
+    private final SeccionesPrincipalesCompose.EstadoEntrega estadoEntrega =
+            new SeccionesPrincipalesCompose.EstadoEntrega();
     private final LinearLayout[] motionOptionCards =
             new LinearLayout[MOTION_SEGMENTS.length];
     private final TextView[] motionOptionTitles =
@@ -159,9 +154,7 @@ public class MainActivity extends Activity {
     private VideoView fragmentVideoView;
     private Uri fragmentVideoUri;
     private NativeVideoPlayer entregVideoView;
-    private FrameLayout entregVideoFrame;
     private CropGuideView entregCropGuide;
-    private TextView entregFrameLabel;
     private final Map<Long, CropSettings> frameCrops = new HashMap<>();
     private CropSettings videoCrop = CropSettings.center();
     /** Seguimiento manual por fotogramas clave para todo el vídeo. */
@@ -172,16 +165,13 @@ public class MainActivity extends Activity {
     private EditHistory.State pendingEdit;
     /** Evita registrar el historial mientras se restaura una instantánea. */
     private boolean restoringEditState;
-    private TextView progressPercent;
     private AutoCloseable progressSubscription;
     private String currentProgressId;
-    private ImageView entregPoster;
     private int entregVideoWidth;
     private int entregVideoHeight;
     private Uri entregVideoUri;
     private String entregPosterKey;
     private Runnable entregLoop;
-    private Button entregPlayButton;
     private boolean entregPlaying;
     private Runnable fragmentLoop;
     private static final int MOTION_TOTAL_SECONDS = 30;
@@ -1139,102 +1129,22 @@ public class MainActivity extends Activity {
         // applyThemeLive/updateUi/setStickerMode lo restauran.
         estadoFotogramas.reiniciar();
 
-        LinearLayout card2 = card("03", "PROCESO",
-                "Conversión en el dispositivo, sin recodificar a ciegas.",
-                "Convierte el vídeo a un MP4 de sticker: 512×512, H.264 y AAC 48 kHz mono. "
-                        + "MediaCodec decodifica, OpenGL ES recorta/escala en la GPU, MediaCodec "
-                        + "vuelve a codificar y MediaMuxer empaqueta.\n\n"
-                        + "El interruptor «Repetir» hace bucle si el vídeo dura menos de 30 s. "
-                        + "El resultado se guarda en la galería (Movies/SoundStickerStudio) y se "
-                        + "verifica que tenga pistas de vídeo y muestras de audio. ESCUCHAR AUDIO "
-                        + "lo reproduce dentro de la app.");
-        specs = new TextView(this);
-        specs.setTextSize(10);
-        specs.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        specs.setTextColor(MUTED);
-        specs.setLineSpacing(dp(3), 1f);
-        specs.setText("SALIDA    MP4 · 512×512\nVÍDEO     H.264 · 30 fps\nAUDIO     AAC · 48 kHz · mono\nDURACIÓN  hasta 30 s");
-        card2.addView(specs, lpMatchWrapTop(dp(12)));
-
-        loopSwitch = new Switch(this);
-        loopSwitch.setText("REPETIR VÍDEO CORTO");
-        loopSwitch.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
-        loopSwitch.setTag(UiText.DESCRIPCION);
-        loopSwitch.setTextColor(MUTED);
-        loopSwitch.setChecked(true);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            loopSwitch.setThumbTintList(ColorStateList.valueOf(ACCENT));
-            loopSwitch.setTrackTintList(ColorStateList.valueOf(withAlpha(ACCENT, 0x44)));
-        }
-        addHelpRow(card2, loopSwitch, "REPETIR EL VÍDEO",
-                "Si el vídeo dura menos de 30 s, lo repite en bucle hasta completar ~29,95 s, "
-                        + "que es el límite de WhatsApp para un sticker con sonido.\n\n"
-                        + "El MP4 final conserva el audio y se puede usar en el creador "
-                        + "nativo. Si lo desactivas, el sticker dura lo que dure el vídeo.", dp(10));
-
-        progressBox = new LinearLayout(this);
-        progressBox.setOrientation(LinearLayout.VERTICAL);
-        progressBox.setVisibility(View.GONE);
-        LinearLayout progressHeader = new LinearLayout(this);
-        progressHeader.setOrientation(LinearLayout.HORIZONTAL);
-        progressHeader.setGravity(Gravity.CENTER_VERTICAL);
-        stage = new TextView(this);
-        stage.setTextSize(11);
-        stage.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        stage.setTextColor(ACCENT);
-        progressHeader.addView(stage, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        progressPercent = new TextView(this);
-        progressPercent.setTextSize(11);
-        progressPercent.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        progressPercent.setTextColor(ACCENT);
-        progressPercent.setGravity(Gravity.END);
-        progressPercent.setText("0%");
-        progressHeader.addView(progressPercent);
-        progressBox.addView(progressHeader);
-        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        progress.setMax(100);
-        int progressMode = StyleConfigStore.INSTANCE.progressStyle(this);
-        progress.setProgressDrawable(new StyleProgressDrawable(
-                progressMode, ACCENT, STROKE,
-                getResources().getDisplayMetrics().density));
-        int progressHeight = progressMode == StyleVisuals.PROGRESS_LINE ? 6 : 11;
-        LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(progressHeight));
-        progressLp.topMargin = dp(8);
-        progressBox.addView(progress, progressLp);
-        card2.addView(progressBox, lpMatchWrapTop(dp(14)));
-        // El antiguo apartado PROCESO se elimina de la pantalla. Sus controles
-        // imprescindibles pasan a FUENTE; ENTREGA queda solo para el reproductor.
-        card2.removeView(loopSwitch);
-        card2.removeView(progressBox);
-        // «CREAR VÍDEO MP4 512x512» vive en la tarjeta FOTOGRAMAS
-        // Compose, justo debajo de «CENTRAR FOTOGRAMA / VÍDEO».
-        // El vídeo se carga automáticamente al elegirlo; estos controles
-        // pertenecen a la generación del MP4 y se muestran en STICKERS.
-
-        LinearLayout playerCard = card("04", "ENTREGA", "", "");
+        // Tarjeta ENTREGA (Compose, 2.65.41): reproductor y guía de
+        // centrado siguen siendo las vistas nativas de siempre,
+        // incrustadas con AndroidView; póster, controles, etiqueta,
+        // REPETIR y progreso los pinta Compose desde el estado
+        // observable. Como con las vistas clásicas, al reconstruir la
+        // pantalla el estado vuelve al inicial y applyThemeLive/
+        // updateEntregPlayer/updateEntregFramePreview lo restauran.
+        estadoEntrega.reiniciar();
+        // Reproductor nuevo: sin olvidar el URI cargado, el nuevo no
+        // cargaría el vídeo al aplicar un tema en vivo y REPRODUCIR no
+        // haría nada; applyThemeLive lo recarga con updateEntregPlayer.
+        entregVideoUri = null;
+        entregPlaying = false;
         entregVideoView = new NativeVideoPlayer(this);
         entregVideoView.setBackground(panelStroke(14));
-
-        FrameLayout playerFrame = new FrameLayout(this);
-        entregVideoFrame = playerFrame;
-        playerFrame.addView(entregVideoView, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
-        entregPoster = new ImageView(this);
-        entregPoster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        entregPoster.setBackground(panelStroke(14));
-        playerFrame.addView(entregPoster, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
         entregCropGuide = new CropGuideView(this);
-        playerFrame.addView(entregCropGuide, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
-        playerCard.addView(playerFrame, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(180)));
-
         entregVideoView.setListener(new NativeVideoPlayer.Listener() {
             @Override
             public void onPrepared(int width, int height) {
@@ -1255,118 +1165,77 @@ public class MainActivity extends Activity {
             public void onCompletion() {
                 if (entregLoop != null) entregVideoView.removeCallbacks(entregLoop);
                 entregPlaying = false;
-                if (entregPlayButton != null) {
-                    entregPlayButton.setText("▶ REPRODUCIR");
-                }
+                estadoEntrega.setEtiquetaReproducir("▶ REPRODUCIR");
                 entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
-                if (entregPoster != null) entregPoster.setVisibility(View.VISIBLE);
-                if (entregCropGuide != null) entregCropGuide.setVisibility(View.VISIBLE);
+                estadoEntrega.setPosterVisible(true);
+                estadoEntrega.setGuiaVisible(true);
             }
 
             @Override
             public void onError(String message) {
                 entregPlaying = false;
-                if (entregPlayButton != null) {
-                    entregPlayButton.setText("▶ REPRODUCIR");
-                }
-                if (entregPoster != null) entregPoster.setVisibility(View.VISIBLE);
+                estadoEntrega.setEtiquetaReproducir("▶ REPRODUCIR");
+                estadoEntrega.setPosterVisible(true);
                 setStatus("No se pudo reproducir este vídeo\n" + message
                         + "\nPrueba otro formato o vuelve a cargarlo.");
             }
         });
-
-        LinearLayout playerControls = new LinearLayout(this);
-        playerControls.setOrientation(LinearLayout.HORIZONTAL);
-        playerControls.setGravity(Gravity.CENTER_VERTICAL);
-        playerControls.setBaselineAligned(false);
-        playerCard.addView(playerControls, lpMatchWrapTop(dp(8)));
-        Button back = action("« -5 S", false, STROKE, TEXT);
-        back.setTextSize(9);
-        back.setOnClickListener(v -> {
-            if (entregVideoView != null) {
-                if (entregPoster != null) entregPoster.setVisibility(View.GONE);
-                entregVideoView.seekTo((int) Math.max(fragmentStartMs,
-                        entregVideoView.getCurrentPosition() - 5000));
-            }
-        });
-        Button play = action("▶ REPRODUCIR", false, GREEN, GREEN);
-        play.setTextSize(9);
-        entregPlayButton = play;
-        play.setOnClickListener(v -> {
-            if (selectedVideo == null || entregVideoView == null) return;
-            if (entregVideoUri == null) updateEntregPlayer();
-            // Pausa y reanudación en el mismo botón, sin reiniciar el vídeo.
-            if (entregVideoView.isPlaying()) {
-                entregVideoView.pause();
-                if (entregLoop != null) entregVideoView.removeCallbacks(entregLoop);
-                entregPlaying = false;
-                play.setText("▶ REANUDAR");
-                if (entregCropGuide != null) entregCropGuide.setVisibility(View.VISIBLE);
-                return;
-            }
-            int start = (int) Math.max(0, fragmentStartMs);
-            int end = fragmentEndMs > fragmentStartMs
-                    ? (int) fragmentEndMs
-                    : (entregVideoView.getDuration() > 0
-                    ? entregVideoView.getDuration() : (int) sourceDurationMs);
-            if (entregVideoView.getCurrentPosition() < start
-                    || entregVideoView.getCurrentPosition() >= end) {
-                entregVideoView.seekTo(start);
-            }
-            if (entregPoster != null) entregPoster.setVisibility(View.GONE);
-            if (entregCropGuide != null) entregCropGuide.setVisibility(View.GONE);
-            entregVideoView.start();
-            entregPlaying = true;
-            play.setText("⏸ PAUSA");
-            if (entregLoop != null) {
-                entregVideoView.removeCallbacks(entregLoop);
-                entregVideoView.postDelayed(entregLoop, 100);
-            }
-        });
-        Button forward = action("+5 S »", false, STROKE, TEXT);
-        forward.setTextSize(9);
-        forward.setOnClickListener(v -> {
-            if (entregVideoView != null) {
-                if (entregPoster != null) entregPoster.setVisibility(View.GONE);
-                entregVideoView.seekTo((int) Math.min(
-                        Math.max(fragmentStartMs, fragmentEndMs - 300),
-                        entregVideoView.getCurrentPosition() + 5000));
-            }
-        });
-        // Fila única y equidistante: mismo ancho, alto y área táctil para
-        // «-5 s», «Reproducir» y «+5 s», con separación simétrica.
-        Button[] controles = new Button[]{back, play, forward};
-        for (int i = 0; i < controles.length; i++) {
-            Button boton = controles[i];
-            boton.setSingleLine(true);
-            boton.setGravity(Gravity.CENTER);
-            boton.setIncludeFontPadding(false);
-            boton.setMinWidth(0);
-            boton.setMinimumWidth(0);
-            boton.setPadding(dp(2), 0, dp(2), 0);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    0, dp(46), 1f);
-            if (i > 0) lp.leftMargin = dp(6);
-            playerControls.addView(boton, lp);
-        }
-
-        LinearLayout frameRow = new LinearLayout(this);
-        frameRow.setOrientation(LinearLayout.HORIZONTAL);
-        frameRow.setGravity(Gravity.CENTER_VERTICAL);
-        frameRow.setPadding(0, dp(8), 0, 0);
-        entregFrameLabel = new TextView(this);
-        entregFrameLabel.setText("FOTOGRAMA ELEGIDO\nSelecciona una imagen en FOTOGRAMAS.");
-        entregFrameLabel.setTextSize(8.5f);
-        entregFrameLabel.setTextColor(MUTED);
-        entregFrameLabel.setPadding(dp(10), 0, dp(8), 0);
-        frameRow.addView(entregFrameLabel, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        playerCard.addView(frameRow, lpMatchWrapTop(dp(8)));
-        // La sección 4 (ENTREGA) se monta al final para respetar el orden
-        // CREAR STICKERS → FOTOGRAMAS → PREPARAR PACKS → ENTREGA.
-
-        // Sección 1: controles de creación del vídeo MP4. Se montan más
-        // abajo, en ENTREGA, justo antes de «REENVIAR ÚLTIMO STICKER».
+        View playerCard = SeccionesPrincipalesCompose.tarjetaEntrega(this,
+                propietarioSecciones, estadoEntrega,
+                entregVideoView, entregCropGuide,
+                () -> {
+                    if (entregVideoView != null) {
+                        estadoEntrega.setPosterVisible(false);
+                        entregVideoView.seekTo((int) Math.max(fragmentStartMs,
+                                entregVideoView.getCurrentPosition() - 5000));
+                    }
+                },
+                () -> {
+                    if (selectedVideo == null || entregVideoView == null) return;
+                    if (entregVideoUri == null) updateEntregPlayer();
+                    // Pausa y reanudación en el mismo botón, sin reiniciar el vídeo.
+                    if (entregVideoView.isPlaying()) {
+                        entregVideoView.pause();
+                        if (entregLoop != null) {
+                            entregVideoView.removeCallbacks(entregLoop);
+                        }
+                        entregPlaying = false;
+                        estadoEntrega.setEtiquetaReproducir("▶ REANUDAR");
+                        estadoEntrega.setGuiaVisible(true);
+                        return;
+                    }
+                    int start = (int) Math.max(0, fragmentStartMs);
+                    int end = fragmentEndMs > fragmentStartMs
+                            ? (int) fragmentEndMs
+                            : (entregVideoView.getDuration() > 0
+                            ? entregVideoView.getDuration()
+                            : (int) sourceDurationMs);
+                    if (entregVideoView.getCurrentPosition() < start
+                            || entregVideoView.getCurrentPosition() >= end) {
+                        entregVideoView.seekTo(start);
+                    }
+                    estadoEntrega.setPosterVisible(false);
+                    estadoEntrega.setGuiaVisible(false);
+                    entregVideoView.start();
+                    entregPlaying = true;
+                    estadoEntrega.setEtiquetaReproducir("⏸ PAUSA");
+                    if (entregLoop != null) {
+                        entregVideoView.removeCallbacks(entregLoop);
+                        entregVideoView.postDelayed(entregLoop, 100);
+                    }
+                },
+                () -> {
+                    if (entregVideoView != null) {
+                        estadoEntrega.setPosterVisible(false);
+                        entregVideoView.seekTo((int) Math.min(
+                                Math.max(fragmentStartMs, fragmentEndMs - 300),
+                                entregVideoView.getCurrentPosition() + 5000));
+                    }
+                },
+                repetir -> estadoEntrega.setRepetir(repetir));
+        // La sección 4 (ENTREGA) se monta más abajo para respetar el orden
+        // CREAR STICKERS → FOTOGRAMAS → PREPARAR PACKS → ENTREGA en el
+        // código, aunque en pantalla ENTREGA va antes de FOTOGRAMAS.
 
         // Sección 3: preparar packs para compartir.
         LinearLayout prepareCard = card("03", "PREPARAR PACKS",
@@ -1482,10 +1351,9 @@ public class MainActivity extends Activity {
                         + "El informe comparativo queda en la carpeta de informes y se "
                         + "puede ver aquí.", dp(8));
 
-        // Controles de creación del MP4: se mantienen en su sitio y sin la
-        // descripción retirada «VÍDEO MP4 CON AUDIO».
-        playerCard.addView(loopSwitch, lpMatchWrapTop(dp(8)));
-        playerCard.addView(progressBox, lpMatchWrapTop(dp(8)));
+        // REPETIR VÍDEO CORTO y el progreso de creación viven dentro de
+        // la tarjeta ENTREGA Compose, en su sitio tras la etiqueta del
+        // fotograma y sin la descripción retirada «VÍDEO MP4 CON AUDIO».
 
         // Sección 5: archivos y herramientas (Compose).
         // ENTREGA (reproductor) queda por encima de FOTOGRAMAS, que ahora es
@@ -1715,7 +1583,7 @@ public class MainActivity extends Activity {
                 entregCropGuide.setVideoSize(entregVideoWidth, entregVideoHeight);
                 entregCropGuide.setCrop(
                         transformConfig().cropVideoAt(fragmentStartMs));
-                entregCropGuide.setVisibility(View.VISIBLE);
+                estadoEntrega.setGuiaVisible(true);
             }
         }
         // La firma queda sincronizada para no reconstruir dos veces al volver.
@@ -1764,63 +1632,17 @@ public class MainActivity extends Activity {
     }
 
     private void fitEntregVideo() {
-        if (entregVideoFrame == null || entregVideoView == null
-                || entregVideoWidth <= 0 || entregVideoHeight <= 0) return;
-        entregVideoFrame.post(() -> {
-            int maxW = entregVideoFrame.getWidth();
-            if (maxW <= 0) return;
-            float aspect = entregVideoWidth / (float) entregVideoHeight;
-            // El reproductor de ENTREGA ocupa un 40 % menos que antes: 180 dp
-            // frente a los 300 dp originales, conservando la proporción.
-            int maxH = dp(180);
-            int targetW;
-            int targetH;
-            if (aspect >= 1f) {
-                targetW = maxW;
-                targetH = Math.max(1, Math.round(maxW / aspect));
-                if (targetH > maxH) {
-                    targetH = maxH;
-                    targetW = Math.max(1, Math.round(maxH * aspect));
-                }
-            } else {
-                targetH = maxH;
-                targetW = Math.max(1, Math.round(targetH * aspect));
-                if (targetW > maxW) {
-                    targetW = maxW;
-                    targetH = Math.max(1, Math.round(maxW / aspect));
-                }
-            }
-            android.view.ViewGroup.LayoutParams frameLp = entregVideoFrame.getLayoutParams();
-            frameLp.height = targetH;
-            entregVideoFrame.setLayoutParams(frameLp);
-            FrameLayout.LayoutParams videoLp =
-                    (FrameLayout.LayoutParams) entregVideoView.getLayoutParams();
-            videoLp.width = targetW;
-            videoLp.height = targetH;
-            videoLp.gravity = Gravity.CENTER;
-            entregVideoView.setLayoutParams(videoLp);
-            if (entregPoster != null) {
-                FrameLayout.LayoutParams posterLp =
-                        (FrameLayout.LayoutParams) entregPoster.getLayoutParams();
-                posterLp.width = targetW;
-                posterLp.height = targetH;
-                posterLp.gravity = Gravity.CENTER;
-                entregPoster.setLayoutParams(posterLp);
-            }
-            if (entregCropGuide != null) {
-                // La guía del encuadre ocupa exactamente el área del vídeo:
-                // si quedara a pantalla completa, el cuadrado centrado se
-                // vería desplazado o desaparecería al salir del editor.
-                FrameLayout.LayoutParams guideLp =
-                        (FrameLayout.LayoutParams) entregCropGuide.getLayoutParams();
-                guideLp.width = targetW;
-                guideLp.height = targetH;
-                guideLp.gravity = Gravity.CENTER;
-                entregCropGuide.setLayoutParams(guideLp);
-                entregCropGuide.setVideoSize(entregVideoWidth, entregVideoHeight);
-                entregCropGuide.setCrop(transformConfig().cropVideoAt(fragmentStartMs));
-            }
-        });
+        if (entregVideoWidth <= 0 || entregVideoHeight <= 0) return;
+        // El reproductor de ENTREGA ocupa un 40 % menos que antes: 180 dp
+        // frente a los 300 dp originales, conservando la proporción. El
+        // ajuste lo hace Compose con este tamaño; la guía del encuadre
+        // ocupa exactamente el área del vídeo, como antes.
+        estadoEntrega.setVideoAncho(entregVideoWidth);
+        estadoEntrega.setVideoAlto(entregVideoHeight);
+        if (entregCropGuide != null) {
+            entregCropGuide.setVideoSize(entregVideoWidth, entregVideoHeight);
+            entregCropGuide.setCrop(transformConfig().cropVideoAt(fragmentStartMs));
+        }
     }
 
     private void updateEntregPlayer() {
@@ -1844,7 +1666,7 @@ public class MainActivity extends Activity {
             entregCropGuide.setCrop(videoCrop);
         }
         updateEntregFramePreview();
-        if (entregPoster != null) {
+        {
             final String key = selectedVideo + "#" + fragmentStartMs
                     + "#" + transformConfig().firma();
             if (!key.equals(entregPosterKey)) {
@@ -1858,16 +1680,19 @@ public class MainActivity extends Activity {
                         nearest = frame;
                     }
                 }
-                if (nearest != null) entregPoster.setImageBitmap(nearest.bitmap);
-                entregPoster.setVisibility(View.VISIBLE);
+                if (nearest != null) {
+                    estadoEntrega.setPosterBitmap(nearest.bitmap);
+                }
+                estadoEntrega.setPosterVisible(true);
                 final long posterTime = fragmentStartMs;
                 new Thread(() -> {
                     try {
                         Bitmap bitmap = FrameExtractor.frameAt(this, selectedVideo,
                                 posterTime, 768);
                         runOnUiThread(() -> {
-                            if (key.equals(entregPosterKey) && !entregVideoView.isPlaying()) {
-                                entregPoster.setImageBitmap(bitmap);
+                            if (key.equals(entregPosterKey)
+                                    && !entregVideoView.isPlaying()) {
+                                estadoEntrega.setPosterBitmap(bitmap);
                             } else {
                                 bitmap.recycle();
                             }
@@ -1892,7 +1717,7 @@ public class MainActivity extends Activity {
                     if (pos >= end - 80) {
                         entregVideoView.pause();
                         entregVideoView.seekTo(start);
-                        if (entregPoster != null) entregPoster.setVisibility(View.VISIBLE);
+                        estadoEntrega.setPosterVisible(true);
                     } else {
                         entregVideoView.postDelayed(this, 100);
                     }
@@ -2173,7 +1998,7 @@ public class MainActivity extends Activity {
             entregVideoView.seekTo(0);
         }
         entregPlaying = false;
-        if (entregPlayButton != null) entregPlayButton.setText("▶ REPRODUCIR");
+        estadoEntrega.setEtiquetaReproducir("▶ REPRODUCIR");
         if (fragmentVideoView != null) {
             if (fragmentLoop != null) fragmentVideoView.removeCallbacks(fragmentLoop);
             fragmentVideoView.pause();
@@ -2181,10 +2006,10 @@ public class MainActivity extends Activity {
         }
         updateFragmentUi();
         updateEntregPlayer();
-        if (entregPoster != null) entregPoster.setVisibility(View.VISIBLE);
+        estadoEntrega.setPosterVisible(true);
         if (entregCropGuide != null) {
             entregCropGuide.setCrop(videoCrop);
-            entregCropGuide.setVisibility(View.VISIBLE);
+            estadoEntrega.setGuiaVisible(true);
         }
         refreshFrameThumbnails();
         if (selectedFrameIndex >= 0 && selectedFrameIndex < frames.size()) {
@@ -3581,8 +3406,8 @@ public class MainActivity extends Activity {
         }
         if (entregVideoView != null) entregVideoView.pause();
         entregPlaying = false;
-        if (entregPlayButton != null) entregPlayButton.setText("▶ REPRODUCIR");
-        if (entregCropGuide != null) entregCropGuide.setVisibility(View.VISIBLE);
+        estadoEntrega.setEtiquetaReproducir("▶ REPRODUCIR");
+        estadoEntrega.setGuiaVisible(true);
     }
 
     @Override
@@ -3641,16 +3466,13 @@ public class MainActivity extends Activity {
                     progressPendiente = null;
                     progressProgramado = false;
                 }
-                if (ultimo == null || progressBox == null || progress == null
-                        || stage == null) return;
+                if (ultimo == null) return;
                 progressUltimoMs = System.currentTimeMillis();
-                progressBox.setVisibility(View.VISIBLE);
+                estadoEntrega.setProgresoVisible(true);
                 if (ultimo.getPorcentaje() != progressUltimoValor) {
                     progressUltimoValor = ultimo.getPorcentaje();
-                    progress.setProgress(ultimo.getPorcentaje());
-                    if (progressPercent != null) {
-                        progressPercent.setText(ultimo.getPorcentaje() + "%");
-                    }
+                    estadoEntrega.setProgresoPorcentaje(
+                            ultimo.getPorcentaje());
                 }
                 String etapa = ultimo.getEtapa() == null
                         || ultimo.getEtapa().isEmpty()
@@ -3661,7 +3483,7 @@ public class MainActivity extends Activity {
                 etapa = etapa.toUpperCase(Locale.US);
                 if (!etapa.equals(progressUltimaEtapa)) {
                     progressUltimaEtapa = etapa;
-                    stage.setText(etapa);
+                    estadoEntrega.setProgresoEtapa(etapa);
                 }
             }, espera);
         });
@@ -3670,12 +3492,11 @@ public class MainActivity extends Activity {
     /** Inicia una operación real: solo aquí se reinicia la barra. */
     private String beginProgress(String nombre) {
         currentProgressId = StickerProgress.INSTANCE.iniciar(nombre);
-        if (progressBox != null) progressBox.setVisibility(View.VISIBLE);
+        estadoEntrega.setProgresoVisible(true);
         progressUltimoValor = 0;
         progressUltimaEtapa = "PREPARANDO…";
-        if (progress != null) progress.setProgress(0);
-        if (progressPercent != null) progressPercent.setText("0%");
-        if (stage != null) stage.setText("PREPARANDO…");
+        estadoEntrega.setProgresoPorcentaje(0);
+        estadoEntrega.setProgresoEtapa("PREPARANDO…");
         return currentProgressId;
     }
 
@@ -8007,7 +7828,7 @@ public class MainActivity extends Activity {
             entregCropGuide.setVideoSize(entregVideoWidth, entregVideoHeight);
             entregCropGuide.setCrop(videoTrack.isEmpty()
                     ? videoCrop : videoTrack.cropAt(fragmentStartMs));
-            entregCropGuide.setVisibility(View.VISIBLE);
+            estadoEntrega.setGuiaVisible(true);
         }
         entregPosterKey = null;
         updateEntregPlayer();
@@ -8062,10 +7883,10 @@ public class MainActivity extends Activity {
         if (entregCropGuide != null) {
             entregCropGuide.setVideoSize(entregVideoWidth, entregVideoHeight);
             entregCropGuide.setCrop(transformConfig().cropVideoAt(fragmentStartMs));
-            entregCropGuide.setVisibility(View.VISIBLE);
+            estadoEntrega.setGuiaVisible(true);
         }
-        if (entregPoster != null && !entregPlaying) {
-            entregPoster.setVisibility(View.VISIBLE);
+        if (!entregPlaying) {
+            estadoEntrega.setPosterVisible(true);
         }
         if (selectedFrameIndex >= 0 && selectedFrameIndex < frames.size()) {
             loadFramePreview(selectedFrameIndex);
@@ -8226,13 +8047,12 @@ public class MainActivity extends Activity {
     }
 
     private void updateEntregFramePreview() {
-        if (entregFrameLabel == null) return;
         if (selectedFrame512 == null || selectedFrame512.isRecycled()) {
-            entregFrameLabel.setText("FOTOGRAMA ELEGIDO\n"
+            estadoEntrega.setEtiquetaFotograma("FOTOGRAMA ELEGIDO\n"
                     + "Selecciona una imagen en FOTOGRAMAS.");
         } else {
             CropSettings fc = cropFotogramaEfectivo(selectedFrameMs);
-            entregFrameLabel.setText("FOTOGRAMA ELEGIDO · " + formatTime(selectedFrameMs)
+            estadoEntrega.setEtiquetaFotograma("FOTOGRAMA ELEGIDO · " + formatTime(selectedFrameMs)
                     + "\nImagen  X " + Math.round(fc.centerX * 100) + "% · Y "
                     + Math.round(fc.centerY * 100) + "% · "
                     + String.format(Locale.US, "%.1f×", fc.zoom)

@@ -1,60 +1,104 @@
 package com.dujani.soundsticker
 
-import android.view.View
-import android.view.ViewGroup
-import android.widget.Button
-import android.widget.LinearLayout
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 
-/** La fila «-5 s · Reproducir · Pausar · +5 s» debe ser única y equidistante. */
+/**
+ * La fila «« -5 S · ▶ REPRODUCIR · +5 S »» de ENTREGA debe ser única,
+ * uniforme y equidistante, con pausa/reanudación en el mismo botón
+ * (sin un PAUSAR separado). Desde la migración a Compose (2.65.41) los
+ * controles se buscan por el árbol de accesibilidad, con las mismas
+ * aserciones de geometría sobre el nodo pulsable de cada etiqueta.
+ */
 @RunWith(AndroidJUnit4::class)
 class PlayerControlsTest {
 
-    @Test
-    fun losCuatroControlesCompartenFilaAnchoYSeparacion() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { actividad ->
-                val botones = ArrayList<Button>()
-                recolectar(actividad.findViewById(android.R.id.content), botones)
-                val atras = botones.first { it.text.contains("-5", true) }
-                val reproducir = botones.first { it.text.contains("REPRODUCIR", true) }
-                val pausar = botones.first { it.text.contains("PAUSAR", true) }
-                val adelante = botones.first { it.text.contains("+5", true) }
-                val fila = atras.parent as? LinearLayout
-                assertNotNull(fila)
-                assertEquals(LinearLayout.HORIZONTAL, fila!!.orientation)
-                assertSame(fila, reproducir.parent)
-                assertSame(fila, pausar.parent)
-                assertSame(fila, adelante.parent)
-                assertEquals(4, fila.childCount)
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
-                val ancho = actividad.resources.displayMetrics.widthPixels
-                fila.measure(
-                    View.MeasureSpec.makeMeasureSpec(ancho, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-                )
-                val medidos = (0 until fila.childCount).map { fila.getChildAt(it).measuredWidth }
-                assertTrue("anchos=$medidos", medidos.max() - medidos.min() <= 1)
-                for (i in 1 until fila.childCount) {
-                    val lp = fila.getChildAt(i).layoutParams as LinearLayout.LayoutParams
-                    assertEquals(1f, lp.weight, 0.001f)
-                    assertTrue("separación $i=${lp.leftMargin}", lp.leftMargin > 0)
+    private fun limitesPulsable(etiqueta: String): Rect? {
+        val raiz = instrumentation.uiAutomation.rootInActiveWindow
+            ?: return null
+        fun buscar(nodo: AccessibilityNodeInfo?): Rect? {
+            if (nodo == null) return null
+            if (nodo.text?.toString()?.trim()
+                    ?.equals(etiqueta, true) == true
+            ) {
+                var pulsable: AccessibilityNodeInfo? = nodo
+                while (pulsable != null && !pulsable.isClickable) {
+                    pulsable = pulsable.parent
+                }
+                if (pulsable != null) {
+                    val rect = Rect()
+                    pulsable.getBoundsInScreen(rect)
+                    return rect
                 }
             }
+            for (i in 0 until nodo.childCount) {
+                buscar(nodo.getChild(i))?.let { return it }
+            }
+            return null
         }
+        return buscar(raiz)
     }
 
-    private fun recolectar(vista: View?, salida: MutableList<Button>) {
-        if (vista is Button) salida.add(vista)
-        if (vista is ViewGroup) {
-            for (i in 0 until vista.childCount) recolectar(vista.getChildAt(i), salida)
+    private fun textosVentana(): List<String> {
+        val raiz = instrumentation.uiAutomation.rootInActiveWindow
+            ?: return emptyList()
+        val textos = ArrayList<String>()
+        fun recorrer(nodo: AccessibilityNodeInfo?) {
+            if (nodo == null) return
+            nodo.text?.toString()?.let { textos.add(it) }
+            for (i in 0 until nodo.childCount) recorrer(nodo.getChild(i))
+        }
+        recorrer(raiz)
+        return textos
+    }
+
+    @Test
+    fun losTresControlesCompartenFilaAnchoYSeparacion() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            instrumentation.waitForIdleSync()
+            val atras = limitesPulsable("« -5 S")
+            val reproducir = limitesPulsable("▶ REPRODUCIR")
+            val adelante = limitesPulsable("+5 S »")
+            assertNotNull("Falta «« -5 S»", atras)
+            assertNotNull("Falta «▶ REPRODUCIR»", reproducir)
+            assertNotNull("Falta «+5 S »»", adelante)
+            val controles = listOf(atras!!, reproducir!!, adelante!!)
+
+            // Misma fila: mismo borde superior y mismo alto.
+            val altos = controles.map { it.height() }
+            assertTrue("altos=$altos", altos.max() - altos.min() <= 2)
+            val tops = controles.map { it.top }
+            assertTrue("tops=$tops", tops.max() - tops.min() <= 2)
+
+            // Mismo ancho y separación simétrica entre los tres.
+            val anchos = controles.map { it.width() }
+            assertTrue("anchos=$anchos", anchos.max() - anchos.min() <= 2)
+            val hueco1 = reproducir.left - atras.right
+            val hueco2 = adelante.left - reproducir.right
+            assertTrue("huecos=$hueco1,$hueco2",
+                hueco1 > 0 && abs(hueco1 - hueco2) <= 2)
+
+            // Pausa/reanudación viven en el mismo botón: no hay PAUSAR.
+            val textos = textosVentana().map { it.trim().uppercase() }
+            assertTrue("PAUSAR debe seguir retirado: $textos",
+                textos.none { it.contains("PAUSAR") })
+            // La etiqueta del fotograma y REPETIR siguen en ENTREGA.
+            assertTrue("Falta la etiqueta del fotograma: $textos",
+                textos.any { it.startsWith("FOTOGRAMA ELEGIDO") })
+            assertTrue("Falta REPETIR VÍDEO CORTO: $textos",
+                textos.contains("REPETIR VÍDEO CORTO"))
+            assertEquals(3, controles.size)
         }
     }
 }

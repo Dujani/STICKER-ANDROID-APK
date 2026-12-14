@@ -7,6 +7,7 @@ import java.util.function.BiConsumer
 import java.util.function.Consumer
 import java.util.function.IntConsumer
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,7 +44,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
@@ -76,9 +81,9 @@ import com.dujani.soundsticker.dashboard.EqualizerView
 
 /**
  * Secciones de la pantalla principal pintadas con Compose (fase 4,
- * subfase 2.65.39): cabecera con modo, banner de actualización,
+ * subfases 2.65.39–2.65.41): cabecera con modo, banner de actualización,
  * encabezados de apartado, tarjeta FUENTE, REENVIAR ÚLTIMO STICKER,
- * ARCHIVOS Y HERRAMIENTAS, REGISTRO y nota final. Cada sección vive en
+ * ENTREGA, FOTOGRAMAS, ARCHIVOS Y HERRAMIENTAS, REGISTRO y nota final. Cada sección vive en
  * su propio [ComposeView] dentro del layout clásico de `buildUi`, con
  * un propietario de ciclo de vida compartido por reconstrucción de la
  * pantalla (MainActivity sigue siendo una Activity clásica hasta la
@@ -163,6 +168,49 @@ object SeccionesPrincipalesCompose {
             seleccionVisible = false
             seleccionTexto = "AÑADIR STICKERS SELECCIONADOS"
             exportarHabilitado = true
+        }
+    }
+
+    /**
+     * Estado observable de la tarjeta ENTREGA (antes `entregPlayButton`,
+     * `entregPoster`, visibilidad de `entregCropGuide`, `entregFrameLabel`,
+     * `loopSwitch` y la caja de progreso `progressBox`/`stage`/
+     * `progressPercent`/`progress`). El reproductor y la guía siguen
+     * siendo las vistas nativas de siempre, incrustadas con AndroidView;
+     * la lógica de reproducción/creación sigue en MainActivity.
+     */
+    class EstadoEntrega {
+        var etiquetaReproducir by mutableStateOf("▶ REPRODUCIR")
+        var posterVisible by mutableStateOf(true)
+        var posterBitmap by mutableStateOf<Bitmap?>(null)
+        var guiaVisible by mutableStateOf(true)
+        var videoAncho by mutableStateOf(0)
+        var videoAlto by mutableStateOf(0)
+        var etiquetaFotograma by mutableStateOf(
+            "FOTOGRAMA ELEGIDO\nSelecciona una imagen en FOTOGRAMAS."
+        )
+        var repetir by mutableStateOf(true)
+        var progresoVisible by mutableStateOf(false)
+        var progresoPorcentaje by mutableStateOf(0)
+        var progresoEtapa by mutableStateOf("")
+
+        /**
+         * Como al reconstruir `buildUi`: vistas nuevas, estado inicial.
+         * El tamaño del vídeo se conserva, igual que
+         * `entregVideoWidth`/`entregVideoHeight` clásicos, para que el
+         * área del reproductor no salte al aplicar un tema en vivo.
+         */
+        fun reiniciar() {
+            etiquetaReproducir = "▶ REPRODUCIR"
+            posterVisible = true
+            posterBitmap = null
+            guiaVisible = true
+            etiquetaFotograma =
+                "FOTOGRAMA ELEGIDO\nSelecciona una imagen en FOTOGRAMAS."
+            repetir = true
+            progresoVisible = false
+            progresoPorcentaje = 0
+            progresoEtapa = ""
         }
     }
 
@@ -1302,6 +1350,356 @@ object SeccionesPrincipalesCompose {
                 "REENVIAR ÚLTIMO STICKER", false, 0, palette.green,
                 palette
             ) { alReenviar.run() }
+        }
+    }
+
+    /**
+     * Botón de control del reproductor («« -5 S» / «▶ REPRODUCIR» /
+     * «+5 S »»): mismo `action(...)` clásico con su estilo por opción,
+     * pero con el alto exacto de 46 dp, relleno horizontal de 2 dp y una
+     * sola línea centrada que tenían los tres controles uniformes.
+     */
+    @Composable
+    private fun BotonControlEntrega(
+        etiqueta: String,
+        colorTexto: Int,
+        palette: ThemeManager.Palette,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit
+    ) {
+        val context = LocalContext.current
+        val estilo = estiloAccionPrincipal(
+            context, etiqueta, false, 0, colorTexto, palette
+        )
+        val forma = RoundedCornerShape(estilo.radioDp.dp)
+        val interaccion = remember { MutableInteractionSource() }
+        var fondo: Modifier = Modifier
+        val degradado = estilo.degradado
+        val relleno = estilo.relleno
+        if (degradado != null) {
+            fondo = fondo.background(Brush.horizontalGradient(degradado))
+        } else if (relleno != null) {
+            fondo = fondo.background(relleno)
+        }
+        Box(
+            modifier
+                .height(46.dp)
+                .clip(forma)
+                .then(fondo)
+                .then(labBorder(estilo.borde, forma, estilo.anchoBordeDp.dp))
+                .clickable(
+                    interactionSource = interaccion,
+                    indication = ripple(
+                        color = estilo.texto.copy(alpha = 0.2f)
+                    ),
+                    onClick = onClick
+                )
+                .padding(horizontal = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                UiText.mayusculas(etiqueta).toString(),
+                color = estilo.texto,
+                fontSize = fspFuncion(),
+                fontFamily = appFontFamily(),
+                fontWeight = pesoGlobal(),
+                letterSpacing = fsp(1.2f),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+
+    /**
+     * Barra de progreso de creación: réplica del `StyleProgressDrawable`
+     * clásico (línea fina, segmentos o neón según el estilo activo) con
+     * los colores que dejaba `aplicarProgresoFino` (relleno de acento al
+     * 85 %, pista de contorno al 35 %, contorno global) y su alto ya
+     * reducido a la mitad. El valor llega coalescido cada 90 ms desde
+     * MainActivity, como antes: avance continuo sin parpadeo.
+     */
+    @Composable
+    private fun BarraProgresoEntrega(
+        porcentaje: Int,
+        palette: ThemeManager.Palette
+    ) {
+        val context = LocalContext.current
+        observarApariencia()
+        val modo = StyleConfigStore.progressStyle(context)
+        val alto = if (modo == StyleVisuals.PROGRESS_LINE) 3.dp else 5.5.dp
+        val forma = RoundedCornerShape(50)
+        val fraccion = (porcentaje.coerceIn(0, 100)) / 100f
+        val relleno = Color(palette.accent).copy(alpha = 0xD9 / 255f)
+        val pista = Color(palette.stroke).copy(alpha = 0x59 / 255f)
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(alto)
+                .then(labBorder(Color(palette.accent), forma, 1.dp))
+        ) {
+            val radio = size.height / 2f
+            val esquina = CornerRadius(radio, radio)
+            when (modo) {
+                StyleVisuals.PROGRESS_SEGMENTS -> {
+                    val bloques = 12
+                    val hueco = 2.dp.toPx()
+                    val ancho = (size.width - hueco * (bloques - 1)) / bloques
+                    val rellenos = fraccion * bloques
+                    for (i in 0 until bloques) {
+                        drawRoundRect(
+                            color = if (i < rellenos) relleno else pista,
+                            topLeft = Offset(i * (ancho + hueco), 0f),
+                            size = Size(ancho, size.height),
+                            cornerRadius = esquina
+                        )
+                    }
+                }
+                StyleVisuals.PROGRESS_NEON -> {
+                    drawRoundRect(
+                        color = pista,
+                        size = size,
+                        cornerRadius = esquina
+                    )
+                    val derecha = size.width * fraccion
+                    if (derecha > 0f) {
+                        // Halo exterior y núcleo brillante, como el clásico.
+                        drawRoundRect(
+                            color = Color(palette.accent)
+                                .copy(alpha = 0x55 / 255f),
+                            size = Size(derecha, size.height),
+                            cornerRadius = esquina
+                        )
+                        drawRoundRect(
+                            color = relleno,
+                            size = Size(derecha, size.height),
+                            cornerRadius = esquina,
+                            style = Stroke(width = 1.5.dp.toPx())
+                        )
+                        val inset = 1.5.dp.toPx()
+                        if (size.height > inset * 2) {
+                            drawRoundRect(
+                                color = relleno,
+                                topLeft = Offset(0f, inset),
+                                size = Size(
+                                    derecha, size.height - inset * 2
+                                ),
+                                cornerRadius = CornerRadius(
+                                    radio / 2f, radio / 2f
+                                )
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    drawRoundRect(
+                        color = pista,
+                        size = size,
+                        cornerRadius = esquina
+                    )
+                    val derecha = (size.width * fraccion)
+                        .coerceAtLeast(if (fraccion > 0f) radio else 0f)
+                    if (derecha > 0f) {
+                        drawRoundRect(
+                            color = relleno,
+                            size = Size(derecha, size.height),
+                            cornerRadius = esquina
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Tarjeta ENTREGA completa: reproductor nativo y guía de centrado
+     * persistente incrustados con AndroidView (las mismas vistas de
+     * siempre, creadas por MainActivity), póster sobre el reproductor,
+     * controles «« -5 S» / REPRODUCIR (pausa y reanuda en el mismo
+     * botón) / «+5 S »» uniformes y centrados, etiqueta del fotograma
+     * elegido, interruptor REPETIR VÍDEO CORTO y barra/porcentaje/
+     * etapa del progreso de creación, en el mismo orden y con los
+     * mismos márgenes, colores y acciones que la tarjeta clásica. El
+     * área del vídeo conserva la proporción con el alto máximo de
+     * 180 dp que aplicaba `fitEntregVideo`.
+     */
+    @JvmStatic
+    fun tarjetaEntrega(
+        activity: Activity,
+        propietario: PropietarioSecciones,
+        estado: EstadoEntrega,
+        reproductor: View,
+        guia: View,
+        alAtras: Runnable,
+        alReproducir: Runnable,
+        alAdelante: Runnable,
+        alRepetir: Consumer<Boolean>
+    ): View = vista(activity, propietario) {
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        observarApariencia()
+        TarjetaPrincipal(palette) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val anchoMaximo = maxWidth
+                val altoMaximo = 180.dp
+                var anchoVideo = anchoMaximo
+                var altoVideo = altoMaximo
+                if (estado.videoAncho > 0 && estado.videoAlto > 0) {
+                    val aspecto = estado.videoAncho /
+                        estado.videoAlto.toFloat()
+                    if (aspecto >= 1f) {
+                        anchoVideo = anchoMaximo
+                        altoVideo = (anchoMaximo / aspecto)
+                            .coerceAtLeast(1.dp)
+                        if (altoVideo > altoMaximo) {
+                            altoVideo = altoMaximo
+                            anchoVideo = altoMaximo * aspecto
+                        }
+                    } else {
+                        altoVideo = altoMaximo
+                        anchoVideo = altoMaximo * aspecto
+                        if (anchoVideo > anchoMaximo) {
+                            anchoVideo = anchoMaximo
+                            altoVideo = (anchoMaximo / aspecto)
+                                .coerceAtLeast(1.dp)
+                        }
+                    }
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(altoVideo),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val formaVideo = RoundedCornerShape(
+                        (14f * ThemeManager.cornerScale(context)).dp
+                    )
+                    val opacidad = ThemeManager.getCardOpacity(context)
+                        .coerceIn(30, 255)
+                    val cristal = ThemeManager.getUiStyle(context) ==
+                        ThemeManager.STYLE_GLASS
+                    val bordeVideo = if (cristal) {
+                        labBlend(palette.accent, palette.text, 0.35f)
+                            .copy(alpha = 0x55 / 255f)
+                    } else {
+                        Color(palette.stroke)
+                    }
+                    Box(Modifier.size(anchoVideo, altoVideo)) {
+                        AndroidView(
+                            factory = { reproductor },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (estado.posterVisible) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .clip(formaVideo)
+                                    .background(
+                                        Color(palette.card).copy(
+                                            alpha = opacidad / 255f
+                                        )
+                                    )
+                                    .then(
+                                        labBorder(
+                                            bordeVideo, formaVideo, 1.dp
+                                        )
+                                    )
+                            ) {
+                                val bitmap = estado.posterBitmap
+                                if (bitmap != null && !bitmap.isRecycled) {
+                                    Image(
+                                        bitmap = bitmap.asImageBitmap(),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(formaVideo)
+                                    )
+                                }
+                            }
+                        }
+                        if (estado.guiaVisible) {
+                            AndroidView(
+                                factory = { guia },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth()) {
+                BotonControlEntrega(
+                    "« -5 S", palette.text, palette,
+                    modifier = Modifier.weight(1f)
+                ) { alAtras.run() }
+                Spacer(Modifier.width(6.dp))
+                BotonControlEntrega(
+                    estado.etiquetaReproducir, palette.green, palette,
+                    modifier = Modifier.weight(1f)
+                ) { alReproducir.run() }
+                Spacer(Modifier.width(6.dp))
+                BotonControlEntrega(
+                    "+5 S »", palette.text, palette,
+                    modifier = Modifier.weight(1f)
+                ) { alAdelante.run() }
+            }
+            // Margen de la fila clásica (8 dp) más su relleno superior
+            // (8 dp), con el relleno lateral de la etiqueta.
+            TextoPrincipal(
+                estado.etiquetaFotograma, palette.muted,
+                tamanoBase = 8.5f,
+                modifier = Modifier.padding(
+                    start = 10.dp, top = 16.dp, end = 8.dp
+                )
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(
+                        min = StyleConfigStore
+                            .controlHeightDp(context, 40).dp
+                    )
+                    .clickable(
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                        indication = null,
+                        onClick = { alRepetir.accept(!estado.repetir) }
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextoPrincipal(
+                    "REPETIR VÍDEO CORTO", palette.muted,
+                    descripcion = true,
+                    modifier = Modifier.weight(1f)
+                )
+                ThinSwitch(
+                    checked = estado.repetir,
+                    palette = palette
+                )
+            }
+            if (estado.progresoVisible) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextoPrincipal(
+                        estado.progresoEtapa, palette.accent,
+                        tamanoBase = 11f,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextoPrincipal(
+                        estado.progresoPorcentaje.toString() + "%",
+                        palette.accent,
+                        tamanoBase = 11f
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                BarraProgresoEntrega(estado.progresoPorcentaje, palette)
+            }
         }
     }
 }
