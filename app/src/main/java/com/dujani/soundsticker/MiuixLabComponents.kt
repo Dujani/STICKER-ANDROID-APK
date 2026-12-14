@@ -104,12 +104,14 @@ internal fun MiuixLabHeader(
             fontFamily = appFontFamily(),
             fontWeight = pesoGlobal()
         )
-        Text(
-            subtitle,
-            color = Color(palette.muted),
-            fontSize = fsp(8f),
-            fontFamily = appFontFamily()
-        )
+        if (subtitle.isNotBlank()) {
+            Text(
+                subtitle,
+                color = Color(palette.muted),
+                fontSize = fsp(8f),
+                fontFamily = appFontFamily()
+            )
+        }
     }
 }
 

@@ -478,8 +478,8 @@ private fun TerminalScreen(
         ) {
             LabHeader(
                 palette = palette,
-                title = "TERMINAL INTEGRADA",
-                subtitle = tituloAutomatico ?: "entorno privado · consola local",
+                title = "TERMINAL",
+                subtitle = tituloAutomatico ?: "",
                 onBack = onBack
             )
             Spacer(Modifier.height(12.dp))

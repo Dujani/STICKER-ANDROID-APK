@@ -216,12 +216,14 @@ fun LabHeader(
             fontWeight = pesoGlobal(),
             letterSpacing = fsp(1.4f)
         )
-        Text(
-            subtitle,
-            color = Color(palette.muted),
-            fontSize = fsp(8f),
-            letterSpacing = fsp(1f)
-        )
+        if (subtitle.isNotBlank()) {
+            Text(
+                subtitle,
+                color = Color(palette.muted),
+                fontSize = fsp(8f),
+                letterSpacing = fsp(1f)
+            )
+        }
     }
 }
 

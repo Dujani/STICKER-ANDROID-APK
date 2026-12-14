@@ -86,6 +86,13 @@ class GlobalBackgroundView(
         visible = isShown
         ultimo = SystemClock.elapsedRealtime()
         if (!reducido) postInvalidateOnAnimation()
+        // Al adherirse, isShown puede aun ser false; se reintenta cuando la
+        // vista ya esta colocada para que la animacion nunca quede detenida.
+        post {
+            visible = isShown
+            ultimo = SystemClock.elapsedRealtime()
+            if (corriendo && visible && !reducido) postInvalidateOnAnimation()
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -103,20 +110,43 @@ class GlobalBackgroundView(
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
         visible = visibility == VISIBLE && isShown
-        if (visible) postInvalidateOnAnimation()
+        if (visible) {
+            reducido = !animacionesActivas(context)
+            ultimo = SystemClock.elapsedRealtime()
+            if (!reducido) postInvalidateOnAnimation()
+        }
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         visible = visibility == VISIBLE && isShown
-        if (visible) postInvalidateOnAnimation()
+        if (visible) {
+            reducido = !animacionesActivas(context)
+            ultimo = SystemClock.elapsedRealtime()
+            if (!reducido) postInvalidateOnAnimation()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        // Al volver a primer plano la animacion se reanuda siempre, aunque
+        // ningun aviso de visibilidad haya llegado tras la actualizacion.
+        if (hasWindowFocus && corriendo) {
+            reducido = !animacionesActivas(context)
+            visible = isShown
+            ultimo = SystemClock.elapsedRealtime()
+            if (visible && !reducido) postInvalidateOnAnimation()
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
         val ahora = SystemClock.elapsedRealtime()
-        if (corriendo && visible && !reducido) {
+        // Si se esta dibujando, la vista es visible: no depender de una
+        // bandera que pudo quedar en false al adherirse o al actualizar.
+        if (corriendo) visible = true
+        if (corriendo && !reducido) {
             if (ultimo > 0L) {
                 tiempo += ((ahora - ultimo) / 1000f).coerceIn(0f, 0.08f)
             }
@@ -132,7 +162,7 @@ class GlobalBackgroundView(
             escena,
             resources.displayMetrics.density
         )
-        if (corriendo && visible && !reducido) {
+        if (corriendo && !reducido) {
             postInvalidateOnAnimation()
         }
     }

@@ -1,6 +1,5 @@
 package com.dujani.soundsticker
 
-import android.animation.ValueAnimator
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
@@ -63,7 +62,12 @@ internal fun animacionesActivas(context: android.content.Context): Boolean {
         1f
     )
     if (AnimacionesUi.reducirForzado) return false
-    return escala > 0f && ValueAnimator.areAnimatorsEnabled()
+    // Solo «reducir movimiento» elegido por el usuario (escala 0) pausa el
+    // fondo. No se usa ValueAnimator.areAnimatorsEnabled(): el sistema lo
+    // pone a false con ahorro de bateria u otros estados transitorios y el
+    // fondo quedaba estatico para siempre, porque el observador de abajo
+    // solo vigila la escala y nunca llegaba el aviso de reanudacion.
+    return escala > 0f
 }
 
 /**
@@ -88,6 +92,9 @@ fun GlobalAnimatedBackground(
     }
     val ajustes by BackgroundStore.estado.collectAsStateWithLifecycle()
 
+    // «Reducir movimiento» puede cambiar mientras la app está abierta; se
+    // observa el ajuste para pausar o reanudar el fondo sin reiniciar.
+    var reducido by remember { mutableStateOf(!animacionesActivas(context)) }
     val propietario = LocalLifecycleOwner.current
     var visible by remember {
         mutableFloatStateOf(
@@ -97,7 +104,13 @@ fun GlobalAnimatedBackground(
     DisposableEffect(propietario) {
         val observador = LifecycleEventObserver { _, evento ->
             when (evento) {
-                Lifecycle.Event.ON_RESUME -> visible = 1f
+                Lifecycle.Event.ON_RESUME -> {
+                    visible = 1f
+                    // Al volver a primer plano se rechequea «reducir
+                    // movimiento»: si cambio mientras la app estaba fuera
+                    // (o tras actualizar), la animacion se reanuda siempre.
+                    reducido = !animacionesActivas(context)
+                }
                 Lifecycle.Event.ON_PAUSE -> visible = 0f
                 else -> Unit
             }
@@ -106,9 +119,6 @@ fun GlobalAnimatedBackground(
         onDispose { propietario.lifecycle.removeObserver(observador) }
     }
 
-    // «Reducir movimiento» puede cambiar mientras la app está abierta; se
-    // observa el ajuste para pausar o reanudar el fondo sin reiniciar.
-    var reducido by remember { mutableStateOf(!animacionesActivas(context)) }
     DisposableEffect(context) {
         val observador = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
@@ -148,6 +158,7 @@ fun GlobalAnimatedBackground(
         }
     }
 
+    val tiempoActual = tiempo
     Crossfade(
         targetState = efectivo,
         animationSpec = tween(durationMillis = 700),
@@ -174,7 +185,7 @@ fun GlobalAnimatedBackground(
                     lienzo.nativeCanvas,
                     size.width,
                     size.height,
-                    if (reducido) 8f else tiempo,
+                    if (reducido) 8f else tiempoActual,
                     ajustesEfectivos.copy(effect = efectoVisible),
                     palette,
                     escena,
