@@ -234,46 +234,21 @@ class EditingDirectivesTest {
         ThemeManager.setOptionMode(activity, "send", ThemeManager.OPTION_TRANSPARENT)
         ThemeManager.setOptionOutline(activity, "send", false)
         try {
-            val controller = PackSendController(activity)
-            val method = PackSendController::class.java.getDeclaredMethod(
-                "option", String::class.java, Int::class.javaPrimitiveType, Runnable::class.java)
-            method.isAccessible = true
-            val button = method.invoke(controller, "OPCIÓN DE PRUEBA",
-                android.graphics.Color.RED, Runnable { }) as Button
-            val ripple = button.background
-            assertTrue("La opción debe tener estado pulsado",
-                ripple is android.graphics.drawable.RippleDrawable)
-            val content = (ripple as android.graphics.drawable.RippleDrawable).getDrawable(0)
-            assertTrue("Debe haber estados normal/seleccionado/deshabilitado",
-                content is android.graphics.drawable.StateListDrawable)
-            val states = content as android.graphics.drawable.StateListDrawable
-            assertEquals("Debe haber estados normal, pulsado, seleccionado y deshabilitado",
-                4, states.stateCount)
-            val normal = states.getStateDrawable(states.stateCount - 1)
-            assertTrue("El contorno normal debe existir",
-                normal is android.graphics.drawable.GradientDrawable)
-            val shape = normal as android.graphics.drawable.GradientDrawable
-            assertTrue("El contorno debe ser redondeado", shape.cornerRadius > 0f)
-
-            // Se dibuja el estado normal: con fondo transparente el centro debe
-            // quedar sin pintar y el borde debe tener píxeles visibles.
-            val bitmap = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888)
-            shape.setBounds(0, 0, 120, 80)
-            shape.draw(android.graphics.Canvas(bitmap))
-            assertEquals("El fondo transparente no debe pintarse",
-                0, android.graphics.Color.alpha(bitmap.getPixel(60, 40)))
-            var borderVisible = false
-            for (x in 0 until 120) {
-                if (android.graphics.Color.alpha(bitmap.getPixel(x, 1)) > 0) {
-                    borderVisible = true
-                    break
-                }
-            }
-            assertTrue("El contorno debe ser visible en modo transparente", borderVisible)
-
-            val expected = UiText.FUNCTION_SP * activity.resources.displayMetrics.scaledDensity
+            // Fase 3 Compose: la opción de envío ya no es un Button con
+            // StateListDrawable; su estilo resuelto (estiloOpcionEnvio,
+            // el que pinta BotonEnvio) debe conservar las mismas
+            // garantías: fondo transparente sin pintar, contorno propio
+            // visible y redondeado, y tamaño funcional único.
+            val estilo = estiloOpcionEnvio(activity, android.graphics.Color.RED)
+            assertTrue("El fondo transparente no debe pintarse",
+                estilo.relleno == null && estilo.degradado == null)
+            assertTrue("El contorno debe ser visible en modo transparente",
+                estilo.borde.alpha > 0f)
+            assertTrue("El contorno debe tener grosor propio",
+                estilo.anchoBordeDp > 0f)
+            assertTrue("El contorno debe ser redondeado", estilo.radioDp > 0f)
             assertEquals("Todas las opciones comparten tamaño funcional",
-                expected, button.textSize, 0.5f)
+                UiText.FUNCTION_SP, estilo.tamanoSp, 0.01f)
         } finally {
             ThemeManager.setOptionMode(activity, "send", original.mode)
             ThemeManager.setOptionOutline(activity, "send", original.outline)

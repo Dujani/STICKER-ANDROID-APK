@@ -6033,14 +6033,17 @@ public class MainActivity extends Activity {
      * Abre el menú de «Sticker con audio» (showMotionAudioResult) para un
      * pack ya creado: genera el ZIP universal con los pares WebP+Ogg
      * íntegros del pack y muestra ese mismo menú, con todos los temas
-     * globales (dialogPanel/action/showDialogWindow aplican estilo,
-     * tipografía, opacidad, desenfoque y tamaño de controles).
+     * globales (desde la fase 3 lo pinta Compose con los mismos tokens
+     * de estilo, tipografía, opacidad, desenfoque y tamaño de controles).
      * Lo usan la entrada «MENÚ» y «REENVIAR ÚLTIMO STICKER».
      */
     /** Diálogo «preparando» inmediato y cancelable del menú con audio. */
     private static final class PreparacionMenu {
         Dialog dialog;
-        TextView mensaje;
+        // Texto vivo del diálogo Compose «Preparando» (fase 3): puede
+        // cambiar sin recrear la ventana, como hacía el TextView clásico.
+        final java.util.concurrent.atomic.AtomicReference<String> mensaje =
+                new java.util.concurrent.atomic.AtomicReference<>("");
         boolean terminado;
         final java.util.concurrent.atomic.AtomicBoolean cancelado =
                 new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -6055,50 +6058,18 @@ public class MainActivity extends Activity {
 
     private PreparacionMenu mostrarPreparandoMenu(String texto) {
         PreparacionMenu prep = new PreparacionMenu();
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("MENÚ DE ENVÍO");
-        title.setTextSize(13);
-        title.setTextColor(ACCENT);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        ProgressBar barra = new ProgressBar(this);
-        barra.setIndeterminate(true);
-        barra.getIndeterminateDrawable().setColorFilter(ACCENT,
-                android.graphics.PorterDuff.Mode.SRC_IN);
-        LinearLayout.LayoutParams barraLp = new LinearLayout.LayoutParams(
-                dp(44), dp(44));
-        barraLp.gravity = Gravity.CENTER_HORIZONTAL;
-        barraLp.topMargin = dp(14);
-        panel.addView(barra, barraLp);
-        prep.mensaje = new TextView(this);
-        prep.mensaje.setText(texto);
-        prep.mensaje.setTextSize(10);
-        prep.mensaje.setTextColor(TEXT);
-        prep.mensaje.setGravity(Gravity.CENTER);
-        prep.mensaje.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        prep.mensaje.setPadding(0, dp(12), 0, dp(4));
-        panel.addView(prep.mensaje);
-        Button cancelar = action("CANCELAR", false, STROKE, TEXT);
-        cancelar.setOnClickListener(v -> {
-            prep.cancelado.set(true);
-            if (preparacionEnCurso == prep) preparacionEnCurso = null;
-            dialog.dismiss();
-        });
-        panel.addView(cancelar, lpMatchWrapTop(dp(10)));
-        prep.dialog = dialog;
-        // DialogNav sustituye el OnCancelListener y re-cablea el botón
-        // CANCELAR para retroceder una ventana: el listener propio de
-        // cancelación nunca se ejecutaba y preparacionEnCurso quedaba
-        // bloqueado para siempre (el menú dejaba de abrir). El cierre se
-        // detecta en onDismiss, que nadie sobrescribe.
-        dialog.setOnDismissListener(d -> {
-            if (!prep.terminado) prep.cancelado.set(true);
-            if (preparacionEnCurso == prep) preparacionEnCurso = null;
-        });
-        showDialogWindow(dialog, panel);
+        prep.mensaje.set(texto);
+        // Fase 3 Compose: el diálogo «Preparando» lo pinta Compose
+        // (MenuEnvioCompose) con el mismo título, indicador, mensaje y
+        // CANCELAR; DialogNav sigue retrocediendo una ventana.
+        // El cierre se detecta en onDismiss, que nadie sobrescribe: si
+        // no terminó, la preparación quedó cancelada y preparacionEnCurso
+        // se libera para que el menú pueda volver a abrirse.
+        prep.dialog = MenuEnvioCompose.mostrarPreparando(this,
+                () -> prep.mensaje.get(), () -> {
+                    if (!prep.terminado) prep.cancelado.set(true);
+                    if (preparacionEnCurso == prep) preparacionEnCurso = null;
+                });
         return prep;
     }
 
@@ -6227,19 +6198,15 @@ public class MainActivity extends Activity {
                                        final int pares,
                                        final int total,
                                        final java.util.List<String> fallos) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText(pares == total && total > 0
+        // Fase 3 Compose: el menú «Sticker con audio» lo pinta Compose
+        // (MenuEnvioCompose) con los mismos textos, orden, colores,
+        // márgenes, vista previa animada, resumen del pack y scroll
+        // propio; aquí queda solo la lógica y las acciones de siempre.
+        String titulo = pares == total && total > 0
                 ? "PACK ANIMADO · AUDIO VERIFICADO EN " + total + " STICKERS"
                 : pares == 0
                 ? "PACK ANIMADO · SIN AUDIO (" + total + " STICKERS)"
-                : "PACK ANIMADO · VALIDACIÓN INCOMPLETA (" + pares + "/" + total + ")");
-        title.setTextSize(13);
-        title.setTextColor(AMBER);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
+                : "PACK ANIMADO · VALIDACIÓN INCOMPLETA (" + pares + "/" + total + ")";
 
         final boolean withSound = sound != null;
         File previewFile;
@@ -6251,18 +6218,9 @@ public class MainActivity extends Activity {
         } else {
             previewFile = null;
         }
-        ImageView preview = new ImageView(this);
-        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        preview.setBackground(panelStroke(14));
-        PackPreview.bindAsync(preview, previewFile, true, 170);
-        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(dp(170), dp(170));
-        previewLp.gravity = Gravity.CENTER_HORIZONTAL;
-        previewLp.topMargin = dp(6);
-        panel.addView(preview, previewLp);
 
         final MediaPlayer[] player = new MediaPlayer[1];
-        TextView info = new TextView(this);
-        info.setText((withSound
+        String info = (withSound
                 ? "Pares verificados: " + pares + "/" + total
                 + ". Cada sticker lleva su propio WebP animado y su propio Ogg/Opus "
                 + "con el hash en EXIF. Vista previa del primero; el pack que se "
@@ -6273,15 +6231,16 @@ public class MainActivity extends Activity {
                         : "\nSin audio íntegro: " + String.join("; ", fallos))
                 + "\nArchivo: " + zip.getName()
                 + (withSound ? "\nAudio: " + (sound.audioBytes / 1024) + " KB · sha256 "
-                + sound.sha256.substring(0, Math.min(12, sound.sha256.length())) + "…" : ""));
-        info.setTextSize(9);
-        info.setTextColor(MUTED);
-        info.setPadding(0, dp(6), 0, dp(6));
-        panel.addView(info);
+                + sound.sha256.substring(0, Math.min(12, sound.sha256.length())) + "…" : "");
 
-        Button play = action(withSound ? "REPRODUCIR STICKER + AUDIO" : "REPRODUCIR",
-                true, AMBER, contrastText(AMBER));
-        play.setOnClickListener(v -> {
+        java.util.List<MenuEnvioCompose.OpcionMenu> opciones =
+                new java.util.ArrayList<>();
+
+        // Etiqueta viva REPRODUCIR/DETENER, como el setText clásico.
+        final String[] etiquetaPlay = {withSound
+                ? "REPRODUCIR STICKER + AUDIO" : "REPRODUCIR"};
+        MenuEnvioCompose.OpcionMenu play = new MenuEnvioCompose.OpcionMenu(
+                etiquetaPlay[0], true, AMBER, contrastText(AMBER), 6, () -> {
             if (!withSound) {
                 uiToast( "Este ZIP no tiene Ogg/Opus; usa el MP4 incluido",
                         Toast.LENGTH_LONG).show();
@@ -6294,7 +6253,7 @@ public class MainActivity extends Activity {
                 }
                 player[0].release();
                 player[0] = null;
-                play.setText("REPRODUCIR STICKER + AUDIO");
+                etiquetaPlay[0] = "REPRODUCIR STICKER + AUDIO";
                 return;
             }
             try {
@@ -6306,108 +6265,87 @@ public class MainActivity extends Activity {
                     } catch (Exception ignored) {
                     }
                     player[0] = null;
-                    play.setText("REPRODUCIR STICKER + AUDIO");
+                    etiquetaPlay[0] = "REPRODUCIR STICKER + AUDIO";
                 });
                 mp.prepare();
                 mp.start();
                 player[0] = mp;
-                play.setText("DETENER AUDIO");
+                etiquetaPlay[0] = "DETENER AUDIO";
             } catch (Exception e) {
                 uiToast( "No se pudo reproducir el Ogg: " + e.getMessage(),
                         Toast.LENGTH_LONG).show();
             }
         });
-        panel.addView(play, lpMatchWrapTop(dp(6)));
+        play.cerrarAntes = false;
+        play.etiquetaDinamica = () -> etiquetaPlay[0];
+        opciones.add(play);
 
         // Acción principal del flujo nuevo: debe quedar arriba porque el
         // diálogo tiene muchas opciones y en pantallas altas las últimas
         // quedan fuera del área visible.
-        Button baileys = action("AÑADIR CON AUDIO (BAILEYS)", true,
-                AMBER, contrastText(AMBER));
+        MenuEnvioCompose.OpcionMenu baileys = new MenuEnvioCompose.OpcionMenu(
+                "AÑADIR CON AUDIO (BAILEYS)", true, AMBER, contrastText(AMBER), 6,
+                () -> iniciarEnvioSoundSticker(pack, sound, motionMedia));
         if (pares != total || total <= 0) {
             // Nunca enviar un subconjunto: los stickers sin par íntegro
             // llegarían mudos o ni siquiera llegarían.
-            baileys.setEnabled(false);
-            baileys.setAlpha(0.35f);
-            baileys.setText("AÑADIR CON AUDIO (BAILEYS) · INCOMPLETO "
-                    + pares + "/" + total);
+            baileys.habilitada = false;
+            baileys.alfa = 0.35f;
+            baileys.etiquetaDinamica = () -> "AÑADIR CON AUDIO (BAILEYS) · INCOMPLETO "
+                    + pares + "/" + total;
         }
-        baileys.setOnClickListener(v -> {
-            dialog.dismiss();
-            iniciarEnvioSoundSticker(pack, sound, motionMedia);
-        });
-        panel.addView(baileys, lpMatchWrapTop(dp(6)));
+        opciones.add(baileys);
 
-        panel.addView(PackPreview.summary(this, pack), lpMatchWrapTop(dp(6)));
+        // Resumen del pack en su sitio de siempre, entre Baileys y ZIP.
+        opciones.add(new MenuEnvioCompose.OpcionMenu(
+                "__RESUMEN_PACK__", false, STROKE, TEXT, 6, () -> { }));
 
-        Button sendZip = action("ENVIAR ZIP A CHAT O GRUPO", true,
-                ACCENT, contrastText(ACCENT));
-        sendZip.setOnClickListener(v -> {
-            dialog.dismiss();
-            WhatsAppIntegrationManager.shareZip(this, zip);
-        });
-        panel.addView(sendZip, lpMatchWrapTop(dp(6)));
+        opciones.add(new MenuEnvioCompose.OpcionMenu(
+                "ENVIAR ZIP A CHAT O GRUPO", true, ACCENT, contrastText(ACCENT), 6,
+                () -> WhatsAppIntegrationManager.shareZip(this, zip)));
 
-        Button sendStk = action("ENVIAR .STK (ABRE SOLO CON LA APP)", true,
-                AMBER, contrastText(AMBER));
-        sendStk.setOnClickListener(v -> {
-            dialog.dismiss();
-            shareMotionStk(pack, sound, false);
-        });
-        panel.addView(sendStk, lpMatchWrapTop(dp(6)));
+        opciones.add(new MenuEnvioCompose.OpcionMenu(
+                "ENVIAR .STK (ABRE SOLO CON LA APP)", true, AMBER,
+                contrastText(AMBER), 6,
+                () -> shareMotionStk(pack, sound, false)));
 
-        Button zipAny = action("COMPARTIR ZIP CON OTRA APP", false, AMBER, AMBER);
-        zipAny.setOnClickListener(v -> {
-            dialog.dismiss();
-            WhatsAppIntegrationManager.shareZipAny(this, zip);
-        });
-        panel.addView(zipAny, lpMatchWrapTop(dp(6)));
+        opciones.add(new MenuEnvioCompose.OpcionMenu(
+                "COMPARTIR ZIP CON OTRA APP", false, AMBER, AMBER, 6,
+                () -> WhatsAppIntegrationManager.shareZipAny(this, zip)));
 
-        Button stkAny = action("COMPARTIR .STK CON OTRA APP", false, STROKE, TEXT);
-        stkAny.setOnClickListener(v -> {
-            dialog.dismiss();
-            shareMotionStk(pack, sound, true);
-        });
-        panel.addView(stkAny, lpMatchWrapTop(dp(6)));
+        opciones.add(new MenuEnvioCompose.OpcionMenu(
+                "COMPARTIR .STK CON OTRA APP", false, STROKE, TEXT, 6,
+                () -> shareMotionStk(pack, sound, true)));
 
-        Button add = action("AÑADIR PACK ANIMADO A WHATSAPP (SIN AUDIO)",
-                false, GREEN, GREEN);
-        add.setOnClickListener(v -> {
-            dialog.dismiss();
-            confirmSilentPack(pack);
-        });
-        panel.addView(add, lpMatchWrapTop(dp(6)));
+        opciones.add(new MenuEnvioCompose.OpcionMenu(
+                "AÑADIR PACK ANIMADO A WHATSAPP (SIN AUDIO)", false, GREEN, GREEN, 6,
+                () -> confirmSilentPack(pack)));
 
-        Button addWithAudio = action(
+        opciones.add(new MenuEnvioCompose.OpcionMenu(
                 WhatsAppAudioApiDetector.etiquetaPackConAudio(this),
-                false, GREEN, GREEN);
-        addWithAudio.setOnClickListener(v -> {
-            dialog.dismiss();
-            addAnimatedPackWithAudio(pack, sound, motionMedia);
-        });
-        panel.addView(addWithAudio, lpMatchWrapTop(dp(6)));
+                false, GREEN, GREEN, 6,
+                () -> addAnimatedPackWithAudio(pack, sound, motionMedia)));
 
-        Button link = action("CREAR ENLACE DE PACK (APP LINK)", true,
-                ACCENT, contrastText(ACCENT));
-        link.setOnClickListener(v -> {
-            dialog.dismiss();
-            confirmZipLink(zip);
-        });
-        panel.addView(link, lpMatchWrapTop(dp(6)));
+        opciones.add(new MenuEnvioCompose.OpcionMenu(
+                "CREAR ENLACE DE PACK (APP LINK)", true, ACCENT,
+                contrastText(ACCENT), 6,
+                () -> confirmZipLink(zip)));
 
-        Button webps = action("COMPARTIR WEBP ANIMADOS (CUALQUIER APP)", false,
-                AMBER, AMBER);
-        webps.setOnClickListener(v -> WhatsAppIntegrationManager.shareWebpsAny(
-                this, pack, new ArrayList<>(pack.stickers)));
-        panel.addView(webps, lpMatchWrapTop(dp(6)));
+        MenuEnvioCompose.OpcionMenu webps = new MenuEnvioCompose.OpcionMenu(
+                "COMPARTIR WEBP ANIMADOS (CUALQUIER APP)", false, AMBER, AMBER, 6,
+                () -> WhatsAppIntegrationManager.shareWebpsAny(
+                        this, pack, new ArrayList<>(pack.stickers)));
+        webps.cerrarAntes = false;
+        opciones.add(webps);
 
-        Button saveAs = action("GUARDAR ZIP COMO… (ELEGIR CARPETA)", false,
-                STROKE, TEXT);
-        saveAs.setOnClickListener(v -> saveFileWithPicker(zip, "application/zip"));
-        panel.addView(saveAs, lpMatchWrapTop(dp(6)));
+        MenuEnvioCompose.OpcionMenu saveAs = new MenuEnvioCompose.OpcionMenu(
+                "GUARDAR ZIP COMO… (ELEGIR CARPETA)", false, STROKE, TEXT, 6,
+                () -> saveFileWithPicker(zip, "application/zip"));
+        saveAs.cerrarAntes = false;
+        opciones.add(saveAs);
 
-        Button saveDownloads = action("GUARDAR ZIP EN DESCARGAS", false, STROKE, TEXT);
-        saveDownloads.setOnClickListener(v -> {
+        MenuEnvioCompose.OpcionMenu saveDownloads = new MenuEnvioCompose.OpcionMenu(
+                "GUARDAR ZIP EN DESCARGAS", false, STROKE, TEXT, 6, () -> {
             try {
                 MediaImporter.saveFileToDownloads(this, zip, "application/zip");
                 uiToast( "Guardado en Download/StickerWhatsApp/"
@@ -6417,37 +6355,22 @@ public class MainActivity extends Activity {
                         Toast.LENGTH_LONG).show();
             }
         });
-        panel.addView(saveDownloads, lpMatchWrapTop(dp(6)));
+        saveDownloads.cerrarAntes = false;
+        opciones.add(saveDownloads);
 
-        Button close = action("CERRAR", false, STROKE, TEXT);
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, lpMatchWrapTop(dp(10)));
+        opciones.add(new MenuEnvioCompose.OpcionMenu(
+                "CERRAR", false, STROKE, TEXT, 10, () -> { }));
 
-        dialog.setOnDismissListener(d -> {
-            if (player[0] != null) {
-                try {
-                    player[0].release();
-                } catch (Exception ignored) {
-                }
-                player[0] = null;
-            }
-        });
-        // Scroll propio del menú con altura fija: el gesto desplaza el
-        // contenido del menú, nunca la interfaz principal de fondo. Antes
-        // el ScrollView medía todo el contenido (sin rango de scroll) y la
-        // ventana lo recortaba.
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setVerticalScrollBarEnabled(true);
-        scroll.setNestedScrollingEnabled(true);
-        panel.setLayoutParams(new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT,
-                ScrollView.LayoutParams.WRAP_CONTENT));
-        scroll.addView(panel);
-        scroll.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                (int) (getResources().getDisplayMetrics().heightPixels * 0.88f)));
-        return showDialogWindow(dialog, scroll);
+        return MenuEnvioCompose.mostrarMenuResultado(this, pack, titulo,
+                previewFile, info, opciones, () -> {
+                    if (player[0] != null) {
+                        try {
+                            player[0].release();
+                        } catch (Exception ignored) {
+                        }
+                        player[0] = null;
+                    }
+                });
     }
 
     // ------------------------------------------------------------------
@@ -10078,10 +10001,8 @@ public class MainActivity extends Activity {
                 setStatus("REENVÍO PREPARADO\n" + ultimo.sticker.fileName
                         + " · " + tipo
                         + "\nAún no se ha enviado nada. Elige mecanismo y destinatario.");
-                if (prep.mensaje != null) {
-                    prep.mensaje.setText(
-                            "Preparando el menú con los pares WebP+Ogg verificados…");
-                }
+                prep.mensaje.set(
+                        "Preparando el menú con los pares WebP+Ogg verificados…");
                 prepararMenuAsync(prep, ultimo.pack, ultimo.sound, ultimo.media);
             });
         }, "reenviar-ultimo-sticker").start();

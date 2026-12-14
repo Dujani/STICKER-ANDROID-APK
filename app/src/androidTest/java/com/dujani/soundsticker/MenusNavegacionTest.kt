@@ -75,6 +75,62 @@ class MenusNavegacionTest {
     }
 
     @Test
+    fun cancelarComposeRetrocedeVentanaAVentana() {
+        // Fase 3: los menús de envío Compose alojados en Dialog conservan
+        // el retroceso ventana a ventana (Atrás/tocar fuera/CANCELAR).
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            lateinit var padre: Dialog
+            lateinit var hijo: Dialog
+            scenario.onActivity { activity ->
+                padre = mostrarDialogoCompose(activity) { atras, _ ->
+                    PanelEnvio(rememberLabPalette()) {
+                        TituloEnvio("MENU PADRE", rememberLabPalette().accent)
+                        BotonEnvio(
+                            "CANCELAR",
+                            estiloOpcionEnvio(
+                                activity, rememberLabPalette().muted
+                            ),
+                            onClick = atras
+                        )
+                    }
+                }!!
+                padre.dismiss()
+                hijo = mostrarDialogoCompose(activity) { atras, _ ->
+                    PanelEnvio(rememberLabPalette()) {
+                        TituloEnvio("SUBMENU HIJO", rememberLabPalette().accent)
+                        BotonEnvio(
+                            "CANCELAR",
+                            estiloOpcionEnvio(
+                                activity, rememberLabPalette().muted
+                            ),
+                            onClick = atras
+                        )
+                    }
+                }!!
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            assertTrue("El hijo Compose debe estar visible", hijo.isShowing)
+            assertFalse("El padre está cerrado bajo el hijo", padre.isShowing)
+
+            // Atrás/tocar fuera llegan como cancelación del diálogo.
+            scenario.onActivity { hijo.cancel() }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            assertFalse("El hijo Compose se cerró", hijo.isShowing)
+            assertTrue(
+                "Cancelar debe volver a la ventana anterior, no a la principal",
+                padre.isShowing
+            )
+
+            scenario.onActivity { padre.cancel() }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            assertFalse("Sin más ventanas, se llega a la principal", padre.isShowing)
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
     fun menuPackCompletoYaNoExiste() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
