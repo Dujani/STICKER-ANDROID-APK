@@ -174,8 +174,6 @@ public class MainActivity extends Activity {
     private final EditHistory editHistory = new EditHistory();
     /** Estado capturado al empezar un arrastre continuo (se agrupa en uno). */
     private EditHistory.State pendingEdit;
-    private View frameMenuUndo;
-    private View frameMenuRedo;
     /** Evita registrar el historial mientras se restaura una instantánea. */
     private boolean restoringEditState;
     private TextView progressPercent;
@@ -585,212 +583,106 @@ public class MainActivity extends Activity {
     }
 
     private void showUniversalContent(final UniversalZip.Content content) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("ZIP DE STICKERS RECIBIDO");
-        title.setTextSize(14);
-        title.setTextColor(ACCENT);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-
-        if (content.pack != null) {
-            final StickerPackBuilder.Pack pack = content.pack;
-            panel.addView(PackPreview.summary(this, pack), lpMatchWrapTop(dp(6)));
-            final PackValidator.Result validation = PackValidator.validate(this, pack);
-            TextView info = new TextView(this);
-            info.setText(validation.message);
-            info.setTextSize(9);
-            info.setTextColor(validation.ok ? MUTED : RED);
-            info.setPadding(0, dp(6), 0, dp(6));
-            panel.addView(info);
-
-            final LinkedHashSet<StickerPackBuilder.StickerFile> selected =
-                    new LinkedHashSet<>();
-            final Button[] addSelected = new Button[1];
-            LinearLayout selectList = new LinearLayout(this);
-            selectList.setOrientation(LinearLayout.VERTICAL);
+        // Fase 4 (2.65.37): lo pinta Compose (DialogosInternosCompose)
+        // con el mismo resumen, selección, acciones y nota; la lógica
+        // de pack/subconjunto/multimedia sigue aquí.
+        final StickerPackBuilder.Pack pack = content.pack;
+        PackValidator.Result validation = null;
+        java.util.List<DialogosInternosCompose.FilaStickerZip> filas =
+                new ArrayList<>();
+        if (pack != null) {
+            validation = PackValidator.validate(this, pack);
             File packDir = StickerPackBuilder.dir(this, pack.id);
             for (final StickerPackBuilder.StickerFile sticker : pack.stickers) {
-                File file = new File(packDir, sticker.fileName);
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(8), dp(7), dp(8), dp(7));
-                row.setBackground(panelStroke(12));
-                CheckBox check = new CheckBox(this);
-                check.setClickable(false);
-                check.setFocusable(false);
-                check.setButtonTintList(ColorStateList.valueOf(ACCENT));
-                row.addView(check, new LinearLayout.LayoutParams(dp(32), dp(32)));
-                ImageView thumb = new ImageView(this);
-                PackPreview.bind(thumb, file, false, 46);
-                thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                row.addView(thumb, new LinearLayout.LayoutParams(dp(46), dp(46)));
-                TextView name = new TextView(this);
-                name.setText(sticker.fileName);
-                name.setTextSize(9);
-                name.setTextColor(TEXT);
-                LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                nameLp.leftMargin = dp(8);
-                row.addView(name, nameLp);
-                TextView see = new TextView(this);
-                see.setText("VER");
-                see.setTextSize(8);
-                see.setTextColor(ACCENT);
-                see.setPadding(dp(8), dp(6), dp(8), dp(6));
-                see.setBackground(panelStroke(8));
-                see.setOnClickListener(v -> new PackSendController(this).showSticker(pack, sticker));
-                row.addView(see);
-                row.setOnClickListener(v -> {
-                    if (selected.contains(sticker)) {
-                        selected.remove(sticker);
-                        check.setChecked(false);
-                    } else {
-                        selected.add(sticker);
-                        check.setChecked(true);
-                    }
-                    if (addSelected[0] != null) {
-                        addSelected[0].setText("AÑADIR SELECCIONADOS (" + selected.size() + ")");
-                    }
-                });
-                selectList.addView(row, lpMatchWrapTop(dp(4)));
+                filas.add(new DialogosInternosCompose.FilaStickerZip(
+                        sticker.fileName,
+                        new File(packDir, sticker.fileName),
+                        () -> new PackSendController(this)
+                                .showSticker(pack, sticker)));
             }
-            ScrollView selectScroll = new ScrollView(this);
-            selectScroll.addView(selectList);
-            LinearLayout.LayoutParams selectLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(250));
-            selectLp.topMargin = dp(6);
-            panel.addView(selectScroll, selectLp);
-
-            Button addSelectedButton = action("AÑADIR SELECCIONADOS (0)", true,
-                    validation.ok ? ACCENT : STROKE, contrastText(ACCENT));
-            addSelectedButton.setEnabled(validation.ok);
-            addSelectedButton.setOnClickListener(v -> {
-                if (selected.isEmpty()) {
-                    uiToast( "Selecciona al menos un sticker",
-                            Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                dialog.dismiss();
-                final Dialog progress = importProgress("Preparando selección…");
-                new Thread(() -> {
-                    try {
-                        final StickerPackBuilder.Pack subset =
-                                StickerPackBuilder.buildSubset(this, pack,
-                                        new ArrayList<>(selected));
-                        runOnUiThread(() -> {
-                            progress.dismiss();
-                            pendingPackAnimated = subset.animated;
-                            launchAddPack(subset, whatsAppPackage());
-                        });
-                    } catch (Exception e) {
-                        final String message = e.getMessage() == null
-                                ? e.getClass().getSimpleName() : e.getMessage();
-                        runOnUiThread(() -> {
-                            progress.dismiss();
-                            showImportError(message);
-                        });
-                    }
-                }, "subset-pack").start();
-            });
-            addSelected[0] = addSelectedButton;
-            panel.addView(addSelectedButton, lpMatchWrapTop(dp(6)));
-
-            Button add = action("AÑADIR PACK A WHATSAPP", true,
-                    validation.ok ? GREEN : STROKE, contrastText(GREEN));
-            add.setEnabled(validation.ok);
-            add.setAlpha(validation.ok ? 1f : 0.4f);
-            add.setOnClickListener(v -> {
-                if (!validation.ok) return;
-                dialog.dismiss();
-                pendingPackAnimated = pack.animated;
-                launchAddPack(pack, whatsAppPackage());
-            });
-            panel.addView(add, lpMatchWrapTop(dp(6)));
-            Button options = action("MENÚ", true,
-                    ACCENT, contrastText(ACCENT));
-            options.setOnClickListener(v -> {
-                dialog.dismiss();
-                new PackSendController(this).showFullOptions(pack);
-            });
-            panel.addView(options, lpMatchWrapTop(dp(6)));
         }
-
+        final PackValidator.Result validacion = validation;
+        String etiquetaMultimedia = null;
+        java.util.List<DialogosInternosCompose.OpcionInterna> multimedia =
+                new ArrayList<>();
         if (!content.media.isEmpty()) {
-            TextView mediaLabel = new TextView(this);
-            mediaLabel.setText(content.pack == null
-                    ? "VÍDEO CON AUDIO" : "VÍDEOS CON AUDIO INCLUIDOS");
-            mediaLabel.setTextSize(9);
-            mediaLabel.setLetterSpacing(0.1f);
-            mediaLabel.setTextColor(AMBER);
-            mediaLabel.setPadding(0, dp(12), 0, dp(4));
-            panel.addView(mediaLabel);
+            etiquetaMultimedia = content.pack == null
+                    ? "VÍDEO CON AUDIO" : "VÍDEOS CON AUDIO INCLUIDOS";
             for (final MediaItem item : content.media) {
-                Button open = action(item.name + " · "
-                                + String.format(Locale.US, "%.1f s", item.durationMs / 1000.0)
+                multimedia.add(new DialogosInternosCompose.OpcionInterna(
+                        item.name + " · "
+                                + String.format(Locale.US, "%.1f s",
+                                        item.durationMs / 1000.0)
                                 + (item.hasAudio ? " · audio" : ""),
-                        false, STROKE, TEXT);
-                open.setOnClickListener(v -> {
-                    dialog.dismiss();
-                    showMediaDialog(item);
-                });
-                panel.addView(open, lpMatchWrapTop(dp(5)));
+                        false, "text", 5,
+                        () -> showMediaDialog(item)));
             }
         }
-
-        TextView note = new TextView(this);
-        note.setText("El pack WebP se puede añadir a WhatsApp con ENABLE_STICKER_PACK. "
-                + "WhatsApp no permite audio dentro de un pack nativo: el MP4 con audio "
-                + "se abre aquí para guardarlo, enviarlo como vídeo o abrir el creador de "
-                + "stickers de WhatsApp.\n\nSi Android muestra «Abrir con», elige "
-                + "«SoundStickerStudio» y «Siempre»: los próximos ZIP y .stk se abrirán "
-                + "directamente en la app.");
-        note.setTextSize(8);
-        note.setTextColor(MUTED);
-        note.setPadding(0, dp(8), 0, 0);
-        panel.addView(note);
-
-        Button explorer = action("BUSCAR OTRO ZIP/.STK EN EL TELÉFONO", false,
-                STROKE, TEXT);
-        explorer.setOnClickListener(v -> {
-            dialog.dismiss();
-            openStickerFilePicker();
-        });
-        panel.addView(explorer, lpMatchWrapTop(dp(6)));
-
-        Button close = action("CERRAR", false, STROKE, TEXT);
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, lpMatchWrapTop(dp(10)));
-        showDialogWindow(dialog, panel);
+        DialogosInternosCompose.mostrarZipUniversal(this, pack,
+                validacion == null ? null : validacion.message,
+                validacion != null && validacion.ok,
+                filas,
+                () -> uiToast("Selecciona al menos un sticker",
+                        Toast.LENGTH_SHORT).show(),
+                indices -> {
+                    final LinkedHashSet<StickerPackBuilder.StickerFile>
+                            selected = new LinkedHashSet<>();
+                    for (int indice : indices) {
+                        selected.add(pack.stickers.get(indice));
+                    }
+                    final Dialog progress =
+                            importProgress("Preparando selección…");
+                    new Thread(() -> {
+                        try {
+                            final StickerPackBuilder.Pack subset =
+                                    StickerPackBuilder.buildSubset(this, pack,
+                                            new ArrayList<>(selected));
+                            runOnUiThread(() -> {
+                                progress.dismiss();
+                                pendingPackAnimated = subset.animated;
+                                launchAddPack(subset, whatsAppPackage());
+                            });
+                        } catch (Exception e) {
+                            final String message = e.getMessage() == null
+                                    ? e.getClass().getSimpleName()
+                                    : e.getMessage();
+                            runOnUiThread(() -> {
+                                progress.dismiss();
+                                showImportError(message);
+                            });
+                        }
+                    }, "subset-pack").start();
+                },
+                () -> {
+                    if (validacion == null || !validacion.ok) return;
+                    pendingPackAnimated = pack.animated;
+                    launchAddPack(pack, whatsAppPackage());
+                },
+                () -> new PackSendController(this).showFullOptions(pack),
+                etiquetaMultimedia,
+                multimedia,
+                "El pack WebP se puede añadir a WhatsApp con "
+                        + "ENABLE_STICKER_PACK. WhatsApp no permite audio "
+                        + "dentro de un pack nativo: el MP4 con audio se "
+                        + "abre aquí para guardarlo, enviarlo como vídeo o "
+                        + "abrir el creador de stickers de WhatsApp.\n\n"
+                        + "Si Android muestra «Abrir con», elige "
+                        + "«SoundStickerStudio» y «Siempre»: los próximos "
+                        + "ZIP y .stk se abrirán directamente en la app.",
+                this::openStickerFilePicker);
     }
 
     private void showMediaDialog(final MediaItem item) {
+        // Fase 4 (2.65.37): lo pinta Compose (DialogosInternosCompose)
+        // con la misma vista previa, metadatos y acciones; el
+        // reproductor y los envíos siguen aquí.
         final boolean sound = item.soundSticker;
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText(sound ? "SOUND STICKER · WEBP + OGG"
-                : (item.hasAudio ? "STICKER CON VÍDEO Y AUDIO" : "VÍDEO IMPORTADO"));
-        title.setTextSize(14);
-        title.setTextColor(sound ? ACCENT : AMBER);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-
-        ImageView preview = new ImageView(this);
-        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        preview.setBackground(panelStroke(14));
-        if (sound) {
-            PackPreview.bind(preview, item.file, true, 230);
-        } else {
+        Bitmap frame = null;
+        if (!sound) {
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             try {
                 retriever.setDataSource(item.file.getAbsolutePath());
-                Bitmap frame = retriever.getFrameAtTime(0);
-                if (frame != null) preview.setImageBitmap(frame);
+                frame = retriever.getFrameAtTime(0);
             } catch (Exception ignored) {
             } finally {
                 try {
@@ -799,32 +691,25 @@ public class MainActivity extends Activity {
                 }
             }
         }
-        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(dp(230), dp(230));
-        previewLp.gravity = Gravity.CENTER_HORIZONTAL;
-        previewLp.topMargin = dp(8);
-        panel.addView(preview, previewLp);
-
-        TextView meta = new TextView(this);
-        meta.setText(item.name + "\n"
+        String meta = item.name + "\n"
                 + (sound ? "WebP animado + Ogg/Opus 48 kHz mono" :
                 String.format(Locale.US, "%.2f s", item.durationMs / 1000.0)
                         + " · " + (item.hasAudio ? "con audio" : "sin audio")
                         + " · " + (item.file.length() / 1024) + " KB") + "\n"
                 + (sound
-                ? "El WebP lleva EXIF 0x5741 con sound-sha256. WhatsApp enlaza el WebP "
-                + "y el Ogg en su mensaje nativo (protobuf privado): una app externa no "
-                + "puede enviar ese mensaje, pero el par es el formato correcto."
-                : "WhatsApp no permite audio dentro de un pack nativo. Puedes guardarlo "
-                + "en la galería y usar el creador de stickers, o enviarlo como vídeo."));
-        meta.setTextSize(9);
-        meta.setTextColor(MUTED);
-        meta.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(meta);
-
+                ? "El WebP lleva EXIF 0x5741 con sound-sha256. WhatsApp "
+                + "enlaza el WebP y el Ogg en su mensaje nativo (protobuf "
+                + "privado): una app externa no puede enviar ese mensaje, "
+                + "pero el par es el formato correcto."
+                : "WhatsApp no permite audio dentro de un pack nativo. "
+                + "Puedes guardarlo en la galería y usar el creador de "
+                + "stickers, o enviarlo como vídeo.");
         final MediaPlayer[] player = new MediaPlayer[1];
-        Button play = action(sound ? "REPRODUCIR WEBP + AUDIO" : "REPRODUCIR CON AUDIO",
-                false, AMBER, AMBER);
-        play.setOnClickListener(v -> {
+        final java.util.concurrent.atomic.AtomicReference<String> etiqueta =
+                new java.util.concurrent.atomic.AtomicReference<>(
+                        sound ? "REPRODUCIR WEBP + AUDIO"
+                                : "REPRODUCIR CON AUDIO");
+        Runnable reproducir = () -> {
             if (player[0] != null) {
                 try {
                     player[0].stop();
@@ -832,7 +717,8 @@ public class MainActivity extends Activity {
                 }
                 player[0].release();
                 player[0] = null;
-                play.setText(sound ? "REPRODUCIR WEBP + AUDIO" : "REPRODUCIR CON AUDIO");
+                etiqueta.set(sound ? "REPRODUCIR WEBP + AUDIO"
+                        : "REPRODUCIR CON AUDIO");
                 return;
             }
             try {
@@ -845,110 +731,146 @@ public class MainActivity extends Activity {
                     } catch (Exception ignored) {
                     }
                     player[0] = null;
-                    play.setText(sound ? "REPRODUCIR WEBP + AUDIO" : "REPRODUCIR CON AUDIO");
+                    etiqueta.set(sound ? "REPRODUCIR WEBP + AUDIO"
+                            : "REPRODUCIR CON AUDIO");
                 });
                 mp.prepare();
                 mp.start();
                 player[0] = mp;
-                play.setText("DETENER");
+                etiqueta.set("DETENER");
             } catch (Exception e) {
-                uiToast( "No se pudo reproducir: " + e.getMessage(),
+                uiToast("No se pudo reproducir: " + e.getMessage(),
                         Toast.LENGTH_LONG).show();
             }
-        });
-        panel.addView(play, lpMatchWrapTop(dp(6)));
-
+        };
+        final Dialog[] dialogo = new Dialog[1];
+        java.util.List<DialogosInternosCompose.OpcionInterna> opciones =
+                new ArrayList<>();
         if (sound) {
-            Button add = action("AÑADIR STICKER A WHATSAPP (SIN AUDIO)",
-                    true, GREEN, contrastText(GREEN));
-            add.setOnClickListener(v -> {
-                try {
-                    StickerPackBuilder.Pack pack = StickerPackBuilder.buildFromWebpFile(
-                            this, item.file, item.name);
-                    dialog.dismiss();
-                    pendingPackAnimated = true;
-                    launchAddPack(pack, whatsAppPackage());
-                } catch (Exception e) {
-                    uiToast( "No se pudo preparar el sticker: "
-                            + e.getMessage(), Toast.LENGTH_LONG).show();
-                }
-            });
-            panel.addView(add, lpMatchWrapTop(dp(6)));
-
-            Button pair = action("ENVIAR STICKER WEBP A UN CHAT (SIN AUDIO)",
-                    true, ACCENT, contrastText(ACCENT));
-            pair.setOnClickListener(v -> WhatsAppIntegrationManager.shareSoundFiles(this, item));
-            panel.addView(pair, lpMatchWrapTop(dp(6)));
-
-            Button audioOnly = action("ENVIAR SOLO AUDIO (OGG) A UN CHAT",
-                    false, STROKE, TEXT);
-            audioOnly.setOnClickListener(v ->
-                    WhatsAppIntegrationManager.shareAudioFile(this, item.audioFile));
-            panel.addView(audioOnly, lpMatchWrapTop(dp(6)));
-
-            Button saveWebp = action("GUARDAR WEBP COMO… (ELEGIR CARPETA)",
-                    false, STROKE, TEXT);
-            saveWebp.setOnClickListener(v -> saveFileWithPicker(item.file, "image/webp"));
-            panel.addView(saveWebp, lpMatchWrapTop(dp(6)));
-
-            Button saveOgg = action("GUARDAR OGG COMO… (ELEGIR CARPETA)",
-                    false, STROKE, TEXT);
-            saveOgg.setOnClickListener(v -> saveFileWithPicker(item.audioFile, "audio/ogg"));
-            panel.addView(saveOgg, lpMatchWrapTop(dp(6)));
-
-            Button shareAny = action("COMPARTIR WEBP CON OTRA APP",
-                    false, AMBER, AMBER);
-            shareAny.setOnClickListener(v -> WhatsAppIntegrationManager.shareFileAny(
-                    this, item.file, "image/webp"));
-            panel.addView(shareAny, lpMatchWrapTop(dp(6)));
+            opciones.add(new DialogosInternosCompose.OpcionInterna(
+                    "AÑADIR STICKER A WHATSAPP (SIN AUDIO)",
+                    true, "green", 6, () -> {
+                        try {
+                            StickerPackBuilder.Pack pack =
+                                    StickerPackBuilder.buildFromWebpFile(
+                                            this, item.file, item.name);
+                            if (dialogo[0] != null) dialogo[0].dismiss();
+                            pendingPackAnimated = true;
+                            launchAddPack(pack, whatsAppPackage());
+                        } catch (Exception e) {
+                            uiToast("No se pudo preparar el sticker: "
+                                            + e.getMessage(),
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    }));
+            // Como antes: si preparar el pack falla, el diálogo sigue
+            // abierto (el clásico solo cerraba tras prepararlo).
+            opciones.get(opciones.size() - 1).cerrarAntes = false;
+            DialogosInternosCompose.OpcionInterna pair =
+                    new DialogosInternosCompose.OpcionInterna(
+                            "ENVIAR STICKER WEBP A UN CHAT (SIN AUDIO)",
+                            true, "accent", 6,
+                            () -> WhatsAppIntegrationManager
+                                    .shareSoundFiles(this, item));
+            pair.cerrarAntes = false;
+            opciones.add(pair);
+            DialogosInternosCompose.OpcionInterna audioOnly =
+                    new DialogosInternosCompose.OpcionInterna(
+                            "ENVIAR SOLO AUDIO (OGG) A UN CHAT",
+                            false, "text", 6,
+                            () -> WhatsAppIntegrationManager
+                                    .shareAudioFile(this, item.audioFile));
+            audioOnly.cerrarAntes = false;
+            opciones.add(audioOnly);
+            DialogosInternosCompose.OpcionInterna saveWebp =
+                    new DialogosInternosCompose.OpcionInterna(
+                            "GUARDAR WEBP COMO… (ELEGIR CARPETA)",
+                            false, "text", 6,
+                            () -> saveFileWithPicker(item.file, "image/webp"));
+            saveWebp.cerrarAntes = false;
+            opciones.add(saveWebp);
+            DialogosInternosCompose.OpcionInterna saveOgg =
+                    new DialogosInternosCompose.OpcionInterna(
+                            "GUARDAR OGG COMO… (ELEGIR CARPETA)",
+                            false, "text", 6,
+                            () -> saveFileWithPicker(item.audioFile,
+                                    "audio/ogg"));
+            saveOgg.cerrarAntes = false;
+            opciones.add(saveOgg);
+            DialogosInternosCompose.OpcionInterna shareAny =
+                    new DialogosInternosCompose.OpcionInterna(
+                            "COMPARTIR WEBP CON OTRA APP",
+                            false, "amber", 6,
+                            () -> WhatsAppIntegrationManager.shareFileAny(
+                                    this, item.file, "image/webp"));
+            shareAny.cerrarAntes = false;
+            opciones.add(shareAny);
         } else {
-            Button save = action("GUARDAR EN GALERÍA", true, GREEN, contrastText(GREEN));
-            save.setOnClickListener(v -> {
-                try {
-                    MediaImporter.saveToGallery(this, item);
-                    uiToast( "Vídeo guardado en Movies/SoundStickerStudio",
-                            Toast.LENGTH_LONG).show();
-                } catch (Exception e) {
-                    uiToast( "No se pudo guardar: " + e.getMessage(),
-                            Toast.LENGTH_LONG).show();
-                }
-            });
-            panel.addView(save, lpMatchWrapTop(dp(6)));
-
-            Button share = action("ENVIAR A CHAT O GRUPO", true, ACCENT, contrastText(ACCENT));
-            share.setOnClickListener(v -> WhatsAppIntegrationManager.shareVideo(this, item));
-            panel.addView(share, lpMatchWrapTop(dp(6)));
-
-            Button shareAny = action("COMPARTIR VÍDEO CON OTRA APP",
-                    false, AMBER, AMBER);
-            shareAny.setOnClickListener(v -> WhatsAppIntegrationManager.shareFileAny(
-                    this, item.file, "video/mp4"));
-            panel.addView(shareAny, lpMatchWrapTop(dp(6)));
-
-            Button saveAs = action("GUARDAR VÍDEO COMO… (ELEGIR CARPETA)",
-                    false, STROKE, TEXT);
-            saveAs.setOnClickListener(v -> saveFileWithPicker(item.file, "video/mp4"));
-            panel.addView(saveAs, lpMatchWrapTop(dp(6)));
+            DialogosInternosCompose.OpcionInterna save =
+                    new DialogosInternosCompose.OpcionInterna(
+                            "GUARDAR EN GALERÍA", true, "green", 6, () -> {
+                                try {
+                                    MediaImporter.saveToGallery(this, item);
+                                    uiToast("Vídeo guardado en "
+                                                    + "Movies/SoundStickerStudio",
+                                            Toast.LENGTH_LONG).show();
+                                } catch (Exception e) {
+                                    uiToast("No se pudo guardar: "
+                                                    + e.getMessage(),
+                                            Toast.LENGTH_LONG).show();
+                                }
+                            });
+            save.cerrarAntes = false;
+            opciones.add(save);
+            DialogosInternosCompose.OpcionInterna share =
+                    new DialogosInternosCompose.OpcionInterna(
+                            "ENVIAR A CHAT O GRUPO", true, "accent", 6,
+                            () -> WhatsAppIntegrationManager
+                                    .shareVideo(this, item));
+            share.cerrarAntes = false;
+            opciones.add(share);
+            DialogosInternosCompose.OpcionInterna shareAny =
+                    new DialogosInternosCompose.OpcionInterna(
+                            "COMPARTIR VÍDEO CON OTRA APP",
+                            false, "amber", 6,
+                            () -> WhatsAppIntegrationManager.shareFileAny(
+                                    this, item.file, "video/mp4"));
+            shareAny.cerrarAntes = false;
+            opciones.add(shareAny);
+            DialogosInternosCompose.OpcionInterna saveAs =
+                    new DialogosInternosCompose.OpcionInterna(
+                            "GUARDAR VÍDEO COMO… (ELEGIR CARPETA)",
+                            false, "text", 6,
+                            () -> saveFileWithPicker(item.file, "video/mp4"));
+            saveAs.cerrarAntes = false;
+            opciones.add(saveAs);
         }
-
-        Button open = action("ABRIR WHATSAPP", false, STROKE, TEXT);
-        open.setOnClickListener(v -> WhatsAppIntegrationManager.openWhatsApp(this));
-        panel.addView(open, lpMatchWrapTop(dp(6)));
-
-        Button close = action("CERRAR", false, STROKE, TEXT);
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, lpMatchWrapTop(dp(10)));
-
-        dialog.setOnDismissListener(d -> {
-            if (player[0] != null) {
-                try {
-                    player[0].release();
-                } catch (Exception ignored) {
-                }
-                player[0] = null;
-            }
-        });
-        showDialogWindow(dialog, panel);
+        DialogosInternosCompose.OpcionInterna open =
+                new DialogosInternosCompose.OpcionInterna(
+                        "ABRIR WHATSAPP", false, "text", 6,
+                        () -> WhatsAppIntegrationManager.openWhatsApp(this));
+        open.cerrarAntes = false;
+        opciones.add(open);
+        dialogo[0] = DialogosInternosCompose.mostrarMultimedia(this,
+                sound ? "SOUND STICKER · WEBP + OGG"
+                        : (item.hasAudio ? "STICKER CON VÍDEO Y AUDIO"
+                                : "VÍDEO IMPORTADO"),
+                sound ? "accent" : "amber",
+                sound ? item.file : null,
+                frame,
+                meta,
+                etiqueta::get,
+                reproducir,
+                opciones,
+                () -> {
+                    if (player[0] != null) {
+                        try {
+                            player[0].release();
+                        } catch (Exception ignored) {
+                        }
+                        player[0] = null;
+                    }
+                });
     }
 
     private TextView infoLine(String text) {
@@ -2497,19 +2419,10 @@ public class MainActivity extends Activity {
     /**
      * El historial no tiene botones propios en la cabecera: sus dos únicas
      * entradas oficiales son «Deshacer cambios» y «Rehacer cambios» del menú
-     * de edición. Aquí solo se refresca el estado del menú si está abierto.
+     * de edición (Compose desde 2.65.37), que lee canUndo/canRedo al
+     * abrirse; no hay vistas que refrescar.
      */
     private void updateHistoryButtons() {
-        if (frameMenuUndo != null) {
-            boolean enabled = editHistory.canUndo();
-            frameMenuUndo.setEnabled(enabled);
-            frameMenuUndo.setAlpha(enabled ? 1f : 0.35f);
-        }
-        if (frameMenuRedo != null) {
-            boolean enabled = editHistory.canRedo();
-            frameMenuRedo.setEnabled(enabled);
-            frameMenuRedo.setAlpha(enabled ? 1f : 0.35f);
-        }
     }
 
     /** Restaura una instantánea y reconstruye la vista previa. */
@@ -2692,14 +2605,9 @@ public class MainActivity extends Activity {
     private void showVideoMenu() {
         if (selectedVideo == null) return;
         if (fragmentVideoView != null) fragmentVideoView.pause();
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView thumb = new ImageView(this);
+        // Fase 4 (2.65.37): lo pinta Compose (DialogosInternosCompose)
+        // con la misma cabecera, filas y acciones; al cerrarse se
+        // reanuda la vista previa como antes.
         FrameExtractor.Frame nearest = null;
         long best = Long.MAX_VALUE;
         for (FrameExtractor.Frame frame : frames) {
@@ -2709,180 +2617,77 @@ public class MainActivity extends Activity {
                 nearest = frame;
             }
         }
-        if (nearest != null) thumb.setImageBitmap(nearest.bitmap);
-        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        thumb.setClipToOutline(true);
-        thumb.setBackground(outlined(CARD, 14));
-        header.addView(thumb, new LinearLayout.LayoutParams(dp(62), dp(62)));
-
-        LinearLayout titles = new LinearLayout(this);
-        titles.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams titlesLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        titlesLp.leftMargin = dp(12);
-        header.addView(titles, titlesLp);
-        TextView title = new TextView(this);
-        title.setText("VÍDEO · " + formatTime(fragmentStartMs));
-        title.setTextSize(13);
-        title.setLetterSpacing(0.1f);
-        title.setTextColor(ACCENT);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        titles.addView(title);
-        TextView hint = new TextView(this);
-        hint.setText("Elige una acción");
-        hint.setTextSize(10);
-        hint.setTextColor(MUTED);
-        titles.addView(hint);
-
-        TextView close = new TextView(this);
-        close.setText("×");
-        close.setTextSize(22);
-        close.setTextColor(MUTED);
-        close.setGravity(Gravity.CENTER);
-        close.setBackground(panelStroke(10));
-        close.setOnClickListener(v -> dialog.dismiss());
-        header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
-        panel.addView(header);
-
-        View divider = new View(this);
-        divider.setBackgroundColor(withAlpha(ACCENT, 0x44));
-        LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
-        dividerLp.topMargin = dp(12);
-        panel.addView(divider, dividerLp);
-
-        addFrameMenuRow(panel, "◉", "Seleccionar fragmento",
-                "Elegir inicio y final del vídeo", ACCENT, dialog,
-                this::showFragmentDialog);
-        frameMenuUndo = addFrameMenuRow(panel, "⤺", "Deshacer cambios",
-                "Revertir la última edición de cualquier herramienta", GREEN, dialog,
-                this::undoEdit, editHistory.canUndo());
-        frameMenuRedo = addFrameMenuRow(panel, "⤻", "Rehacer cambios",
-                "Recuperar la edición deshecha", GREEN, dialog,
-                this::redoEdit, editHistory.canRedo());
-        addFrameMenuRow(panel, "◎", "Restablecer encuadre",
-                "Volver al encuadre centrado y al vídeo completo", MUTED, dialog,
-                () -> deshacerCambiosVideo(dialog));
-        addFrameMenuRow(panel, "✂", "Cortar vídeo",
-                "Guardar solo el fragmento elegido", AMBER, dialog,
-                this::cutVideoFragment);
-        addFrameMenuRow(panel, "⌫", "Eliminar vídeo",
-                "Quitar el vídeo de la app", RED, dialog,
-                this::removeSelectedVideo);
-
-        Button cancel = temaActionButton("CANCELAR", MUTED, false);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(12)));
-
-        dialog.setOnDismissListener(d -> {
-            if (stickerModeVideo && selectedVideo != null && fragmentVideoView != null) {
-                fragmentVideoView.start();
-            }
-        });
-        showDialogWindow(dialog, panel);
+        java.util.List<DialogosInternosCompose.FilaMenuEdicion> filas =
+                new ArrayList<>();
+        filas.add(new DialogosInternosCompose.FilaMenuEdicion(
+                "◉", "Seleccionar fragmento",
+                "Elegir inicio y final del vídeo", "accent",
+                this::showFragmentDialog));
+        DialogosInternosCompose.FilaMenuEdicion deshacer =
+                new DialogosInternosCompose.FilaMenuEdicion(
+                        "⤺", "Deshacer cambios",
+                        "Revertir la última edición de cualquier herramienta",
+                        "green", this::undoEdit);
+        deshacer.habilitada = editHistory.canUndo();
+        filas.add(deshacer);
+        DialogosInternosCompose.FilaMenuEdicion rehacer =
+                new DialogosInternosCompose.FilaMenuEdicion(
+                        "⤻", "Rehacer cambios",
+                        "Recuperar la edición deshecha",
+                        "green", this::redoEdit);
+        rehacer.habilitada = editHistory.canRedo();
+        filas.add(rehacer);
+        filas.add(new DialogosInternosCompose.FilaMenuEdicion(
+                "◎", "Restablecer encuadre",
+                "Volver al encuadre centrado y al vídeo completo", "muted",
+                () -> deshacerCambiosVideo(null)));
+        filas.add(new DialogosInternosCompose.FilaMenuEdicion(
+                "✂", "Cortar vídeo",
+                "Guardar solo el fragmento elegido", "amber",
+                this::cutVideoFragment));
+        filas.add(new DialogosInternosCompose.FilaMenuEdicion(
+                "⌫", "Eliminar vídeo",
+                "Quitar el vídeo de la app", "red",
+                this::removeSelectedVideo));
+        DialogosInternosCompose.mostrarMenuEdicion(this,
+                nearest == null ? null : nearest.bitmap,
+                "VÍDEO · " + formatTime(fragmentStartMs),
+                filas, true,
+                () -> {
+                    if (stickerModeVideo && selectedVideo != null
+                            && fragmentVideoView != null) {
+                        fragmentVideoView.start();
+                    }
+                });
     }
 
     private void showFragmentDialog() {
         if (selectedVideo == null || sourceDurationMs <= 0) return;
         if (fragmentVideoView != null) fragmentVideoView.pause();
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("SELECCIONAR FRAGMENTO");
-        title.setTextSize(13);
-        title.setTextColor(ACCENT);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-
-        final long[] values = {fragmentStartMs, fragmentEndMs};
-        if (values[0] < 0) values[0] = 0;
-        if (values[1] <= values[0]) values[1] = sourceDurationMs;
-        final TextView info = new TextView(this);
-        info.setTextSize(9);
-        info.setTextColor(MUTED);
-        info.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        info.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        final Runnable refresh = () -> {
-            if (values[0] > values[1] - 300) values[0] = Math.max(0, values[1] - 300);
-            info.setText("INICIO " + formatTime(values[0]) + " · FIN "
-                    + formatTime(values[1]) + " · FRAGMENTO "
-                    + formatTime(values[1] - values[0]));
-        };
-        refresh.run();
-        panel.addView(info, lpMatchWrapTop(dp(6)));
-
-        final android.widget.SeekBar start = new android.widget.SeekBar(this);
-        start.setMax(1000);
-        start.setProgress((int) (values[0] * 1000 / sourceDurationMs));
-        start.setProgressTintList(ColorStateList.valueOf(RED));
-        start.setThumbTintList(ColorStateList.valueOf(RED));
-        start.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(android.widget.SeekBar seekBar, int progress,
-                                          boolean fromUser) {
-                if (!fromUser) return;
-                values[0] = sourceDurationMs * progress / 1000L;
-                refresh.run();
-            }
-
-            @Override
-            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
-            }
-        });
-        panel.addView(start, lpMatchWrapTop(dp(4)));
-
-        final android.widget.SeekBar end = new android.widget.SeekBar(this);
-        end.setMax(1000);
-        end.setProgress((int) (values[1] * 1000 / sourceDurationMs));
-        end.setProgressTintList(ColorStateList.valueOf(RED));
-        end.setThumbTintList(ColorStateList.valueOf(RED));
-        end.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(android.widget.SeekBar seekBar, int progress,
-                                          boolean fromUser) {
-                if (!fromUser) return;
-                values[1] = Math.max(300, sourceDurationMs * progress / 1000L);
-                refresh.run();
-            }
-
-            @Override
-            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
-            }
-        });
-        panel.addView(end, lpMatchWrapTop(dp(2)));
-
-        Button apply = action("APLICAR FRAGMENTO", true, ACCENT, contrastText(ACCENT));
-        apply.setOnClickListener(v -> {
-            recordEdit();
-            fragmentStartMs = values[0];
-            fragmentEndMs = values[1];
-            updateFragmentUi();
-            if (fragmentVideoView != null) {
-                fragmentVideoView.seekTo((int) Math.max(0, fragmentStartMs));
-                fragmentVideoView.start();
-            }
-            updateEntregPlayer();
-            dialog.dismiss();
-        });
-        panel.addView(apply, lpMatchWrapTop(dp(8)));
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(6)));
-        dialog.setOnDismissListener(d -> {
-            if (stickerModeVideo && selectedVideo != null && fragmentVideoView != null) {
-                fragmentVideoView.start();
-            }
-        });
-        showDialogWindow(dialog, panel);
+        // Fase 4 (2.65.37): lo pinta Compose con los mismos
+        // deslizadores finos y la misma cuantización; aplicar sigue
+        // aquí y al cerrarse se reanuda la vista previa.
+        DialogosInternosCompose.mostrarFragmento(this,
+                fragmentStartMs, fragmentEndMs, sourceDurationMs,
+                this::formatTime,
+                (inicio, fin) -> {
+                    recordEdit();
+                    fragmentStartMs = inicio;
+                    fragmentEndMs = fin;
+                    updateFragmentUi();
+                    if (fragmentVideoView != null) {
+                        fragmentVideoView.seekTo(
+                                (int) Math.max(0, fragmentStartMs));
+                        fragmentVideoView.start();
+                    }
+                    updateEntregPlayer();
+                },
+                () -> {
+                    if (stickerModeVideo && selectedVideo != null
+                            && fragmentVideoView != null) {
+                        fragmentVideoView.start();
+                    }
+                });
     }
 
     private void cutToFile(File output, long startMs, long endMs) throws Exception {
@@ -5590,26 +5395,19 @@ public class MainActivity extends Activity {
 
     /** Ajustes e informe del optimizador adaptativo de WebP animado (9.3). */
     private void showWebpOptimizerDialog() {
+        // Fase 4 (2.65.37): lo pinta Compose (DialogoPrincipalCompose)
+        // con el mismo estado, objetivos y acciones; los ajustes
+        // siguen en WebpOptimizer.
         final WebpOptimizer.Ajustes ajustes = WebpOptimizer.leerAjustes(this);
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("OPTIMIZADOR WEBP 9.3");
-        title.setTextSize(13);
-        title.setTextColor(AMBER);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-
-        TextView estado = new TextView(this);
         StringBuilder texto = new StringBuilder();
         texto.append("Modo: ").append(ajustes.modoLegible())
                 .append(" · objetivo: ").append(ajustes.objetivoKb).append(" KB")
                 .append(" · calidad mínima SSIM: ")
-                .append(String.format(java.util.Locale.US, "%.2f", ajustes.calidadMinima))
+                .append(String.format(java.util.Locale.US, "%.2f",
+                        ajustes.calidadMinima))
                 .append("\n\nNiveles: codificación → paleta → FPS → cuadros "
-                        + "diferenciales → resolución interna. Se detiene en el primero "
-                        + "que cumple sin degradar de más.");
+                        + "diferenciales → resolución interna. Se detiene en "
+                        + "el primero que cumple sin degradar de más.");
         org.json.JSONObject ultimo = WebpOptimizer.ultimoInforme(this);
         if (ultimo != null) {
             try {
@@ -5618,7 +5416,8 @@ public class MainActivity extends Activity {
                     texto.append("\n\nÚLTIMO INFORME\n")
                             .append("Nivel ").append(elegido.optInt("nivel"))
                             .append(" · ").append(elegido.optString("estrategia"))
-                            .append("\n").append(elegido.optInt("bytes")).append(" bytes")
+                            .append("\n").append(elegido.optInt("bytes"))
+                            .append(" bytes")
                             .append(" · SSIM ")
                             .append(String.format(java.util.Locale.US, "%.4f",
                                     elegido.optDouble("ssim")))
@@ -5628,177 +5427,118 @@ public class MainActivity extends Activity {
                             .append("\nVMAF estimado ")
                             .append(String.format(java.util.Locale.US, "%.1f",
                                     elegido.optDouble("vmafEstimado")))
-                            .append(" · ").append(elegido.optInt("fps")).append(" FPS")
+                            .append(" · ").append(elegido.optInt("fps"))
+                            .append(" FPS")
                             .append(" · resolución interna ")
-                            .append(elegido.optInt("resolucionInterna")).append(" px");
+                            .append(elegido.optInt("resolucionInterna"))
+                            .append(" px");
                 }
             } catch (RuntimeException ignored) {
             }
         } else {
-            texto.append("\n\nTodavía no hay informes. Crea un pack animado para "
-                    + "generar el primero.");
+            texto.append("\n\nTodavía no hay informes. Crea un pack animado "
+                    + "para generar el primero.");
         }
-        estado.setText(texto.toString());
-        estado.setTextSize(9);
-        estado.setTextColor(TEXT);
-        estado.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(estado);
-
-        TextView etiqueta = new TextView(this);
-        etiqueta.setText("OBJETIVO AUTOMÁTICO");
-        etiqueta.setTextSize(9);
-        etiqueta.setTextColor(MUTED);
-        panel.addView(etiqueta);
-
+        java.util.List<DialogoPrincipalCompose.Opcion> opciones =
+                new ArrayList<>();
+        DialogoPrincipalCompose.Opcion etiqueta =
+                new DialogoPrincipalCompose.Opcion("", false, "muted", 0,
+                        () -> { });
+        etiqueta.bloque = new DialogoPrincipalCompose.Bloque(
+                "OBJETIVO AUTOMÁTICO", "muted", 9f, 0, 0);
+        opciones.add(etiqueta);
         for (final int kb : WebpOptimizer.OBJETIVOS_KB) {
-            Button objetivo = action(kb + " KB · máxima calidad bajo el límite",
-                    false, kb == ajustes.objetivoKb ? ACCENT : STROKE,
-                    kb == ajustes.objetivoKb ? ACCENT : TEXT);
-            objetivo.setTextSize(9);
-            objetivo.setOnClickListener(v -> {
-                ajustes.automatico = true;
-                ajustes.objetivoKb = kb;
-                WebpOptimizer.guardarAjustes(this, ajustes);
-                dialog.dismiss();
-                uiToast( "Objetivo " + kb + " KB guardado",
-                        Toast.LENGTH_SHORT).show();
-            });
-            panel.addView(objetivo, lpMatchWrapTop(dp(4)));
+            opciones.add(new DialogoPrincipalCompose.Opcion(
+                    kb + " KB · máxima calidad bajo el límite",
+                    false, kb == ajustes.objetivoKb ? "accent" : "text", 4,
+                    () -> {
+                        ajustes.automatico = true;
+                        ajustes.objetivoKb = kb;
+                        WebpOptimizer.guardarAjustes(this, ajustes);
+                        uiToast("Objetivo " + kb + " KB guardado",
+                                Toast.LENGTH_SHORT).show();
+                    }));
         }
-
-        Button personalizado = action("PERSONALIZADO · INDICAR KB Y CALIDAD",
-                false, AMBER, AMBER);
-        personalizado.setOnClickListener(v -> {
-            dialog.dismiss();
-            showWebpOptimizerCustom();
-        });
-        panel.addView(personalizado, lpMatchWrapTop(dp(8)));
-
-        Button verInforme = action("VER INFORME COMPARATIVO COMPLETO", false,
-                GREEN, GREEN);
-        verInforme.setOnClickListener(v -> {
-            dialog.dismiss();
-            showWebpOptimizerReport();
-        });
-        panel.addView(verInforme, lpMatchWrapTop(dp(6)));
-
-        Button cerrar = action("CERRAR", false, STROKE, TEXT);
-        cerrar.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cerrar, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "PERSONALIZADO · INDICAR KB Y CALIDAD",
+                false, "amber", 8, this::showWebpOptimizerCustom));
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "VER INFORME COMPARATIVO COMPLETO",
+                false, "green", 6, this::showWebpOptimizerReport));
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "CERRAR", false, "text", 6, () -> { }));
+        DialogoPrincipalCompose.mostrar(this,
+                "OPTIMIZADOR WEBP 9.3", "amber", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                texto.toString(), "text", 9f, 8, 8)),
+                opciones);
     }
 
     private void showWebpOptimizerCustom() {
+        // Fase 4 (2.65.37): campos Compose; validación y guardado aquí.
         final WebpOptimizer.Ajustes actual = WebpOptimizer.leerAjustes(this);
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("OBJETIVO PERSONALIZADO");
-        title.setTextSize(13);
-        title.setTextColor(AMBER);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-
-        TextView ayuda = new TextView(this);
-        ayuda.setText("Tamaño máximo en KB (entre 100 y 499) y calidad mínima SSIM "
-                + "(entre 0.50 y 0.99). Un objetivo más bajo activa más niveles del "
-                + "optimizador; el informe dirá cuál se usó.");
-        ayuda.setTextSize(9);
-        ayuda.setTextColor(MUTED);
-        ayuda.setPadding(0, dp(6), 0, dp(8));
-        panel.addView(ayuda);
-
-        final EditText kb = new EditText(this);
-        kb.setHint("KB (por ejemplo 280)");
-        kb.setText(String.valueOf(actual.objetivoKb));
-        kb.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        panel.addView(kb, lpMatchWrapTop(dp(4)));
-
-        final EditText calidad = new EditText(this);
-        calidad.setHint("Calidad mínima SSIM (por ejemplo 0.90)");
-        calidad.setText(String.format(java.util.Locale.US, "%.2f", actual.calidadMinima));
-        calidad.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
-                | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        panel.addView(calidad, lpMatchWrapTop(dp(4)));
-
-        Button guardar = action("GUARDAR MODO PERSONALIZADO", true, AMBER,
-                contrastText(AMBER));
-        guardar.setOnClickListener(v -> {
-            int valorKb;
-            double valorCalidad;
-            try {
-                valorKb = Integer.parseInt(kb.getText().toString().trim());
-                valorCalidad = Double.parseDouble(calidad.getText().toString().trim());
-            } catch (RuntimeException e) {
-                uiToast( "Escribe un número y una calidad válidos",
-                        Toast.LENGTH_LONG).show();
-                return;
-            }
-            if (valorKb < 100 || valorKb > 499) {
-                uiToast( "El objetivo debe estar entre 100 y 499 KB",
-                        Toast.LENGTH_LONG).show();
-                return;
-            }
-            if (valorCalidad < 0.50 || valorCalidad > 0.99) {
-                uiToast( "La calidad debe estar entre 0.50 y 0.99",
-                        Toast.LENGTH_LONG).show();
-                return;
-            }
-            WebpOptimizer.Ajustes nuevos = new WebpOptimizer.Ajustes();
-            nuevos.automatico = false;
-            nuevos.objetivoKb = valorKb;
-            nuevos.calidadMinima = valorCalidad;
-            WebpOptimizer.guardarAjustes(this, nuevos);
-            dialog.dismiss();
-            uiToast( "Optimizador personalizado: " + valorKb + " KB · SSIM "
-                    + String.format(java.util.Locale.US, "%.2f", valorCalidad),
-                    Toast.LENGTH_LONG).show();
-        });
-        panel.addView(guardar, lpMatchWrapTop(dp(8)));
-
-        Button volver = action("VOLVER", false, STROKE, TEXT);
-        volver.setOnClickListener(v -> {
-            dialog.dismiss();
-            showWebpOptimizerDialog();
-        });
-        panel.addView(volver, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
+        DialogosInternosCompose.mostrarOptimizadorPersonalizado(this,
+                String.valueOf(actual.objetivoKb),
+                String.format(java.util.Locale.US, "%.2f",
+                        actual.calidadMinima),
+                (kbTexto, calidadTexto) -> {
+                    int valorKb;
+                    double valorCalidad;
+                    try {
+                        valorKb = Integer.parseInt(kbTexto.trim());
+                        valorCalidad = Double.parseDouble(calidadTexto.trim());
+                    } catch (RuntimeException e) {
+                        uiToast("Escribe un número y una calidad válidos",
+                                Toast.LENGTH_LONG).show();
+                        return false;
+                    }
+                    if (valorKb < 100 || valorKb > 499) {
+                        uiToast("El objetivo debe estar entre 100 y 499 KB",
+                                Toast.LENGTH_LONG).show();
+                        return false;
+                    }
+                    if (valorCalidad < 0.50 || valorCalidad > 0.99) {
+                        uiToast("La calidad debe estar entre 0.50 y 0.99",
+                                Toast.LENGTH_LONG).show();
+                        return false;
+                    }
+                    WebpOptimizer.Ajustes nuevos = new WebpOptimizer.Ajustes();
+                    nuevos.automatico = false;
+                    nuevos.objetivoKb = valorKb;
+                    nuevos.calidadMinima = valorCalidad;
+                    WebpOptimizer.guardarAjustes(this, nuevos);
+                    uiToast("Optimizador personalizado: " + valorKb
+                                    + " KB · SSIM "
+                                    + String.format(java.util.Locale.US,
+                                            "%.2f", valorCalidad),
+                            Toast.LENGTH_LONG).show();
+                    return true;
+                },
+                this::showWebpOptimizerDialog);
     }
 
     private void showWebpOptimizerReport() {
+        // Fase 4 (2.65.37): lo pinta Compose con el mismo informe.
         org.json.JSONObject informe = WebpOptimizer.ultimoInforme(this);
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("INFORME COMPARATIVO 9.3");
-        title.setTextSize(13);
-        title.setTextColor(GREEN);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView cuerpo = new TextView(this);
-        cuerpo.setTextSize(8);
-        cuerpo.setTextColor(TEXT);
-        cuerpo.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
         String textoInforme;
         try {
             textoInforme = informe == null
-                    ? "Todavía no hay ningún informe. Crea un pack animado con el "
-                    + "optimizador activo y vuelve a abrir esta pantalla."
+                    ? "Todavía no hay ningún informe. Crea un pack animado "
+                    + "con el optimizador activo y vuelve a abrir esta "
+                    + "pantalla."
                     : informe.toString(2);
         } catch (Exception e) {
             textoInforme = "El informe guardado no se pudo leer.";
         }
-        cuerpo.setText(textoInforme);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(cuerpo);
-        panel.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(360)));
-        Button cerrar = action("CERRAR", false, STROKE, TEXT);
-        cerrar.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cerrar, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
+        DialogoPrincipalCompose.mostrar(this,
+                "INFORME COMPARATIVO 9.3", "green", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                textoInforme, "text", 8f, 0, 0)),
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Opcion(
+                                "CERRAR", false, "text", 6, () -> { })));
     }
 
     /**
@@ -7417,90 +7157,63 @@ public class MainActivity extends Activity {
     }
 
     private void showShareCenter() {
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-
-        TextView title = new TextView(this);
-        title.setText("CENTRO DE ARCHIVOS");
-        title.setTextSize(13);
-        title.setTextColor(AMBER);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-
+        // Fase 4 (2.65.37): lo pinta Compose (DialogosInternosCompose)
+        // con el mismo resumen, archivos y acciones; la lógica de
+        // exportación/papelera sigue aquí.
         final List<File> files = collectShareableFiles();
         final int trashCount = TrashManager.list(this).size();
-        TextView hint = new TextView(this);
-        hint.setText(files.isEmpty()
-                ? "Todavía no hay archivos generados. Crea un pack, un ZIP o un sticker."
-                : files.size() + " archivos generados. Comparte, guarda con el selector "
-                + "de carpetas de Android (SAF) o abre con un explorador externo.\n"
-                + "Papelera: " + trashCount + " archivo" + (trashCount == 1 ? "" : "s") + ".");
-        hint.setTextSize(9);
-        hint.setTextColor(MUTED);
-        hint.setPadding(0, dp(6), 0, dp(8));
-        panel.addView(hint);
-
-        Button export = action("EXPORTAR CON FORMATO… (ZIP / STK / WEBP)",
-                true, GREEN, contrastText(GREEN));
-        export.setOnClickListener(v -> {
-            dialog.dismiss();
-            StickerPackBuilder.Pack pack = StickerPackBuilder.lastPack(this);
-            if (pack == null || pack.stickers.isEmpty()) {
-                uiToast( "Crea un pack primero", Toast.LENGTH_LONG).show();
-                return;
-            }
-            showExportFormatDialog(pack, new ArrayList<>(pack.stickers),
-                    exportedFile, exportedFile == null ? null : exportedFile.getName(),
-                    null);
-        });
-        panel.addView(export, lpMatchWrapTop(dp(8)));
-
-        Button addLast = action("AÑADIR ÚLTIMO PACK A WHATSAPP (API OFICIAL)",
-                false, GREEN, GREEN);
-        addLast.setOnClickListener(v -> {
-            StickerPackBuilder.Pack last = StickerPackBuilder.lastPack(this);
-            if (last == null || last.stickers.isEmpty()) {
-                uiToast( "Crea un pack primero", Toast.LENGTH_LONG).show();
-                return;
-            }
-            dialog.dismiss();
-            showAddPackModes(last);
-        });
-        panel.addView(addLast, lpMatchWrapTop(dp(6)));
-
-        if (!files.isEmpty()) {
-            LinearLayout list = new LinearLayout(this);
-            list.setOrientation(LinearLayout.VERTICAL);
-            for (File file : files) {
-                list.addView(shareFileRow(dialog, file), lpMatchWrapTop(dp(6)));
-            }
-            ScrollView scroll = new ScrollView(this);
-            scroll.addView(list);
-            LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(400));
-            panel.addView(scroll, scrollLp);
+        String resumen = files.isEmpty()
+                ? "Todavía no hay archivos generados. Crea un pack, un ZIP "
+                + "o un sticker."
+                : files.size() + " archivos generados. Comparte, guarda con "
+                + "el selector de carpetas de Android (SAF) o abre con un "
+                + "explorador externo.\n"
+                + "Papelera: " + trashCount + " archivo"
+                + (trashCount == 1 ? "" : "s") + ".";
+        java.util.List<DialogosInternosCompose.FilaArchivoCentro> filas =
+                new ArrayList<>();
+        for (final File file : files) {
+            final String mime = StickerPackShare.mimeFor(file);
+            filas.add(new DialogosInternosCompose.FilaArchivoCentro(
+                    file.getName(),
+                    formatSize(file.length()) + " · " + mime + "\n"
+                            + file.getParentFile().getName(),
+                    () -> WhatsAppIntegrationManager.shareFileAny(
+                            this, file, mime),
+                    () -> saveFileWithPicker(file, mime),
+                    () -> WhatsAppIntegrationManager.openFile(
+                            this, file, mime)));
         }
-
-        Button clean = action("LIMPIAR CENTRO DE ARCHIVOS", true, RED, contrastText(RED));
-        clean.setOnClickListener(v -> {
-            dialog.dismiss();
-            showCleanupDialog();
-        });
-        panel.addView(clean, lpMatchWrapTop(dp(10)));
-
-        Button trash = action("PAPELERA DE RECICLAJE (" + trashCount + ")", false,
-                AMBER, AMBER);
-        trash.setOnClickListener(v -> {
-            dialog.dismiss();
-            showTrashDialog();
-        });
-        panel.addView(trash, lpMatchWrapTop(dp(6)));
-
-        Button close = action("CERRAR", false, STROKE, TEXT);
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, lpMatchWrapTop(dp(10)));
-        showDialogWindow(dialog, panel);
+        DialogosInternosCompose.mostrarCentroArchivos(this, resumen, filas,
+                "PAPELERA DE RECICLAJE (" + trashCount + ")",
+                () -> {
+                    StickerPackBuilder.Pack pack =
+                            StickerPackBuilder.lastPack(this);
+                    if (pack == null || pack.stickers.isEmpty()) {
+                        uiToast("Crea un pack primero",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    showExportFormatDialog(pack,
+                            new ArrayList<>(pack.stickers),
+                            exportedFile,
+                            exportedFile == null ? null
+                                    : exportedFile.getName(),
+                            null);
+                },
+                () -> {
+                    StickerPackBuilder.Pack last =
+                            StickerPackBuilder.lastPack(this);
+                    if (last == null || last.stickers.isEmpty()) {
+                        uiToast("Crea un pack primero",
+                                Toast.LENGTH_LONG).show();
+                        return false;
+                    }
+                    showAddPackModes(last);
+                    return true;
+                },
+                this::showCleanupDialog,
+                this::showTrashDialog);
     }
 
     void showExportFormatFor(final StickerPackBuilder.Pack pack,
@@ -7514,73 +7227,53 @@ public class MainActivity extends Activity {
                                         final File media, final String mediaName,
                                         final SoundStickerWriter.SoundSticker sound) {
         if (pack == null || stickers == null || stickers.isEmpty()) {
-            uiToast( "No hay stickers para exportar", Toast.LENGTH_LONG).show();
+            uiToast("No hay stickers para exportar", Toast.LENGTH_LONG).show();
             return;
         }
+        // Fase 4 (2.65.37): lo pinta Compose con los mismos formatos.
         final boolean single = stickers.size() == 1;
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("ELEGIR FORMATO DE EXPORTACIÓN");
-        title.setTextSize(13);
-        title.setTextColor(GREEN);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView hint = new TextView(this);
-        hint.setText(stickers.size() + " sticker" + (single ? "" : "s")
-                + " · la fecha y el contador se asignan automáticamente."
-                + "\nFormatos compatibles: "
-                + (single ? "ZIP, STK comprimido, STK individual y WebP individual."
-                : "ZIP y STK comprimido (varios stickers)."));
-        hint.setTextSize(9);
-        hint.setTextColor(MUTED);
-        hint.setPadding(0, dp(6), 0, dp(8));
-        panel.addView(hint);
-
-        Button zip = action("ZIP COMPRIMIDO  ·  STK_PK-AAAA-MM-DD-WA0001.zip",
-                true, ACCENT, contrastText(ACCENT));
-        zip.setOnClickListener(v -> {
-            dialog.dismiss();
-            exportWithFormat(pack, stickers, ExportFormat.ZIP, media, mediaName, sound);
-        });
-        panel.addView(zip, lpMatchWrapTop(dp(6)));
-
-        Button stk = action("STK COMPRIMIDO  ·  STK_PK-AAAA-MM-DD-WA0001.stk",
-                true, AMBER, contrastText(AMBER));
-        stk.setOnClickListener(v -> {
-            dialog.dismiss();
-            exportWithFormat(pack, stickers, ExportFormat.STK_PACKAGE,
-                    media, mediaName, sound);
-        });
-        panel.addView(stk, lpMatchWrapTop(dp(6)));
-
+        java.util.List<DialogoPrincipalCompose.Opcion> opciones =
+                new ArrayList<>();
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "ZIP COMPRIMIDO  ·  STK_PK-AAAA-MM-DD-WA0001.zip",
+                true, "accent", 6,
+                () -> exportWithFormat(pack, stickers, ExportFormat.ZIP,
+                        media, mediaName, sound)));
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "STK COMPRIMIDO  ·  STK_PK-AAAA-MM-DD-WA0001.stk",
+                true, "amber", 6,
+                () -> exportWithFormat(pack, stickers,
+                        ExportFormat.STK_PACKAGE, media, mediaName, sound)));
         if (single) {
-            Button stkSingle = action(
+            opciones.add(new DialogoPrincipalCompose.Opcion(
                     "STK INDIVIDUAL  ·  STK-AAAA-MM-DD-WA0001.stk",
-                    false, GREEN, GREEN);
-            stkSingle.setOnClickListener(v -> {
-                dialog.dismiss();
-                exportWithFormat(pack, stickers, ExportFormat.STK_SINGLE,
-                        media, mediaName, sound);
-            });
-            panel.addView(stkSingle, lpMatchWrapTop(dp(6)));
-
-            Button webp = action(
+                    false, "green", 6,
+                    () -> exportWithFormat(pack, stickers,
+                            ExportFormat.STK_SINGLE, media, mediaName, sound)));
+            opciones.add(new DialogoPrincipalCompose.Opcion(
                     "WEBP INDIVIDUAL  ·  STK-AAAA-MM-DD-WA0001.webp",
-                    false, ACCENT, ACCENT);
-            webp.setOnClickListener(v -> {
-                dialog.dismiss();
-                exportWithFormat(pack, stickers, ExportFormat.WEBP_SINGLE,
-                        media, mediaName, sound);
-            });
-            panel.addView(webp, lpMatchWrapTop(dp(6)));
+                    false, "accent", 6,
+                    () -> exportWithFormat(pack, stickers,
+                            ExportFormat.WEBP_SINGLE, media, mediaName, sound)));
         }
-
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(8)));
-        showDialogWindow(dialog, panel);
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "CANCELAR", false, "text", 8, () -> { }));
+        DialogoPrincipalCompose.mostrar(this,
+                "ELEGIR FORMATO DE EXPORTACIÓN", "green", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                stickers.size() + " sticker"
+                                        + (single ? "" : "s")
+                                        + " · la fecha y el contador se "
+                                        + "asignan automáticamente."
+                                        + "\nFormatos compatibles: "
+                                        + (single
+                                                ? "ZIP, STK comprimido, STK "
+                                                + "individual y WebP individual."
+                                                : "ZIP y STK comprimido "
+                                                + "(varios stickers)."),
+                                "muted", 9f, 6, 8)),
+                opciones);
     }
 
     private enum ExportFormat {
@@ -7595,24 +7288,14 @@ public class MainActivity extends Activity {
                                   final ExportFormat format, final File media,
                                   final String mediaName,
                                   final SoundStickerWriter.SoundSticker sound) {
-        final Dialog progress = new Dialog(this);
-        progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("EXPORTANDO " + format.name().replace('_', ' '));
-        title.setTextSize(12);
-        title.setTextColor(GREEN);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView hint = new TextView(this);
-        hint.setText("Generando el archivo con fecha actual y contador propio…");
-        hint.setTextSize(9);
-        hint.setTextColor(MUTED);
-        hint.setPadding(0, dp(8), 0, dp(6));
-        panel.addView(hint);
-        progress.setCancelable(false);
-        progress.setCanceledOnTouchOutside(false);
-        showDialogWindow(progress, panel);
+        // Fase 4 (2.65.37): progreso Compose no cancelable, como antes.
+        final Dialog progress =
+                DialogoPrincipalCompose.mostrarProgresoNoCancelable(this,
+                        "EXPORTANDO " + format.name().replace('_', ' '),
+                        "green", 12f,
+                        "Generando el archivo con fecha actual y contador "
+                                + "propio…",
+                        "muted", 9f, 8, 6);
 
         new Thread(() -> {
             File file = null;
@@ -7654,7 +7337,7 @@ public class MainActivity extends Activity {
                 if (exported != null) {
                     showExportedFileResult(exported);
                 } else {
-                    uiToast( "No se pudo exportar: " + failure,
+                    uiToast("No se pudo exportar: " + failure,
                             Toast.LENGTH_LONG).show();
                 }
             });
@@ -7662,260 +7345,89 @@ public class MainActivity extends Activity {
     }
 
     private void showExportedFileResult(final File file) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("ARCHIVO EXPORTADO");
-        title.setTextSize(13);
-        title.setTextColor(GREEN);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView meta = new TextView(this);
-        meta.setText(file.getName() + "\n" + formatSize(file.length()) + " · "
-                + StickerPackShare.mimeFor(file));
-        meta.setTextSize(9);
-        meta.setTextColor(MUTED);
-        meta.setPadding(0, dp(6), 0, dp(8));
-        panel.addView(meta);
-        Button share = action("COMPARTIR CON OTRA APP", true, ACCENT,
-                contrastText(ACCENT));
-        share.setOnClickListener(v -> {
-            dialog.dismiss();
-            WhatsAppIntegrationManager.shareFileAny(this, file,
-                    StickerPackShare.mimeFor(file));
-        });
-        panel.addView(share, lpMatchWrapTop(dp(6)));
-        Button save = action("GUARDAR EN LA CARPETA QUE ELIJA (SAF)", false,
-                GREEN, GREEN);
-        save.setOnClickListener(v -> {
-            dialog.dismiss();
-            saveFileWithPicker(file, StickerPackShare.mimeFor(file));
-        });
-        panel.addView(save, lpMatchWrapTop(dp(6)));
-        Button open = action("ABRIR CON OTRA APP", false, AMBER, AMBER);
-        open.setOnClickListener(v -> {
-            dialog.dismiss();
-            WhatsAppIntegrationManager.openFile(this, file,
-                    StickerPackShare.mimeFor(file));
-        });
-        panel.addView(open, lpMatchWrapTop(dp(6)));
-        Button center = action("VER EN EL CENTRO DE ARCHIVOS", false, STROKE, TEXT);
-        center.setOnClickListener(v -> {
-            dialog.dismiss();
-            showShareCenter();
-        });
-        panel.addView(center, lpMatchWrapTop(dp(6)));
-        Button close = action("CERRAR", false, STROKE, TEXT);
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, lpMatchWrapTop(dp(8)));
-        showDialogWindow(dialog, panel);
+        // Fase 4 (2.65.37): lo pinta Compose con las mismas acciones.
+        java.util.List<DialogoPrincipalCompose.Opcion> opciones =
+                new ArrayList<>();
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "COMPARTIR CON OTRA APP", true, "accent", 6,
+                () -> WhatsAppIntegrationManager.shareFileAny(this, file,
+                        StickerPackShare.mimeFor(file))));
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "GUARDAR EN LA CARPETA QUE ELIJA (SAF)", false, "green", 6,
+                () -> saveFileWithPicker(file,
+                        StickerPackShare.mimeFor(file))));
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "ABRIR CON OTRA APP", false, "amber", 6,
+                () -> WhatsAppIntegrationManager.openFile(this, file,
+                        StickerPackShare.mimeFor(file))));
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "VER EN EL CENTRO DE ARCHIVOS", false, "text", 6,
+                this::showShareCenter));
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "CERRAR", false, "text", 8, () -> { }));
+        DialogoPrincipalCompose.mostrar(this,
+                "ARCHIVO EXPORTADO", "green", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                file.getName() + "\n"
+                                        + formatSize(file.length()) + " · "
+                                        + StickerPackShare.mimeFor(file),
+                                "muted", 9f, 6, 8)),
+                opciones);
     }
 
     private void showCleanupDialog() {
         final List<File> files = collectShareableFiles();
         if (files.isEmpty()) {
-            uiToast( "No hay archivos en el Centro de archivos",
+            uiToast("No hay archivos en el Centro de archivos",
                     Toast.LENGTH_LONG).show();
             return;
         }
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-
-        TextView title = new TextView(this);
-        title.setText("LIMPIAR CENTRO DE ARCHIVOS");
-        title.setTextSize(13);
-        title.setTextColor(RED);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-
-        final TextView count = new TextView(this);
-        count.setTextSize(9);
-        count.setTextColor(MUTED);
-        count.setPadding(0, dp(6), 0, dp(6));
-        panel.addView(count);
-
-        final LinkedHashSet<File> selected = new LinkedHashSet<>();
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
+        // Fase 4 (2.65.37): selección Compose con contador vivo; la
+        // confirmación y el movimiento a papelera siguen aquí.
+        java.util.List<DialogosInternosCompose.FilaSeleccionArchivo> filas =
+                new ArrayList<>();
         for (File file : files) {
-            list.addView(cleanupFileRow(file, selected, count), lpMatchWrapTop(dp(6)));
+            filas.add(new DialogosInternosCompose.FilaSeleccionArchivo(
+                    file.getName(),
+                    formatSize(file.length()) + " · "
+                            + StickerPackShare.mimeFor(file)
+                            + "\n" + file.getParentFile().getName()));
         }
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(list);
-        panel.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(390)));
-
-        final Runnable update = () -> {
-            count.setText(selected.size() + " seleccionados de " + files.size());
-            count.setTextColor(selected.isEmpty() ? MUTED : RED);
-        };
-        update.run();
-
-        LinearLayout row1 = new LinearLayout(this);
-        row1.setOrientation(LinearLayout.HORIZONTAL);
-        Button all = action("SELECCIONAR TODOS", false, STROKE, TEXT);
-        all.setTextSize(9);
-        all.setOnClickListener(v -> {
-            selected.clear();
-            selected.addAll(files);
-            refreshCleanupSelection(list, selected);
-            update.run();
-        });
-        Button none = action("DESELECCIONAR TODOS", false, STROKE, TEXT);
-        none.setTextSize(9);
-        none.setOnClickListener(v -> {
-            selected.clear();
-            refreshCleanupSelection(list, selected);
-            update.run();
-        });
-        row1.addView(all, weightedParams(0, 1f, 0));
-        row1.addView(none, weightedParams(1, 1f, 4));
-        panel.addView(row1, lpMatchWrapTop(dp(10)));
-
-        LinearLayout row2 = new LinearLayout(this);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setTextSize(9);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        Button delete = action("ENVIAR A PAPELERA (0)", true, RED, contrastText(RED));
-        delete.setTextSize(9);
-        delete.setOnClickListener(v -> {
-            if (selected.isEmpty()) {
-                uiToast( "Selecciona al menos un archivo",
-                        Toast.LENGTH_SHORT).show();
-                return;
-            }
-            confirmTrash(dialog, new ArrayList<>(selected));
-        });
-        // Mantener el contador del botón sincronizado con la selección.
-        count.setTag(delete);
-        row2.addView(cancel, weightedParams(0, 1f, 0));
-        row2.addView(delete, weightedParams(1, 1f, 4));
-        panel.addView(row2, lpMatchWrapTop(dp(6)));
-
-        // Actualiza el texto del botón rojo al cambiar la selección.
-        final android.os.Handler handler = new android.os.Handler(Looper.getMainLooper());
-        final Runnable syncButton = new Runnable() {
-            @Override
-            public void run() {
-                if (delete != null) {
-                    delete.setText("ENVIAR A PAPELERA (" + selected.size() + ")");
-                }
-                if (!dialog.isShowing()) return;
-                handler.postDelayed(this, 250);
-            }
-        };
-        dialog.setOnShowListener(d -> handler.post(syncButton));
-        dialog.setOnDismissListener(d -> handler.removeCallbacks(syncButton));
-        showDialogWindow(dialog, panel);
-        handler.post(syncButton);
-    }
-
-    private LinearLayout cleanupFileRow(final File file,
-                                        final LinkedHashSet<File> selected,
-                                        final TextView count) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(8), dp(10), dp(8));
-        row.setBackground(panelStroke(10));
-
-        final CheckBox check = new CheckBox(this);
-        check.setClickable(false);
-        check.setFocusable(false);
-        check.setButtonTintList(ColorStateList.valueOf(RED));
-        row.addView(check, new LinearLayout.LayoutParams(dp(34), dp(34)));
-
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        textsLp.leftMargin = dp(4);
-        row.addView(texts, textsLp);
-
-        TextView name = new TextView(this);
-        name.setText(file.getName());
-        name.setTextSize(10);
-        name.setTextColor(TEXT);
-        name.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        name.setMaxLines(2);
-        texts.addView(name);
-
-        TextView meta = new TextView(this);
-        meta.setText(formatSize(file.length()) + " · " + StickerPackShare.mimeFor(file)
-                + "\n" + file.getParentFile().getName());
-        meta.setTextSize(8);
-        meta.setTextColor(MUTED);
-        texts.addView(meta);
-
-        Runnable sync = () -> {
-            boolean on = selected.contains(file);
-            check.setChecked(on);
-            row.setBackground(on ? frameBackground(true) : panelStroke(10));
-            count.setText(selected.size() + " seleccionados de "
-                    + collectShareableFiles().size());
-            count.setTextColor(selected.isEmpty() ? MUTED : RED);
-        };
-        row.setTag(file);
-        row.setOnClickListener(v -> {
-            if (selected.contains(file)) selected.remove(file);
-            else selected.add(file);
-            sync.run();
-        });
-        sync.run();
-        return row;
-    }
-
-    private void refreshCleanupSelection(LinearLayout list,
-                                         LinkedHashSet<File> selected) {
-        for (int i = 0; i < list.getChildCount(); i++) {
-            View child = list.getChildAt(i);
-            if (!(child instanceof LinearLayout)) continue;
-            LinearLayout row = (LinearLayout) child;
-            // El nombre del archivo está en el segundo hijo (índice 1) del bloque de textos.
-            // Para no depender de la jerarquía, se recalcula desde el tag.
-            Object tag = row.getTag();
-            if (tag instanceof File) {
-                boolean on = selected.contains((File) tag);
-                row.setBackground(on ? frameBackground(true) : panelStroke(10));
-                View first = row.getChildAt(0);
-                if (first instanceof CheckBox) ((CheckBox) first).setChecked(on);
-            }
-        }
+        final Dialog[] dialogo = new Dialog[1];
+        dialogo[0] = DialogosInternosCompose.mostrarLimpieza(this, filas,
+                () -> uiToast("Selecciona al menos un archivo",
+                        Toast.LENGTH_SHORT).show(),
+                indices -> {
+                    List<File> selected = new ArrayList<>();
+                    for (int indice : indices) selected.add(files.get(indice));
+                    confirmTrash(dialogo[0], selected);
+                });
     }
 
     private void confirmTrash(final Dialog parent, final List<File> files) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("MOVER A LA PAPELERA");
-        title.setTextSize(13);
-        title.setTextColor(RED);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView body = new TextView(this);
-        body.setText("Se moverán " + files.size() + " archivo"
-                + (files.size() == 1 ? "" : "s") + " a la papelera de reciclaje. "
-                + "No se borrarán definitivamente y podrás restaurarlos.\n\n"
-                + "¿Continuar?");
-        body.setTextSize(10);
-        body.setTextColor(TEXT);
-        body.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(body);
-        Button go = action("MOVER A PAPELERA", true, RED, contrastText(RED));
-        go.setOnClickListener(v -> {
-            dialog.dismiss();
-            parent.dismiss();
-            moveSelectedToTrash(files);
-        });
-        panel.addView(go, lpMatchWrapTop(dp(6)));
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
+        // Fase 4 (2.65.37): confirmación Compose, mismo texto y orden.
+        java.util.List<DialogoPrincipalCompose.Opcion> opciones =
+                new ArrayList<>();
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "MOVER A PAPELERA", true, "red", 6, () -> {
+                    if (parent != null) parent.dismiss();
+                    moveSelectedToTrash(files);
+                }));
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "CANCELAR", false, "text", 6, () -> { }));
+        DialogoPrincipalCompose.mostrar(this,
+                "MOVER A LA PAPELERA", "red", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                "Se moverán " + files.size() + " archivo"
+                                        + (files.size() == 1 ? "" : "s")
+                                        + " a la papelera de reciclaje. "
+                                        + "No se borrarán definitivamente y "
+                                        + "podrás restaurarlos.\n\n"
+                                        + "¿Continuar?",
+                                "text", 10f, 8, 8)),
+                opciones);
     }
 
     private void moveSelectedToTrash(final List<File> files) {
@@ -7943,7 +7455,7 @@ public class MainActivity extends Activity {
                         + " movido" + (moved == 1 ? "" : "s") + " a la papelera";
                 if (errors > 0) text += " · " + errors + " con error"
                         + (error == null ? "" : ": " + error);
-                uiToast( text, Toast.LENGTH_LONG).show();
+                uiToast(text, Toast.LENGTH_LONG).show();
                 showShareCenter();
             });
         }, "trash-move").start();
@@ -7952,239 +7464,88 @@ public class MainActivity extends Activity {
     private void showTrashDialog() {
         final List<TrashManager.Entry> entries = TrashManager.list(this);
         if (entries.isEmpty()) {
-            Dialog dialog = new Dialog(this);
-            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-            LinearLayout panel = dialogPanel();
-            TextView title = new TextView(this);
-            title.setText("PAPELERA DE RECICLAJE");
-            title.setTextSize(13);
-            title.setTextColor(AMBER);
-            title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-            panel.addView(title);
-            TextView body = new TextView(this);
-            body.setText("La papelera está vacía.\n\nLos archivos que envíes desde "
-                    + "«Limpiar centro de archivos» aparecerán aquí y podrás restaurarlos.");
-            body.setTextSize(10);
-            body.setTextColor(TEXT);
-            body.setPadding(0, dp(8), 0, dp(8));
-            panel.addView(body);
-            Button back = action("VOLVER AL CENTRO", true, AMBER, contrastText(AMBER));
-            back.setOnClickListener(v -> {
-                dialog.dismiss();
-                showShareCenter();
-            });
-            panel.addView(back, lpMatchWrapTop(dp(6)));
-            Button close = action("CERRAR", false, STROKE, TEXT);
-            close.setOnClickListener(v -> dialog.dismiss());
-            panel.addView(close, lpMatchWrapTop(dp(6)));
-            showDialogWindow(dialog, panel);
+            // Fase 4 (2.65.37): papelera vacía en Compose.
+            java.util.List<DialogoPrincipalCompose.Opcion> opciones =
+                    new ArrayList<>();
+            opciones.add(new DialogoPrincipalCompose.Opcion(
+                    "VOLVER AL CENTRO", true, "amber", 6,
+                    this::showShareCenter));
+            opciones.add(new DialogoPrincipalCompose.Opcion(
+                    "CERRAR", false, "text", 6, () -> { }));
+            DialogoPrincipalCompose.mostrar(this,
+                    "PAPELERA DE RECICLAJE", "amber", 13f,
+                    java.util.Collections.singletonList(
+                            new DialogoPrincipalCompose.Bloque(
+                                    "La papelera está vacía.\n\nLos archivos "
+                                            + "que envíes desde «Limpiar centro "
+                                            + "de archivos» aparecerán aquí y "
+                                            + "podrás restaurarlos.",
+                                    "text", 10f, 8, 8)),
+                    opciones);
             return;
         }
 
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("PAPELERA DE RECICLAJE");
-        title.setTextSize(13);
-        title.setTextColor(AMBER);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-
-        final TextView count = new TextView(this);
-        count.setTextSize(9);
-        count.setTextColor(MUTED);
-        count.setPadding(0, dp(6), 0, dp(6));
-        panel.addView(count);
-
-        final LinkedHashSet<TrashManager.Entry> selected = new LinkedHashSet<>();
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
+        // Fase 4 (2.65.37): selección Compose con contadores vivos;
+        // restaurar/eliminar/vaciar siguen aquí con sus confirmaciones.
+        java.util.List<DialogosInternosCompose.FilaSeleccionArchivo> filas =
+                new ArrayList<>();
         for (TrashManager.Entry entry : entries) {
-            list.addView(trashEntryRow(entry, selected, count), lpMatchWrapTop(dp(6)));
+            filas.add(new DialogosInternosCompose.FilaSeleccionArchivo(
+                    entry.displayName,
+                    entry.mime + " · " + formatSize(entry.size)
+                            + "\nEliminado: "
+                            + new SimpleDateFormat("yyyy-MM-dd HH:mm",
+                                    Locale.US)
+                                    .format(new Date(entry.deletedAt))));
         }
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(list);
-        panel.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(370)));
-
-        final Runnable update = () -> {
-            count.setText(selected.size() + " seleccionados de " + entries.size());
-            count.setTextColor(selected.isEmpty() ? MUTED : AMBER);
-        };
-        update.run();
-
-        LinearLayout row1 = new LinearLayout(this);
-        row1.setOrientation(LinearLayout.HORIZONTAL);
-        Button restore = action("RESTAURAR SELECCIONADOS (0)", true, GREEN,
-                contrastText(GREEN));
-        restore.setTextSize(9);
-        restore.setOnClickListener(v -> {
-            if (selected.isEmpty()) {
-                uiToast( "Selecciona al menos un archivo",
-                        Toast.LENGTH_SHORT).show();
-                return;
-            }
-            confirmRestore(dialog, new ArrayList<>(selected));
-        });
-        Button restoreAll = action("RESTAURAR TODOS", false, GREEN, GREEN);
-        restoreAll.setTextSize(9);
-        restoreAll.setOnClickListener(v -> {
-            selected.clear();
-            selected.addAll(entries);
-            refreshTrashSelection(list, selected);
-            update.run();
-            confirmRestore(dialog, new ArrayList<>(entries));
-        });
-        row1.addView(restore, weightedParams(0, 1f, 0));
-        row1.addView(restoreAll, weightedParams(1, 1f, 4));
-        panel.addView(row1, lpMatchWrapTop(dp(10)));
-
-        LinearLayout row2 = new LinearLayout(this);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
-        Button delete = action("ELIMINAR PERMANENTE (0)", true, RED, contrastText(RED));
-        delete.setTextSize(9);
-        delete.setOnClickListener(v -> {
-            if (selected.isEmpty()) {
-                uiToast( "Selecciona al menos un archivo",
-                        Toast.LENGTH_SHORT).show();
-                return;
-            }
-            confirmPermanentDelete(dialog, new ArrayList<>(selected));
-        });
-        Button empty = action("VACIAR PAPELERA", false, RED, RED);
-        empty.setTextSize(9);
-        empty.setOnClickListener(v -> confirmEmptyTrash(dialog, entries));
-        row2.addView(delete, weightedParams(0, 1f, 0));
-        row2.addView(empty, weightedParams(1, 1f, 4));
-        panel.addView(row2, lpMatchWrapTop(dp(6)));
-
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(6)));
-
-        final android.os.Handler handler = new android.os.Handler(Looper.getMainLooper());
-        final Runnable sync = new Runnable() {
-            @Override
-            public void run() {
-                restore.setText("RESTAURAR SELECCIONADOS (" + selected.size() + ")");
-                delete.setText("ELIMINAR PERMANENTE (" + selected.size() + ")");
-                if (!dialog.isShowing()) return;
-                handler.postDelayed(this, 250);
-            }
-        };
-        dialog.setOnShowListener(d -> handler.post(sync));
-        dialog.setOnDismissListener(d -> handler.removeCallbacks(sync));
-        showDialogWindow(dialog, panel);
-        handler.post(sync);
-    }
-
-    private LinearLayout trashEntryRow(final TrashManager.Entry entry,
-                                       final LinkedHashSet<TrashManager.Entry> selected,
-                                       final TextView count) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(8), dp(10), dp(8));
-        row.setBackground(panelStroke(10));
-
-        final CheckBox check = new CheckBox(this);
-        check.setClickable(false);
-        check.setFocusable(false);
-        check.setButtonTintList(ColorStateList.valueOf(AMBER));
-        row.addView(check, new LinearLayout.LayoutParams(dp(34), dp(34)));
-
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        textsLp.leftMargin = dp(4);
-        row.addView(texts, textsLp);
-
-        TextView name = new TextView(this);
-        name.setText(entry.displayName);
-        name.setTextSize(10);
-        name.setTextColor(TEXT);
-        name.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        name.setMaxLines(2);
-        texts.addView(name);
-
-        TextView meta = new TextView(this);
-        meta.setText(entry.mime + " · " + formatSize(entry.size) + "\nEliminado: "
-                + new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-                .format(new Date(entry.deletedAt)));
-        meta.setTextSize(8);
-        meta.setTextColor(MUTED);
-        texts.addView(meta);
-
-        Runnable sync = () -> {
-            boolean on = selected.contains(entry);
-            check.setChecked(on);
-            row.setBackground(on ? roundStroke(withAlpha(AMBER, 0x22), 10, AMBER, 2f)
-                    : panelStroke(10));
-            count.setText(selected.size() + " seleccionados de "
-                    + TrashManager.list(this).size());
-            count.setTextColor(selected.isEmpty() ? MUTED : AMBER);
-        };
-        row.setTag(entry);
-        row.setOnClickListener(v -> {
-            if (selected.contains(entry)) selected.remove(entry);
-            else selected.add(entry);
-            sync.run();
-        });
-        sync.run();
-        return row;
-    }
-
-    private void refreshTrashSelection(LinearLayout list,
-                                       LinkedHashSet<TrashManager.Entry> selected) {
-        for (int i = 0; i < list.getChildCount(); i++) {
-            View child = list.getChildAt(i);
-            if (!(child instanceof LinearLayout)) continue;
-            LinearLayout row = (LinearLayout) child;
-            Object tag = row.getTag();
-            if (tag instanceof TrashManager.Entry) {
-                boolean on = selected.contains((TrashManager.Entry) tag);
-                row.setBackground(on ? roundStroke(withAlpha(AMBER, 0x22), 10, AMBER, 2f)
-                        : panelStroke(10));
-                View first = row.getChildAt(0);
-                if (first instanceof CheckBox) ((CheckBox) first).setChecked(on);
-            }
-        }
+        final Dialog[] dialogo = new Dialog[1];
+        dialogo[0] = DialogosInternosCompose.mostrarPapelera(this, filas,
+                () -> uiToast("Selecciona al menos un archivo",
+                        Toast.LENGTH_SHORT).show(),
+                indices -> {
+                    List<TrashManager.Entry> selected = new ArrayList<>();
+                    for (int indice : indices) {
+                        selected.add(entries.get(indice));
+                    }
+                    confirmRestore(dialogo[0], selected);
+                },
+                () -> confirmRestore(dialogo[0],
+                        new ArrayList<>(entries)),
+                indices -> {
+                    List<TrashManager.Entry> selected = new ArrayList<>();
+                    for (int indice : indices) {
+                        selected.add(entries.get(indice));
+                    }
+                    confirmPermanentDelete(dialogo[0], selected);
+                },
+                () -> confirmEmptyTrash(dialogo[0], entries));
     }
 
     private void confirmRestore(final Dialog parent,
                                 final List<TrashManager.Entry> entries) {
         if (entries.isEmpty()) return;
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("RESTAURAR ARCHIVOS");
-        title.setTextSize(13);
-        title.setTextColor(GREEN);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView body = new TextView(this);
-        body.setText("Se restaurarán " + entries.size() + " archivo"
-                + (entries.size() == 1 ? "" : "s") + " a su ubicación original.\n\n"
-                + "Si ya existe un archivo con el mismo nombre, podrás elegir entre "
-                + "conservar ambos o reemplazarlo.");
-        body.setTextSize(10);
-        body.setTextColor(TEXT);
-        body.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(body);
-        Button go = action("RESTAURAR", true, GREEN, contrastText(GREEN));
-        go.setOnClickListener(v -> {
-            dialog.dismiss();
-            parent.dismiss();
-            resolveRestore(entries);
-        });
-        panel.addView(go, lpMatchWrapTop(dp(6)));
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
+        // Fase 4 (2.65.37): confirmación Compose, mismo texto y orden.
+        java.util.List<DialogoPrincipalCompose.Opcion> opciones =
+                new ArrayList<>();
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "RESTAURAR", true, "green", 6, () -> {
+                    if (parent != null) parent.dismiss();
+                    resolveRestore(entries);
+                }));
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "CANCELAR", false, "text", 6, () -> { }));
+        DialogoPrincipalCompose.mostrar(this,
+                "RESTAURAR ARCHIVOS", "green", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                "Se restaurarán " + entries.size() + " archivo"
+                                        + (entries.size() == 1 ? "" : "s")
+                                        + " a su ubicación original.\n\n"
+                                        + "Si ya existe un archivo con el mismo "
+                                        + "nombre, podrás elegir entre conservar "
+                                        + "ambos o reemplazarlo.",
+                                "text", 10f, 8, 8)),
+                opciones);
     }
 
     private void resolveRestore(final List<TrashManager.Entry> entries) {
@@ -8199,39 +7560,28 @@ public class MainActivity extends Activity {
             doRestore(entries, TrashManager.ConflictPolicy.KEEP_BOTH);
             return;
         }
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("CONFLICTO DE NOMBRES");
-        title.setTextSize(13);
-        title.setTextColor(AMBER);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView body = new TextView(this);
-        body.setText("Ya existe al menos un archivo con el mismo nombre en su "
-                + "ubicación original.\n\n¿Qué quieres hacer?");
-        body.setTextSize(10);
-        body.setTextColor(TEXT);
-        body.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(body);
-        Button keep = action("CONSERVAR AMBOS (RENOMBRAR)", true, GREEN,
-                contrastText(GREEN));
-        keep.setOnClickListener(v -> {
-            dialog.dismiss();
-            doRestore(entries, TrashManager.ConflictPolicy.KEEP_BOTH);
-        });
-        panel.addView(keep, lpMatchWrapTop(dp(6)));
-        Button replace = action("REEMPLAZAR EL EXISTENTE", true, RED, contrastText(RED));
-        replace.setOnClickListener(v -> {
-            dialog.dismiss();
-            doRestore(entries, TrashManager.ConflictPolicy.REPLACE);
-        });
-        panel.addView(replace, lpMatchWrapTop(dp(6)));
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
+        // Fase 4 (2.65.37): conflicto de nombres en Compose.
+        java.util.List<DialogoPrincipalCompose.Opcion> opciones =
+                new ArrayList<>();
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "CONSERVAR AMBOS (RENOMBRAR)", true, "green", 6,
+                () -> doRestore(entries,
+                        TrashManager.ConflictPolicy.KEEP_BOTH)));
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "REEMPLAZAR EL EXISTENTE", true, "red", 6,
+                () -> doRestore(entries,
+                        TrashManager.ConflictPolicy.REPLACE)));
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "CANCELAR", false, "text", 6, () -> { }));
+        DialogoPrincipalCompose.mostrar(this,
+                "CONFLICTO DE NOMBRES", "amber", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                "Ya existe al menos un archivo con el mismo "
+                                        + "nombre en su ubicación original."
+                                        + "\n\n¿Qué quieres hacer?",
+                                "text", 10f, 8, 8)),
+                opciones);
     }
 
     private void doRestore(final List<TrashManager.Entry> entries,
@@ -8239,7 +7589,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             final TrashManager.Result result = TrashManager.restore(this, entries, policy);
             runOnUiThread(() -> {
-                uiToast( "Restauración: " + result.summary(),
+                uiToast("Restauración: " + result.summary(),
                         Toast.LENGTH_LONG).show();
                 if (TrashManager.list(this).isEmpty()) showShareCenter();
                 else showTrashDialog();
@@ -8249,41 +7599,34 @@ public class MainActivity extends Activity {
 
     private void confirmPermanentDelete(final Dialog parent,
                                         final List<TrashManager.Entry> entries) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("ELIMINAR PERMANENTEMENTE");
-        title.setTextSize(13);
-        title.setTextColor(RED);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView body = new TextView(this);
-        body.setText("Se eliminarán definitivamente " + entries.size() + " archivo"
-                + (entries.size() == 1 ? "" : "s") + ".\n\nEsta acción no se puede "
-                + "deshacer y los archivos no podrán restaurarse.");
-        body.setTextSize(10);
-        body.setTextColor(TEXT);
-        body.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(body);
-        Button go = action("ELIMINAR PARA SIEMPRE", true, RED, contrastText(RED));
-        go.setOnClickListener(v -> {
-            dialog.dismiss();
-            parent.dismiss();
-            doPermanentDelete(entries);
-        });
-        panel.addView(go, lpMatchWrapTop(dp(6)));
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
+        // Fase 4 (2.65.37): confirmación Compose, mismo texto y orden.
+        java.util.List<DialogoPrincipalCompose.Opcion> opciones =
+                new ArrayList<>();
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "ELIMINAR PARA SIEMPRE", true, "red", 6, () -> {
+                    if (parent != null) parent.dismiss();
+                    doPermanentDelete(entries);
+                }));
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "CANCELAR", false, "text", 6, () -> { }));
+        DialogoPrincipalCompose.mostrar(this,
+                "ELIMINAR PERMANENTEMENTE", "red", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                "Se eliminarán definitivamente " + entries.size()
+                                        + " archivo"
+                                        + (entries.size() == 1 ? "" : "s")
+                                        + ".\n\nEsta acción no se puede deshacer "
+                                        + "y los archivos no podrán restaurarse.",
+                                "text", 10f, 8, 8)),
+                opciones);
     }
 
     private void doPermanentDelete(final List<TrashManager.Entry> entries) {
         new Thread(() -> {
             final TrashManager.Result result = TrashManager.deletePermanently(this, entries);
             runOnUiThread(() -> {
-                uiToast( "Eliminación: " + result.summary(),
+                uiToast("Eliminación: " + result.summary(),
                         Toast.LENGTH_LONG).show();
                 if (TrashManager.list(this).isEmpty()) showShareCenter();
                 else showTrashDialog();
@@ -8293,105 +7636,34 @@ public class MainActivity extends Activity {
 
     private void confirmEmptyTrash(final Dialog parent,
                                    final List<TrashManager.Entry> entries) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("VACIAR PAPELERA");
-        title.setTextSize(13);
-        title.setTextColor(RED);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView body = new TextView(this);
-        body.setText("Se eliminarán definitivamente los " + entries.size()
-                + " archivos de la papelera.\n\nEsta acción no se puede deshacer.");
-        body.setTextSize(10);
-        body.setTextColor(TEXT);
-        body.setPadding(0, dp(8), 0, dp(8));
-        panel.addView(body);
-        Button go = action("VACIAR PAPELERA", true, RED, contrastText(RED));
-        go.setOnClickListener(v -> {
-            dialog.dismiss();
-            parent.dismiss();
-            new Thread(() -> {
-                final TrashManager.Result result = TrashManager.empty(this);
-                runOnUiThread(() -> {
-                    uiToast( "Papelera vaciada: " + result.summary(),
-                            Toast.LENGTH_LONG).show();
-                    showShareCenter();
-                });
-            }, "trash-empty").start();
-        });
-        panel.addView(go, lpMatchWrapTop(dp(6)));
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
-    }
-
-    private LinearLayout.LayoutParams weightedParams(int index, float weight, int leftMargin) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, weight);
-        if (index > 0) lp.leftMargin = dp(leftMargin);
-        return lp;
-    }
-
-    private LinearLayout shareFileRow(final Dialog dialog, final File file) {
-        final String mime = StickerPackShare.mimeFor(file);
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(dp(10), dp(8), dp(10), dp(8));
-        row.setBackground(panelStroke(10));
-
-        TextView name = new TextView(this);
-        name.setText(file.getName());
-        name.setTextSize(10);
-        name.setTextColor(TEXT);
-        name.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        name.setMaxLines(2);
-        row.addView(name);
-
-        TextView meta = new TextView(this);
-        meta.setText(formatSize(file.length()) + " · " + mime + "\n"
-                + file.getParentFile().getName());
-        meta.setTextSize(8);
-        meta.setTextColor(MUTED);
-        meta.setPadding(0, dp(2), 0, dp(6));
-        row.addView(meta);
-
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
-        Button share = action("COMPARTIR", true, ACCENT, contrastText(ACCENT));
-        share.setTextSize(8);
-        share.setOnClickListener(v -> {
-            dialog.dismiss();
-            WhatsAppIntegrationManager.shareFileAny(this, file, mime);
-        });
-        Button save = action("GUARDAR", false, STROKE, TEXT);
-        save.setTextSize(8);
-        save.setOnClickListener(v -> {
-            dialog.dismiss();
-            saveFileWithPicker(file, mime);
-        });
-        Button open = action("ABRIR", false, STROKE, TEXT);
-        open.setTextSize(8);
-        open.setOnClickListener(v -> {
-            dialog.dismiss();
-            WhatsAppIntegrationManager.openFile(this, file, mime);
-        });
-        LinearLayout.LayoutParams third = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        buttons.addView(share, third);
-        LinearLayout.LayoutParams third2 = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        third2.leftMargin = dp(4);
-        buttons.addView(save, third2);
-        LinearLayout.LayoutParams third3 = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        third3.leftMargin = dp(4);
-        buttons.addView(open, third3);
-        row.addView(buttons);
-        return row;
+        // Fase 4 (2.65.37): confirmación Compose, mismo texto y orden.
+        java.util.List<DialogoPrincipalCompose.Opcion> opciones =
+                new ArrayList<>();
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "VACIAR PAPELERA", true, "red", 6, () -> {
+                    if (parent != null) parent.dismiss();
+                    new Thread(() -> {
+                        final TrashManager.Result result =
+                                TrashManager.empty(this);
+                        runOnUiThread(() -> {
+                            uiToast("Papelera vaciada: " + result.summary(),
+                                    Toast.LENGTH_LONG).show();
+                            showShareCenter();
+                        });
+                    }, "trash-empty").start();
+                }));
+        opciones.add(new DialogoPrincipalCompose.Opcion(
+                "CANCELAR", false, "text", 6, () -> { }));
+        DialogoPrincipalCompose.mostrar(this,
+                "VACIAR PAPELERA", "red", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                "Se eliminarán definitivamente los "
+                                        + entries.size()
+                                        + " archivos de la papelera.\n\n"
+                                        + "Esta acción no se puede deshacer.",
+                                "text", 10f, 8, 8)),
+                opciones);
     }
 
     private List<File> collectShareableFiles() {
@@ -9554,135 +8826,32 @@ public class MainActivity extends Activity {
 
     private void showFrameMenu(View anchor, int index) {
         if (index < 0 || index >= frames.size()) return;
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-
-        ImageView thumb = new ImageView(this);
-        thumb.setImageBitmap(frames.get(index).bitmap);
-        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        thumb.setClipToOutline(true);
-        thumb.setBackground(outlined(CARD, 14));
-        header.addView(thumb, new LinearLayout.LayoutParams(dp(62), dp(62)));
-
-        LinearLayout titles = new LinearLayout(this);
-        titles.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams titlesLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        titlesLp.leftMargin = dp(12);
-        header.addView(titles, titlesLp);
-        TextView title = new TextView(this);
-        title.setText("IMAGEN · " + formatTime(frames.get(index).timeMs));
-        title.setTextSize(13);
-        title.setLetterSpacing(0.1f);
-        title.setTextColor(ACCENT);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        titles.addView(title);
-        TextView hint = new TextView(this);
-        hint.setText("Elige una acción");
-        hint.setTextSize(10);
-        hint.setTextColor(MUTED);
-        titles.addView(hint);
-
-        TextView close = new TextView(this);
-        close.setText("×");
-        close.setTextSize(22);
-        close.setTextColor(MUTED);
-        close.setGravity(Gravity.CENTER);
-        close.setBackground(panelStroke(10));
-        close.setOnClickListener(v -> dialog.dismiss());
-        header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
-        panel.addView(header);
-
-        View divider = new View(this);
-        divider.setBackgroundColor(withAlpha(ACCENT, 0x44));
-        LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
-        dividerLp.topMargin = dp(12);
-        panel.addView(divider, dividerLp);
-
-        addFrameMenuRow(panel, "◉", "Elegir imagen", "Usar solo esta imagen",
-                ACCENT, dialog, () -> selectSingleFrame(index));
-        addFrameMenuRow(panel, "⛶", "Centrar imagen",
-                "Elegir el encuadre 512×512 de esta imagen", GREEN, dialog,
-                () -> showCropEditor(false, index));
-        addFrameMenuRow(panel, "⊞", "Elegir varias imágenes",
-                "Seleccionar varias para un mismo pack", GREEN, dialog,
-                () -> enterFrameSelectionMode(false, index));
-        addFrameMenuRow(panel, "⌫", "Eliminar imagen", "Quitar esta imagen de la lista",
-                RED, dialog, () -> removeFrame(index));
-        addFrameMenuRow(panel, "⊘", "Eliminar varias imágenes",
-                "Seleccionar varias y borrarlas", AMBER, dialog,
-                () -> enterFrameSelectionMode(true, index));
-
-        Button cancel = action("CANCELAR", false, 0, MUTED);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(12)));
-
-        showDialogWindow(dialog, panel);
-    }
-
-    private void addFrameMenuRow(LinearLayout parent, String glyph, String label,
-                                 String description, int color, Dialog dialog,
-                                 Runnable action) {
-        addFrameMenuRow(parent, glyph, label, description, color, dialog, action, true);
-    }
-
-    private View addFrameMenuRow(LinearLayout parent, String glyph, String label,
-                                 String description, int color, Dialog dialog,
-                                 Runnable action, boolean enabled) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(10), dp(12), dp(10));
-        row.setBackground(roundStroke(CARD, 12, STROKE));
-        parent.addView(row, lpMatchWrapTop(dp(6)));
-
-        TextView badge = new TextView(this);
-        badge.setText(glyph);
-        badge.setTextSize(13);
-        badge.setTextColor(color);
-        badge.setGravity(Gravity.CENTER);
-        badge.setBackground(round(withAlpha(color, 0x22), 10));
-        row.addView(badge, new LinearLayout.LayoutParams(dp(30), dp(30)));
-
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        textsLp.leftMargin = dp(10);
-        row.addView(texts, textsLp);
-        TextView text = new TextView(this);
-        text.setText(label);
-        text.setTextSize(12);
-        text.setTextColor(TEXT);
-        text.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        texts.addView(text);
-        TextView desc = new TextView(this);
-        desc.setText(description);
-        desc.setTextSize(10);
-        desc.setTextColor(MUTED);
-        texts.addView(desc);
-
-        TextView chevron = new TextView(this);
-        chevron.setText("›");
-        chevron.setTextSize(20);
-        chevron.setTextColor(withAlpha(color, 0xCC));
-        chevron.setGravity(Gravity.CENTER);
-        row.addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
-
-        row.setEnabled(enabled);
-        row.setAlpha(enabled ? 1f : 0.35f);
-        row.setOnClickListener(v -> {
-            if (!enabled) return;
-            dialog.dismiss();
-            action.run();
-        });
-        return row;
+        // Fase 4 (2.65.37): lo pinta Compose (DialogosInternosCompose)
+        // con la misma cabecera, filas y acciones que el menú clásico.
+        java.util.List<DialogosInternosCompose.FilaMenuEdicion> filas =
+                new ArrayList<>();
+        filas.add(new DialogosInternosCompose.FilaMenuEdicion(
+                "◉", "Elegir imagen", "Usar solo esta imagen", "accent",
+                () -> selectSingleFrame(index)));
+        filas.add(new DialogosInternosCompose.FilaMenuEdicion(
+                "⛶", "Centrar imagen",
+                "Elegir el encuadre 512×512 de esta imagen", "green",
+                () -> showCropEditor(false, index)));
+        filas.add(new DialogosInternosCompose.FilaMenuEdicion(
+                "⊞", "Elegir varias imágenes",
+                "Seleccionar varias para un mismo pack", "green",
+                () -> enterFrameSelectionMode(false, index)));
+        filas.add(new DialogosInternosCompose.FilaMenuEdicion(
+                "⌫", "Eliminar imagen", "Quitar esta imagen de la lista",
+                "red", () -> removeFrame(index)));
+        filas.add(new DialogosInternosCompose.FilaMenuEdicion(
+                "⊘", "Eliminar varias imágenes",
+                "Seleccionar varias y borrarlas", "amber",
+                () -> enterFrameSelectionMode(true, index)));
+        DialogosInternosCompose.mostrarMenuEdicion(this,
+                frames.get(index).bitmap,
+                "IMAGEN · " + formatTime(frames.get(index).timeMs),
+                filas, false, null);
     }
 
     private void removeFrame(int index) {

@@ -255,7 +255,7 @@ object DialogoPrincipalCompose {
     ): Dialog? = mostrarDialogoCompose(
         activity,
         cancelable = cancelable,
-        canceledOnTouchOutside = true
+        canceledOnTouchOutside = cancelable
     ) { atras, cerrar ->
         Contenido(
             titulo, colorTituloRol, tamanoTitulo, bloques, opciones,
@@ -291,6 +291,32 @@ object DialogoPrincipalCompose {
         return mostrar(
             activity, titulo, colorTituloRol, tamanoTitulo,
             listOf(bloque), emptyList()
+        ) ?: Dialog(activity)
+    }
+
+    /**
+     * Igual que [mostrarProgreso] pero sin cancelación (ni Atrás ni
+     * tocar fuera), como el progreso de exportación con formato.
+     */
+    @JvmStatic
+    fun mostrarProgresoNoCancelable(
+        activity: Activity,
+        titulo: String,
+        colorTituloRol: String,
+        tamanoTitulo: Float,
+        texto: String,
+        colorTextoRol: String,
+        tamanoTexto: Float,
+        rellenoSuperiorDp: Int,
+        rellenoInferiorDp: Int
+    ): Dialog {
+        val bloque = Bloque(
+            texto, colorTextoRol, tamanoTexto,
+            rellenoSuperiorDp, rellenoInferiorDp
+        )
+        return mostrar(
+            activity, titulo, colorTituloRol, tamanoTitulo,
+            listOf(bloque), emptyList(), false
         ) ?: Dialog(activity)
     }
 }
