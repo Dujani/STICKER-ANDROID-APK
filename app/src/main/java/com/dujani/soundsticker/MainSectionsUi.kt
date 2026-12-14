@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
@@ -434,17 +435,20 @@ object SeccionesPrincipalesCompose {
         val palette = rememberLabPalette()
         val context = LocalContext.current
         observarApariencia()
-        val logoSize = if (compacta) 40 else 48
+        val logoAncho = if (compacta) 56 else 64
         val formaLogo = RoundedCornerShape(
             (14f * ThemeManager.cornerScale(context)).dp
         )
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 Modifier
-                    .size(logoSize.dp)
+                    .width(logoAncho.dp)
+                    .fillMaxHeight()
                     .clip(formaLogo)
                     .background(Color(palette.card))
                     .then(
@@ -463,7 +467,9 @@ object SeccionesPrincipalesCompose {
                                 "Icono de ecualizador StickerTech"
                         }
                     },
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(4.dp)
                 )
             }
             Column(
@@ -479,6 +485,7 @@ object SeccionesPrincipalesCompose {
                     fontFamily = appFontFamily(),
                     fontWeight = pesoGlobal(),
                     letterSpacing = fsp(tamanoTitulo * 0.1f),
+                    lineHeight = fsp(tamanoTitulo),
                     maxLines = 1,
                     modifier = Modifier.combinedClickable(
                         interactionSource = remember {
@@ -494,7 +501,8 @@ object SeccionesPrincipalesCompose {
                     palette.accent,
                     tamanoBase = if (compacta) 9f else 10f,
                     literal = true,
-                    espaciadoEm = 0.22f
+                    espaciadoEm = 0.22f,
+                    espaciadoLineaDp = -2f
                 )
                 val tamanoInfo = tamanoEntrada()
                 Text(
@@ -504,11 +512,8 @@ object SeccionesPrincipalesCompose {
                     fontFamily = appFontFamily(),
                     fontWeight = pesoGlobal(),
                     letterSpacing = tamanoInfo * 0.10f,
+                    lineHeight = tamanoInfo,
                     modifier = Modifier
-                        .heightIn(
-                            min = StyleConfigStore
-                                .controlHeightDp(context, 40).dp
-                        )
                         .clickable(
                             interactionSource = remember {
                                 MutableInteractionSource()
@@ -516,7 +521,7 @@ object SeccionesPrincipalesCompose {
                             indication = null,
                             onClick = { alInformacion.run() }
                         )
-                        .padding(top = 6.dp)
+                        .padding(top = 2.dp, bottom = 4.dp)
                 )
             }
         }
@@ -530,6 +535,7 @@ object SeccionesPrincipalesCompose {
         espaciadoEm: Float,
         rellenoVertical: Int,
         palette: ThemeManager.Palette,
+        modifier: Modifier = Modifier,
         onClick: () -> Unit
     ) {
         val context = LocalContext.current
@@ -540,6 +546,7 @@ object SeccionesPrincipalesCompose {
         val tamano = tamanoEntrada()
         Box(
             Modifier
+                .then(modifier)
                 .heightIn(
                     min = StyleConfigStore.controlHeightDp(context, 40).dp
                 )
@@ -578,7 +585,7 @@ object SeccionesPrincipalesCompose {
         }
     }
 
-    /** Columna TEMAS + MODO bajo la cabecera, como en el layout clásico. */
+    /** Fila bajo la cabecera: MODO a la izquierda y TEMAS a la derecha. */
     @Composable
     fun EntradasTemaModo(
         estadoModo: EstadoModo,
@@ -587,16 +594,21 @@ object SeccionesPrincipalesCompose {
     ) {
         val palette = rememberLabPalette()
         observarApariencia()
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            EntradaCabecera(
-                "TEMAS", palette.accent, 0.10f, 7, palette
-            ) { alTemas.run() }
-            Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             EntradaCabecera(
                 estadoModo.texto,
                 colorDeRol(palette, estadoModo.colorRol),
-                0.08f, 6, palette
+                0.08f, 7, palette,
+                modifier = Modifier.weight(1f)
             ) { alModo.run() }
+            Spacer(Modifier.width(10.dp))
+            EntradaCabecera(
+                "TEMAS", palette.accent, 0.10f, 7, palette,
+                modifier = Modifier.weight(1f)
+            ) { alTemas.run() }
         }
     }
 

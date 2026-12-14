@@ -1,6 +1,5 @@
 package com.dujani.soundsticker.dashboard;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
@@ -42,7 +41,7 @@ public final class EqualizerView extends View {
     private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final DashboardTheme.Scheme scheme;
-    private final boolean animationsEnabled;
+    private boolean animationsEnabled;
     private final boolean neon;
     private final Random random = new Random();
 
@@ -69,8 +68,9 @@ public final class EqualizerView extends View {
         super(context);
         this.neon = neon;
         scheme = DashboardTheme.scheme(context);
-        animationsEnabled = DashboardTheme.animationsEnabled(context)
-                && ValueAnimator.areAnimatorsEnabled();
+        // Solo «reducir movimiento» pausa: areAnimatorsEnabled() se pone a
+        // falso con ahorro de batería y congelaba el icono sin reanudar.
+        animationsEnabled = DashboardTheme.animationsEnabled(context);
         barPaint.setStyle(Paint.Style.FILL);
         glowPaint.setStyle(Paint.Style.FILL);
         dotPaint.setStyle(Paint.Style.FILL);
@@ -237,10 +237,18 @@ public final class EqualizerView extends View {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        animationsEnabled = DashboardTheme.animationsEnabled(getContext());
         running = true;
         start = SystemClock.uptimeMillis();
         if (neon) iniciarNeon();
         if (animationsEnabled) postInvalidateOnAnimation();
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        running = visibility == VISIBLE;
+        if (running && animationsEnabled) postInvalidateOnAnimation();
     }
 
     @Override
