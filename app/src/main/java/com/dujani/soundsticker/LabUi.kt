@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -244,12 +246,15 @@ fun LabCard(
     val shape = RoundedCornerShape(
         (20f * ThemeManager.cornerScale(context)).dp
     )
+    // Mismo lenguaje visual que el diálogo TEMA / PERSONALIZAR COLORES:
+    // panel con borde en el color de la sección, superficie y opacidad de
+    // la personalización activa, título en el color de la sección.
     Column(
         modifier
             .fillMaxWidth()
             .clip(shape)
             .background(Color(StyleConfigStore.surfaceColor(context, palette)))
-            .then(labBorder(Color(palette.stroke), shape))
+            .then(labBorder(sectionColor.copy(alpha = 0.55f), shape))
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -269,7 +274,7 @@ fun LabCard(
             Spacer(Modifier.width(12.dp))
             Text(
                 title,
-                color = Color(palette.text),
+                color = sectionColor,
                 fontSize = fsp(12f),
                 fontFamily = appFontFamily(),
                 fontWeight = FontWeight.Bold,
@@ -277,6 +282,23 @@ fun LabCard(
             )
         }
         Spacer(Modifier.height(12.dp))
+        content()
+    }
+}
+
+/**
+ * Rejilla de opciones que envuelve dentro de los bordes: sustituye a las
+ * filas con scroll horizontal de Temas, donde las opciones se cortaban
+ * por la derecha. Todo se ve sin salirse, uniformemente.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LabFlowRow(content: @Composable () -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
         content()
     }
 }
@@ -305,7 +327,7 @@ fun LabSurface(
             .fillMaxWidth()
             .clip(shape)
             .background(Color(StyleConfigStore.surfaceColor(context, palette)))
-            .then(labBorder(Color(palette.stroke), shape))
+            .then(labBorder(Color(palette.accent).copy(alpha = 0.45f), shape))
             .padding(14.dp),
         content = content
     )

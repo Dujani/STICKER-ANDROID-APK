@@ -1,7 +1,6 @@
 package com.dujani.soundsticker
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
@@ -215,10 +213,7 @@ Color(palette.card).copy(
     Spacer(Modifier.height(14.dp))
     LabSectionLabel("CONFIGURACIÓN POR ESTILO", palette)
     Spacer(Modifier.height(4.dp))
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.horizontalScroll(rememberScrollState())
-    ) {
+    LabFlowRow {
         for (estilo in ThemeManager.STYLE_M3..ThemeManager.STYLE_MIUIX) {
             LabChip(
                 nombres[estilo],
@@ -372,10 +367,7 @@ private fun CategoriaChips(
     Spacer(Modifier.height(10.dp))
     LabSectionLabel(titulo, palette)
     Spacer(Modifier.height(4.dp))
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier.horizontalScroll(rememberScrollState())
-    ) {
+    LabFlowRow {
         opciones.forEach { (etiqueta, valor) ->
             LabChip(etiqueta, seleccionado == valor, palette, color) {
                 onElegir(valor)
@@ -417,10 +409,7 @@ fun ColorChannelEditor(
             )
         }
         Spacer(Modifier.height(6.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState())
-        ) {
+        LabFlowRow {
             ColorFormat.values().forEach { opcion ->
                 LabChip(opcion.label, opcion == formato, palette, Color(palette.accent)) {
                     onFormato(opcion)

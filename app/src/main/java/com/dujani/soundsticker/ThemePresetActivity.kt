@@ -8,7 +8,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -78,6 +76,14 @@ class ThemePresetActivity : ComponentActivity() {
         setContent {
             AppTypographyScope {
             var palette by remember { mutableStateOf(ThemeManager.load(activity)) }
+            // La propia sección de Temas se ve afectada por la
+            // personalización sin excepción y en tiempo real: cualquier
+            // cambio de tema/colores recarga la paleta sin cerrar la ventana.
+            val versionTema by ThemeManager.cambio
+                .collectAsStateWithLifecycle()
+            LaunchedEffect(versionTema) {
+                palette = ThemeManager.load(activity)
+            }
             val ajustes by BackgroundStore.estado.collectAsStateWithLifecycle()
             LaunchedEffect(Unit) {
                 BackgroundStore.iniciar(activity)
@@ -680,10 +686,7 @@ private fun ThemePresetScreen(
                     BackgroundCatalog.porCategoria.forEach { (categoria, temas) ->
                         LabSectionLabel(categoria, palette)
                         Spacer(Modifier.height(4.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier.horizontalScroll(rememberScrollState())
-                        ) {
+                        LabFlowRow {
                             temas.forEach { tema ->
                                 LabChip(
                                     tema.label,
@@ -723,10 +726,7 @@ private fun ThemePresetScreen(
                     Spacer(Modifier.height(4.dp))
                     LabSectionLabel("DIRECCIÓN DEL MOVIMIENTO", palette)
                     Spacer(Modifier.height(4.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
-                    ) {
+                    LabFlowRow {
                         listOf(
                             BackgroundSettings.DIRECCION_ABAJO to "↓ ABAJO",
                             BackgroundSettings.DIRECCION_ARRIBA to "↑ ARRIBA",
@@ -745,10 +745,7 @@ private fun ThemePresetScreen(
                     Spacer(Modifier.height(8.dp))
                     LabSectionLabel("COLOR PRINCIPAL", palette)
                     Spacer(Modifier.height(4.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
-                    ) {
+                    LabFlowRow {
                         listOf(
                             0 to "TEMA",
                             0xFF22D3EE.toInt() to "CIAN",
@@ -771,10 +768,7 @@ private fun ThemePresetScreen(
                     Spacer(Modifier.height(8.dp))
                     LabSectionLabel("COLOR SECUNDARIO", palette)
                     Spacer(Modifier.height(4.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
-                    ) {
+                    LabFlowRow {
                         listOf(
                             0 to "TEMA",
                             0xFF22D3EE.toInt() to "CIAN",

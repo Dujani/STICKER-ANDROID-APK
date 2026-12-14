@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -127,7 +128,10 @@ internal fun MiuixLabCard(
     // el resto de pantallas; la tarjeta MIUIX no usa valores propios.
     val radius = (20f * ThemeManager.cornerScale(contexto)).dp
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.5.dp, sectionColor.copy(alpha = 0.55f),
+                RoundedCornerShape(radius)),
         cornerRadius = radius,
         colors = CardDefaults.defaultColors(
             color = Color(StyleConfigStore.surfaceColor(contexto, palette)),
@@ -152,7 +156,7 @@ internal fun MiuixLabCard(
                 Spacer(Modifier.width(10.dp))
                 Text(
                     title,
-                    color = Color(palette.text),
+                    color = sectionColor,
                     fontSize = fsp(12f),
                     fontFamily = appFontFamily(),
                     fontWeight = FontWeight.Bold
@@ -172,7 +176,11 @@ internal fun MiuixLabSurface(
 ) {
     val contexto = androidx.compose.ui.platform.LocalContext.current
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.5.dp, Color(palette.accent).copy(alpha = 0.45f),
+                RoundedCornerShape(
+                    (20f * ThemeManager.cornerScale(contexto)).dp)),
         cornerRadius = (20f * ThemeManager.cornerScale(contexto)).dp,
         colors = CardDefaults.defaultColors(
             color = Color(StyleConfigStore.surfaceColor(contexto, palette)),

@@ -8,7 +8,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -170,10 +168,7 @@ fun InfiniteThemePanel(
     Spacer(Modifier.height(12.dp))
     LabSectionLabel("REGENERAR SOLO UNA PARTE", palette)
     Spacer(Modifier.height(4.dp))
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier.horizontalScroll(rememberScrollState())
-    ) {
+    LabFlowRow {
         listOf(
             "colores" to "COLORES",
             "fondos" to "FONDOS",
@@ -190,10 +185,7 @@ fun InfiniteThemePanel(
     Spacer(Modifier.height(12.dp))
     LabSectionLabel("BLOQUEAR ELEMENTOS", palette)
     Spacer(Modifier.height(4.dp))
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier.horizontalScroll(rememberScrollState())
-    ) {
+    LabFlowRow {
         listOf(
             ThemeLabSettings.LOCK_COLORS to "COLORES",
             ThemeLabSettings.LOCK_BACKGROUND to "FONDO",
@@ -221,10 +213,7 @@ fun InfiniteThemePanel(
     Spacer(Modifier.height(12.dp))
     LabSectionLabel("ARMONÍA CROMÁTICA", palette)
     Spacer(Modifier.height(4.dp))
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier.horizontalScroll(rememberScrollState())
-    ) {
+    LabFlowRow {
         LabChip("ALEATORIA", settings.harmony < 0, palette, Color(palette.accent)) {
             onAjustes { it.copy(harmony = -1) }
         }
@@ -332,10 +321,7 @@ fun InfiniteThemePanel(
         Spacer(Modifier.height(12.dp))
         LabSectionLabel("EDITOR DE COLORES · TODOS LOS FORMATOS", palette)
         Spacer(Modifier.height(4.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState())
-        ) {
+        LabFlowRow {
             ColorFormat.values().forEach { f ->
                 LabChip(f.label, formatoAccion == f, palette, Color(palette.accent)) {
                     formatoAccion = f
@@ -414,10 +400,7 @@ fun InfiniteThemePanel(
         Spacer(Modifier.height(12.dp))
         LabSectionLabel("HISTORIAL RECIENTE (${estado.history.size})", palette)
         Spacer(Modifier.height(4.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState())
-        ) {
+        LabFlowRow {
             estado.history.take(12).forEach { c ->
                 LabChip(
                     c.name.takeLast(4),
@@ -433,10 +416,7 @@ fun InfiniteThemePanel(
         Spacer(Modifier.height(10.dp))
         LabSectionLabel("FAVORITOS (${estado.favorites.size})", palette)
         Spacer(Modifier.height(4.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState())
-        ) {
+        LabFlowRow {
             estado.favorites.forEach { c ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LabChip(

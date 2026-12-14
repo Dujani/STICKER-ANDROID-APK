@@ -2,7 +2,6 @@ package com.dujani.soundsticker
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -245,10 +243,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
             800 to "EXTRA BOLD",
             900 to "BLACK"
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState())
-        ) {
+        LabFlowRow {
             pesos.forEach { (peso, etiqueta) ->
                 val disponible = familiaActual?.soportaPeso(peso) ?: true
                 LabChip(
@@ -276,10 +271,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
             androidx.compose.ui.res.stringResource(R.string.typography_style),
             palette
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState())
-        ) {
+        LabFlowRow {
             LabChip(
                 androidx.compose.ui.res.stringResource(R.string.typography_normal),
                 !tipografia.italic,
@@ -388,10 +380,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
         )
 
         Spacer(Modifier.height(8.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState())
-        ) {
+        LabFlowRow {
             LabChip(
                 "TODAS",
                 categoria == null && !soloFavoritos,

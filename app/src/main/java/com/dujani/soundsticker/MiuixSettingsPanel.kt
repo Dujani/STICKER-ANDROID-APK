@@ -197,7 +197,10 @@ fun MiuixSettingsPanel(
                             } else {
                                 ButtonDefaults.buttonColors()
                             }
-                        ) { Text(nombre, fontSize = fspFuncion(), fontFamily = appFontFamily()) }
+                        ) { Text(nombre, modifier = Modifier.fillMaxWidth(),
+                                fontSize = fspFuncion(), fontFamily = appFontFamily(),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 2) }
                     }
             }
 
@@ -235,6 +238,7 @@ fun MiuixSettingsPanel(
                         ).forEach { color ->
                             Button(
                                 onClick = { onCambio { it.copy(seed = color) } },
+                                modifier = Modifier.weight(1f),
                                 cornerRadius = radius,
                                 colors = ButtonDefaults.buttonColors(
                                     color = Color(color),
@@ -308,7 +312,10 @@ fun MiuixSettingsPanel(
                         } else {
                             ButtonDefaults.buttonColors()
                         }
-                    ) { Text(nombre, fontSize = fspFuncion(), fontFamily = appFontFamily()) }
+                    ) { Text(nombre, modifier = Modifier.fillMaxWidth(),
+                                fontSize = fspFuncion(), fontFamily = appFontFamily(),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 2) }
                 }
             }
 
@@ -333,7 +340,10 @@ fun MiuixSettingsPanel(
                         } else {
                             ButtonDefaults.buttonColors()
                         }
-                    ) { Text(nombre, fontSize = fspFuncion(), fontFamily = appFontFamily()) }
+                    ) { Text(nombre, modifier = Modifier.fillMaxWidth(),
+                                fontSize = fspFuncion(), fontFamily = appFontFamily(),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 2) }
                 }
             }
 
@@ -346,7 +356,9 @@ fun MiuixSettingsPanel(
                     minHeight = StyleConfigStore.controlHeightDp(contexto, 46).dp,
                     colors = ButtonDefaults.buttonColorsPrimary()
                 ) {
-                    Text("APLICAR MIUIX", fontWeight = FontWeight.Medium)
+                    Text("APLICAR MIUIX", modifier = Modifier.fillMaxWidth(),
+                        fontFamily = appFontFamily(), fontWeight = FontWeight.Medium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
                 Button(
                     onClick = onDesactivar,
@@ -355,7 +367,9 @@ fun MiuixSettingsPanel(
                     minHeight = StyleConfigStore.controlHeightDp(contexto, 46).dp,
                     colors = ButtonDefaults.buttonColors()
                 ) {
-                    Text("DESACTIVAR", fontWeight = FontWeight.Medium)
+                    Text("DESACTIVAR", modifier = Modifier.fillMaxWidth(),
+                        fontFamily = appFontFamily(), fontWeight = FontWeight.Medium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
             Spacer(Modifier.height(6.dp))
