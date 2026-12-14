@@ -137,17 +137,15 @@ public class MainActivity extends Activity {
     /** Tarjeta ENTREGA en Compose (2.65.41): estado observable. */
     private final SeccionesPrincipalesCompose.EstadoEntrega estadoEntrega =
             new SeccionesPrincipalesCompose.EstadoEntrega();
-    private final LinearLayout[] motionOptionCards =
-            new LinearLayout[MOTION_SEGMENTS.length];
-    private final TextView[] motionOptionTitles =
-            new TextView[MOTION_SEGMENTS.length];
+    /** Tarjeta PREPARAR PACKS en Compose (2.65.42): estado observable. */
+    private final SeccionesPrincipalesCompose.EstadoPreparar estadoPreparar =
+            new SeccionesPrincipalesCompose.EstadoPreparar();
     private int motionSegmentSeconds = 5;
     private final LinkedHashSet<Integer> motionSelectedDurations = new LinkedHashSet<>();
     private StickerPlan currentPlan;
     private AudioWindowAnalyzer.Analysis audioAnalysis;
     private String audioAnalysisKey;
     private boolean audioAnalysisRunning;
-    private TextView planPreview;
     private long sourceDurationMs;
     private long fragmentStartMs;
     private long fragmentEndMs;
@@ -179,7 +177,6 @@ public class MainActivity extends Activity {
     private static final Object MOTION_AUDIO_LOCK = new Object();
     private static final int[] MOTION_SEGMENTS = {5, 10, 20, 30};
 
-    private Button createMotionAudioShareButton;
     /** Tarjeta FOTOGRAMAS en Compose (2.65.40): estado observable. */
     private final SeccionesPrincipalesCompose.EstadoFotogramas
             estadoFotogramas =
@@ -1237,119 +1234,20 @@ public class MainActivity extends Activity {
         // CREAR STICKERS → FOTOGRAMAS → PREPARAR PACKS → ENTREGA en el
         // código, aunque en pantalla ENTREGA va antes de FOTOGRAMAS.
 
-        // Sección 3: preparar packs para compartir.
-        LinearLayout prepareCard = card("03", "PREPARAR PACKS",
-                "Genera packs para abrirlos o compartirlos sin instalarlos.",
-                "Crea el pack y déjalo preparado para enviarlo. No lo añade a tu "
-                        + "bandeja; solo lo genera para compartirlo.");
-
-        LinearLayout durationHeader = new LinearLayout(this);
-        durationHeader.setOrientation(LinearLayout.HORIZONTAL);
-        durationHeader.setGravity(Gravity.CENTER_VERTICAL);
-        TextView durationTitle = new TextView(this);
-        durationTitle.setText("DURACIÓN DE CADA STICKER");
-        durationTitle.setTextSize(9);
-        durationTitle.setLetterSpacing(0.14f);
-        durationTitle.setTextColor(MUTED);
-        durationHeader.addView(durationTitle, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        prepareCard.addView(durationHeader, lpMatchWrapTop(dp(12)));
-
-        LinearLayout durationRow = new LinearLayout(this);
-        durationRow.setOrientation(LinearLayout.HORIZONTAL);
-        prepareCard.addView(durationRow, lpMatchWrapTop(dp(8)));
-        for (int i = 0; i < MOTION_SEGMENTS.length; i++) {
-            final int seconds = MOTION_SEGMENTS[i];
-            final int count = rawMotionStickerCount(seconds);
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setGravity(Gravity.CENTER);
-            card.setPadding(dp(8), dp(11), dp(8), dp(11));
-            TextView big = new TextView(this);
-            big.setText(seconds + " s");
-            big.setTextSize(18);
-            big.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-            big.setGravity(Gravity.CENTER);
-            card.addView(big);
-            TextView small = new TextView(this);
-            small.setText(count + " stickers");
-            small.setTextSize(10);
-            small.setGravity(Gravity.CENTER);
-            card.addView(small);
-            card.setOnClickListener(v -> {
-                if (motionSelectedDurations.contains(seconds)) {
-                    if (motionSelectedDurations.size() == 1) {
-                        uiToast( "Selecciona al menos una duración",
-                                Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    recordEdit();
-                    motionSelectedDurations.remove(seconds);
-                } else {
-                    recordEdit();
-                    motionSelectedDurations.add(seconds);
-                }
-                motionSegmentSeconds = Collections.max(motionSelectedDurations);
-                prefs.edit().putInt(PREF_MOTION_SEGMENT, motionSegmentSeconds)
-                        .putString(PREF_MOTION_DURATIONS,
-                                joinDurations(motionSelectedDurations)).apply();
-                updateMotionCards();
-            });
-            motionOptionCards[i] = card;
-            motionOptionTitles[i] = big;
-            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            cardLp.rightMargin = dp(i < MOTION_SEGMENTS.length - 1 ? 6 : 0);
-            durationRow.addView(card, cardLp);
-            card.setTag(small);
-        }
-
-        TextView planTitle = new TextView(this);
-        planTitle.setText("VISTA PREVIA · SEGMENTACIÓN");
-        planTitle.setTextSize(8.5f);
-        planTitle.setLetterSpacing(0.14f);
-        planTitle.setTextColor(ACCENT);
-        planTitle.setPadding(0, dp(12), 0, 0);
-        prepareCard.addView(planTitle);
-
-        planPreview = new TextView(this);
-        planPreview.setTextSize(8.5f);
-        planPreview.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        planPreview.setTextColor(MUTED);
-        planPreview.setPadding(dp(10), dp(10), dp(10), dp(10));
-        planPreview.setBackground(panelStroke(12));
-        planPreview.setLineSpacing(dp(2), 1f);
-        prepareCard.addView(planPreview, lpMatchWrapTop(dp(6)));
+        // Sección 3: preparar packs para compartir (Compose, 2.65.42):
+        // duraciones 5/10/20/30, vista previa de segmentación, STICKER
+        // CON AUDIO y OPTIMIZAR STICKERS. Como con las vistas clásicas,
+        // al reconstruir la pantalla el estado vuelve al inicial y
+        // updateMotionCards/updateUi lo restauran; la lógica de
+        // duraciones, plan y creación sigue aquí, incluida la apertura
+        // automática del submenú al terminar la creación.
+        estadoPreparar.reiniciar();
+        View prepareCard = SeccionesPrincipalesCompose.tarjetaPreparar(
+                this, propietarioSecciones, estadoPreparar,
+                this::alternarDuracion,
+                this::createMotionAudioPack,
+                this::showWebpOptimizerDialog);
         updateMotionCards();
-
-        createMotionAudioShareButton = action(
-                "STICKER CON AUDIO", false, 0, AMBER);
-        createMotionAudioShareButton.setSingleLine(false);
-        createMotionAudioShareButton.setMaxLines(2);
-        createMotionAudioShareButton.setOnClickListener(v -> createMotionAudioPack());
-        addHelpRow(prepareCard, createMotionAudioShareButton,
-                "STICKER CON AUDIO",
-                "Crea el pack WebP animado y un ZIP universal que incluye, además del pack, "
-                        + "el MP4 con audio y el par sound sticker (WebP con EXIF 0x5741 + "
-                        + "Ogg/Opus 48 kHz).\n\n"
-                        + "WhatsApp no permite audio dentro de un pack nativo; el ZIP y el "
-                        + "sound sticker se abren en esta app para reproducir, guardar o "
-                        + "enviar. Para publicarlo como sound sticker nativo hay que usar el "
-                        + "creador de WhatsApp o una sesión de WhatsApp (Baileys).", dp(8));
-
-        Button optimizerButton = action("OPTIMIZAR STICKERS",
-                false, 0, AMBER);
-        optimizerButton.setSingleLine(false);
-        optimizerButton.setMaxLines(2);
-        optimizerButton.setOnClickListener(v -> showWebpOptimizerDialog());
-        addHelpRow(prepareCard, optimizerButton, "OPTIMIZAR STICKERS",
-                "Elige el objetivo de tamaño del WebP animado: 499, 450, 400, 350 o "
-                        + "300 KB, o un valor personalizado. El motor prueba primero la "
-                        + "codificación; solo si no alcanza la calidad mínima baja a paleta, "
-                        + "FPS, cuadros diferenciales y resolución interna. Mide SSIM, "
-                        + "MS-SSIM y estima VMAF sobre los fotogramas ya decodificados. "
-                        + "El informe comparativo queda en la carpeta de informes y se "
-                        + "puede ver aquí.", dp(8));
 
         // REPETIR VÍDEO CORTO y el progreso de creación viven dentro de
         // la tarjeta ENTREGA Compose, en su sitio tras la etiqueta del
@@ -2241,46 +2139,6 @@ public class MainActivity extends Activity {
                 withAlpha(blend(ACCENT, TEXT, 0.35f), 0xAA), 1.5f);
     }
 
-    private GradientDrawable surface() {
-        int uiStyle = ThemeManager.getUiStyle(this);
-        // Superficie plana: la tarjeta usa el fondo del tema en vez de una
-        // capa elevada. Es una decisión de ESTILO DE INTERFAZ, no un color
-        // fijo de la pantalla.
-        if (StyleConfigStore.INSTANCE.actual(this).getSurfaces()
-                == StyleVisuals.SURFACE_FLAT) {
-            return animatedRound(withAlpha(BG, cardOpacity), 20, STROKE, 1f);
-        }
-        if (uiStyle == ThemeManager.STYLE_MIUIX) {
-            return animatedGradient(new int[]{
-                            withAlpha(blend(CARD, 0xFFFFFFFF, 0.04f), cardOpacity),
-                            withAlpha(blend(CARD, BG, 0.10f), cardOpacity)}, 30,
-                    withAlpha(blend(ACCENT, TEXT, 0.30f), 0x55), 1f);
-        }
-        if (!glassStyle) return animatedRound(panelColor(), 20, STROKE, 1f);
-        return animatedGradient(new int[]{withAlpha(CARD, cardOpacity),
-                        withAlpha(blend(CARD, BG, 0.35f), cardOpacity)}, 22,
-                withAlpha(blend(ACCENT, TEXT, 0.30f), 0x66), 1f);
-    }
-
-    private LinearLayout card(String number, String title, String description, String help) {
-        // Las tarjetas ya no llevan cabecera interna con número y título: el
-        // título de cada apartado se muestra fuera del contorno, con el mismo
-        // tratamiento que las secciones. Así se evita la duplicidad visual
-        // («01 FUENTE» dentro y «01 · CREAR STICKERS» fuera).
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(16), dp(16), dp(16), dp(16));
-        card.setBackground(surface());
-        card.setElevation(dp(StyleConfigStore.INSTANCE.cardElevation(
-                this, ThemeManager.getUiStyle(this) == ThemeManager.STYLE_MIUIX ? 6 : 2)));
-        return card;
-    }
-
-    private void addHelpRow(LinearLayout parent, View view, String title, String help,
-                            int topMargin) {
-        parent.addView(view, lpMatchWrapTop(topMargin));
-    }
-
     private LinearLayout dialogPanel() {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -2858,13 +2716,7 @@ public class MainActivity extends Activity {
         }
         estadoFotogramas.setExportarHabilitado(
                 selectedVideo != null && !exporting);
-        if (createMotionAudioShareButton != null) {
-            createMotionAudioShareButton.setEnabled(hasVideo && !exporting);
-        }
-        if (createMotionAudioShareButton != null) {
-            createMotionAudioShareButton.setAlpha(
-                    createMotionAudioShareButton.isEnabled() ? 1f : 0.3f);
-        }
+        estadoPreparar.setCrearHabilitado(hasVideo && !exporting);
         updateHistoryButtons();
     }
 
@@ -3597,35 +3449,46 @@ public class MainActivity extends Activity {
         }, "sticker-pack").start();
     }
 
-    private void updateMotionCards() {
-        for (int i = 0; i < MOTION_SEGMENTS.length; i++) {
-            LinearLayout card = motionOptionCards[i];
-            if (card == null) continue;
-            int seconds = MOTION_SEGMENTS[i];
-            boolean selected = motionSelectedDurations.contains(seconds);
-            card.setBackground(selected
-                    ? roundStroke(withAlpha(ACCENT, 0x22), 12, ACCENT)
-                    : panelStroke(12));
-            TextView title = motionOptionTitles[i];
-            if (title != null) title.setTextColor(selected ? ACCENT : TEXT);
-            View small = (View) card.getTag();
-            if (small instanceof TextView) {
-                int count = rawMotionStickerCount(seconds);
-                ((TextView) small).setText(count + " stickers");
-                ((TextView) small).setTextColor(selected ? ACCENT : MUTED);
+    /** Tocar una duración de PREPARAR PACKS: selección múltiple. */
+    private void alternarDuracion(int seconds) {
+        if (motionSelectedDurations.contains(seconds)) {
+            if (motionSelectedDurations.size() == 1) {
+                uiToast( "Selecciona al menos una duración",
+                        Toast.LENGTH_SHORT).show();
+                return;
             }
+            recordEdit();
+            motionSelectedDurations.remove(seconds);
+        } else {
+            recordEdit();
+            motionSelectedDurations.add(seconds);
         }
+        motionSegmentSeconds = Collections.max(motionSelectedDurations);
+        prefs.edit().putInt(PREF_MOTION_SEGMENT, motionSegmentSeconds)
+                .putString(PREF_MOTION_DURATIONS,
+                        joinDurations(motionSelectedDurations)).apply();
+        updateMotionCards();
+    }
+
+    private void updateMotionCards() {
+        java.util.List<SeccionesPrincipalesCompose.OpcionDuracion> opciones =
+                new ArrayList<>();
+        for (int seconds : MOTION_SEGMENTS) {
+            opciones.add(new SeccionesPrincipalesCompose.OpcionDuracion(
+                    seconds, rawMotionStickerCount(seconds),
+                    motionSelectedDurations.contains(seconds)));
+        }
+        estadoPreparar.setOpciones(opciones);
         currentPlan = StickerPlan.build(sourceDurationMs, fragmentStartMs, fragmentEndMs,
                 motionSelectedDurations);
         updatePlanPreview();
     }
 
     private void updatePlanPreview() {
-        if (planPreview == null) return;
         if (selectedVideo == null || sourceDurationMs <= 0) {
-            planPreview.setText("Sin vídeo cargado.\n"
+            estadoPreparar.setPlanTexto("Sin vídeo cargado.\n"
                     + "Elige un vídeo para calcular la duración y los segmentos.");
-            planPreview.setTextColor(MUTED);
+            estadoPreparar.setPlanColorRol("muted");
             return;
         }
         StickerPlan plan = currentPlan;
@@ -3656,10 +3519,10 @@ public class MainActivity extends Activity {
         if (plan.segments.isEmpty()) {
             text.append("No hay segmentos: el vídeo/fragmento no alcanza la duración "
                     + "mínima seleccionada.");
-            planPreview.setTextColor(AMBER);
+            estadoPreparar.setPlanColorRol("amber");
         } else {
             text.append("Intervalos:\n").append(plan.intervalsText());
-            planPreview.setTextColor(MUTED);
+            estadoPreparar.setPlanColorRol("muted");
         }
         // Análisis de audio por ventanas de 250 ms: avisa ANTES de generar
         // qué segmentos serán parcial o totalmente mudos de origen.
@@ -3672,7 +3535,7 @@ public class MainActivity extends Activity {
                 for (String warning : warnings) {
                     text.append("⚠ ").append(warning).append('\n');
                 }
-                planPreview.setTextColor(AMBER);
+                estadoPreparar.setPlanColorRol("amber");
             } else if (audioAnalysis.windowRmsDbfs.length > 0) {
                 text.append("\nAudio de origen: audible en todos los segmentos.");
             }
@@ -3696,7 +3559,7 @@ public class MainActivity extends Activity {
             }, "audio-window-analysis").start();
             text.append("\nAnalizando audio de origen…");
         }
-        planPreview.setText(text.toString());
+        estadoPreparar.setPlanTexto(text.toString());
     }
 
     private String joinDurations(java.util.Collection<Integer> values) {
@@ -3896,10 +3759,7 @@ public class MainActivity extends Activity {
             updateUi();
             return;
         }
-        if (createMotionAudioShareButton != null) {
-            createMotionAudioShareButton.setEnabled(false);
-            createMotionAudioShareButton.setAlpha(0.3f);
-        }
+        estadoPreparar.setCrearHabilitado(false);
     }
 
     void openStickerFilePicker() {
@@ -8718,8 +8578,8 @@ public class MainActivity extends Activity {
                                     + "export="
                                     + estadoFotogramas.getExportarHabilitado()
                                     + "\n"
-                                    + "motionAudio=" + (createMotionAudioShareButton != null
-                                    && createMotionAudioShareButton.isEnabled());
+                                    + "motionAudio="
+                                    + estadoPreparar.getCrearHabilitado();
                             writeTestReport("auto_load_test.txt", report);
                         }, 9000);
                         break;
@@ -8733,12 +8593,6 @@ public class MainActivity extends Activity {
                         motionSelectedDurations.add(20);
                         motionSelectedDurations.add(10);
                         updateMotionCards();
-                        if (planPreview != null) {
-                            planPreview.post(() -> planPreview.requestRectangleOnScreen(
-                                    new android.graphics.Rect(0, 0,
-                                            planPreview.getWidth(), planPreview.getHeight()),
-                                    true));
-                        }
                         break;
                     case "dashboard_test":
                         runDashboardTest();

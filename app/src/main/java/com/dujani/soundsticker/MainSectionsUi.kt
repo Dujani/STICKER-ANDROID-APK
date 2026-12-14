@@ -81,9 +81,10 @@ import com.dujani.soundsticker.dashboard.EqualizerView
 
 /**
  * Secciones de la pantalla principal pintadas con Compose (fase 4,
- * subfases 2.65.39–2.65.41): cabecera con modo, banner de actualización,
+ * subfases 2.65.39–2.65.42): cabecera con modo, banner de actualización,
  * encabezados de apartado, tarjeta FUENTE, REENVIAR ÚLTIMO STICKER,
- * ENTREGA, FOTOGRAMAS, ARCHIVOS Y HERRAMIENTAS, REGISTRO y nota final. Cada sección vive en
+ * ENTREGA, FOTOGRAMAS, PREPARAR PACKS, ARCHIVOS Y HERRAMIENTAS,
+ * REGISTRO y nota final. Cada sección vive en
  * su propio [ComposeView] dentro del layout clásico de `buildUi`, con
  * un propietario de ciclo de vida compartido por reconstrucción de la
  * pantalla (MainActivity sigue siendo una Activity clásica hasta la
@@ -214,6 +215,37 @@ object SeccionesPrincipalesCompose {
         }
     }
 
+    /** Una duración de PREPARAR PACKS y cuántos stickers genera. */
+    class OpcionDuracion(
+        val segundos: Int,
+        val cantidad: Int,
+        val seleccionada: Boolean
+    )
+
+    /**
+     * Estado observable de la tarjeta PREPARAR PACKS (antes las tarjetas
+     * de duración `motionOptionCards`/`motionOptionTitles`, la vista
+     * previa de segmentación `planPreview` y el botón
+     * `createMotionAudioShareButton`). La lógica de duraciones, plan y
+     * creación sigue en MainActivity: aquí solo llega lo que se pinta.
+     * No hay casilla de audio ni botones sin audio/normal/MENÚ en esta
+     * sección: STICKER CON AUDIO y OPTIMIZAR STICKERS son sus acciones.
+     */
+    class EstadoPreparar {
+        var opciones by mutableStateOf<List<OpcionDuracion>>(emptyList())
+        var planTexto by mutableStateOf("")
+        var planColorRol by mutableStateOf("muted")
+        var crearHabilitado by mutableStateOf(true)
+
+        /** Como al reconstruir `buildUi`: vistas nuevas, estado inicial. */
+        fun reiniciar() {
+            opciones = emptyList()
+            planTexto = ""
+            planColorRol = "muted"
+            crearHabilitado = true
+        }
+    }
+
     /**
      * Propietario de ciclo de vida de las secciones embebidas. Nace en
      * cada `buildUi` y se destruye cuando la pantalla se reconstruye
@@ -308,7 +340,8 @@ object SeccionesPrincipalesCompose {
         modifier: Modifier = Modifier,
         maxLineas: Int = Int.MAX_VALUE,
         seleccionable: Boolean = false,
-        centrado: Boolean = false
+        centrado: Boolean = false,
+        espaciadoLineaDp: Float = 0f
     ) {
         val contenido: @Composable () -> Unit = {
             Text(
@@ -323,6 +356,11 @@ object SeccionesPrincipalesCompose {
                     TextUnit.Unspecified
                 },
                 textAlign = if (centrado) TextAlign.Center else TextAlign.Start,
+                lineHeight = if (espaciadoLineaDp > 0f) {
+                    (fsp(tamanoBase).value + espaciadoLineaDp).sp
+                } else {
+                    TextUnit.Unspecified
+                },
                 maxLines = maxLineas,
                 modifier = modifier
             )
@@ -1700,6 +1738,156 @@ object SeccionesPrincipalesCompose {
                 Spacer(Modifier.height(8.dp))
                 BarraProgresoEntrega(estado.progresoPorcentaje, palette)
             }
+        }
+    }
+
+    /** Tarjeta de una duración (5/10/20/30 s) de PREPARAR PACKS. */
+    @Composable
+    private fun TarjetaDuracion(
+        opcion: OpcionDuracion,
+        palette: ThemeManager.Palette,
+        modifier: Modifier = Modifier,
+        alPulsar: () -> Unit
+    ) {
+        val context = LocalContext.current
+        observarApariencia()
+        val forma = RoundedCornerShape(
+            (12f * ThemeManager.cornerScale(context)).dp
+        )
+        val opacidad = ThemeManager.getCardOpacity(context).coerceIn(30, 255)
+        val cristal = ThemeManager.getUiStyle(context) ==
+            ThemeManager.STYLE_GLASS
+        // Seleccionada: fondo tenue de acento y contorno de acento;
+        // sin seleccionar: `panelStroke(12)` clásico.
+        val fondo = if (opcion.seleccionada) {
+            Color(palette.accent).copy(alpha = 0x22 / 255f)
+        } else {
+            Color(palette.card).copy(alpha = opacidad / 255f)
+        }
+        val borde = when {
+            opcion.seleccionada -> Color(palette.accent)
+            cristal -> labBlend(palette.accent, palette.text, 0.35f)
+                .copy(alpha = 0x55 / 255f)
+            else -> Color(palette.stroke)
+        }
+        Column(
+            modifier
+                .clip(forma)
+                .background(fondo)
+                .then(labBorder(borde, forma, 1.dp))
+                .clickable(
+                    interactionSource = remember {
+                        MutableInteractionSource()
+                    },
+                    indication = null,
+                    onClick = alPulsar
+                )
+                .padding(horizontal = 8.dp, vertical = 11.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            TextoPrincipal(
+                opcion.segundos.toString() + " s",
+                if (opcion.seleccionada) palette.accent else palette.text,
+                tamanoBase = 18f,
+                centrado = true
+            )
+            TextoPrincipal(
+                opcion.cantidad.toString() + " stickers",
+                if (opcion.seleccionada) palette.accent else palette.muted,
+                tamanoBase = 10f,
+                centrado = true
+            )
+        }
+    }
+
+    /**
+     * Tarjeta PREPARAR PACKS completa: DURACIÓN DE CADA STICKER con las
+     * tarjetas 5/10/20/30 s (cantidad de stickers de cada una, selección
+     * múltiple con al menos una), VISTA PREVIA · SEGMENTACIÓN con el
+     * plan y los avisos de audio de origen, STICKER CON AUDIO (se
+     * habilita con vídeo cargado y sin creación en curso, con alfa 0,3
+     * si no) y OPTIMIZAR STICKERS, en el mismo orden y con los mismos
+     * márgenes, colores y acciones que la tarjeta clásica. La creación
+     * y su apertura automática del submenú de resultado siguen en
+     * MainActivity, sin cambios.
+     */
+    @JvmStatic
+    fun tarjetaPreparar(
+        activity: Activity,
+        propietario: PropietarioSecciones,
+        estado: EstadoPreparar,
+        alDuracion: IntConsumer,
+        alCrear: Runnable,
+        alOptimizar: Runnable
+    ): View = vista(activity, propietario) {
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        observarApariencia()
+        TarjetaPrincipal(palette) {
+            TextoPrincipal(
+                "DURACIÓN DE CADA STICKER", palette.muted,
+                tamanoBase = 9f,
+                espaciadoEm = 0.14f,
+                modifier = Modifier.padding(top = 12.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth()) {
+                estado.opciones.forEachIndexed { indice, opcion ->
+                    TarjetaDuracion(
+                        opcion, palette,
+                        modifier = Modifier.weight(1f)
+                    ) { alDuracion.accept(opcion.segundos) }
+                    if (indice < estado.opciones.size - 1) {
+                        Spacer(Modifier.width(6.dp))
+                    }
+                }
+            }
+            TextoPrincipal(
+                "VISTA PREVIA · SEGMENTACIÓN", palette.accent,
+                tamanoBase = 8.5f,
+                espaciadoEm = 0.14f,
+                modifier = Modifier.padding(top = 12.dp)
+            )
+            Spacer(Modifier.height(6.dp))
+            val formaPlan = RoundedCornerShape(
+                (12f * ThemeManager.cornerScale(context)).dp
+            )
+            val opacidad = ThemeManager.getCardOpacity(context)
+                .coerceIn(30, 255)
+            val cristal = ThemeManager.getUiStyle(context) ==
+                ThemeManager.STYLE_GLASS
+            val bordePlan = if (cristal) {
+                labBlend(palette.accent, palette.text, 0.35f)
+                    .copy(alpha = 0x55 / 255f)
+            } else {
+                Color(palette.stroke)
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(formaPlan)
+                    .background(
+                        Color(palette.card).copy(alpha = opacidad / 255f)
+                    )
+                    .then(labBorder(bordePlan, formaPlan, 1.dp))
+                    .padding(10.dp)
+            ) {
+                TextoPrincipal(
+                    estado.planTexto,
+                    colorDeRol(palette, estado.planColorRol),
+                    tamanoBase = 8.5f,
+                    espaciadoLineaDp = 2f
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            BotonAccion(
+                "STICKER CON AUDIO", false, 0, palette.amber, palette,
+                habilitado = estado.crearHabilitado
+            ) { alCrear.run() }
+            Spacer(Modifier.height(8.dp))
+            BotonAccion(
+                "OPTIMIZAR STICKERS", false, 0, palette.amber, palette
+            ) { alOptimizar.run() }
         }
     }
 }
