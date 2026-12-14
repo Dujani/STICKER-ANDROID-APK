@@ -30,7 +30,7 @@ class MainActivityThemeTest {
         val original = ThemeManager.getCornerPercent(activity)
         val target = if (original == 45) 60 else 45
         instrumentation.runOnMainSync {
-            val method = MainActivity::class.java
+            val method = MainActivityControlador::class.java
                 .getDeclaredMethod("onNewIntent", Intent::class.java)
             method.isAccessible = true
             method.invoke(activity, Intent().putExtra("set_corner", target))

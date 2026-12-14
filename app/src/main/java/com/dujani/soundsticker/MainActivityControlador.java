@@ -2,7 +2,6 @@ package com.dujani.soundsticker;
 
 import android.content.Context;
 import android.Manifest;
-import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
@@ -18,7 +17,6 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -46,9 +44,7 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.MediaController;
 import android.widget.TextView;
@@ -56,6 +52,8 @@ import android.widget.Toast;
 import android.widget.VideoView;
 
 import com.dujani.soundsticker.dashboard.DashboardActivity;
+
+import androidx.activity.ComponentActivity;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -73,11 +71,29 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-public class MainActivity extends Activity {
+/**
+ * Controlador de la pantalla principal: toda la lógica y el estado de
+ * siempre (vídeo, fotogramas, creación, packs, audio integrado,
+ * actualización al abrir, permisos, intents y ciclo de vida),
+ * extraído en la conversión final a Compose (2.65.43). La actividad
+ * que declara el manifiesto es MainActivity (Kotlin sobre
+ * ComponentActivity), que hereda de este controlador y aloja la raíz
+ * Compose única con setContent; sin perder diseño, interfaz ni
+ * funciones.
+ */
+public abstract class MainActivityControlador extends ComponentActivity {
     @Override
     protected void attachBaseContext(Context newBase) {
         super.attachBaseContext(LocaleManager.wrap(newBase));
     }
+
+    /**
+     * Aloja la raíz Compose única de la pantalla principal con
+     * setContent. Lo implementa MainActivity (Kotlin/ComponentActivity);
+     * este controlador conserva toda la lógica y el estado.
+     */
+    protected abstract void mostrarPantallaPrincipal(
+            SeccionesPrincipalesCompose.DatosPantallaPrincipal datos);
 
     private static final String TAG = "SoundStickerStudio";
 
@@ -114,7 +130,6 @@ public class MainActivity extends Activity {
     private boolean glassStyle;
     private int cardOpacity;
     private int glassBlur;
-    private ScrollView mainScroll;
 
     private Uri selectedVideo;
     private File exportedFile;
@@ -132,8 +147,6 @@ public class MainActivity extends Activity {
             new SeccionesPrincipalesCompose.EstadoFuente();
     private final SeccionesPrincipalesCompose.EstadoRegistro estadoRegistro =
             new SeccionesPrincipalesCompose.EstadoRegistro();
-    private SeccionesPrincipalesCompose.PropietarioSecciones propietarioSecciones;
-    private View bannerActualizacionView;
     /** Tarjeta ENTREGA en Compose (2.65.41): estado observable. */
     private final SeccionesPrincipalesCompose.EstadoEntrega estadoEntrega =
             new SeccionesPrincipalesCompose.EstadoEntrega();
@@ -211,6 +224,10 @@ public class MainActivity extends Activity {
             new SeccionesPrincipalesCompose.EstadoModo();
     private final SeccionesPrincipalesCompose.EstadoBanner estadoBanner =
             new SeccionesPrincipalesCompose.EstadoBanner();
+    /** Desplazamiento de la raíz Compose; sobrevive a reconstruir. */
+    private final androidx.compose.foundation.ScrollState
+            desplazamientoPrincipal =
+            SeccionesPrincipalesCompose.nuevoDesplazamiento();
 
     /** Última actualización estable encontrada; null si no hay o se descartó. */
     private Actualizaciones.Info actualizacionInfo;
@@ -1048,91 +1065,31 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------- UI
 
+    /**
+     * Reconstruye la pantalla principal completa en la raíz Compose
+     * única (conversión final, 2.65.43): fondo animado, scroll y
+     * secciones en una sola composición alojada por MainActivity con
+     * setContent, en el mismo orden y con los mismos márgenes de
+     * siempre. Como con las vistas clásicas, al reconstruir el estado
+     * observable vuelve al inicial y applyThemeLive/updateUi/
+     * setStickerMode/updateEntregPlayer lo restauran; el
+     * desplazamiento se conserva porque el ScrollState es el mismo.
+     * La lógica sigue aquí; solo cambia quién pinta.
+     */
     private void buildUi() {
-        // Propietario de ciclo de vida de las secciones Compose
-        // embebidas; el de la reconstrucción anterior se destruye al
-        // final, ya sustituido el contenido.
-        SeccionesPrincipalesCompose.PropietarioSecciones propietarioAnterior =
-                propietarioSecciones;
-        propietarioSecciones = SeccionesPrincipalesCompose.nuevoPropietario();
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(20), dp(20), dp(28));
         // La barra de herramientas puede ser estándar o compacta según el
         // estilo activo; el resto de la composición no se altera.
         boolean compactToolbar = StyleConfigStore.INSTANCE.toolbarCompact(this);
-        // El fondo animado global vive en una capa propia detrás del
-        // contenido. El contenedor debe ser transparente para no taparlo.
-        root.setBackgroundColor(Color.TRANSPARENT);
 
-        // Cabecera (Compose): icono ecualizador, títulos e INFORMACIÓN.
-        root.addView(SeccionesPrincipalesCompose.cabecera(this,
-                propietarioSecciones, compactToolbar,
-                () -> startActivity(new Intent(this, DebugActivity.class)),
-                () -> startActivity(new Intent(this, DashboardActivity.class))),
-                lpMatchWrap());
-        if (compactToolbar) {
-            root.setPadding(dp(20), dp(10), dp(20), dp(28));
-        }
-
-        // Banner de actualización (Compose); la visibilidad sigue aquí
-        // para que sin actualización no quede ni el margen.
-        bannerActualizacionView = SeccionesPrincipalesCompose.bannerActualizacion(
-                this, propietarioSecciones, estadoBanner,
-                () -> {
-                    if (actualizacionInfo != null) {
-                        showUpdateDialog(actualizacionInfo);
-                    }
-                },
-                () -> {
-                    if (actualizacionInfo != null) {
-                        prefs.edit().putString(PREF_UPDATE_DISMISSED,
-                                actualizacionInfo.getVersion()).apply();
-                        actualizacionInfo = null;
-                        actualizarBannerActualizacion();
-                    }
-                });
-        bannerActualizacionView.setVisibility(View.GONE);
-        root.addView(bannerActualizacionView, lpMatchWrapTop(dp(10)));
-        actualizarBannerActualizacion();
-
-        // Entradas TEMAS y MODO (Compose), bajo la cabecera como antes.
-        LinearLayout.LayoutParams entradasLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        entradasLp.topMargin = dp(6);
-        root.addView(SeccionesPrincipalesCompose.entradasTemaModo(this,
-                propietarioSecciones, estadoModo,
-                this::showThemeDialog,
-                () -> showModoDialog(false)), entradasLp);
-        actualizarEntradaModo();
-
-        // Tarjeta 1: fuente (Compose). Como antes, al reconstruir la
-        // pantalla la información vuelve a «SIN ARCHIVO» hasta que la
-        // sonda del vídeo la rellena de nuevo.
+        // Tarjeta FUENTE: como antes, al reconstruir la pantalla la
+        // información vuelve a «SIN ARCHIVO» hasta que la sonda del
+        // vídeo la rellena de nuevo.
         estadoFuente.setTexto("SIN ARCHIVO\n—");
         estadoFuente.setColorRol("muted");
-        root.addView(SeccionesPrincipalesCompose.encabezadoSeccion(this,
-                propietarioSecciones, "CREAR STICKERS",
-                "Elige el vídeo, ajusta el recorte y crea el MP4 con audio."),
-                lpMatchWrapTop(dp(20)));
-        root.addView(SeccionesPrincipalesCompose.tarjetaFuente(this,
-                propietarioSecciones, estadoFuente, this::pickVideo),
-                lpMatchWrapTop(dp(10)));
 
-        // Tarjeta FOTOGRAMAS (Compose, 2.65.40): se monta más abajo en
-        // su sitio, tras ENTREGA. Como con las vistas clásicas, al
-        // reconstruir la pantalla su estado vuelve al inicial y
-        // applyThemeLive/updateUi/setStickerMode lo restauran.
+        // FOTOGRAMAS y ENTREGA: estado inicial al reconstruir, como
+        // con las vistas clásicas.
         estadoFotogramas.reiniciar();
-
-        // Tarjeta ENTREGA (Compose, 2.65.41): reproductor y guía de
-        // centrado siguen siendo las vistas nativas de siempre,
-        // incrustadas con AndroidView; póster, controles, etiqueta,
-        // REPETIR y progreso los pinta Compose desde el estado
-        // observable. Como con las vistas clásicas, al reconstruir la
-        // pantalla el estado vuelve al inicial y applyThemeLive/
-        // updateEntregPlayer/updateEntregFramePreview lo restauran.
         estadoEntrega.reiniciar();
         // Reproductor nuevo: sin olvidar el URI cargado, el nuevo no
         // cargaría el vídeo al aplicar un tema en vivo y REPRODUCIR no
@@ -1177,17 +1134,57 @@ public class MainActivity extends Activity {
                         + "\nPrueba otro formato o vuelve a cargarlo.");
             }
         });
-        View playerCard = SeccionesPrincipalesCompose.tarjetaEntrega(this,
-                propietarioSecciones, estadoEntrega,
-                entregVideoView, entregCropGuide,
-                () -> {
+        // PREPARAR PACKS: estado inicial al reconstruir; la lógica de
+        // duraciones, plan y creación sigue aquí, incluida la apertura
+        // automática del submenú al terminar la creación.
+        estadoPreparar.reiniciar();
+        // REGISTRO: el texto vuelve al inicial; applyThemeLive restaura
+        // el anterior.
+        estadoRegistro.setTexto(
+                "SISTEMA LISTO\nSelecciona un vídeo para comenzar.");
+
+        SeccionesPrincipalesCompose.DatosPantallaPrincipal datos =
+                new SeccionesPrincipalesCompose.DatosPantallaPrincipal();
+        datos.setCompacta(compactToolbar);
+        datos.setDesenfoqueCristal(glassBlur);
+        datos.setDesplazamiento(desplazamientoPrincipal);
+        datos.setEstadoModo(estadoModo);
+        datos.setEstadoBanner(estadoBanner);
+        datos.setEstadoFuente(estadoFuente);
+        datos.setEstadoFotogramas(estadoFotogramas);
+        datos.setEstadoEntrega(estadoEntrega);
+        datos.setEstadoPreparar(estadoPreparar);
+        datos.setEstadoRegistro(estadoRegistro);
+        datos.setReproductor(entregVideoView);
+        datos.setGuia(entregCropGuide);
+        datos.setAlTituloLargo(
+                () -> startActivity(new Intent(this, DebugActivity.class)));
+        datos.setAlInformacion(
+                () -> startActivity(new Intent(this, DashboardActivity.class)));
+        datos.setAlVerActualizacion(() -> {
+            if (actualizacionInfo != null) {
+                showUpdateDialog(actualizacionInfo);
+            }
+        });
+        datos.setAlDescartarActualizacion(() -> {
+            if (actualizacionInfo != null) {
+                prefs.edit().putString(PREF_UPDATE_DISMISSED,
+                        actualizacionInfo.getVersion()).apply();
+                actualizacionInfo = null;
+                actualizarBannerActualizacion();
+            }
+        });
+        datos.setAlTemas(this::showThemeDialog);
+        datos.setAlModo(() -> showModoDialog(false));
+        datos.setAlElegirVideo(this::pickVideo);
+        datos.setAlAtras(() -> {
                     if (entregVideoView != null) {
                         estadoEntrega.setPosterVisible(false);
                         entregVideoView.seekTo((int) Math.max(fragmentStartMs,
                                 entregVideoView.getCurrentPosition() - 5000));
                     }
-                },
-                () -> {
+                });
+        datos.setAlReproducir(() -> {
                     if (selectedVideo == null || entregVideoView == null) return;
                     if (entregVideoUri == null) updateEntregPlayer();
                     // Pausa y reanudación en el mismo botón, sin reiniciar el vídeo.
@@ -1220,65 +1217,28 @@ public class MainActivity extends Activity {
                         entregVideoView.removeCallbacks(entregLoop);
                         entregVideoView.postDelayed(entregLoop, 100);
                     }
-                },
-                () -> {
+                });
+        datos.setAlAdelante(() -> {
                     if (entregVideoView != null) {
                         estadoEntrega.setPosterVisible(false);
                         entregVideoView.seekTo((int) Math.min(
                                 Math.max(fragmentStartMs, fragmentEndMs - 300),
                                 entregVideoView.getCurrentPosition() + 5000));
                     }
-                },
-                repetir -> estadoEntrega.setRepetir(repetir));
-        // La sección 4 (ENTREGA) se monta más abajo para respetar el orden
-        // CREAR STICKERS → FOTOGRAMAS → PREPARAR PACKS → ENTREGA en el
-        // código, aunque en pantalla ENTREGA va antes de FOTOGRAMAS.
-
-        // Sección 3: preparar packs para compartir (Compose, 2.65.42):
-        // duraciones 5/10/20/30, vista previa de segmentación, STICKER
-        // CON AUDIO y OPTIMIZAR STICKERS. Como con las vistas clásicas,
-        // al reconstruir la pantalla el estado vuelve al inicial y
-        // updateMotionCards/updateUi lo restauran; la lógica de
-        // duraciones, plan y creación sigue aquí, incluida la apertura
-        // automática del submenú al terminar la creación.
-        estadoPreparar.reiniciar();
-        View prepareCard = SeccionesPrincipalesCompose.tarjetaPreparar(
-                this, propietarioSecciones, estadoPreparar,
-                this::alternarDuracion,
-                this::createMotionAudioPack,
-                this::showWebpOptimizerDialog);
-        updateMotionCards();
-
-        // REPETIR VÍDEO CORTO y el progreso de creación viven dentro de
-        // la tarjeta ENTREGA Compose, en su sitio tras la etiqueta del
-        // fotograma y sin la descripción retirada «VÍDEO MP4 CON AUDIO».
-
-        // Sección 5: archivos y herramientas (Compose).
-        // ENTREGA (reproductor) queda por encima de FOTOGRAMAS, que ahora es
-        // un apartado exterior con el mismo tratamiento que el resto.
-        root.addView(SeccionesPrincipalesCompose.encabezadoSeccion(this,
-                propietarioSecciones, "ENTREGA",
-                "Revisa, reenvía y envía el último sticker."),
-                lpMatchWrapTop(dp(20)));
-        root.addView(playerCard, lpMatchWrapTop(dp(10)));
-        root.addView(SeccionesPrincipalesCompose.encabezadoSeccion(this,
-                propietarioSecciones, "FOTOGRAMAS",
-                "Extrae 8 imágenes del vídeo y elige la que quieres como sticker."),
-                lpMatchWrapTop(dp(20)));
-        root.addView(SeccionesPrincipalesCompose.tarjetaFotogramas(
-                this, propietarioSecciones, estadoFotogramas,
-                indice -> {
+                });
+        datos.setAlRepetir(repetir -> estadoEntrega.setRepetir(repetir));
+        datos.setAlMiniatura(indice -> {
                     if (multiSelectMode) {
                         toggleFrameSelection(indice);
                     } else {
                         selectSingleFrame(indice);
                     }
-                },
-                this::showFrameMenu,
-                this::setStickerMode,
-                this::showVideoMenu,
-                this::beginEditDrag,
-                (esInicio, fraccion) -> {
+                });
+        datos.setAlMiniaturaLarga(this::showFrameMenu);
+        datos.setAlModoFotogramas(this::setStickerMode);
+        datos.setAlModoVideoLargo(this::showVideoMenu);
+        datos.setAlLineaEmpezar(this::beginEditDrag);
+        datos.setAlLineaArrastrar((esInicio, fraccion) -> {
                     if (sourceDurationMs <= 0) return;
                     long t = (long) (fraccion * sourceDurationMs);
                     if (esInicio) {
@@ -1289,17 +1249,17 @@ public class MainActivity extends Activity {
                                 Math.max(t, fragmentStartMs + 300));
                     }
                     updateFragmentBars();
-                },
-                () -> {
+                });
+        datos.setAlLineaSoltar(() -> {
                     if (fragmentVideoView != null) {
                         fragmentVideoView.seekTo(
                                 (int) Math.max(0, fragmentStartMs));
                         fragmentVideoView.start();
                     }
-                },
-                this::showVideoMenu,
-                this::commitEditDrag,
-                progreso -> {
+                });
+        datos.setAlLineaTocar(this::showVideoMenu);
+        datos.setAlLineaTerminar(this::commitEditDrag);
+        datos.setAlDeslizadorInicio(progreso -> {
                     if (sourceDurationMs <= 0) return;
                     estadoFotogramas.setInicioProgreso(progreso);
                     fragmentStartMs = sourceDurationMs * progreso / 1000L;
@@ -1307,8 +1267,8 @@ public class MainActivity extends Activity {
                         fragmentStartMs = Math.max(0, fragmentEndMs - 300);
                     }
                     updateFragmentText();
-                },
-                progreso -> {
+                });
+        datos.setAlDeslizadorFin(progreso -> {
                     if (sourceDurationMs <= 0) return;
                     estadoFotogramas.setFinProgreso(progreso);
                     fragmentEndMs = Math.max(300,
@@ -1318,26 +1278,26 @@ public class MainActivity extends Activity {
                                 fragmentStartMs + 300);
                     }
                     updateFragmentText();
-                },
-                this::beginEditDrag,
-                () -> {
+                });
+        datos.setAlDeslizadorEmpieza(this::beginEditDrag);
+        datos.setAlDeslizadorTermina(() -> {
                     commitEditDrag();
                     if (fragmentVideoView != null && stickerModeVideo) {
                         fragmentVideoView.seekTo(
                                 (int) Math.max(0, fragmentStartMs));
                         fragmentVideoView.start();
                     }
-                },
-                this::showVideoMenu,
-                () -> {
+                });
+        datos.setAlFragmentoLargo(this::showVideoMenu);
+        datos.setAlSeleccionAccion(() -> {
                     if (deleteFrameMode) {
                         removeSelectedFrames();
                     } else {
                         addSelectedStickers();
                     }
-                },
-                this::exitFrameSelectionMode,
-                () -> {
+                });
+        datos.setAlSeleccionCancelar(this::exitFrameSelectionMode);
+        datos.setAlCentrar(() -> {
                     if (stickerModeVideo) {
                         showCropEditor(true, -1);
                     } else if (selectedFrameIndex >= 0) {
@@ -1349,72 +1309,32 @@ public class MainActivity extends Activity {
                         uiToast("Elige un fotograma primero",
                                 Toast.LENGTH_SHORT).show();
                     }
-                },
-                () -> {
+                });
+        datos.setAlCrearMp4(() -> {
                     testMode = false;
                     exportSticker();
-                },
-                this::resendLastSticker),
-                lpMatchWrapTop(dp(10)));
-        root.addView(SeccionesPrincipalesCompose.encabezadoSeccion(this,
-                propietarioSecciones, "PREPARAR PACKS",
-                "Genera packs para compartir sin instalarlos."),
-                lpMatchWrapTop(dp(20)));
-        root.addView(prepareCard, lpMatchWrapTop(dp(10)));
-        root.addView(SeccionesPrincipalesCompose.encabezadoSeccion(this,
-                propietarioSecciones, "ARCHIVOS Y HERRAMIENTAS",
-                "Buscador de packs, archivos creados y terminal."),
-                lpMatchWrapTop(dp(20)));
-        root.addView(SeccionesPrincipalesCompose.tarjetaHerramientas(this,
-                propietarioSecciones,
-                () -> startActivity(new Intent(this, StickerFinderActivity.class)),
-                () -> startActivity(new Intent(this, FileCenterActivity.class)),
-                () -> startActivity(new Intent(this, TerminalActivity.class))),
-                lpMatchWrapTop(dp(10)));
+                });
+        datos.setAlReenviar(this::resendLastSticker);
+        datos.setAlDuracion(this::alternarDuracion);
+        datos.setAlCrear(this::createMotionAudioPack);
+        datos.setAlOptimizar(this::showWebpOptimizerDialog);
+        datos.setAlBuscar(() -> startActivity(
+                new Intent(this, StickerFinderActivity.class)));
+        datos.setAlArchivos(() -> startActivity(
+                new Intent(this, FileCenterActivity.class)));
+        datos.setAlTerminal(() -> startActivity(
+                new Intent(this, TerminalActivity.class)));
 
-        // Registro (Compose). Como antes, al reconstruir la pantalla el
-        // texto vuelve al inicial; applyThemeLive restaura el anterior.
-        estadoRegistro.setTexto("SISTEMA LISTO\nSelecciona un vídeo para comenzar.");
-        root.addView(SeccionesPrincipalesCompose.tarjetaRegistro(this,
-                propietarioSecciones, estadoRegistro), lpMatchWrapTop(dp(14)));
-
-        // Nota final (Compose)
-        root.addView(SeccionesPrincipalesCompose.notaFinal(this,
-                propietarioSecciones), lpMatchWrap());
-
-        mainScroll = new ScrollView(this);
-        mainScroll.setFillViewport(true);
-        mainScroll.setFitsSystemWindows(true);
-        mainScroll.setClipToPadding(false);
-        mainScroll.setBackgroundColor(Color.TRANSPARENT);
-        mainScroll.setPadding(0, 0, 0, dp(24));
-        mainScroll.addView(root, new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
-
-        FrameLayout shell = new FrameLayout(this);
-        GlobalBackgroundView fondo = new GlobalBackgroundView(this, ThemeManager.load(this));
-        if (glassBlur > 0) {
-            try {
-                fondo.setRenderEffect(RenderEffect.createBlurEffect(
-                        dp(glassBlur * 0.8f), dp(glassBlur * 0.8f), Shader.TileMode.CLAMP));
-            } catch (RuntimeException ignored) {
-            }
-        }
-        shell.addView(fondo, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        shell.addView(mainScroll, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        setContentView(shell);
-        // Toda la tipografía visible en MAYÚSCULAS, respetando el nombre oficial
-        // SoundStickerStudio. Los datos internos (rutas, comandos, campos de
-        // entrada) no se transforman.
-        UiText.INSTANCE.aplicar(shell);
-        // El tamaño y la familia elegidos en TEMAS → TIPOGRAFÍA escalan toda la
-        // pantalla manteniendo la jerarquía, sin exclusiones.
-        AppearanceStore.INSTANCE.escalar(shell);
-        if (propietarioAnterior != null) {
-            propietarioAnterior.destruir();
-        }
+        // Estado inicial completo antes del primer fotograma, como
+        // cuando las vistas se rellenaban antes de setContentView.
+        actualizarBannerActualizacion();
+        actualizarEntradaModo();
+        updateMotionCards();
+        mostrarPantallaPrincipal(datos);
+        // Toda la tipografía visible en MAYÚSCULAS y escalada según
+        // TEMAS → TIPOGRAFÍA: las secciones Compose ya lo aplican al
+        // pintar (UiText/AppearanceStore en cada texto), sin recorrer
+        // un árbol de vistas clásicas que ya no existe.
     }
 
     /**
@@ -1424,7 +1344,6 @@ public class MainActivity extends Activity {
      */
     private void applyThemeLive() {
         String previousStatus = estadoRegistro.getTexto();
-        int scrollY = mainScroll == null ? 0 : mainScroll.getScrollY();
         boolean wasVideo = stickerModeVideo;
         int previousFrame = selectedFrameIndex;
         long previousFrameMs = selectedFrameMs;
@@ -1467,10 +1386,8 @@ public class MainActivity extends Activity {
         if (previousStatus != null && previousStatus.length() > 0) {
             estadoRegistro.setTexto(previousStatus);
         }
-        if (mainScroll != null) {
-            final int target = scrollY;
-            mainScroll.post(() -> mainScroll.scrollTo(0, target));
-        }
+        // El desplazamiento se conserva solo: la raíz Compose reutiliza
+        // el mismo ScrollState tras reconstruir la pantalla.
         // buildUi recrea la vista previa: restaurar el encuadre guardado
         // para que el centrado no se pierda al aplicar un tema/color.
         if (selectedVideo != null) {
@@ -2335,11 +2252,9 @@ public class MainActivity extends Activity {
     }
 
     private void actualizarBannerActualizacion() {
+        // Sin actualización la raíz Compose no pinta el banner ni deja
+        // su margen, como la vista GONE clásica.
         estadoBanner.setInfo(actualizacionInfo);
-        if (bannerActualizacionView != null) {
-            bannerActualizacionView.setVisibility(actualizacionInfo == null
-                    ? View.GONE : View.VISIBLE);
-        }
     }
 
     /** Detalle: notas completas, metadatos y descarga verificada. */
@@ -2395,11 +2310,9 @@ public class MainActivity extends Activity {
     /** Asistente del primer arranque: una elección explícita, sin adivinar. */
     private void mostrarSelectorModoSiHaceFalta() {
         if (ModoOperacion.INSTANCE.elegido(this)) return;
-        if (mainScroll == null) {
-            showModoDialog(true);
-        } else {
-            mainScroll.post(() -> showModoDialog(true));
-        }
+        // Se pospone a que la raíz Compose esté adjunta a la ventana,
+        // como antes se posponía con el ScrollView clásico.
+        getWindow().getDecorView().post(() -> showModoDialog(true));
     }
 
     /**
@@ -2692,17 +2605,6 @@ public class MainActivity extends Activity {
         int g = (int) (Color.green(from) + (Color.green(to) - Color.green(from)) * amount);
         int b = (int) (Color.blue(from) + (Color.blue(to) - Color.blue(from)) * amount);
         return Color.argb(a, r, g, b);
-    }
-
-    private LinearLayout.LayoutParams lpMatchWrap() {
-        return new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-    }
-
-    private LinearLayout.LayoutParams lpMatchWrapTop(int topMargin) {
-        LinearLayout.LayoutParams lp = lpMatchWrap();
-        lp.topMargin = topMargin;
-        return lp;
     }
 
     // --------------------------------------------------------------- estado
@@ -3274,10 +3176,8 @@ public class MainActivity extends Activity {
         if (entregVideoView != null) {
             entregVideoView.release();
         }
-        if (propietarioSecciones != null) {
-            propietarioSecciones.destruir();
-            propietarioSecciones = null;
-        }
+        // La composición raíz vive con el ciclo de vida de la
+        // actividad (ComponentActivity); no hay propietario que cerrar.
         super.onDestroy();
     }
 
@@ -3547,7 +3447,7 @@ public class MainActivity extends Activity {
             final String key = analysisKey;
             new Thread(() -> {
                 AudioWindowAnalyzer.Analysis result = AudioWindowAnalyzer.analyze(
-                        MainActivity.this, uri, trimStart, trimEnd);
+                        MainActivityControlador.this, uri, trimStart, trimEnd);
                 runOnUiThread(() -> {
                     audioAnalysisRunning = false;
                     if (result.error.isEmpty()) {
@@ -3680,14 +3580,14 @@ public class MainActivity extends Activity {
                         pendingMotionAudio = false;
                     } else if (pendingSendChat) {
                         pendingSendChat = false;
-                        new PackSendController(MainActivity.this).show(pack);
+                        new PackSendController(MainActivityControlador.this).show(pack);
                     } else if (addToTray) {
                         launchAddPack(pack, pkg);
                     } else if (packValido) {
                         // Sin audio también: su menú se abre solo al terminar.
                         setStatus("PACK DE MOVIMIENTO LISTO PARA COMPARTIR\n«"
                                 + pack.name + "»");
-                        new PackSendController(MainActivity.this).show(pack);
+                        new PackSendController(MainActivityControlador.this).show(pack);
                     } else {
                         setStatus("PACK DE MOVIMIENTO NO VALIDADO\n«"
                                 + pack.name + "»");
@@ -4762,9 +4662,9 @@ public class MainActivity extends Activity {
                         try {
                             Intent intent = WhatsAppIntegrationManager
                                     .buildSingleFileIntent(
-                                            MainActivity.this, sound.webp,
+                                            MainActivityControlador.this, sound.webp,
                                             "image/webp");
-                            WhatsAppIntegrationManager.share(MainActivity.this,
+                            WhatsAppIntegrationManager.share(MainActivityControlador.this,
                                     intent, "Compartir sticker con WhatsApp");
                         } catch (RuntimeException e) {
                             showEnvioError("No se pudo preparar el archivo para WhatsApp: "
@@ -4773,7 +4673,7 @@ public class MainActivity extends Activity {
                     } else if (pack != null && pack.stickers != null
                             && !pack.stickers.isEmpty()) {
                         WhatsAppIntegrationManager.shareWebps(
-                                MainActivity.this, pack,
+                                MainActivityControlador.this, pack,
                                 new java.util.ArrayList<>(pack.stickers));
                     } else {
                         showEnvioError("No hay un WebP preparado para compartir.");
@@ -7632,7 +7532,7 @@ public class MainActivity extends Activity {
                     String failure = null;
                     try {
                         next = FrameExtractor.rawFrameAt(
-                                MainActivity.this, selectedVideo, tiempoMs, 1024);
+                                MainActivityControlador.this, selectedVideo, tiempoMs, 1024);
                     } catch (Exception e) {
                         failure = e.getMessage() == null
                                 ? e.getClass().getSimpleName() : e.getMessage();

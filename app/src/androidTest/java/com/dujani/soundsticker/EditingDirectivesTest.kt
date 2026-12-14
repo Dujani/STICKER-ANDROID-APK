@@ -185,7 +185,7 @@ class EditingDirectivesTest {
             setField("selectedVideo", android.net.Uri.parse("file:///tmp/demo.mp4"))
             setField("sourceDurationMs", 10_000L)
             val bitmap = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
-            val method = MainActivity::class.java.getDeclaredMethod(
+            val method = MainActivityControlador::class.java.getDeclaredMethod(
                 "showCropEditorDialog", Boolean::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType, Long::class.javaPrimitiveType,
                 Bitmap::class.java, CropSettings::class.java)
@@ -425,7 +425,7 @@ class EditingDirectivesTest {
     }
 
     private fun field(name: String): Any? {
-        val f = MainActivity::class.java.getDeclaredField(name)
+        val f = MainActivityControlador::class.java.getDeclaredField(name)
         f.isAccessible = true
         return f.get(activity)
     }
@@ -433,7 +433,7 @@ class EditingDirectivesTest {
     private fun crop(): CropSettings = field("videoCrop") as CropSettings
 
     private fun setField(name: String, value: Any?) {
-        val f = MainActivity::class.java.getDeclaredField(name)
+        val f = MainActivityControlador::class.java.getDeclaredField(name)
         f.isAccessible = true
         f.set(activity, value)
     }
@@ -462,7 +462,7 @@ class EditingDirectivesTest {
                 else -> it.javaClass
             }
         }.toTypedArray()
-        val method = MainActivity::class.java.getDeclaredMethod(name, *types)
+        val method = MainActivityControlador::class.java.getDeclaredMethod(name, *types)
         method.isAccessible = true
         return method
     }
@@ -473,7 +473,7 @@ class EditingDirectivesTest {
         listOf("undoButton", "redoButton", "historyLabel").forEach { nombre ->
             var existe = true
             try {
-                MainActivity::class.java.getDeclaredField(nombre)
+                MainActivityControlador::class.java.getDeclaredField(nombre)
             } catch (_: NoSuchFieldException) {
                 existe = false
             }

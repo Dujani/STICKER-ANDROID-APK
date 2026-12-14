@@ -442,7 +442,7 @@ class LabCleanupUiTest {
     private fun pruebaConModo(modo: Int): ThemeManager.Palette {
         instrumentation.runOnMainSync {
             ThemeManager.setMode(activity, modo)
-            val metodo = MainActivity::class.java.getDeclaredMethod("applyThemeLive")
+            val metodo = MainActivityControlador::class.java.getDeclaredMethod("applyThemeLive")
             metodo.isAccessible = true
             metodo.invoke(activity)
         }
@@ -451,7 +451,7 @@ class LabCleanupUiTest {
     }
 
     private fun campo(nombre: String): Any? {
-        val campo = MainActivity::class.java.getDeclaredField(nombre)
+        val campo = MainActivityControlador::class.java.getDeclaredField(nombre)
         campo.isAccessible = true
         return campo.get(activity)
     }

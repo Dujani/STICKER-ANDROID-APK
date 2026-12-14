@@ -136,7 +136,7 @@ class RecipientPickerUiTest {
 
     private fun abrirSelector(destinos: List<SoundStickerSendFlow.Destino>) {
         instrumentation.runOnMainSync {
-            val metodo = MainActivity::class.java.getDeclaredMethod(
+            val metodo = MainActivityControlador::class.java.getDeclaredMethod(
                 "showDestinosWhatsApp",
                 StickerPackBuilder.Pack::class.java,
                 SoundStickerWriter.SoundSticker::class.java,

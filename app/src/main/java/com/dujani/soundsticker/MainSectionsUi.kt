@@ -1,7 +1,8 @@
 package com.dujani.soundsticker
 
-import android.app.Activity
 import android.graphics.Bitmap
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.view.View
 import java.util.function.BiConsumer
 import java.util.function.Consumer
@@ -13,12 +14,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,9 +63,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.IntOffset
@@ -66,17 +72,6 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.lifecycle.setViewTreeViewModelStoreOwner
-import androidx.savedstate.SavedStateRegistry
-import androidx.savedstate.SavedStateRegistryController
-import androidx.savedstate.SavedStateRegistryOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.dujani.soundsticker.dashboard.EqualizerView
 
 /**
@@ -84,11 +79,14 @@ import com.dujani.soundsticker.dashboard.EqualizerView
  * subfases 2.65.39–2.65.42): cabecera con modo, banner de actualización,
  * encabezados de apartado, tarjeta FUENTE, REENVIAR ÚLTIMO STICKER,
  * ENTREGA, FOTOGRAMAS, PREPARAR PACKS, ARCHIVOS Y HERRAMIENTAS,
- * REGISTRO y nota final. Cada sección vive en
- * su propio [ComposeView] dentro del layout clásico de `buildUi`, con
- * un propietario de ciclo de vida compartido por reconstrucción de la
- * pantalla (MainActivity sigue siendo una Activity clásica hasta la
- * conversión final). Solo cambia quién pinta: textos, orden, colores
+ * REGISTRO y nota final. Desde la conversión final (2.65.43) todas
+ * las secciones viven en una única composición raíz
+ * ([PantallaPrincipal]: fondo animado, scroll y secciones en el mismo
+ * orden y con los mismos márgenes que el layout clásico de `buildUi`),
+ * alojada con `setContent` por MainActivity (Kotlin/ComponentActivity);
+ * ya no hay un ComposeView por sección ni propietario compartido: el
+ * ciclo de vida es el de la actividad. Solo cambia quién pinta:
+ * textos, orden, colores
  * por rol de paleta, márgenes, contornos y acciones son los mismos de
  * las vistas clásicas; la lógica sigue en MainActivity y llega aquí
  * como acciones ya preparadas y estados observables.
@@ -244,67 +242,6 @@ object SeccionesPrincipalesCompose {
             planColorRol = "muted"
             crearHabilitado = true
         }
-    }
-
-    /**
-     * Propietario de ciclo de vida de las secciones embebidas. Nace en
-     * cada `buildUi` y se destruye cuando la pantalla se reconstruye
-     * (cambio de tema en vivo) o la actividad se cierra, para que las
-     * composiciones anteriores se liberen con sus observadores.
-     */
-    class PropietarioSecciones :
-        LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
-
-        private val registro = LifecycleRegistry(this)
-        override val lifecycle: Lifecycle get() = registro
-        override val viewModelStore: ViewModelStore = ViewModelStore()
-        private val controladorEstado = SavedStateRegistryController.create(this)
-        override val savedStateRegistry: SavedStateRegistry
-            get() = controladorEstado.savedStateRegistry
-
-        init {
-            controladorEstado.performRestore(null)
-            registro.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-            registro.handleLifecycleEvent(Lifecycle.Event.ON_START)
-            registro.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-        }
-
-        fun destruir() {
-            if (registro.currentState == Lifecycle.State.DESTROYED) return
-            if (registro.currentState == Lifecycle.State.RESUMED) {
-                registro.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-            }
-            if (registro.currentState == Lifecycle.State.STARTED) {
-                registro.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-            }
-            registro.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
-            viewModelStore.clear()
-        }
-    }
-
-    @JvmStatic
-    fun nuevoPropietario(): PropietarioSecciones = PropietarioSecciones()
-
-    private fun vista(
-        activity: Activity,
-        propietario: PropietarioSecciones,
-        contenido: @Composable () -> Unit
-    ): ComposeView {
-        val vista = ComposeView(activity)
-        vista.setViewCompositionStrategy(
-            ViewCompositionStrategy.DisposeOnDetachedFromWindow
-        )
-        vista.setViewTreeLifecycleOwner(propietario)
-        vista.setViewTreeViewModelStoreOwner(propietario)
-        vista.setViewTreeSavedStateRegistryOwner(propietario)
-        vista.setContent {
-            AppTypographyScope {
-                MiuixAppTheme {
-                    contenido()
-                }
-            }
-        }
-        return vista
     }
 
     private fun colorDeRol(palette: ThemeManager.Palette, rol: String): Int =
@@ -488,14 +425,12 @@ object SeccionesPrincipalesCompose {
      * literal e INFORMACIÓN. La barra compacta reduce icono y títulos.
      */
     @OptIn(ExperimentalFoundationApi::class)
-    @JvmStatic
-    fun cabecera(
-        activity: Activity,
-        propietario: PropietarioSecciones,
+    @Composable
+    fun Cabecera(
         compacta: Boolean,
         alTituloLargo: Runnable,
         alInformacion: Runnable
-    ): View = vista(activity, propietario) {
+    ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
         observarApariencia()
@@ -644,14 +579,12 @@ object SeccionesPrincipalesCompose {
     }
 
     /** Columna TEMAS + MODO bajo la cabecera, como en el layout clásico. */
-    @JvmStatic
-    fun entradasTemaModo(
-        activity: Activity,
-        propietario: PropietarioSecciones,
+    @Composable
+    fun EntradasTemaModo(
         estadoModo: EstadoModo,
         alTemas: Runnable,
         alModo: Runnable
-    ): View = vista(activity, propietario) {
+    ) {
         val palette = rememberLabPalette()
         observarApariencia()
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -668,18 +601,15 @@ object SeccionesPrincipalesCompose {
     }
 
     /**
-     * Banner de actualización disponible. La visibilidad (GONE sin
-     * actualización, para no dejar el margen) la sigue mandando
-     * MainActivity sobre esta vista; aquí solo se pinta el contenido.
+     * Banner de actualización disponible. Sin actualización no se
+     * pinta nada ni queda el margen (antes la vista quedaba GONE).
      */
-    @JvmStatic
-    fun bannerActualizacion(
-        activity: Activity,
-        propietario: PropietarioSecciones,
+    @Composable
+    fun BannerActualizacion(
         estado: EstadoBanner,
         alVer: Runnable,
         alDescartar: Runnable
-    ): View = vista(activity, propietario) {
+    ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
         observarApariencia()
@@ -746,13 +676,11 @@ object SeccionesPrincipalesCompose {
     }
 
     /** Encabezado exterior de un apartado (antes `sectionHeader`). */
-    @JvmStatic
-    fun encabezadoSeccion(
-        activity: Activity,
-        propietario: PropietarioSecciones,
+    @Composable
+    fun EncabezadoSeccion(
         titulo: String,
         pista: String
-    ): View = vista(activity, propietario) {
+    ) {
         val palette = rememberLabPalette()
         observarApariencia()
         Column(
@@ -775,13 +703,11 @@ object SeccionesPrincipalesCompose {
     }
 
     /** Tarjeta FUENTE: información del archivo y ELEGIR VÍDEO. */
-    @JvmStatic
-    fun tarjetaFuente(
-        activity: Activity,
-        propietario: PropietarioSecciones,
+    @Composable
+    fun TarjetaFuente(
         estado: EstadoFuente,
         alElegir: Runnable
-    ): View = vista(activity, propietario) {
+    ) {
         val palette = rememberLabPalette()
         TarjetaPrincipal(palette) {
             TextoPrincipal(
@@ -797,31 +723,13 @@ object SeccionesPrincipalesCompose {
         }
     }
 
-    /** Un botón `action(...)` suelto dentro de una tarjeta clásica. */
-    @JvmStatic
-    fun botonAccion(
-        activity: Activity,
-        propietario: PropietarioSecciones,
-        etiqueta: String,
-        colorRol: String,
-        alPulsar: Runnable
-    ): View = vista(activity, propietario) {
-        val palette = rememberLabPalette()
-        observarApariencia()
-        BotonAccion(
-            etiqueta, false, 0, colorDeRol(palette, colorRol), palette
-        ) { alPulsar.run() }
-    }
-
     /** Tarjeta ARCHIVOS Y HERRAMIENTAS completa. */
-    @JvmStatic
-    fun tarjetaHerramientas(
-        activity: Activity,
-        propietario: PropietarioSecciones,
+    @Composable
+    fun TarjetaHerramientas(
         alBuscar: Runnable,
         alArchivos: Runnable,
         alTerminal: Runnable
-    ): View = vista(activity, propietario) {
+    ) {
         val palette = rememberLabPalette()
         TarjetaPrincipal(palette) {
             TextoPrincipal(
@@ -847,12 +755,10 @@ object SeccionesPrincipalesCompose {
     }
 
     /** Tarjeta REGISTRO con el texto seleccionable de siempre. */
-    @JvmStatic
-    fun tarjetaRegistro(
-        activity: Activity,
-        propietario: PropietarioSecciones,
+    @Composable
+    fun TarjetaRegistro(
         estado: EstadoRegistro
-    ): View = vista(activity, propietario) {
+    ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
         observarApariencia()
@@ -894,11 +800,8 @@ object SeccionesPrincipalesCompose {
     }
 
     /** Nota final sobre el audio dentro del MP4. */
-    @JvmStatic
-    fun notaFinal(
-        activity: Activity,
-        propietario: PropietarioSecciones
-    ): View = vista(activity, propietario) {
+    @Composable
+    fun NotaFinal() {
         val palette = rememberLabPalette()
         observarApariencia()
         TextoPrincipal(
@@ -1167,10 +1070,8 @@ object SeccionesPrincipalesCompose {
      * colores y acciones que la tarjeta clásica.
      */
     @OptIn(ExperimentalFoundationApi::class)
-    @JvmStatic
-    fun tarjetaFotogramas(
-        activity: Activity,
-        propietario: PropietarioSecciones,
+    @Composable
+    fun TarjetaFotogramas(
         estado: EstadoFotogramas,
         alMiniatura: IntConsumer,
         alMiniaturaLarga: IntConsumer,
@@ -1191,7 +1092,7 @@ object SeccionesPrincipalesCompose {
         alCentrar: Runnable,
         alCrearMp4: Runnable,
         alReenviar: Runnable
-    ): View = vista(activity, propietario) {
+    ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
         observarApariencia()
@@ -1561,10 +1462,8 @@ object SeccionesPrincipalesCompose {
      * área del vídeo conserva la proporción con el alto máximo de
      * 180 dp que aplicaba `fitEntregVideo`.
      */
-    @JvmStatic
-    fun tarjetaEntrega(
-        activity: Activity,
-        propietario: PropietarioSecciones,
+    @Composable
+    fun TarjetaEntrega(
         estado: EstadoEntrega,
         reproductor: View,
         guia: View,
@@ -1572,7 +1471,7 @@ object SeccionesPrincipalesCompose {
         alReproducir: Runnable,
         alAdelante: Runnable,
         alRepetir: Consumer<Boolean>
-    ): View = vista(activity, propietario) {
+    ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
         observarApariencia()
@@ -1811,15 +1710,13 @@ object SeccionesPrincipalesCompose {
      * y su apertura automática del submenú de resultado siguen en
      * MainActivity, sin cambios.
      */
-    @JvmStatic
-    fun tarjetaPreparar(
-        activity: Activity,
-        propietario: PropietarioSecciones,
+    @Composable
+    fun TarjetaPreparar(
         estado: EstadoPreparar,
         alDuracion: IntConsumer,
         alCrear: Runnable,
         alOptimizar: Runnable
-    ): View = vista(activity, propietario) {
+    ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
         observarApariencia()
@@ -1888,6 +1785,202 @@ object SeccionesPrincipalesCompose {
             BotonAccion(
                 "OPTIMIZAR STICKERS", false, 0, palette.amber, palette
             ) { alOptimizar.run() }
+        }
+    }
+
+    /**
+     * Datos y acciones de la pantalla principal completa, preparados
+     * por el controlador en cada `buildUi`. Los estados observables y
+     * el desplazamiento sobreviven a la reconstrucción (tema en vivo);
+     * el reproductor y la guía son las vistas nativas de siempre.
+     */
+    class DatosPantallaPrincipal {
+        var compacta: Boolean = false
+        var desenfoqueCristal: Int = 0
+        lateinit var desplazamiento: ScrollState
+        lateinit var estadoModo: EstadoModo
+        lateinit var estadoBanner: EstadoBanner
+        lateinit var estadoFuente: EstadoFuente
+        lateinit var estadoFotogramas: EstadoFotogramas
+        lateinit var estadoEntrega: EstadoEntrega
+        lateinit var estadoPreparar: EstadoPreparar
+        lateinit var estadoRegistro: EstadoRegistro
+        lateinit var reproductor: View
+        lateinit var guia: View
+        lateinit var alTituloLargo: Runnable
+        lateinit var alInformacion: Runnable
+        lateinit var alVerActualizacion: Runnable
+        lateinit var alDescartarActualizacion: Runnable
+        lateinit var alTemas: Runnable
+        lateinit var alModo: Runnable
+        lateinit var alElegirVideo: Runnable
+        lateinit var alAtras: Runnable
+        lateinit var alReproducir: Runnable
+        lateinit var alAdelante: Runnable
+        lateinit var alRepetir: Consumer<Boolean>
+        lateinit var alMiniatura: IntConsumer
+        lateinit var alMiniaturaLarga: IntConsumer
+        lateinit var alModoFotogramas: Consumer<Boolean>
+        lateinit var alModoVideoLargo: Runnable
+        lateinit var alLineaEmpezar: Runnable
+        lateinit var alLineaArrastrar: BiConsumer<Boolean, Float>
+        lateinit var alLineaSoltar: Runnable
+        lateinit var alLineaTocar: Runnable
+        lateinit var alLineaTerminar: Runnable
+        lateinit var alDeslizadorInicio: IntConsumer
+        lateinit var alDeslizadorFin: IntConsumer
+        lateinit var alDeslizadorEmpieza: Runnable
+        lateinit var alDeslizadorTermina: Runnable
+        lateinit var alFragmentoLargo: Runnable
+        lateinit var alSeleccionAccion: Runnable
+        lateinit var alSeleccionCancelar: Runnable
+        lateinit var alCentrar: Runnable
+        lateinit var alCrearMp4: Runnable
+        lateinit var alReenviar: Runnable
+        lateinit var alDuracion: IntConsumer
+        lateinit var alCrear: Runnable
+        lateinit var alOptimizar: Runnable
+        lateinit var alBuscar: Runnable
+        lateinit var alArchivos: Runnable
+        lateinit var alTerminal: Runnable
+    }
+
+    /** Desplazamiento persistente entre reconstrucciones de la pantalla. */
+    @JvmStatic
+    fun nuevoDesplazamiento(): ScrollState = ScrollState(0)
+
+    /**
+     * Raíz única de la pantalla principal (conversión final, 2.65.43):
+     * fondo animado global detrás, scroll vertical y todas las
+     * secciones en una sola composición, con el mismo orden, márgenes
+     * y rellenos que el layout clásico de `buildUi` (cabecera, banner
+     * solo si hay actualización, TEMAS/MODO, CREAR STICKERS, ENTREGA,
+     * FOTOGRAMAS, PREPARAR PACKS, ARCHIVOS Y HERRAMIENTAS, REGISTRO y
+     * nota final). El relleno de barras del sistema replica el
+     * `fitsSystemWindows` del ScrollView clásico con edge-to-edge: el
+     * fondo llega a los bordes y el contenido queda dentro.
+     */
+    @Composable
+    fun PantallaPrincipal(datos: DatosPantallaPrincipal) {
+        Box(Modifier.fillMaxSize()) {
+            // El fondo animado global vive en una capa propia detrás del
+            // contenido, como el FrameLayout clásico; se recrea en cada
+            // reconstrucción de la pantalla con el tema vigente.
+            AndroidView(
+                factory = { contexto ->
+                    GlobalBackgroundView(
+                        contexto, ThemeManager.load(contexto)
+                    ).apply {
+                        if (datos.desenfoqueCristal > 0) {
+                            try {
+                                val radio = (datos.desenfoqueCristal *
+                                    0.8f * contexto.resources
+                                    .displayMetrics.density)
+                                    .roundToInt().toFloat()
+                                setRenderEffect(
+                                    RenderEffect.createBlurEffect(
+                                        radio, radio, Shader.TileMode.CLAMP
+                                    )
+                                )
+                            } catch (ignored: RuntimeException) {
+                            }
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            val barras = WindowInsets.systemBars
+                .only(WindowInsetsSides.Vertical).asPaddingValues()
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(barras)
+                    .verticalScroll(datos.desplazamiento)
+                    .padding(
+                        start = 20.dp,
+                        top = if (datos.compacta) 10.dp else 20.dp,
+                        end = 20.dp,
+                        // 28 del contenido clásico + 24 del ScrollView.
+                        bottom = 52.dp
+                    )
+            ) {
+                Cabecera(
+                    datos.compacta, datos.alTituloLargo,
+                    datos.alInformacion
+                )
+                if (datos.estadoBanner.info != null) {
+                    Spacer(Modifier.height(10.dp))
+                    BannerActualizacion(
+                        datos.estadoBanner, datos.alVerActualizacion,
+                        datos.alDescartarActualizacion
+                    )
+                }
+                Box(Modifier.padding(top = 6.dp)) {
+                    EntradasTemaModo(
+                        datos.estadoModo, datos.alTemas, datos.alModo
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+                EncabezadoSeccion(
+                    "CREAR STICKERS",
+                    "Elige el vídeo, ajusta el recorte y crea el MP4 " +
+                        "con audio."
+                )
+                Spacer(Modifier.height(10.dp))
+                TarjetaFuente(datos.estadoFuente, datos.alElegirVideo)
+                Spacer(Modifier.height(20.dp))
+                EncabezadoSeccion(
+                    "ENTREGA",
+                    "Revisa, reenvía y envía el último sticker."
+                )
+                Spacer(Modifier.height(10.dp))
+                TarjetaEntrega(
+                    datos.estadoEntrega, datos.reproductor, datos.guia,
+                    datos.alAtras, datos.alReproducir, datos.alAdelante,
+                    datos.alRepetir
+                )
+                Spacer(Modifier.height(20.dp))
+                EncabezadoSeccion(
+                    "FOTOGRAMAS",
+                    "Extrae 8 imágenes del vídeo y elige la que quieres " +
+                        "como sticker."
+                )
+                Spacer(Modifier.height(10.dp))
+                TarjetaFotogramas(
+                    datos.estadoFotogramas, datos.alMiniatura,
+                    datos.alMiniaturaLarga, datos.alModoFotogramas,
+                    datos.alModoVideoLargo, datos.alLineaEmpezar,
+                    datos.alLineaArrastrar, datos.alLineaSoltar,
+                    datos.alLineaTocar, datos.alLineaTerminar,
+                    datos.alDeslizadorInicio, datos.alDeslizadorFin,
+                    datos.alDeslizadorEmpieza, datos.alDeslizadorTermina,
+                    datos.alFragmentoLargo, datos.alSeleccionAccion,
+                    datos.alSeleccionCancelar, datos.alCentrar,
+                    datos.alCrearMp4, datos.alReenviar
+                )
+                Spacer(Modifier.height(20.dp))
+                EncabezadoSeccion(
+                    "PREPARAR PACKS",
+                    "Genera packs para compartir sin instalarlos."
+                )
+                Spacer(Modifier.height(10.dp))
+                TarjetaPreparar(
+                    datos.estadoPreparar, datos.alDuracion, datos.alCrear,
+                    datos.alOptimizar
+                )
+                Spacer(Modifier.height(20.dp))
+                EncabezadoSeccion(
+                    "ARCHIVOS Y HERRAMIENTAS",
+                    "Buscador de packs, archivos creados y terminal."
+                )
+                Spacer(Modifier.height(10.dp))
+                TarjetaHerramientas(
+                    datos.alBuscar, datos.alArchivos, datos.alTerminal
+                )
+                Spacer(Modifier.height(14.dp))
+                TarjetaRegistro(datos.estadoRegistro)
+                NotaFinal()
+            }
         }
     }
 }

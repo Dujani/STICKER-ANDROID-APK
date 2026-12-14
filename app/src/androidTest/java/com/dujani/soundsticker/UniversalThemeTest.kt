@@ -123,7 +123,7 @@ class UniversalThemeTest {
 
         instrumentation.runOnMainSync {
             ThemeManager.setMode(activity, ThemeManager.MODE_LIGHT)
-            val metodo = MainActivity::class.java
+            val metodo = MainActivityControlador::class.java
                 .getDeclaredMethod("applyThemeLive")
             metodo.isAccessible = true
             metodo.invoke(activity)
