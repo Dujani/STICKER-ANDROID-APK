@@ -134,7 +134,16 @@ private fun TerminalScreen(
     var siguienteId by remember { mutableIntStateOf(1) }
     val activa = sesiones.firstOrNull { it.id == activaId }
     val session = activa?.session
+    // Numeración viva de sesiones: la etiqueta refleja la posición real
+    // entre las sesiones abiertas. Al cerrar una, las demás se renumeran
+    // (20 abiertas → cerrar la activa deja «Sesión 19»; una sola abierta
+    // es siempre «Sesión 1»), sin conservar el número de la última abierta.
+    fun etiquetaSesion(id: Int): String {
+        val posicion = sesiones.indexOfFirst { it.id == id } + 1
+        return "Sesión ${if (posicion > 0) posicion else sesiones.size}"
+    }
     var panelComandos by remember { mutableStateOf(false) }
+    var panelPersonalizar by remember { mutableStateOf(false) }
     var panelWhatsApp by remember { mutableStateOf(false) }
     var panelPermisos by remember { mutableStateOf(false) }
     // Sesión automática del envío: no se cierra al terminar, para que el
@@ -176,6 +185,25 @@ private fun TerminalScreen(
             (valorSp * factorGlobal).coerceIn(MIN_LETRAS_SP.toFloat(), 40f),
             context.resources.displayMetrics
         ).toInt()
+    // Nombre del prompt («sticker>» por defecto), personalizable desde
+    // PERSONALIZAR y persistido entre aperturas.
+    var promptNombre by remember {
+        mutableStateOf(prefs.getString("prompt_nombre", "sticker") ?: "sticker")
+    }
+    fun guardarPrompt(nombre: String) {
+        promptNombre = nombre
+        prefs.edit().putString("prompt_nombre", nombre).apply()
+        // Se aplica ya a las sesiones interactivas abiertas (no a la
+        // automática de envío, cuyo proceso no debe recibir entrada) y las
+        // nuevas nacen con él desde el entorno (STICKER_PROMPT).
+        for (item in sesiones.toList()) {
+            if (item.id != sesionAutoId) {
+                item.session.write("\u0003export PS1='$nombre> '\r")
+            }
+        }
+        panelPersonalizar = false
+        terminalView?.requestFocus()
+    }
     fun cambiarLetras(delta: Int) {
         letrasSp = (letrasSp + delta).coerceIn(MIN_LETRAS_SP, MAX_LETRAS_SP)
         prefs.edit().putInt("font_sp", letrasSp).apply()
@@ -289,7 +317,7 @@ private fun TerminalScreen(
                 activaId = siguiente.id
                 terminalView?.attachSession(siguiente.session)
                 TerminalActivity.sesionPrueba = siguiente.session
-                estado = "Sesión ${siguiente.id}"
+                estado = etiquetaSesion(siguiente.id)
             }
         }
 
@@ -365,11 +393,14 @@ private fun TerminalScreen(
                 sesionAutoId = id
                 estado = "Ejecutando envío automático…"
             }
+            val entornoSesion = entorno.env
+                .filterNot { it.startsWith("STICKER_PROMPT=") }
+                .toTypedArray() + "STICKER_PROMPT=$promptNombre"
             val nueva = TerminalSession(
                 entorno.shell,
                 entorno.cwd,
                 argumentos,
-                entorno.env,
+                entornoSesion,
                 4000,
                 crearCliente(view)
             )
@@ -377,7 +408,7 @@ private fun TerminalScreen(
             sesiones.add(SesionAbierta(id, nueva))
             activaId = id
             if (!automatica || comandoAutomatico == null) {
-                estado = "Sesión $id"
+                estado = etiquetaSesion(id)
             }
             view.attachSession(nueva)
             TerminalActivity.sesionPrueba = nueva
@@ -392,7 +423,7 @@ private fun TerminalScreen(
         activaId = id
         terminalView?.attachSession(item.session)
         TerminalActivity.sesionPrueba = item.session
-        estado = "Sesión $id"
+        estado = etiquetaSesion(id)
         terminalView?.requestFocus()
     }
 
@@ -413,7 +444,7 @@ private fun TerminalScreen(
             activaId = siguiente.id
             terminalView?.attachSession(siguiente.session)
             TerminalActivity.sesionPrueba = siguiente.session
-            estado = "Sesión ${siguiente.id}"
+            estado = etiquetaSesion(siguiente.id)
         }
     }
 
@@ -455,7 +486,7 @@ private fun TerminalScreen(
 
             LabCard(
                 palette = palette,
-                number = "01",
+                number = "",
                 title = "SESIÓN LOCAL",
                 sectionColor = Color(palette.accent),
                 modifier = Modifier
@@ -509,9 +540,9 @@ private fun TerminalScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        for (item in sesiones) {
+                        for ((indice, item) in sesiones.withIndex()) {
                             LabAction(
-                                label = "S${item.id}",
+                                label = "S${indice + 1}",
                                 style = if (item.id == activaId) {
                                     LabActionStyle.OUTLINE_ACCENT
                                 } else {
@@ -579,7 +610,11 @@ private fun TerminalScreen(
                                     ) = false
 
                                     override fun onEmulatorSet() {
-                                        if (activaId > 0) estado = "Sesión $activaId"
+                                        if (activaId > 0 &&
+                                            sesiones.any { it.id == activaId }
+                                        ) {
+                                            estado = etiquetaSesion(activaId)
+                                        }
                                     }
 
                                     override fun logError(tag: String, message: String) = Unit
@@ -610,6 +645,15 @@ private fun TerminalScreen(
                         }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                LabAction(
+                    label = "PERSONALIZAR",
+                    style = LabActionStyle.OUTLINE_ACCENT,
+                    palette = palette,
+                    onClick = { panelPersonalizar = true },
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             if (resultadoAutoLeido) {
@@ -905,6 +949,14 @@ private fun TerminalScreen(
             )
         }
 
+        if (panelPersonalizar) {
+            PanelPersonalizarPrompt(
+                palette = palette,
+                nombreActual = promptNombre,
+                onCerrar = { panelPersonalizar = false },
+                onGuardar = { nombre -> guardarPrompt(nombre) }
+            )
+        }
         if (panelComandos) {
             PanelComandos(
                 palette = palette,

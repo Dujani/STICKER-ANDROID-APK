@@ -7,12 +7,12 @@ sticker() {
     /system/bin/sh "$STICKER_HOME/bin/sticker.sh" "$@"
 }
 
-export PS1='sticker> '
+export PS1="${STICKER_PROMPT:-sticker}> "
 export TERM=xterm-256color
 export LANG=es_ES.UTF-8
 export LC_ALL=es_ES.UTF-8
 export PATH="$STICKER_HOME/bin:/system/bin:/system/xbin:$PATH"
 
-printf 'LABORATORIO · terminal integrada\n'
-printf 'Entorno privado: %s\n' "$STICKER_HOME"
-printf 'Escribe «sticker ayuda» para ver los comandos.\n\n'
+printf 'LABORATORIO DE STICKERS\n'
+printf 'Entorno privado\n'
+printf 'Presiona el botón de ayuda o comandos\n\n'

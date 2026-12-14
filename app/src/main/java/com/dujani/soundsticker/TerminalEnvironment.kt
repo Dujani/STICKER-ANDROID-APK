@@ -43,6 +43,14 @@ object TerminalEnvironment {
         instalarMotorWhatsApp(context, root)
         prepararTls(root)
 
+        // Nombre del prompt personalizado en la terminal (PERSONALIZAR);
+        // se sanea igual que en la interfaz y viaja en el entorno para que
+        // cada sesión nueva nazca ya con «<nombre>>».
+        val prompt = context.getSharedPreferences("terminal", Context.MODE_PRIVATE)
+            .getString("prompt_nombre", "sticker")
+            ?.filter { it.isLetterOrDigit() || it in " ._-" }
+            ?.trim()?.replace(Regex("\\s+"), " ")?.take(24)
+            ?.ifBlank { "sticker" } ?: "sticker"
         val nativeLib = context.applicationInfo.nativeLibraryDir ?: ""
         val path = root.absolutePath
         val ca = File(root, "tls/ca.pem")
@@ -54,6 +62,7 @@ object TerminalEnvironment {
             "TMPDIR=$path/tmp",
             "PATH=$path/bin:/system/bin:/system/xbin",
             "ENV=$path/profile.sh",
+            "STICKER_PROMPT=$prompt",
             "TERM=xterm-256color",
             "LANG=es_ES.UTF-8",
             "LC_ALL=es_ES.UTF-8",

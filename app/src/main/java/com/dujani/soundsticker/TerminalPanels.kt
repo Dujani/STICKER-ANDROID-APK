@@ -1098,6 +1098,88 @@ private fun EditorIdentidad(
 }
 
 
+/**
+ * PERSONALIZAR: nombre que aparece en el prompt de la terminal
+ * («<nombre>>»). Vacío o RESTABLECER vuelve a «sticker». El nombre se
+ * valida para que el prompt sea seguro en el shell: letras, números,
+ * espacios y «. _ -», máximo 24 caracteres.
+ */
+@Composable
+internal fun PanelPersonalizarPrompt(
+    palette: ThemeManager.Palette,
+    nombreActual: String,
+    onCerrar: () -> Unit,
+    onGuardar: (String) -> Unit
+) {
+    var nombre by remember { mutableStateOf(nombreActual) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val limpio = nombre.trim().replace(Regex("\\s+"), " ")
+    LabDialog(title = "PERSONALIZAR", palette = palette, onDismiss = onCerrar) {
+        Column(Modifier.fillMaxWidth()) {
+            Text(
+                "Nombre que aparecerá en la terminal, antes del símbolo >.",
+                color = Color(palette.muted),
+                fontSize = fsp(10f)
+            )
+            Spacer(Modifier.height(10.dp))
+            CampoTexto(
+                valor = nombre,
+                onCambio = { nombre = it; error = null },
+                pista = "sticker",
+                palette = palette,
+                tipoTeclado = KeyboardType.Text
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Vista previa: ${limpio.ifEmpty { "sticker" }}> ",
+                color = Color(palette.accent),
+                fontSize = fsp(11f)
+            )
+            error?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, color = Color(palette.red), fontSize = fsp(10f))
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth()) {
+                LabAction(
+                    label = "GUARDAR",
+                    style = LabActionStyle.OUTLINE_ACCENT,
+                    palette = palette,
+                    onClick = {
+                        when {
+                            limpio.isEmpty() -> onGuardar("sticker")
+                            limpio.length > 24 -> error =
+                                "El nombre puede tener hasta 24 caracteres."
+                            !limpio.all {
+                                it.isLetterOrDigit() || it in " ._-"
+                            } -> error =
+                                "Usa solo letras, números, espacios y . _ -"
+                            else -> onGuardar(limpio)
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(6.dp))
+                LabAction(
+                    label = "RESTABLECER",
+                    style = LabActionStyle.OUTLINE_WHITE,
+                    palette = palette,
+                    onClick = { onGuardar("sticker") },
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(6.dp))
+                LabAction(
+                    label = "CANCELAR",
+                    style = LabActionStyle.OUTLINE_WHITE,
+                    palette = palette,
+                    onClick = onCerrar,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun CampoTexto(
     valor: String,

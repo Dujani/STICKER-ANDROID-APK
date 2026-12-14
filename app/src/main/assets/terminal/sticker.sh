@@ -386,7 +386,7 @@ nombre_base() {
 
 ayuda_general() {
     cat <<'FIN'
-sticker — LABORATORIO · terminal integrada
+LABORATORIO DE STICKERS
 
 USO
   sticker <comando> [subcomando] [parámetros]
