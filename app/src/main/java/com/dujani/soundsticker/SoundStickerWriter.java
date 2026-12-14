@@ -307,7 +307,11 @@ public final class SoundStickerWriter {
         }
     }
 
-    /** Tolerancia entre duración del sticker y del audio: 3 tramas Opus. */
+    /**
+     * Tolerancia histórica entre sticker y audio. La validación del par
+     * exige ahora igualdad exacta (0 ms): lo generado por la app suma
+     * exactamente el segmento seleccionado en WebP y en Ogg.
+     */
     public static final long TOLERANCIA_DURACION_MS = 60L;
 
     /**
@@ -341,7 +345,7 @@ public final class SoundStickerWriter {
         }
         long duracionWebp = duracionMs(webp);
         if (duracionWebp <= 0) return "no se pudo leer la duración del sticker";
-        if (Math.abs(oggValido.durationMs - duracionWebp) > TOLERANCIA_DURACION_MS) {
+        if (oggValido.durationMs != duracionWebp) {
             return "duración del audio (" + oggValido.durationMs
                     + " ms) distinta de la del sticker (" + duracionWebp + " ms)";
         }

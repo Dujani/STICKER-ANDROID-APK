@@ -1119,6 +1119,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         handlerActualizaciones.removeCallbacks(comprobacionPeriodica);
+        // Al salir de primer plano se olvida el aviso ya mostrado: en la
+        // siguiente apertura la detección vuelve a mostrar el diálogo si
+        // la actualización sigue pendiente (antes quedaba quemado para
+        // toda la vida de la actividad y no reaparecía al reabrir).
+        versionDialogoActualizacionMostrada = null;
         super.onPause();
     }
 
@@ -3725,14 +3730,14 @@ public class MainActivity extends Activity {
 
     /**
      * Comprueba GitHub Releases al abrir, al volver a primer plano y cada
-     * minuto con la app visible. Solo el modo OFFLINE explícito detiene
-     * la comprobación automática (sin red por elección del usuario); el
-     * botón «Actualizar aplicación» de Información siempre comprueba al
-     * pulsarlo. Un fallo de red no inventa una actualización ni afirma que
+     * minuto con la app visible, en cualquier modo: detectar y avisar no
+     * descarga ni instala nada, y el modo OFFLINE ya no deja la detección
+     * muda en silencio (era una vía de «abrí la app y no avisó»). La
+     * descarga e instalación empiezan solo si el usuario acepta en el
+     * diálogo. Un fallo de red no inventa una actualización ni afirma que
      * la app esté al día: queda en el registro y se reintenta al volver.
      */
     private void buscarActualizacion(boolean forzar) {
-        if (ModoOperacion.INSTANCE.esOffline(this)) return;
         long ahora = System.currentTimeMillis();
         if (!forzar && ahora - ultimaComprobacionActualizacion
                 < INTERVALO_COMPROBACION_MS) return;
@@ -3751,9 +3756,12 @@ public class MainActivity extends Activity {
                     // únicamente si el usuario acepta en el diálogo.
                     if (!info.getVersion().equals(
                             versionDialogoActualizacionMostrada)
-                            && !isFinishing() && !isDestroyed()) {
+                            && !isFinishing() && !isDestroyed()
+                            && showUpdateDialog(info)) {
+                        // Solo se marca como mostrado si el diálogo quedó
+                        // realmente visible; un intento fallido en una
+                        // transición ya no quema el aviso para siempre.
                         versionDialogoActualizacionMostrada = info.getVersion();
-                        showUpdateDialog(info);
                     }
                 });
             } catch (Exception e) {
@@ -3830,7 +3838,7 @@ public class MainActivity extends Activity {
     }
 
     /** Detalle: notas completas, metadatos y descarga verificada. */
-    private void showUpdateDialog(final Actualizaciones.Info info) {
+    private boolean showUpdateDialog(final Actualizaciones.Info info) {
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = dialogPanel();
@@ -3970,6 +3978,7 @@ public class MainActivity extends Activity {
         panel.addView(ahoraNo, lpMatchWrapTop(dp(6)));
 
         showDialogWindow(dialog, panel);
+        return dialog.isShowing();
     }
 
     /** Asistente del primer arranque: una elección explícita, sin adivinar. */
@@ -5501,11 +5510,19 @@ public class MainActivity extends Activity {
                             duracionMs = pack.segmentDurationsMs.get(i);
                         }
                         long duracionWebp = SoundStickerWriter.duracionMs(webp);
-                        // Duración del sticker = duración del audio, sin
-                        // excepción: se codifica exactamente lo que dura la
-                        // animación real, ni el segmento nominal ni un
-                        // máximo que dejaba audio más largo que el sticker.
-                        if (duracionWebp > 0) duracionMs = duracionWebp;
+                        // Duración exacta seleccionada: el WebP debe sumar
+                        // exactamente el segmento nominal (5000/10000/
+                        // 20000/30000 ms) y el audio se codifica a ese
+                        // mismo objetivo exacto. Antes el audio se alineaba
+                        // al WebP ya acortado por truncamiento (4950 ms) y
+                        // ambos quedaban por debajo de lo seleccionado.
+                        if (duracionWebp != duracionMs) {
+                            detalle.add("sticker " + (i + 1)
+                                    + ": el WebP dura " + duracionWebp
+                                    + " ms y debía durar exactamente "
+                                    + duracionMs + " ms; no se envía así");
+                            continue;
+                        }
                         // Codificación independiente por sticker con
                         // reintento propio: si un segmento falla (codec
                         // ocupado, audio corto), se reintenta SOLO ese
@@ -5533,8 +5550,7 @@ public class MainActivity extends Activity {
                                     && info.sampleRate == 48_000
                                     && info.channels == 1
                                     && oggValido.valido
-                                    && Math.abs(oggValido.durationMs - duracionMs)
-                                            <= SoundStickerWriter.TOLERANCIA_DURACION_MS
+                                    && oggValido.durationMs == duracionMs
                                     && AudioProbe.recorreCompleto(ogg, duracionMs);
                             if (!audioOk) {
                                 motivoFallo = !informeAudio.motivo.isEmpty()

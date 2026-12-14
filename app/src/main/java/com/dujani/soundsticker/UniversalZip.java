@@ -219,6 +219,17 @@ public final class UniversalZip {
                     if (completos.size() > sounds.size()) sounds = completos;
                 }
             }
+            // Todos los pares se validan antes de empaquetar, también los
+            // pasados explícitamente: duración de audio exactamente igual
+            // a la del sticker, hash y límite incluidos.
+            for (SoundStickerWriter.SoundSticker sound : sounds) {
+                String motivoPar = SoundStickerWriter.validarPar(
+                        sound.webp, sound.ogg);
+                if (motivoPar != null) {
+                    throw new IOException("Par con audio no válido ("
+                            + sound.webp.getName() + "): " + motivoPar);
+                }
+            }
             trayTemp = ensureTray(context, pack, entries.get(0).source);
             File tray = trayTemp;
             JSONObject manifest = buildManifest(pack, entries, stkType, sounds);

@@ -72,6 +72,12 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
     private String themeSignature;
     /** Estado del botón «Actualizar aplicación»; sobrevive a los refrescos. */
     private boolean comprobandoActualizacion;
+    // Detección automática también desde Información: antes solo existía
+    // en MainActivity y al reabrir la app sobre esta pantalla nunca se
+    // comprobaba ni aparecía el aviso.
+    private static volatile long ultimaComprobacionAutomatica;
+    private static volatile boolean comprobandoAutomatica;
+    private String versionDialogoAutomaticoMostrada;
     private String estadoActualizacion;
     private Button botonActualizar;
     private TextView estadoActualizacionView;
@@ -1007,11 +1013,61 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         AppearanceStore.iniciar(this);
         AppearanceStore.escalar(findViewById(android.R.id.content));
         if (viewModel != null) viewModel.refresh(this);
+        comprobarActualizacionAutomatica();
+    }
+
+    /**
+     * Detección automática al volver a primer plano sobre Información:
+     * solo avisa con el diálogo si hay una versión nueva; no descarga ni
+     * instala nada sin aceptación. Sin actualización o con error de red
+     * no interrumpe (el botón manual sigue informando de todo).
+     */
+    private void comprobarActualizacionAutomatica() {
+        long ahora = System.currentTimeMillis();
+        if (comprobandoAutomatica || comprobandoActualizacion) return;
+        if (ahora - ultimaComprobacionAutomatica < 15_000L) return;
+        comprobandoAutomatica = true;
+        ultimaComprobacionAutomatica = ahora;
+        new Thread(() -> {
+            try {
+                Actualizaciones.Info info =
+                        Actualizaciones.INSTANCE.comprobarBloqueante(this);
+                if (info == null) return;
+                String descartada = getSharedPreferences("sound_sticker",
+                        MODE_PRIVATE).getString("actualizacion_descartada", "");
+                if (info.getVersion().equals(descartada)) return;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (info.getVersion().equals(
+                            versionDialogoAutomaticoMostrada)) return;
+                    fijarEstadoActualizacion(
+                            "Actualización disponible: v" + info.getVersion());
+                    mostrarDialogoActualizacion(
+                            "Actualización disponible · v" + info.getVersion(),
+                            "Tamaño: " + Actualizaciones.INSTANCE
+                                    .formatoBytes(info.getTamano())
+                                    + "\nPublicada: " + Actualizaciones.INSTANCE
+                                            .fechaLegible(info.getPublicada())
+                                    + (info.getNotas().isEmpty() ? ""
+                                            : "\n\n" + info.getNotas()),
+                            info);
+                    versionDialogoAutomaticoMostrada = info.getVersion();
+                });
+            } catch (Exception e) {
+                // Reintentar en el próximo regreso a primer plano.
+                ultimaComprobacionAutomatica = 0;
+            } finally {
+                comprobandoAutomatica = false;
+            }
+        }, "comprobar-actualizacion-automatica").start();
     }
 
     @Override
     protected void onPause() {
         unregisterPackageReceiver();
+        // En la siguiente apertura el aviso vuelve a mostrarse si la
+        // actualización sigue pendiente.
+        versionDialogoAutomaticoMostrada = null;
         super.onPause();
     }
 

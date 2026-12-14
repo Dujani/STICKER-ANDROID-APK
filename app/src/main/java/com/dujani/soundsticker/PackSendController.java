@@ -832,17 +832,30 @@ public final class PackSendController {
                             "Codificando audio Ogg/Opus");
                     ogg = new File(activity.getCacheDir(),
                             "sound_" + System.currentTimeMillis() + ".ogg");
-                    boolean opus = OpusEncoder.encode(media, ogg, 10_000_000L);
+                    // Sin 10 s fijos: el audio de reserva dura exactamente
+                    // lo que dura su WebP (antes podía no coincidir).
+                    File webpReserva = pack.stickers.isEmpty() ? null
+                            : new File(StickerPackBuilder.dir(activity, pack.id),
+                                    pack.stickers.get(0).fileName);
+                    long duracionReservaMs = webpReserva == null ? 0L
+                            : SoundStickerWriter.duracionMs(webpReserva);
+                    boolean opus = duracionReservaMs > 0 && OpusEncoder.encode(
+                            media, ogg, duracionReservaMs * 1000L);
                     OggOpusValidator.Result oggValido = OggOpusValidator.validar(ogg);
                     if (!opus) {
                         falloAudio = "no se pudo codificar el audio del vídeo";
                     } else if (!oggValido.valido) {
                         falloAudio = "Ogg/Opus rechazado: " + oggValido.motivo;
-                    } else if (!pack.stickers.isEmpty()) {
-                        File webp = new File(StickerPackBuilder.dir(activity, pack.id),
-                                pack.stickers.get(0).fileName);
-                        sound = SoundStickerWriter.create(activity, webp, ogg,
+                    } else if (oggValido.durationMs != duracionReservaMs) {
+                        falloAudio = "duración del audio (" + oggValido.durationMs
+                                + " ms) distinta de la del sticker ("
+                                + duracionReservaMs + " ms)";
+                    } else if (webpReserva != null) {
+                        sound = SoundStickerWriter.create(activity, webpReserva, ogg,
                                 pack.id, pack.name, pack.publisher);
+                        String motivoPar = SoundStickerWriter.validarPar(
+                                sound.webp, sound.ogg);
+                        if (motivoPar != null) falloAudio = motivoPar;
                     }
                     if (falloAudio != null) {
                         StickerProgress.INSTANCE.reportar(progressId, 30, falloAudio);

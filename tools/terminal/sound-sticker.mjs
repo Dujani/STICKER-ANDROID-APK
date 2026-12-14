@@ -110,6 +110,12 @@ export function scanWireFields(buf) {
 export function oggDurationSeconds(audioBuffer, rate = 48000) {
   if (!audioBuffer?.length) return 0
   const data = Buffer.isBuffer(audioBuffer) ? audioBuffer : Buffer.from(audioBuffer)
+  // Pre-skip de OpusHead (uint16 LE tras magic+versión+canales): el granule
+  // lo incluye (RFC 7845) y la duración reproducible es granule - preSkip.
+  // Sin restarlo, el audio medía ~7 ms de más y la igualdad exacta fallaba.
+  let preSkip = 0
+  const cab = data.indexOf('OpusHead')
+  if (cab >= 0 && cab + 12 <= data.length) preSkip = data.readUInt16LE(cab + 10)
   let i = 0
   let ultimo = 0
   while (i + 27 <= data.length) {
@@ -127,7 +133,7 @@ export function oggDurationSeconds(audioBuffer, rate = 48000) {
     }
     i = j + 27 + nseg + cuerpo
   }
-  return rate > 0 ? ultimo / rate : 0
+  return rate > 0 ? Math.max(0, ultimo - preSkip) / rate : 0
 }
 
 const OGG_CRC_TABLE = (() => {
@@ -170,6 +176,7 @@ export function validateOggOpus(audioBuffer) {
   let eos = false
   let head = false
   let tags = false
+  let preSkip = 0
 
   while (i < data.length) {
     if (data.length - i < 27) return fallo('página Ogg truncada')
@@ -200,6 +207,7 @@ export function validateOggOpus(audioBuffer) {
         return fallo('no contiene OpusHead')
       }
       if (body[9] !== 1) return fallo('OpusHead no es mono')
+      preSkip = body.readUInt16LE(10)
       head = true
     } else if (pagina === 1) {
       if (body.length < 8 || body.subarray(0, 8).toString('ascii') !== 'OpusTags') {
@@ -234,7 +242,7 @@ export function validateOggOpus(audioBuffer) {
   return {
     ok: true,
     motivo: '',
-    durationSeconds: ultimoGranule / 48000,
+    durationSeconds: Math.max(0, ultimoGranule - preSkip) / 48000,
     pages: pagina + 1,
     packets: paquetes,
     eos: true
@@ -434,7 +442,7 @@ export function soundShaDeclarado(buffer) {
 /**
  * Valida un par completo antes de enviar: WebP animado, Ogg íntegro, hash
  * EXIF igual al SHA-256 de su Ogg y duración del audio igual a la del
- * sticker (±60 ms). Un par roto no debe enviarse mudo en silencio.
+ * sticker (igualdad exacta, 0 ms). Un par roto no debe enviarse mudo.
  */
 /** Límite estricto del WebP animado: 499 KiB = 510976 bytes (única constante,
  * alineada con AnimatedWebpEncoder.MAX_BYTES en la app). */
@@ -459,7 +467,7 @@ export function validarParBuffers(webpBuffer, audioBuffer) {
   if (declarado && declarado !== real) {
     return fallo('el EXIF declara el hash de otro audio')
   }
-  if (Math.abs(audioMs - webpMs) > 60) {
+  if (audioMs !== webpMs) {
     return fallo(`duración del audio (${audioMs} ms) distinta de la del sticker (${webpMs} ms)`)
   }
   return { ok: true, motivo: '', webpMs, audioMs }

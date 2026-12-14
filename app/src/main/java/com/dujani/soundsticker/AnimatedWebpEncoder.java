@@ -316,12 +316,15 @@ public final class AnimatedWebpEncoder {
             }
 
             int[] duraciones = new int[frameDurations.size()];
+            long objetivoMs = Math.round(segmentDurationUs / 1000.0);
+            long fronteraAnterior = 0L;
             for (int i = 0; i < duraciones.length; i++) {
-                long inicio = i < frameStartsUs.size() ? frameStartsUs.get(i) : 0L;
-                long fin = i + 1 < frameStartsUs.size()
-                        ? frameStartsUs.get(i + 1) : segmentDurationUs;
-                duraciones[i] = (int) Math.max(20L,
-                        Math.min(16_777_215L, (fin - inicio) / 1000L));
+                long frontera = i + 1 < frameStartsUs.size()
+                        ? Math.round(frameStartsUs.get(i + 1) / 1000.0)
+                        : objetivoMs;
+                duraciones[i] = (int) Math.max(1L,
+                        Math.min(16_777_215L, frontera - fronteraAnterior));
+                fronteraAnterior = frontera;
             }
             long durationMs = 0;
             for (int duracion : duraciones) durationMs += duracion;
@@ -465,11 +468,21 @@ public final class AnimatedWebpEncoder {
                 throw new IOException("El codificador VP8 no generó ningún fotograma");
             }
             int n = Math.min(frames.size(), frameStartsUs.size());
+            // Duración exacta: fronteras acumuladas redondeadas a ms. El
+            // truncamiento por fotograma acortaba el sticker (15 FPS:
+            // 75 x 66 = 4950 ms en vez de 5000). Con fronteras la suma es
+            // exactamente el segmento nominal a cualquier FPS y también
+            // con fotogramas descartados por similitud.
+            long objetivoMs = Math.round(segmentDurationUs / 1000.0);
             int[] duraciones = new int[n];
+            long fronteraAnterior = 0L;
             for (int i = 0; i < n; i++) {
-                long fin = i + 1 < n ? frameStartsUs.get(i + 1) : segmentDurationUs;
-                duraciones[i] = (int) Math.max(20L,
-                        Math.min(16_777_215L, (fin - frameStartsUs.get(i)) / 1000L));
+                long frontera = i + 1 < n
+                        ? Math.round(frameStartsUs.get(i + 1) / 1000.0)
+                        : objetivoMs;
+                duraciones[i] = (int) Math.max(1L,
+                        Math.min(16_777_215L, frontera - fronteraAnterior));
+                fronteraAnterior = frontera;
             }
             long durationMs = 0;
             for (int d : duraciones) durationMs += d;

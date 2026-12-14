@@ -138,3 +138,30 @@ console.log(`tamano=${stickerMsg.width}x${stickerMsg.height}`)
   }
   console.log('LIMITE_WEBP_OK 500250=pasa 510976=pasa 510977=bloqueado')
 }
+
+// --- Regresión duración exacta (2.65.15): audio y sticker deben durar
+// exactamente lo mismo; 4950 ms contra 5000 ms se bloquea, y el granule
+// con pre-skip (240312 = 312 + 240000) mide exactamente 5000 ms.
+{
+  const { validarParBuffers } = await import("./sound-sticker.mjs")
+  const oggCorto = Buffer.concat([
+    paginaOgg(0x02, 0, 0, opusHead),
+    paginaOgg(0x00, 0, 1, Buffer.from("OpusTags" + "\0".repeat(16))),
+    paginaOgg(0x04, 237600, 2, Buffer.from([0xfc, 1, 2, 3])) // 4950 ms
+  ])
+  const corto = validarParBuffers(webpDeTamano(4096), oggCorto)
+  if (corto.ok) throw new Error("4950 ms contra 5000 ms debe bloquearse")
+  const headPreSkip = Buffer.from(opusHead)
+  headPreSkip.writeUInt16LE(312, 10)
+  const oggPreSkip = Buffer.concat([
+    paginaOgg(0x02, 0, 0, headPreSkip),
+    paginaOgg(0x00, 0, 1, Buffer.from("OpusTags" + "\0".repeat(16))),
+    paginaOgg(0x04, 240312, 2, Buffer.from([0xfc, 1, 2, 3]))
+  ])
+  const exacto = validarParBuffers(webpDeTamano(4096), oggPreSkip)
+  if (!exacto.ok || exacto.audioMs !== 5000 || exacto.webpMs !== 5000) {
+    throw new Error("granule con pre-skip debe medir 5000 exactos: " +
+      JSON.stringify(exacto))
+  }
+  console.log("DURACION_EXACTA_OK 4950=bloqueado preskip312=5000")
+}

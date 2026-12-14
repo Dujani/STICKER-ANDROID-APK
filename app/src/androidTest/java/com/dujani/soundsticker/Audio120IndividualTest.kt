@@ -177,9 +177,9 @@ class Audio120IndividualTest {
                 rms1 = rms.first; rms2 = rms.second
                 when {
                     errorPar != null -> error = errorPar
-                    kotlin.math.abs(webpMs - segundos * 1000L) > 300L ->
+                    webpMs != segundos * 1000L ->
                         error = "duración WebP $webpMs ms"
-                    kotlin.math.abs(oggMs - webpMs) > 60L ->
+                    oggMs != webpMs ->
                         error = "audio $oggMs ms != sticker $webpMs ms"
                     rms1 < 0.03 || rms2 < 0.03 ->
                         error = "RMS bajo rms1=$rms1 rms2=$rms2"
@@ -193,7 +193,7 @@ class Audio120IndividualTest {
                 "${segundos}s,$i,${segundos * 1000},$oggMs,$webpMs,audio/opus," +
                     "$webpBytes,$oggBytes,${if (ok) "OK" else "FALLO"}," +
                     "${if (rms1 >= 0.03 && rms2 >= 0.03) "OK" else "FALLO"}," +
-                    "${if (kotlin.math.abs(oggMs - webpMs) <= 60L) "OK" else "FALLO"}," +
+                    "${if (oggMs == webpMs) "OK" else "FALLO"}," +
                     "${if (ok) "OK" else "FALLO"},${error.replace(',', ';')}"
             )
             Log.i("Audio120",

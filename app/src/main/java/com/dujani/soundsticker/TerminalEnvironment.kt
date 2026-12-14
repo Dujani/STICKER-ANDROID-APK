@@ -18,7 +18,7 @@ import java.util.zip.ZipInputStream
 object TerminalEnvironment {
 
     /** Versión del entorno; al cambiarla se reescriben guiones y motor Node. */
-    const val VERSION = "66"
+    const val VERSION = "67"
 
     class Spec(
         val shell: String,

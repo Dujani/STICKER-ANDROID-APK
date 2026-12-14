@@ -86,6 +86,7 @@ public final class WebpOptimizer {
         public double vmaf;
         public boolean bajoObjetivo;
         public boolean calidadSuficiente;
+        public long duracionMs;
         public String archivoTemporal;
     }
 
@@ -104,6 +105,7 @@ public final class WebpOptimizer {
         public boolean calidadSuficiente;
         public boolean medicionReal;
         public int objetivoBytes;
+        public long duracionMs;
         public String modo;
         public JSONObject informe;
         public final List<Intento> intentos = new ArrayList<>();
@@ -258,8 +260,10 @@ public final class WebpOptimizer {
                     metricas.agregar(referencia, codificada);
                     referencia.recycle();
                 };
+                long duracionCandidatoMs = -1L;
                 try {
-                    AnimatedWebpEncoder.encode(context, source, startUs, endUs,
+                    duracionCandidatoMs = AnimatedWebpEncoder.encode(
+                            context, source, startUs, endUs,
                             temporal, opciones, listener);
                 } catch (IllegalStateException e) {
                     trazaArchivo(context, "codec nivel " + perfil.nivel + " " + e + " " + java.util.Arrays.toString(e.getStackTrace()));
@@ -271,7 +275,8 @@ public final class WebpOptimizer {
                         Thread.currentThread().interrupt();
                     }
                     try {
-                        AnimatedWebpEncoder.encode(context, source, startUs, endUs,
+                        duracionCandidatoMs = AnimatedWebpEncoder.encode(
+                                context, source, startUs, endUs,
                                 temporal, opciones, listener);
                     } catch (IllegalStateException e2) {
                         temporal.delete();
@@ -301,7 +306,14 @@ public final class WebpOptimizer {
                 registro.bajoObjetivo = registro.bytes <= objetivo;
                 registro.calidadSuficiente =
                         registro.ssim >= ajustes.calidadMinima && metricas.hayMedicion;
+                registro.duracionMs = duracionCandidatoMs;
                 registro.archivoTemporal = temporal.getAbsolutePath();
+                // Duración exacta o nada: un candidato que no sume el
+                // segmento nominal no puede elegirse.
+                if (duracionCandidatoMs
+                        != Math.round((endUs - startUs) / 1000.0)) {
+                    registro.bajoObjetivo = false;
+                }
                 resultado.intentos.add(registro);
                 trazaArchivo(context, "nivel " + perfil.nivel + " fps "
                         + perfil.fps + " escala " + perfil.escala + " bps "
@@ -371,6 +383,7 @@ public final class WebpOptimizer {
         resultado.msSsim = mejor.msSsim;
         resultado.vmaf = mejor.vmaf;
         resultado.calidadSuficiente = mejor.calidadSuficiente;
+        resultado.duracionMs = mejor.duracionMs;
         resultado.medicionReal = mejor.ssim > 0;
         resultado.informe = construirInforme(resultado);
         guardarInforme(context, resultado.informe);

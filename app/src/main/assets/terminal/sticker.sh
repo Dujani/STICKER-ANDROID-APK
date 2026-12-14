@@ -1011,6 +1011,48 @@ duracion_webp_seg() {
     }'
 }
 
+# Reescribe las duraciones ANMF de un WebP animado para que sumen
+# exactamente el objetivo en ms, repartiendo con fronteras acumuladas
+# proporcionales a las duraciones originales. Mismo tamaño de archivo.
+# Si la suma original dista 1 s o más del objetivo (fuente más corta que
+# el segmento), no toca nada: ese segmento corto es real y se reporta.
+ajustar_duracion_exacta_webp() {
+    local ARCHIVO OBJETIVO_MS NODO
+    ARCHIVO="$1"; OBJETIVO_MS="$2"
+    NODO="$(ruta_nodo)" || return 1
+    "$NODO" -e '
+const fs = require("fs");
+const [archivo, objetivo] = [process.argv[1], Number(process.argv[2])];
+const d = fs.readFileSync(archivo);
+if (d.toString("ascii", 0, 4) !== "RIFF" || d.toString("ascii", 8, 12) !== "WEBP") process.exit(1);
+const anmf = [];
+let i = 12;
+while (i + 8 <= d.length) {
+  const tipo = d.toString("ascii", i, i + 4);
+  const tam = d.readUInt32LE(i + 4);
+  if (tipo === "ANMF" && tam >= 16) anmf.push(i + 8 + 12);
+  i += 8 + tam + (tam & 1);
+}
+if (!anmf.length) process.exit(1);
+const leer24 = (o) => d[o] | (d[o + 1] << 8) | (d[o + 2] << 16);
+const originales = anmf.map(leer24);
+const total = originales.reduce((a, b) => a + b, 0);
+if (total <= 0 || Math.abs(total - objetivo) >= 1000) process.exit(2);
+let acumulado = 0, fronteraAnterior = 0;
+for (let k = 0; k < anmf.length; k++) {
+  acumulado += originales[k];
+  const frontera = k === anmf.length - 1 ? objetivo
+    : Math.round(acumulado * objetivo / total);
+  const dur = Math.max(1, frontera - fronteraAnterior);
+  fronteraAnterior = frontera;
+  d[anmf[k]] = dur & 0xff;
+  d[anmf[k] + 1] = (dur >> 8) & 0xff;
+  d[anmf[k] + 2] = (dur >> 16) & 0xff;
+}
+fs.writeFileSync(archivo, d);
+' "$ARCHIVO" "$OBJETIVO_MS" 2>/dev/null
+}
+
 # El contenedor WebP animado no declara duración: se calcula contando
 # fotogramas reales con el decodificador, nunca se inventa el valor.
 duracion_mostrar() {
@@ -1271,11 +1313,10 @@ audio_convertir() {
 # ---------------------------------------------------------------------------
 
 MAX_WEBP_BYTES=510976
-# Los sound stickers (WebP + Ogg en un solo mensaje) admiten hasta 950 KB en
-# la implementación de referencia; el sticker animado sin audio se queda en
-# 500 KB. El objetivo sigue siendo 500 KB: solo se supera si la duración lo
-# exige y se informa del tamaño real.
-MAX_WEBP_SOUND_BYTES=950000
+# Límite estricto único: 499 KiB = 510976 bytes, también para sound
+# stickers. Antes esta ruta admitía 950000 y podía generar pares que la
+# validación de envío (510976) rechazaba después.
+MAX_WEBP_SOUND_BYTES=510976
 
 # Perfiles de velocidad/calidad solicitados por la interfaz o la CLI:
 #   rapido / rápido         → prioriza terminar cuanto antes (menos intentos)
@@ -1836,9 +1877,13 @@ generar_webp() {
     }
     printf '  elegido: %s×%s · %s fps · calidad %s · %s KB\n' \
         "$SIDE" "$SIDE" "$FPS" "$Q" "$(awk "BEGIN{printf \"%.1f\", $BYTES/1024}")"
-    if [ "$BYTES" -gt "$MAX_WEBP_BYTES" ]; then
-        aviso "Sound sticker de $(awk "BEGIN{printf \"%.1f\", $BYTES/1024}") KB: supera el objetivo de 500 KB pero cabe en el límite de sound sticker (950 KB)."
-    fi
+    # Duración exacta: reescribir las duraciones ANMF con fronteras
+    # acumuladas hasta el objetivo nominal (libwebp truncaba por
+    # fotograma y un sticker de 5 s podía sumar 4950 ms). Solo si la
+    # fuente cubría el segmento (suma a menos de 1 s del objetivo); un
+    # segmento final realmente corto conserva su duración real.
+    ajustar_duracion_exacta_webp "$SALIDA" $((DURACION_N * 1000)) || true
+    BYTES="$(stat -c %s "$SALIDA" 2>/dev/null || echo "$BYTES")"
     if [ "$DURACION_N" -gt 10 ] && [ "$FPS" != "15" ]; then
         aviso "No cupo a 15 fps dentro del límite; se usa $FPS fps para enviar los ${DURACION_N} s completos sin truncar."
     fi

@@ -123,9 +123,9 @@ class VideoReal120Test {
                     errorPar != null -> error = errorPar
                     !hashOk -> error = "hash EXIF distinto del Ogg"
                     webpBytes > 510_976L -> error = "WebP $webpBytes > 499 KB"
-                    abs(webpMs - segundos * 1000L) > 300L ->
+                    webpMs != segundos * 1000L ->
                         error = "duración WebP $webpMs ms"
-                    abs(oggMs - webpMs) > 60L ->
+                    oggMs != webpMs ->
                         error = "audio $oggMs ms != sticker $webpMs ms"
                     !decodificado.ok -> error = "Ogg no decodifica: ${decodificado.error}"
                     rmsOgg < -40.0 -> error = "Ogg mudo rms=$rmsOgg"
