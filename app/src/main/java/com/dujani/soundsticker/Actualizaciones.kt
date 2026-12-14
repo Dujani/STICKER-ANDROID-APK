@@ -141,6 +141,31 @@ object Actualizaciones {
         return resultado.getOrElse { throw it }
     }
 
+    /** Progreso de descarga para la interfaz Views (Java). */
+    fun interface ProgresoDescarga {
+        fun onProgreso(descargados: Long, total: Long)
+    }
+
+    @Throws(Exception::class)
+    fun descargarBloqueante(
+        context: Context,
+        info: Info,
+        progreso: ProgresoDescarga
+    ): File {
+        val resultado = runBlocking {
+            descargar(context, info) { descargados, total ->
+                progreso.onProgreso(descargados, total)
+            }
+        }
+        return resultado.getOrElse { throw it }
+    }
+
+    /** Porcentaje entero 0..100 de la descarga, sin pasarse nunca. */
+    fun porcentajeDescarga(descargados: Long, total: Long): Int {
+        if (total <= 0) return 0
+        return ((descargados * 100) / total).toInt().coerceIn(0, 100)
+    }
+
     /** Descarga el APK y devuelve solo un archivo que superó todas las pruebas. */    suspend fun descargar(
         context: Context,
         info: Info,
@@ -170,6 +195,7 @@ object Actualizaciones {
                 val total = if (conexion.contentLengthLong > 0) {
                     conexion.contentLengthLong
                 } else info.tamano
+                progreso(0, total)
                 conexion.inputStream.use { entrada ->
                     parcial.outputStream().use { salida ->
                         val buffer = ByteArray(128 * 1024)

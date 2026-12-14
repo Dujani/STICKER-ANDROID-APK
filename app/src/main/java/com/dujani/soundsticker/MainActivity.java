@@ -235,6 +235,8 @@ public class MainActivity extends Activity {
     /** Última actualización estable encontrada; null si no hay o se descartó. */
     private Actualizaciones.Info actualizacionInfo;
     private LinearLayout updateBanner;
+    /** Versión cuyo diálogo de aviso ya se mostró en esta sesión. */
+    private String versionDialogoActualizacionMostrada;
 
     /**
      * Última comprobación automática de actualizaciones. Antes solo se
@@ -3745,6 +3747,14 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     actualizacionInfo = info;
                     actualizarBannerActualizacion();
+                    // Solo avisar: la descarga e instalación empiezan
+                    // únicamente si el usuario acepta en el diálogo.
+                    if (!info.getVersion().equals(
+                            versionDialogoActualizacionMostrada)
+                            && !isFinishing() && !isDestroyed()) {
+                        versionDialogoActualizacionMostrada = info.getVersion();
+                        showUpdateDialog(info);
+                    }
                 });
             } catch (Exception e) {
                 // Permite reintentar en el próximo regreso a primer plano.
@@ -3879,23 +3889,57 @@ public class MainActivity extends Activity {
         estado.setPadding(0, dp(8), 0, dp(4));
         panel.addView(estado);
 
+        final ProgressBar progresoDescarga = new ProgressBar(
+                this, null, android.R.attr.progressBarStyleHorizontal);
+        progresoDescarga.setMax(100);
+        progresoDescarga.setProgress(0);
+        progresoDescarga.setVisibility(View.GONE);
+        panel.addView(progresoDescarga, lpMatchWrapTop(dp(8)));
+        final TextView porcentajeDescarga = new TextView(this);
+        porcentajeDescarga.setText("0 %");
+        porcentajeDescarga.setTextSize(12);
+        porcentajeDescarga.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
+        porcentajeDescarga.setTextColor(ACCENT);
+        porcentajeDescarga.setGravity(Gravity.CENTER);
+        porcentajeDescarga.setPadding(0, dp(4), 0, dp(2));
+        porcentajeDescarga.setVisibility(View.GONE);
+        panel.addView(porcentajeDescarga);
+
         final Button descargar = action("DESCARGAR E INSTALAR", true,
                 ACCENT, contrastText(ACCENT));
+        final Button ahoraNo = action("AHORA NO", false, STROKE, TEXT);
+        ahoraNo.setOnClickListener(v -> dialog.dismiss());
         descargar.setOnClickListener(v -> {
             descargar.setEnabled(false);
+            ahoraNo.setEnabled(false);
             descargar.setText("DESCARGANDO…");
             estado.setTextColor(ACCENT);
             estado.setText("Descargando " + info.getApkNombre() + " ("
                     + Actualizaciones.INSTANCE.formatoBytes(info.getTamano()) + ")…");
+            progresoDescarga.setProgress(0);
+            progresoDescarga.setVisibility(View.VISIBLE);
+            porcentajeDescarga.setText("0 %");
+            porcentajeDescarga.setVisibility(View.VISIBLE);
             new Thread(() -> {
                 try {
-                    File apk = Actualizaciones.INSTANCE.descargarBloqueante(this, info);
+                    File apk = Actualizaciones.INSTANCE.descargarBloqueante(
+                            this, info, (descargados, total) -> {
+                                int porcentaje = Actualizaciones.INSTANCE
+                                        .porcentajeDescarga(descargados, total);
+                                runOnUiThread(() -> {
+                                    progresoDescarga.setProgress(porcentaje);
+                                    porcentajeDescarga.setText(porcentaje + " %");
+                                });
+                            });
                     runOnUiThread(() -> {
+                        progresoDescarga.setProgress(100);
+                        porcentajeDescarga.setText("100 %");
                         estado.setTextColor(GREEN);
                         estado.setText("VERIFICADO · abriendo el instalador del sistema.\n"
                                 + "Acepta la actualización: tus datos se conservan.");
                         descargar.setText("ABRIR INSTALADOR");
                         descargar.setEnabled(true);
+                        ahoraNo.setEnabled(true);
                         descargar.setOnClickListener(w -> {
                             try {
                                 Actualizaciones.INSTANCE.instalarBloqueante(this, apk);
@@ -3904,6 +3948,12 @@ public class MainActivity extends Activity {
                                 estado.setText("NO SE INSTALÓ: " + e.getMessage());
                             }
                         });
+                        try {
+                            Actualizaciones.INSTANCE.instalarBloqueante(this, apk);
+                        } catch (Exception e) {
+                            estado.setTextColor(RED);
+                            estado.setText("NO SE INSTALÓ: " + e.getMessage());
+                        }
                     });
                 } catch (Exception e) {
                     runOnUiThread(() -> {
@@ -3911,11 +3961,13 @@ public class MainActivity extends Activity {
                         estado.setText("NO SE INSTALÓ: " + e.getMessage());
                         descargar.setText("REINTENTAR DESCARGA");
                         descargar.setEnabled(true);
+                        ahoraNo.setEnabled(true);
                     });
                 }
             }, "descargar-actualizacion").start();
         });
         panel.addView(descargar, lpMatchWrapTop(dp(6)));
+        panel.addView(ahoraNo, lpMatchWrapTop(dp(6)));
 
         showDialogWindow(dialog, panel);
     }
@@ -9514,9 +9566,7 @@ public class MainActivity extends Activity {
             panel.addView(audio, lpMatchWrapTop(dp(8)));
         }
 
-        Button packMenu = action(conAudio
-                        ? "PACK / STICKER / ZIP · OTROS DESTINOS"
-                        : "ELEGIR CHAT O GRUPO · MENÚ DE ENVÍO",
+        Button packMenu = action("MENÚ DE ENVÍO",
                 true, ACCENT, contrastText(ACCENT));
         packMenu.setOnClickListener(v -> {
             dialog.dismiss();

@@ -127,4 +127,14 @@ class ActualizacionesTest {
         assertTrue(Actualizaciones.compararVersiones("2.66.0", "2.65.99")!! > 0)
         assertNull(Actualizaciones.compararVersiones("sin-numeros", "2.65.4"))
     }
+
+    @Test
+    fun porcentajeDescargaDeCeroACien() {
+        assertEquals(0, Actualizaciones.porcentajeDescarga(0, 1000))
+        assertEquals(50, Actualizaciones.porcentajeDescarga(500, 1000))
+        assertEquals(99, Actualizaciones.porcentajeDescarga(999, 1000))
+        assertEquals(100, Actualizaciones.porcentajeDescarga(1000, 1000))
+        assertEquals(100, Actualizaciones.porcentajeDescarga(1500, 1000))
+        assertEquals(0, Actualizaciones.porcentajeDescarga(10, 0))
+    }
 }

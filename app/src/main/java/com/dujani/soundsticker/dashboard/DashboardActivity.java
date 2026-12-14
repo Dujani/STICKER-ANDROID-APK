@@ -37,6 +37,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -796,6 +797,23 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
         estado.setVisibility(View.GONE);
         panel.addView(estado);
 
+        ProgressBar progresoDescarga = new ProgressBar(
+                this, null, android.R.attr.progressBarStyleHorizontal);
+        progresoDescarga.setMax(100);
+        progresoDescarga.setProgress(0);
+        progresoDescarga.setVisibility(View.GONE);
+        LinearLayout.LayoutParams progresoLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        progresoLp.topMargin = dp(8);
+        panel.addView(progresoDescarga, progresoLp);
+        TextView porcentajeDescarga = text("0 %", 12f, scheme.accent,
+                DashboardTheme.medium());
+        porcentajeDescarga.setGravity(Gravity.CENTER);
+        porcentajeDescarga.setPadding(0, dp(4), 0, 0);
+        porcentajeDescarga.setVisibility(View.GONE);
+        panel.addView(porcentajeDescarga);
+
         LinearLayout acciones = new LinearLayout(this);
         acciones.setOrientation(LinearLayout.HORIZONTAL);
         acciones.setGravity(Gravity.CENTER);
@@ -815,6 +833,10 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
             descargar.setOnClickListener(v -> {
                 descargar.setEnabled(false);
                 descargar.setText("Descargando…");
+                progresoDescarga.setProgress(0);
+                progresoDescarga.setVisibility(View.VISIBLE);
+                porcentajeDescarga.setText("0 %");
+                porcentajeDescarga.setVisibility(View.VISIBLE);
                 estado.setVisibility(View.VISIBLE);
                 estado.setText("Descargando " + info.getApkNombre() + " ("
                         + Actualizaciones.INSTANCE.formatoBytes(info.getTamano())
@@ -824,8 +846,21 @@ public final class DashboardActivity extends Activity implements DashboardViewMo
                 new Thread(() -> {
                     try {
                         File apk = Actualizaciones.INSTANCE
-                                .descargarBloqueante(this, info);
+                                .descargarBloqueante(this, info,
+                                        (descargados, total) -> {
+                                            int porcentaje = Actualizaciones.INSTANCE
+                                                    .porcentajeDescarga(
+                                                            descargados, total);
+                                            runOnUiThread(() -> {
+                                                progresoDescarga
+                                                        .setProgress(porcentaje);
+                                                porcentajeDescarga.setText(
+                                                        porcentaje + " %");
+                                            });
+                                        });
                         runOnUiThread(() -> {
+                            progresoDescarga.setProgress(100);
+                            porcentajeDescarga.setText("100 %");
                             estado.setText("Verificado · abriendo el instalador "
                                     + "del sistema. Acepta la actualización: "
                                     + "tus datos se conservan.");
