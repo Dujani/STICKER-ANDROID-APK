@@ -436,13 +436,17 @@ export function soundShaDeclarado(buffer) {
  * EXIF igual al SHA-256 de su Ogg y duración del audio igual a la del
  * sticker (±60 ms). Un par roto no debe enviarse mudo en silencio.
  */
+/** Límite estricto del WebP animado: 499 KiB = 510976 bytes (única constante,
+ * alineada con AnimatedWebpEncoder.MAX_BYTES en la app). */
+export const WEBP_MAX_BYTES = 510976
+
 export function validarParBuffers(webpBuffer, audioBuffer) {
   const webp = Buffer.isBuffer(webpBuffer) ? webpBuffer : Buffer.from(webpBuffer || [])
   const audio = Buffer.isBuffer(audioBuffer) ? audioBuffer : Buffer.from(audioBuffer || [])
   const fallo = (motivo) => ({ ok: false, motivo, webpMs: 0, audioMs: 0 })
   if (!webp.length) return fallo('falta el WebP')
   if (!audio.length) return fallo('falta el audio Ogg')
-  if (webp.length > 500000) return fallo(`el WebP supera 500000 bytes (${webp.length})`)
+  if (webp.length > WEBP_MAX_BYTES) return fallo(`el WebP supera ${WEBP_MAX_BYTES} bytes (${webp.length})`)
   const webpMs = webpDurationMs(webp)
   if (webpMs <= 0) return fallo('el WebP no es animado o no declara duración')
   const ogg = validateOggOpus(audio)

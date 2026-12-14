@@ -191,8 +191,10 @@ class SoundStickerCliTest {
                 "--destino", dir.absolutePath,
                 "--chat", "5215500000000"
             )
-            assertEquals(r.salida, 3, r.codigo)
-            assertTrue(r.salida, r.salida.contains("No hay una sesión de WhatsApp vinculada."))
+            // La validación del par precede a la sesión: un par roto se
+            // bloquea con código 2 y nunca se envía mudo en silencio.
+            assertEquals(r.salida, 2, r.codigo)
+            assertTrue(r.salida, r.salida.contains("no tiene audio íntegro"))
             assertFalse(r.salida, r.salida.contains("ENVIADO"))
         } finally {
             dir.deleteRecursively()
