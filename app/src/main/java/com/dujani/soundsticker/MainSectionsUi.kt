@@ -1,0 +1,756 @@
+package com.dujani.soundsticker
+
+import android.app.Activity
+import android.view.View
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.dujani.soundsticker.dashboard.EqualizerView
+
+/**
+ * Secciones de la pantalla principal pintadas con Compose (fase 4,
+ * subfase 2.65.39): cabecera con modo, banner de actualización,
+ * encabezados de apartado, tarjeta FUENTE, REENVIAR ÚLTIMO STICKER,
+ * ARCHIVOS Y HERRAMIENTAS, REGISTRO y nota final. Cada sección vive en
+ * su propio [ComposeView] dentro del layout clásico de `buildUi`, con
+ * un propietario de ciclo de vida compartido por reconstrucción de la
+ * pantalla (MainActivity sigue siendo una Activity clásica hasta la
+ * conversión final). Solo cambia quién pinta: textos, orden, colores
+ * por rol de paleta, márgenes, contornos y acciones son los mismos de
+ * las vistas clásicas; la lógica sigue en MainActivity y llega aquí
+ * como acciones ya preparadas y estados observables.
+ */
+object SeccionesPrincipalesCompose {
+
+    /** Texto y color de la fuente elegida (antes `sourceInfo`). */
+    class EstadoFuente {
+        var texto by mutableStateOf("SIN ARCHIVO\n—")
+        var colorRol by mutableStateOf("muted")
+    }
+
+    /** Entrada MODO de la cabecera (antes `modoEntry`). */
+    class EstadoModo {
+        var texto by mutableStateOf("")
+        var colorRol by mutableStateOf("amber")
+    }
+
+    /** Registro visible al pie (antes `status`). */
+    class EstadoRegistro {
+        var texto by mutableStateOf(
+            "SISTEMA LISTO\nSelecciona un vídeo para comenzar."
+        )
+    }
+
+    /** Actualización estable pendiente (antes el contenido del banner). */
+    class EstadoBanner {
+        var info by mutableStateOf<Actualizaciones.Info?>(null)
+    }
+
+    /**
+     * Propietario de ciclo de vida de las secciones embebidas. Nace en
+     * cada `buildUi` y se destruye cuando la pantalla se reconstruye
+     * (cambio de tema en vivo) o la actividad se cierra, para que las
+     * composiciones anteriores se liberen con sus observadores.
+     */
+    class PropietarioSecciones :
+        LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
+
+        private val registro = LifecycleRegistry(this)
+        override val lifecycle: Lifecycle get() = registro
+        override val viewModelStore: ViewModelStore = ViewModelStore()
+        private val controladorEstado = SavedStateRegistryController.create(this)
+        override val savedStateRegistry: SavedStateRegistry
+            get() = controladorEstado.savedStateRegistry
+
+        init {
+            controladorEstado.performRestore(null)
+            registro.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+            registro.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            registro.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+
+        fun destruir() {
+            if (registro.currentState == Lifecycle.State.DESTROYED) return
+            if (registro.currentState == Lifecycle.State.RESUMED) {
+                registro.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            }
+            if (registro.currentState == Lifecycle.State.STARTED) {
+                registro.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            }
+            registro.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+            viewModelStore.clear()
+        }
+    }
+
+    @JvmStatic
+    fun nuevoPropietario(): PropietarioSecciones = PropietarioSecciones()
+
+    private fun vista(
+        activity: Activity,
+        propietario: PropietarioSecciones,
+        contenido: @Composable () -> Unit
+    ): ComposeView {
+        val vista = ComposeView(activity)
+        vista.setViewCompositionStrategy(
+            ViewCompositionStrategy.DisposeOnDetachedFromWindow
+        )
+        vista.setViewTreeLifecycleOwner(propietario)
+        vista.setViewTreeViewModelStoreOwner(propietario)
+        vista.setViewTreeSavedStateRegistryOwner(propietario)
+        vista.setContent {
+            AppTypographyScope {
+                MiuixAppTheme {
+                    contenido()
+                }
+            }
+        }
+        return vista
+    }
+
+    private fun colorDeRol(palette: ThemeManager.Palette, rol: String): Int =
+        when (rol) {
+            "accent" -> palette.accent
+            "amber" -> palette.amber
+            "green" -> palette.green
+            "red" -> palette.red
+            "muted" -> palette.muted
+            "stroke" -> palette.stroke
+            "card" -> palette.card
+            "bg" -> palette.bg
+            else -> palette.text
+        }
+
+    /** Tema, tipografía, contorno y estilo en tiempo real. */
+    @Composable
+    private fun observarApariencia() {
+        val apariencia by AppearanceStore.estado.collectAsState()
+        val estilo by StyleConfigStore.estado.collectAsState()
+        @Suppress("UNUSED_EXPRESSION")
+        apariencia; estilo
+    }
+
+    @Composable
+    private fun TextoPrincipal(
+        texto: String,
+        color: Int,
+        tamanoBase: Float = 11f,
+        descripcion: Boolean = false,
+        literal: Boolean = false,
+        espaciadoEm: Float = 0f,
+        modifier: Modifier = Modifier,
+        maxLineas: Int = Int.MAX_VALUE,
+        seleccionable: Boolean = false,
+        centrado: Boolean = false
+    ) {
+        val contenido: @Composable () -> Unit = {
+            Text(
+                if (literal) texto else UiText.mayusculas(texto).toString(),
+                color = Color(color),
+                fontSize = if (descripcion) fspDescripcion() else fsp(tamanoBase),
+                fontFamily = appFontFamily(),
+                fontWeight = pesoGlobal(),
+                letterSpacing = if (espaciadoEm > 0f) {
+                    fsp(tamanoBase * espaciadoEm)
+                } else {
+                    TextUnit.Unspecified
+                },
+                textAlign = if (centrado) TextAlign.Center else TextAlign.Start,
+                maxLines = maxLineas,
+                modifier = modifier
+            )
+        }
+        if (seleccionable) SelectionContainer { contenido() } else contenido()
+    }
+
+    /**
+     * Tamaño de las entradas pulsables de texto (INFORMACIÓN, TEMAS,
+     * MODO): en clásico `UiText.aplicar` les daba el tamaño funcional
+     * y `escalar` volvía a multiplicarlo por el factor global, con
+     * altura mínima de control 40. Se conserva exactamente.
+     */
+    @Composable
+    private fun tamanoEntrada(): TextUnit {
+        val tipografia = AppearanceStore.estado.collectAsState().value.typography
+        val factor = AppearanceStore.factorGlobal()
+        return (tipografia.functionsSp * factor * factor)
+            .coerceAtLeast(1f).sp
+    }
+
+    /** Réplica de `MainActivity.surface()` + relleno/elevación de `card()`. */
+    @Composable
+    private fun TarjetaPrincipal(
+        palette: ThemeManager.Palette,
+        content: @Composable () -> Unit
+    ) {
+        val context = LocalContext.current
+        observarApariencia()
+        val forma = RoundedCornerShape(
+            (22f * ThemeManager.cornerScale(context)).dp
+        )
+        val opacidad = ThemeManager.getCardOpacity(context).coerceIn(30, 255)
+        val colores = listOf(
+            Color(palette.card).copy(alpha = opacidad / 255f),
+            labBlend(palette.card, palette.bg, 0.35f)
+                .copy(alpha = opacidad / 255f)
+        )
+        val miuix = ThemeManager.getUiStyle(context) == ThemeManager.STYLE_MIUIX
+        val elevacion = StyleConfigStore.cardElevation(
+            context, if (miuix) 6 else 2
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .shadow(elevacion.dp, forma)
+                .clip(forma)
+                .background(Brush.linearGradient(colores))
+                .then(
+                    labBorder(
+                        labBlend(palette.accent, palette.text, 0.30f)
+                            .copy(alpha = 0x66 / 255f),
+                        forma, 1.dp
+                    )
+                )
+                .padding(16.dp)
+        ) {
+            content()
+        }
+    }
+
+    /** Réplica de `MainActivity.action(...)` con el estilo por opción. */
+    @Composable
+    private fun BotonAccion(
+        etiqueta: String,
+        rellena: Boolean,
+        colorRelleno: Int,
+        colorTexto: Int,
+        palette: ThemeManager.Palette,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit
+    ) {
+        val context = LocalContext.current
+        val estilo = estiloAccionPrincipal(
+            context, etiqueta, rellena, colorRelleno, colorTexto, palette
+        )
+        val forma = RoundedCornerShape(estilo.radioDp.dp)
+        val interaccion = remember { MutableInteractionSource() }
+        var fondo: Modifier = Modifier
+        val degradado = estilo.degradado
+        val relleno = estilo.relleno
+        if (degradado != null) {
+            fondo = fondo.background(Brush.horizontalGradient(degradado))
+        } else if (relleno != null) {
+            fondo = fondo.background(relleno)
+        }
+        Box(
+            modifier
+                .fillMaxWidth()
+                .heightIn(
+                    min = StyleConfigStore.controlHeightDp(context, 46).dp
+                )
+                .clip(forma)
+                .then(fondo)
+                .then(labBorder(estilo.borde, forma, estilo.anchoBordeDp.dp))
+                .clickable(
+                    interactionSource = interaccion,
+                    indication = ripple(
+                        color = estilo.texto.copy(alpha = 0.2f)
+                    ),
+                    onClick = onClick
+                )
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                UiText.mayusculas(etiqueta).toString(),
+                color = estilo.texto,
+                fontSize = fspFuncion(),
+                fontFamily = appFontFamily(),
+                fontWeight = pesoGlobal(),
+                letterSpacing = fsp(1.2f),
+                textAlign = TextAlign.Center,
+                maxLines = 2
+            )
+        }
+    }
+
+    /**
+     * Cabecera: icono ecualizador animado (el mismo EqualizerView, con
+     * AndroidView), LABORATORIO (pulsación larga: Debug), «de stickers»
+     * literal e INFORMACIÓN. La barra compacta reduce icono y títulos.
+     */
+    @OptIn(ExperimentalFoundationApi::class)
+    @JvmStatic
+    fun cabecera(
+        activity: Activity,
+        propietario: PropietarioSecciones,
+        compacta: Boolean,
+        alTituloLargo: Runnable,
+        alInformacion: Runnable
+    ): View = vista(activity, propietario) {
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        observarApariencia()
+        val logoSize = if (compacta) 40 else 48
+        val formaLogo = RoundedCornerShape(
+            (14f * ThemeManager.cornerScale(context)).dp
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(logoSize.dp)
+                    .clip(formaLogo)
+                    .background(Color(palette.card))
+                    .then(
+                        labBorder(
+                            labBlend(palette.card, palette.text, 0.35f)
+                                .copy(alpha = 0xAA / 255f),
+                            formaLogo, 1.dp
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                AndroidView(
+                    factory = { contexto ->
+                        EqualizerView(contexto, true).apply {
+                            contentDescription =
+                                "Icono de ecualizador StickerTech"
+                        }
+                    },
+                    modifier = Modifier.size(40.dp)
+                )
+            }
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(start = 14.dp)
+            ) {
+                val tamanoTitulo = if (compacta) 17f else 20f
+                Text(
+                    "LABORATORIO",
+                    color = Color(palette.text),
+                    fontSize = fsp(tamanoTitulo),
+                    fontFamily = appFontFamily(),
+                    fontWeight = pesoGlobal(),
+                    letterSpacing = fsp(tamanoTitulo * 0.1f),
+                    maxLines = 1,
+                    modifier = Modifier.combinedClickable(
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                        indication = null,
+                        onClick = {},
+                        onLongClick = { alTituloLargo.run() }
+                    )
+                )
+                TextoPrincipal(
+                    "de stickers",
+                    palette.accent,
+                    tamanoBase = if (compacta) 9f else 10f,
+                    literal = true,
+                    espaciadoEm = 0.22f
+                )
+                val tamanoInfo = tamanoEntrada()
+                Text(
+                    "INFORMACIÓN",
+                    color = Color(palette.accent),
+                    fontSize = tamanoInfo,
+                    fontFamily = appFontFamily(),
+                    fontWeight = pesoGlobal(),
+                    letterSpacing = tamanoInfo * 0.10f,
+                    modifier = Modifier
+                        .heightIn(
+                            min = StyleConfigStore
+                                .controlHeightDp(context, 40).dp
+                        )
+                        .clickable(
+                            interactionSource = remember {
+                                MutableInteractionSource()
+                            },
+                            indication = null,
+                            onClick = { alInformacion.run() }
+                        )
+                        .padding(top = 6.dp)
+                )
+            }
+        }
+    }
+
+    /** Entrada con contorno de botón (TEMAS / MODO) de la cabecera. */
+    @Composable
+    private fun EntradaCabecera(
+        texto: String,
+        color: Int,
+        espaciadoEm: Float,
+        rellenoVertical: Int,
+        palette: ThemeManager.Palette,
+        onClick: () -> Unit
+    ) {
+        val context = LocalContext.current
+        val forma = RoundedCornerShape(
+            (12f * ThemeManager.cornerScale(context)).dp
+        )
+        val opacidad = ThemeManager.getCardOpacity(context).coerceIn(30, 255)
+        val tamano = tamanoEntrada()
+        Box(
+            Modifier
+                .heightIn(
+                    min = StyleConfigStore.controlHeightDp(context, 40).dp
+                )
+                .clip(forma)
+                .background(
+                    Color(palette.card).copy(alpha = opacidad / 255f)
+                )
+                .then(
+                    labBorder(
+                        labBlend(palette.accent, palette.text, 0.35f)
+                            .copy(alpha = 0xAA / 255f),
+                        forma, 1.5.dp
+                    )
+                )
+                .clickable(
+                    interactionSource = remember {
+                        MutableInteractionSource()
+                    },
+                    indication = null,
+                    onClick = onClick
+                )
+                .padding(
+                    horizontal = 12.dp, vertical = rellenoVertical.dp
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                UiText.mayusculas(texto).toString(),
+                color = Color(color),
+                fontSize = tamano,
+                fontFamily = appFontFamily(),
+                fontWeight = pesoGlobal(),
+                letterSpacing = tamano * espaciadoEm,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+
+    /** Columna TEMAS + MODO bajo la cabecera, como en el layout clásico. */
+    @JvmStatic
+    fun entradasTemaModo(
+        activity: Activity,
+        propietario: PropietarioSecciones,
+        estadoModo: EstadoModo,
+        alTemas: Runnable,
+        alModo: Runnable
+    ): View = vista(activity, propietario) {
+        val palette = rememberLabPalette()
+        observarApariencia()
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            EntradaCabecera(
+                "TEMAS", palette.accent, 0.10f, 7, palette
+            ) { alTemas.run() }
+            Spacer(Modifier.height(6.dp))
+            EntradaCabecera(
+                estadoModo.texto,
+                colorDeRol(palette, estadoModo.colorRol),
+                0.08f, 6, palette
+            ) { alModo.run() }
+        }
+    }
+
+    /**
+     * Banner de actualización disponible. La visibilidad (GONE sin
+     * actualización, para no dejar el margen) la sigue mandando
+     * MainActivity sobre esta vista; aquí solo se pinta el contenido.
+     */
+    @JvmStatic
+    fun bannerActualizacion(
+        activity: Activity,
+        propietario: PropietarioSecciones,
+        estado: EstadoBanner,
+        alVer: Runnable,
+        alDescartar: Runnable
+    ): View = vista(activity, propietario) {
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        observarApariencia()
+        val info = estado.info
+        if (info != null) {
+            val forma = RoundedCornerShape(
+                (12f * ThemeManager.cornerScale(context)).dp
+            )
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(forma)
+                    .background(Color(palette.card))
+                    .then(labBorder(Color(palette.amber), forma, 2.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                TextoPrincipal(
+                    "ACTUALIZACIÓN DISPONIBLE · v" + info.version,
+                    palette.amber,
+                    tamanoBase = 12f,
+                    espaciadoEm = 0.06f
+                )
+                TextoPrincipal(
+                    Actualizaciones.formatoBytes(info.tamano) +
+                        " · " + Actualizaciones.fechaLegible(info.publicada) +
+                        " · " + info.apkNombre +
+                        "\nSHA-256 verificado contra el release antes de instalar.",
+                    palette.muted,
+                    descripcion = true,
+                    modifier = Modifier.padding(top = 3.dp, bottom = 6.dp)
+                )
+                val notas = if (info.notas.isEmpty()) {
+                    "El release no publicó notas."
+                } else {
+                    info.notas
+                }
+                TextoPrincipal(
+                    if (notas.length > 300) {
+                        notas.substring(0, 300).trim() + "…"
+                    } else {
+                        notas
+                    },
+                    palette.text,
+                    descripcion = true
+                )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                ) {
+                    BotonAccion(
+                        "VER Y DESCARGAR", true, palette.accent,
+                        palette.accent, palette,
+                        modifier = Modifier.weight(1f)
+                    ) { alVer.run() }
+                    Spacer(Modifier.width(8.dp))
+                    BotonAccion(
+                        "DESCARTAR", false, 0, palette.muted, palette,
+                        modifier = Modifier.weight(0.8f)
+                    ) { alDescartar.run() }
+                }
+            }
+        }
+    }
+
+    /** Encabezado exterior de un apartado (antes `sectionHeader`). */
+    @JvmStatic
+    fun encabezadoSeccion(
+        activity: Activity,
+        propietario: PropietarioSecciones,
+        titulo: String,
+        pista: String
+    ): View = vista(activity, propietario) {
+        val palette = rememberLabPalette()
+        observarApariencia()
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+        ) {
+            TextoPrincipal(
+                titulo, palette.accent,
+                tamanoBase = 13f, espaciadoEm = 0.18f
+            )
+            if (pista.isNotEmpty()) {
+                TextoPrincipal(
+                    pista, palette.muted,
+                    descripcion = true,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        }
+    }
+
+    /** Tarjeta FUENTE: información del archivo y ELEGIR VÍDEO. */
+    @JvmStatic
+    fun tarjetaFuente(
+        activity: Activity,
+        propietario: PropietarioSecciones,
+        estado: EstadoFuente,
+        alElegir: Runnable
+    ): View = vista(activity, propietario) {
+        val palette = rememberLabPalette()
+        TarjetaPrincipal(palette) {
+            TextoPrincipal(
+                estado.texto,
+                colorDeRol(palette, estado.colorRol),
+                descripcion = true,
+                modifier = Modifier.padding(top = 12.dp)
+            )
+            Spacer(Modifier.height(12.dp))
+            BotonAccion(
+                "ELEGIR VÍDEO", false, 0, palette.accent, palette
+            ) { alElegir.run() }
+        }
+    }
+
+    /** Un botón `action(...)` suelto dentro de una tarjeta clásica. */
+    @JvmStatic
+    fun botonAccion(
+        activity: Activity,
+        propietario: PropietarioSecciones,
+        etiqueta: String,
+        colorRol: String,
+        alPulsar: Runnable
+    ): View = vista(activity, propietario) {
+        val palette = rememberLabPalette()
+        observarApariencia()
+        BotonAccion(
+            etiqueta, false, 0, colorDeRol(palette, colorRol), palette
+        ) { alPulsar.run() }
+    }
+
+    /** Tarjeta ARCHIVOS Y HERRAMIENTAS completa. */
+    @JvmStatic
+    fun tarjetaHerramientas(
+        activity: Activity,
+        propietario: PropietarioSecciones,
+        alBuscar: Runnable,
+        alArchivos: Runnable,
+        alTerminal: Runnable
+    ): View = vista(activity, propietario) {
+        val palette = rememberLabPalette()
+        TarjetaPrincipal(palette) {
+            TextoPrincipal(
+                "COMPARTIR CON OTRAS APLICACIONES",
+                palette.muted,
+                tamanoBase = 9f,
+                espaciadoEm = 0.12f,
+                modifier = Modifier.padding(top = 16.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            BotonAccion(
+                "BUSCAR PACKS ZIP / STK", false, 0, palette.amber, palette
+            ) { alBuscar.run() }
+            Spacer(Modifier.height(8.dp))
+            BotonAccion(
+                "ARCHIVOS CREADOS", false, 0, palette.amber, palette
+            ) { alArchivos.run() }
+            Spacer(Modifier.height(8.dp))
+            BotonAccion(
+                "TERMINAL", false, 0, palette.green, palette
+            ) { alTerminal.run() }
+        }
+    }
+
+    /** Tarjeta REGISTRO con el texto seleccionable de siempre. */
+    @JvmStatic
+    fun tarjetaRegistro(
+        activity: Activity,
+        propietario: PropietarioSecciones,
+        estado: EstadoRegistro
+    ): View = vista(activity, propietario) {
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        observarApariencia()
+        val forma = RoundedCornerShape(
+            (18f * ThemeManager.cornerScale(context)).dp
+        )
+        val opacidad = ThemeManager.getCardOpacity(context).coerceIn(30, 255)
+        val cristal = ThemeManager.getUiStyle(context) ==
+            ThemeManager.STYLE_GLASS
+        val borde = if (cristal) {
+            labBlend(palette.accent, palette.text, 0.35f)
+                .copy(alpha = 0x55 / 255f)
+        } else {
+            Color(palette.stroke)
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(forma)
+                .background(
+                    Color(palette.card).copy(alpha = opacidad / 255f)
+                )
+                .then(labBorder(borde, forma, 1.dp))
+                .padding(
+                    start = 16.dp, top = 14.dp, end = 16.dp, bottom = 16.dp
+                )
+        ) {
+            TextoPrincipal(
+                "REGISTRO", palette.accent,
+                tamanoBase = 9f, espaciadoEm = 0.22f
+            )
+            TextoPrincipal(
+                estado.texto, palette.text,
+                tamanoBase = 11f,
+                seleccionable = true,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+    }
+
+    /** Nota final sobre el audio dentro del MP4. */
+    @JvmStatic
+    fun notaFinal(
+        activity: Activity,
+        propietario: PropietarioSecciones
+    ): View = vista(activity, propietario) {
+        val palette = rememberLabPalette()
+        observarApariencia()
+        TextoPrincipal(
+            "El audio va dentro del MP4 y puedes comprobarlo reproduciendo " +
+                "el archivo exportado. " +
+                "Si WhatsApp crea el sticker sin sonido, usa «AÑADIR CON AUDIO (BAILEYS)»: " +
+                "el modo garantizado envía el sticker animado y una nota de voz aparte " +
+                "que sí se reproduce; el modo nativo depende de que Meta haya habilitado " +
+                "los sound stickers en el receptor.",
+            palette.muted,
+            descripcion = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 18.dp)
+        )
+    }
+}

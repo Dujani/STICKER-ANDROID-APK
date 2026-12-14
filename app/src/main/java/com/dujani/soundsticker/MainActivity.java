@@ -60,7 +60,6 @@ import android.widget.Toast;
 import android.widget.VideoView;
 
 import com.dujani.soundsticker.dashboard.DashboardActivity;
-import com.dujani.soundsticker.dashboard.EqualizerView;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -131,8 +130,14 @@ public class MainActivity extends Activity {
     private final List<File> lastExportedMp4s = new ArrayList<>();
     private File pendingSaveFile;
 
-    private TextView sourceInfo;
-    private TextView status;
+    // Secciones Compose de la pantalla principal (2.65.39): el estado
+    // observable sustituye a las referencias a vistas clásicas.
+    private final SeccionesPrincipalesCompose.EstadoFuente estadoFuente =
+            new SeccionesPrincipalesCompose.EstadoFuente();
+    private final SeccionesPrincipalesCompose.EstadoRegistro estadoRegistro =
+            new SeccionesPrincipalesCompose.EstadoRegistro();
+    private SeccionesPrincipalesCompose.PropietarioSecciones propietarioSecciones;
+    private View bannerActualizacionView;
     private TextView stage;
     private TextView specs;
     private LinearLayout progressBox;
@@ -228,11 +233,13 @@ public class MainActivity extends Activity {
     private int themeSignature;
 
     /** Entrada de la cabecera que muestra el modo y abre el selector. */
-    private TextView modoEntry;
+    private final SeccionesPrincipalesCompose.EstadoModo estadoModo =
+            new SeccionesPrincipalesCompose.EstadoModo();
+    private final SeccionesPrincipalesCompose.EstadoBanner estadoBanner =
+            new SeccionesPrincipalesCompose.EstadoBanner();
 
     /** Última actualización estable encontrada; null si no hay o se descartó. */
     private Actualizaciones.Info actualizacionInfo;
-    private LinearLayout updateBanner;
     /** Versión cuyo diálogo de aviso ya se mostró en esta sesión. */
     private String versionDialogoActualizacionMostrada;
 
@@ -1068,10 +1075,15 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------- UI
 
     private void buildUi() {
+        // Propietario de ciclo de vida de las secciones Compose
+        // embebidas; el de la reconstrucción anterior se destruye al
+        // final, ya sustituido el contenido.
+        SeccionesPrincipalesCompose.PropietarioSecciones propietarioAnterior =
+                propietarioSecciones;
+        propietarioSecciones = SeccionesPrincipalesCompose.nuevoPropietario();
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(20), dp(20), dp(20), dp(28));
-        boolean dark = luminance(BG) < 0.5;
         // La barra de herramientas puede ser estándar o compacta según el
         // estilo activo; el resto de la composición no se altera.
         boolean compactToolbar = StyleConfigStore.INSTANCE.toolbarCompact(this);
@@ -1079,148 +1091,60 @@ public class MainActivity extends Activity {
         // contenido. El contenedor debe ser transparente para no taparlo.
         root.setBackgroundColor(Color.TRANSPARENT);
 
-        // Cabecera
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        root.addView(header, lpMatchWrap());
+        // Cabecera (Compose): icono ecualizador, títulos e INFORMACIÓN.
+        root.addView(SeccionesPrincipalesCompose.cabecera(this,
+                propietarioSecciones, compactToolbar,
+                () -> startActivity(new Intent(this, DebugActivity.class)),
+                () -> startActivity(new Intent(this, DashboardActivity.class))),
+                lpMatchWrap());
         if (compactToolbar) {
             root.setPadding(dp(20), dp(10), dp(20), dp(28));
         }
 
-        updateBanner = new LinearLayout(this);
-        updateBanner.setOrientation(LinearLayout.VERTICAL);
-        updateBanner.setPadding(dp(14), dp(10), dp(14), dp(10));
-        updateBanner.setBackground(roundStroke(CARD, 12, AMBER, 2f));
-        updateBanner.setVisibility(View.GONE);
-        root.addView(updateBanner, lpMatchWrapTop(dp(10)));
+        // Banner de actualización (Compose); la visibilidad sigue aquí
+        // para que sin actualización no quede ni el margen.
+        bannerActualizacionView = SeccionesPrincipalesCompose.bannerActualizacion(
+                this, propietarioSecciones, estadoBanner,
+                () -> {
+                    if (actualizacionInfo != null) {
+                        showUpdateDialog(actualizacionInfo);
+                    }
+                },
+                () -> {
+                    if (actualizacionInfo != null) {
+                        prefs.edit().putString(PREF_UPDATE_DISMISSED,
+                                actualizacionInfo.getVersion()).apply();
+                        actualizacionInfo = null;
+                        actualizarBannerActualizacion();
+                    }
+                });
+        bannerActualizacionView.setVisibility(View.GONE);
+        root.addView(bannerActualizacionView, lpMatchWrapTop(dp(10)));
         actualizarBannerActualizacion();
 
-        // Icono animado: reutiliza exactamente el EqualizerView de la pantalla
-        // «Información» para que el movimiento, los efectos, la velocidad y la
-        // continuidad sean idénticos. El contenedor conserva tamaño y posición.
-        FrameLayout logoBox = new FrameLayout(this);
-        logoBox.setBackground(outlined(CARD, 14));
-        logoBox.setClipToOutline(true);
-        EqualizerView logo = new EqualizerView(this, true);
-        logo.setContentDescription("Icono de ecualizador StickerTech");
-        FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(
-                dp(40), dp(40), Gravity.CENTER);
-        logoBox.addView(logo, logoLp);
-        int logoSize = compactToolbar ? 40 : 48;
-        header.addView(logoBox, new LinearLayout.LayoutParams(dp(logoSize), dp(logoSize)));
-
-        LinearLayout titles = new LinearLayout(this);
-        titles.setOrientation(LinearLayout.VERTICAL);
-        titles.setPadding(dp(14), 0, 0, 0);
-        header.addView(titles, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView title = new TextView(this);
-        title.setText("LABORATORIO");
-        title.setTextSize(compactToolbar ? 17 : 20);
-        title.setMaxLines(1);
-        title.setLetterSpacing(0.1f);
-        title.setTextColor(TEXT);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        title.setOnLongClickListener(v -> {
-            startActivity(new Intent(this, DebugActivity.class));
-            return true;
-        });
-        titles.addView(title);
-
-        TextView subtitle = new TextView(this);
-        subtitle.setText("de stickers");
-        subtitle.setTag(UiText.LITERAL);
-        subtitle.setTextSize(compactToolbar ? 9 : 10);
-        subtitle.setLetterSpacing(0.22f);
-        subtitle.setTextColor(ACCENT);
-        titles.addView(subtitle);
-
-        // INFORMACIÓN vive justo debajo del título, sin fondo ni contorno.
-        TextView infoEntry = new TextView(this);
-        infoEntry.setText("INFORMACIÓN");
-        infoEntry.setTag(UiText.LITERAL);
-        infoEntry.setTextSize(10);
-        infoEntry.setLetterSpacing(0.10f);
-        infoEntry.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        infoEntry.setTextColor(ACCENT);
-        infoEntry.setPadding(0, dp(6), 0, 0);
-        infoEntry.setBackground(null);
-        infoEntry.setOnClickListener(v -> startActivity(
-                new Intent(this, DashboardActivity.class)));
-        titles.addView(infoEntry);
-
-        LinearLayout topActions = new LinearLayout(this);
-        topActions.setOrientation(LinearLayout.VERTICAL);
-        topActions.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout themeColumn = new LinearLayout(this);
-        themeColumn.setOrientation(LinearLayout.VERTICAL);
-        themeColumn.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout.LayoutParams themeColumnLp = lpMatchWrapTop(dp(6));
-        topActions.addView(themeColumn, themeColumnLp);
-        TextView themeEntry = new TextView(this);
-        themeEntry.setText("TEMAS");
-        themeEntry.setTextSize(10);
-        themeEntry.setGravity(Gravity.CENTER);
-        themeEntry.setLetterSpacing(0.10f);
-        themeEntry.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        themeEntry.setTextColor(ACCENT);
-        themeEntry.setPadding(dp(12), dp(7), dp(12), dp(7));
-        themeEntry.setBackground(buttonContour(12));
-        themeEntry.setOnClickListener(v -> showThemeDialog());
-        themeColumn.addView(themeEntry);
-
-        modoEntry = new TextView(this);
-        modoEntry.setTextSize(9);
-        modoEntry.setGravity(Gravity.CENTER);
-        modoEntry.setLetterSpacing(0.08f);
-        modoEntry.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        modoEntry.setPadding(dp(12), dp(6), dp(12), dp(6));
-        modoEntry.setBackground(buttonContour(12));
-        modoEntry.setOnClickListener(v -> showModoDialog(false));
-        LinearLayout.LayoutParams modoLp = lpMatchWrapTop(dp(6));
-        themeColumn.addView(modoEntry, modoLp);
+        // Entradas TEMAS y MODO (Compose), bajo la cabecera como antes.
+        LinearLayout.LayoutParams entradasLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        entradasLp.topMargin = dp(6);
+        root.addView(SeccionesPrincipalesCompose.entradasTemaModo(this,
+                propietarioSecciones, estadoModo,
+                this::showThemeDialog,
+                () -> showModoDialog(false)), entradasLp);
         actualizarEntradaModo();
 
-        root.addView(topActions);
-
-        // Tarjeta 1: fuente
-        LinearLayout card1 = card("01", "FUENTE",
-                "Elige el vídeo de origen. La fuente no tiene límite de duración; "
-                        + "el sticker usa hasta 30 s desde el fotograma elegido.",
-                "Abre el selector de documentos del sistema (SAF) y guarda un permiso de "
-                        + "lectura, sin copiar el archivo. Se aceptan MP4, MOV, WebM o MKV con "
-                        + "vídeo H.264/HEVC/VP8/VP9 y audio AAC/Opus/MP3.\n\n"
-                        + "El vídeo se procesa en el teléfono: se recorta el centro en cuadrado. "
-                        + "La fuente puede durar cualquier tiempo; el MP4 del sticker usa hasta "
-                        + "30 s desde el fotograma elegido. Para movimiento se generan hasta "
-                        + "30 s repartidos en stickers de 5, 10, 20 o 30 s. WhatsApp garantiza "
-                        + "los stickers animados de hasta 10 s y 500 KB; un sound sticker de "
-                        + "20/30 s puede llegar a 950 KB y sigue siendo experimental: se "
-                        + "prueba en el receptor.");
-        sourceInfo = new TextView(this);
-        sourceInfo.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
-        sourceInfo.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
-        sourceInfo.setTag(UiText.DESCRIPCION);
-        sourceInfo.setTextColor(MUTED);
-        sourceInfo.setLineSpacing(dp(2), 1f);
-        sourceInfo.setText("SIN ARCHIVO\n—");
-        card1.addView(sourceInfo, lpMatchWrapTop(dp(12)));
-        Button pick = action("ELEGIR VÍDEO", false, 0, ACCENT);
-        pick.setOnClickListener(v -> pickVideo());
-        addHelpRow(card1, pick, "ELEGIR VÍDEO",
-                "Abre el selector de documentos del sistema (SAF) y guarda un permiso de "
-                        + "lectura persistente, sin copiar el archivo.\n\n"
-                        + "Se aceptan MP4, MOV, WebM o MKV con vídeo H.264/HEVC/VP8/VP9 y "
-                        + "audio AAC/Opus/MP3. El vídeo se recorta al centro en cuadrado. "
-                        + "La fuente no tiene límite de duración: el MP4 usa hasta 30 s desde "
-                        + "el fotograma elegido y el movimiento puede generar hasta 30 s "
-                        + "repartidos en stickers de 5, 10, 20 o 30 s (20/30 experimentales).", dp(12));
-        root.addView(sectionHeader("CREAR STICKERS",
+        // Tarjeta 1: fuente (Compose). Como antes, al reconstruir la
+        // pantalla la información vuelve a «SIN ARCHIVO» hasta que la
+        // sonda del vídeo la rellena de nuevo.
+        estadoFuente.setTexto("SIN ARCHIVO\n—");
+        estadoFuente.setColorRol("muted");
+        root.addView(SeccionesPrincipalesCompose.encabezadoSeccion(this,
+                propietarioSecciones, "CREAR STICKERS",
                 "Elige el vídeo, ajusta el recorte y crea el MP4 con audio."),
                 lpMatchWrapTop(dp(20)));
-        root.addView(card1, lpMatchWrapTop(dp(10)));
+        root.addView(SeccionesPrincipalesCompose.tarjetaFuente(this,
+                propietarioSecciones, estadoFuente, this::pickVideo),
+                lpMatchWrapTop(dp(10)));
 
         // Tarjeta 2: proceso
         LinearLayout framesCard = card("01", "FOTOGRAMAS",
@@ -1844,132 +1768,56 @@ public class MainActivity extends Activity {
                         + "El informe comparativo queda en la carpeta de informes y se "
                         + "puede ver aquí.", dp(8));
 
-        Button resendButton = action("REENVIAR ÚLTIMO STICKER",
-                false, 0, GREEN);
-        resendButton.setSingleLine(false);
-        resendButton.setMaxLines(2);
-        resendButton.setOnClickListener(v -> resendLastSticker());
-
         // Controles de creación del MP4: se mantienen en su sitio y sin la
         // descripción retirada «VÍDEO MP4 CON AUDIO».
         playerCard.addView(loopSwitch, lpMatchWrapTop(dp(8)));
         playerCard.addView(progressBox, lpMatchWrapTop(dp(8)));
 
-        // «REENVIAR ÚLTIMO STICKER» se muestra inmediatamente debajo de
-        // «CREAR VÍDEO MP4 512x512». No se duplica ni cambia su diseño: solo
-        // pasa a ser el siguiente hijo de la tarjeta de fotogramas.
-        addHelpRow(framesCard, resendButton, "REENVIAR ÚLTIMO STICKER",
-                "Reutiliza el último sticker creado y validado (estático, animado o "
-                        + "con audio). Comprueba que sus archivos siguen existiendo y "
-                        + "abre el menú completo de Sticker con audio: enviar ZIP a "
-                        + "chat o grupo, .STK, compartir, añadir pack con/sin audio, "
-                        + "enlace de pack y guardar ZIP.",
-                dp(8));
+        // «REENVIAR ÚLTIMO STICKER» (Compose) se muestra inmediatamente
+        // debajo de «CREAR VÍDEO MP4 512x512», sin duplicarse ni cambiar
+        // su diseño: es el siguiente hijo de la tarjeta de fotogramas.
+        framesCard.addView(SeccionesPrincipalesCompose.botonAccion(this,
+                propietarioSecciones, "REENVIAR ÚLTIMO STICKER", "green",
+                this::resendLastSticker), lpMatchWrapTop(dp(8)));
 
-        // Sección 5: archivos y herramientas.
-        LinearLayout toolsCard = card("05", "ARCHIVOS Y HERRAMIENTAS",
-                "Busca packs, abre los archivos creados y usa la terminal.",
-                "Buscador de ZIP/.STK, centro de archivos generados y terminal "
-                        + "integrada. Ninguna de estas herramientas modifica el motor de "
-                        + "creación ni los archivos ya generados.");
-        TextView externalLabel = new TextView(this);
-        externalLabel.setText("COMPARTIR CON OTRAS APLICACIONES");
-        externalLabel.setTextSize(9);
-        externalLabel.setLetterSpacing(0.12f);
-        externalLabel.setTextColor(MUTED);
-        externalLabel.setPadding(0, dp(16), 0, 0);
-        toolsCard.addView(externalLabel, lpMatchWrap());
-
-        Button stickerFinder = action("BUSCAR PACKS ZIP / STK", false, 0, AMBER);
-        stickerFinder.setOnClickListener(v -> startActivity(
-                new android.content.Intent(this, StickerFinderActivity.class)));
-        addHelpRow(toolsCard, stickerFinder, "BUSCAR PACKS ZIP / STK",
-                "Abre el buscador en Kotlin + Jetpack Compose. Permite elegir una "
-                        + "carpeta con SAF, buscar en Descargas, filtrar por ZIP o .STK, "
-                        + "ordenar, detectar duplicados, seleccionar varios paquetes e "
-                        + "importarlos con el mismo motor UniversalZip/PackImporter.",
-                dp(8));
-
-        Button shareCenter = action("ARCHIVOS CREADOS", false, 0, AMBER);
-        shareCenter.setOnClickListener(v -> startActivity(
-                new android.content.Intent(this, FileCenterActivity.class)));
-        addHelpRow(toolsCard, shareCenter, "COMPARTIR CON OTRAS APLICACIONES",
-                "Muestra los archivos generados (ZIP, .STK, WebP, MP4, OGG). "
-                        + "Desde ahí puedes COMPARTIR con cualquier app, GUARDAR en la "
-                        + "carpeta que elijas con el selector de Android (SAF) o ABRIR "
-                        + "con un explorador externo. Se usan URI content:// de "
-                        + "FileProvider con permiso temporal de lectura.", dp(8));
-
-        Button terminalButton = action("TERMINAL", false, 0, GREEN);
-        terminalButton.setOnClickListener(v -> startActivity(
-                new android.content.Intent(this, TerminalActivity.class)));
-        addHelpRow(toolsCard, terminalButton, "TERMINAL",
-                "Consola local con PTY real basada en las bibliotecas de Termux "
-                        + "(terminal-emulator y terminal-view, Apache 2.0), adaptadas a "
-                        + "Compose mediante AndroidView. No requiere Termux instalado ni "
-                        + "root.\n\n"
-                        + "La CLI «sticker» funciona en español: ayuda, diagnostico, "
-                        + "audio estado, audio registros y audio cancelar son reales. "
-                        + "Node.js ARM64 se ejecuta desde lib/ del APK; las órdenes que "
-                        + "dependen de FFmpeg/FFprobe informan de su estado y no simulan "
-                        + "resultados.", dp(8));
-
+        // Sección 5: archivos y herramientas (Compose).
         // ENTREGA (reproductor) queda por encima de FOTOGRAMAS, que ahora es
         // un apartado exterior con el mismo tratamiento que el resto.
-        root.addView(sectionHeader("ENTREGA",
+        root.addView(SeccionesPrincipalesCompose.encabezadoSeccion(this,
+                propietarioSecciones, "ENTREGA",
                 "Revisa, reenvía y envía el último sticker."),
                 lpMatchWrapTop(dp(20)));
         root.addView(playerCard, lpMatchWrapTop(dp(10)));
-        root.addView(sectionHeader("FOTOGRAMAS",
+        root.addView(SeccionesPrincipalesCompose.encabezadoSeccion(this,
+                propietarioSecciones, "FOTOGRAMAS",
                 "Extrae 8 imágenes del vídeo y elige la que quieres como sticker."),
                 lpMatchWrapTop(dp(20)));
         root.addView(framesCard, lpMatchWrapTop(dp(10)));
-        root.addView(sectionHeader("PREPARAR PACKS",
+        root.addView(SeccionesPrincipalesCompose.encabezadoSeccion(this,
+                propietarioSecciones, "PREPARAR PACKS",
                 "Genera packs para compartir sin instalarlos."),
                 lpMatchWrapTop(dp(20)));
         root.addView(prepareCard, lpMatchWrapTop(dp(10)));
-        root.addView(sectionHeader("ARCHIVOS Y HERRAMIENTAS",
+        root.addView(SeccionesPrincipalesCompose.encabezadoSeccion(this,
+                propietarioSecciones, "ARCHIVOS Y HERRAMIENTAS",
                 "Buscador de packs, archivos creados y terminal."),
                 lpMatchWrapTop(dp(20)));
-        root.addView(toolsCard, lpMatchWrapTop(dp(10)));
+        root.addView(SeccionesPrincipalesCompose.tarjetaHerramientas(this,
+                propietarioSecciones,
+                () -> startActivity(new Intent(this, StickerFinderActivity.class)),
+                () -> startActivity(new Intent(this, FileCenterActivity.class)),
+                () -> startActivity(new Intent(this, TerminalActivity.class))),
+                lpMatchWrapTop(dp(10)));
 
-        // Registro
-        LinearLayout logCard = new LinearLayout(this);
-        logCard.setOrientation(LinearLayout.VERTICAL);
-        logCard.setPadding(dp(16), dp(14), dp(16), dp(16));
-        logCard.setBackground(panelStroke(18));
-        TextView logLabel = new TextView(this);
-        logLabel.setText("REGISTRO");
-        logLabel.setTextSize(9);
-        logLabel.setLetterSpacing(0.22f);
-        logLabel.setTextColor(ACCENT);
-        logLabel.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        logCard.addView(logLabel);
+        // Registro (Compose). Como antes, al reconstruir la pantalla el
+        // texto vuelve al inicial; applyThemeLive restaura el anterior.
+        estadoRegistro.setTexto("SISTEMA LISTO\nSelecciona un vídeo para comenzar.");
+        root.addView(SeccionesPrincipalesCompose.tarjetaRegistro(this,
+                propietarioSecciones, estadoRegistro), lpMatchWrapTop(dp(14)));
 
-        status = new TextView(this);
-        status.setTextSize(11);
-        status.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        status.setTextColor(TEXT);
-        status.setLineSpacing(dp(2), 1f);
-        status.setTextIsSelectable(true);
-        status.setText("SISTEMA LISTO\nSelecciona un vídeo para comenzar.");
-        logCard.addView(status, lpMatchWrapTop(dp(8)));
-        root.addView(logCard, lpMatchWrapTop(dp(14)));
-
-        // Nota
-        TextView note = new TextView(this);
-        note.setText("El audio va dentro del MP4 y puedes comprobarlo reproduciendo "
-                + "el archivo exportado. "
-                + "Si WhatsApp crea el sticker sin sonido, usa «AÑADIR CON AUDIO (BAILEYS)»: "
-                + "el modo garantizado envía el sticker animado y una nota de voz aparte "
-                + "que sí se reproduce; el modo nativo depende de que Meta haya habilitado "
-                + "los sound stickers en el receptor.");
-        note.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
-        note.setTag(UiText.DESCRIPCION);
-        note.setTextColor(MUTED);
-        note.setLineSpacing(dp(2), 1f);
-        note.setPadding(0, dp(18), 0, 0);
-        root.addView(note, lpMatchWrap());
+        // Nota final (Compose)
+        root.addView(SeccionesPrincipalesCompose.notaFinal(this,
+                propietarioSecciones), lpMatchWrap());
 
         mainScroll = new ScrollView(this);
         mainScroll.setFillViewport(true);
@@ -2001,6 +1849,9 @@ public class MainActivity extends Activity {
         // El tamaño y la familia elegidos en TEMAS → TIPOGRAFÍA escalan toda la
         // pantalla manteniendo la jerarquía, sin exclusiones.
         AppearanceStore.INSTANCE.escalar(shell);
+        if (propietarioAnterior != null) {
+            propietarioAnterior.destruir();
+        }
     }
 
     /**
@@ -2009,7 +1860,7 @@ public class MainActivity extends Activity {
      * Conserva el estado visible (registro, scroll, modo y fotogramas).
      */
     private void applyThemeLive() {
-        CharSequence previousStatus = status == null ? null : status.getText();
+        String previousStatus = estadoRegistro.getTexto();
         int scrollY = mainScroll == null ? 0 : mainScroll.getScrollY();
         boolean wasVideo = stickerModeVideo;
         int previousFrame = selectedFrameIndex;
@@ -2049,8 +1900,8 @@ public class MainActivity extends Activity {
             }
         }
 
-        if (previousStatus != null && status != null && previousStatus.length() > 0) {
-            status.setText(previousStatus);
+        if (previousStatus != null && previousStatus.length() > 0) {
+            estadoRegistro.setTexto(previousStatus);
         }
         if (mainScroll != null) {
             final int target = scrollY;
@@ -2796,8 +2647,8 @@ public class MainActivity extends Activity {
                 .remove(PREF_PUBLISHED).apply();
         clearFrames();
         updateFragmentUi();
-        sourceInfo.setText("SIN ARCHIVO\n—");
-        sourceInfo.setTextColor(MUTED);
+        estadoFuente.setTexto("SIN ARCHIVO\n—");
+        estadoFuente.setColorRol("muted");
         framesHint.setTextColor(MUTED);
         framesHint.setText("Selecciona un vídeo para extraer los fotogramas.");
         updateUi();
@@ -2845,33 +2696,6 @@ public class MainActivity extends Activity {
         return animatedGradient(new int[]{withAlpha(CARD, cardOpacity),
                         withAlpha(blend(CARD, BG, 0.35f), cardOpacity)}, 22,
                 withAlpha(blend(ACCENT, TEXT, 0.30f), 0x66), 1f);
-    }
-
-    /** Encabezado exterior de un apartado de la pantalla principal. */
-    private LinearLayout sectionHeader(String title, String hint) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(dp(4), 0, dp(4), 0);
-        TextView label = new TextView(this);
-        label.setText(title);
-        // Los títulos de sección no son funciones: escalan con el tamaño global
-        // y conservan su jerarquía respecto a los botones.
-        label.setTextSize(13);
-        label.setLetterSpacing(0.18f);
-        label.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
-        label.setTextColor(ACCENT);
-        row.addView(label);
-        if (hint != null && !hint.isEmpty()) {
-            TextView sub = new TextView(this);
-            sub.setText(hint);
-            sub.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
-            sub.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
-            sub.setTag(UiText.DESCRIPCION);
-            sub.setTextColor(MUTED);
-            sub.setPadding(0, dp(2), 0, 0);
-            row.addView(sub);
-        }
-        return row;
     }
 
     private LinearLayout card(String number, String title, String description, String help) {
@@ -3028,13 +2852,12 @@ public class MainActivity extends Activity {
 
     /** Refresca la entrada MODO de la cabecera sin reconstruir la pantalla. */
     private void actualizarEntradaModo() {
-        if (modoEntry == null) return;
         String modo = ModoOperacion.INSTANCE.leer(this);
         boolean offline = ModoOperacion.OFFLINE.equals(modo);
         boolean online = ModoOperacion.ONLINE.equals(modo);
-        modoEntry.setText(offline ? "MODO: OFFLINE"
+        estadoModo.setTexto(offline ? "MODO: OFFLINE"
                 : online ? "MODO: ONLINE" : "MODO: SIN ELEGIR");
-        modoEntry.setTextColor(offline ? GREEN : online ? ACCENT : AMBER);
+        estadoModo.setColorRol(offline ? "green" : online ? "accent" : "amber");
     }
 
     private void buscarActualizacion() {
@@ -3090,64 +2913,11 @@ public class MainActivity extends Activity {
     }
 
     private void actualizarBannerActualizacion() {
-        if (updateBanner == null) return;
-        updateBanner.removeAllViews();
-        Actualizaciones.Info info = actualizacionInfo;
-        if (info == null) {
-            updateBanner.setVisibility(View.GONE);
-            return;
+        estadoBanner.setInfo(actualizacionInfo);
+        if (bannerActualizacionView != null) {
+            bannerActualizacionView.setVisibility(actualizacionInfo == null
+                    ? View.GONE : View.VISIBLE);
         }
-        updateBanner.setVisibility(View.VISIBLE);
-
-        TextView titulo = new TextView(this);
-        titulo.setText("ACTUALIZACIÓN DISPONIBLE · v" + info.getVersion());
-        titulo.setTextSize(12);
-        titulo.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
-        titulo.setTextColor(AMBER);
-        titulo.setLetterSpacing(0.06f);
-        updateBanner.addView(titulo);
-
-        TextView meta = new TextView(this);
-        meta.setText(Actualizaciones.INSTANCE.formatoBytes(info.getTamano())
-                + " · " + Actualizaciones.INSTANCE.fechaLegible(info.getPublicada())
-                + " · " + info.getApkNombre()
-                + "\nSHA-256 verificado contra el release antes de instalar.");
-        meta.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
-        meta.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
-        meta.setTextColor(MUTED);
-        meta.setPadding(0, dp(3), 0, dp(6));
-        updateBanner.addView(meta);
-
-        TextView notas = new TextView(this);
-        String texto = info.getNotas().isEmpty()
-                ? "El release no publicó notas."
-                : info.getNotas();
-        if (texto.length() > 300) texto = texto.substring(0, 300).trim() + "…";
-        notas.setText(texto);
-        notas.setTextSize(AppearanceStore.INSTANCE.descripcionesSp());
-        notas.setTypeface(AppearanceStore.INSTANCE.fuenteActual(this));
-        notas.setTextColor(TEXT);
-        notas.setLineSpacing(dp(2), 1f);
-        updateBanner.addView(notas);
-
-        LinearLayout acciones = new LinearLayout(this);
-        acciones.setOrientation(LinearLayout.HORIZONTAL);
-        acciones.setPadding(0, dp(8), 0, 0);
-        Button ver = action("VER Y DESCARGAR", true, ACCENT, contrastText(ACCENT));
-        ver.setOnClickListener(v -> showUpdateDialog(info));
-        acciones.addView(ver, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        Button luego = action("DESCARTAR", false, 0, MUTED);
-        luego.setOnClickListener(v -> {
-            prefs.edit().putString(PREF_UPDATE_DISMISSED, info.getVersion()).apply();
-            actualizacionInfo = null;
-            actualizarBannerActualizacion();
-        });
-        LinearLayout.LayoutParams luegoLp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 0.8f);
-        luegoLp.leftMargin = dp(8);
-        acciones.addView(luego, luegoLp);
-        updateBanner.addView(acciones);
     }
 
     /** Detalle: notas completas, metadatos y descarga verificada. */
@@ -3520,7 +3290,7 @@ public class MainActivity extends Activity {
         boolean hasVideo = selectedVideo != null && sourceDurationMs > 0;
         boolean hasFrames = hasVideo && !frames.isEmpty();
         if (selectedVideo == null) {
-            sourceInfo.setText("SIN ARCHIVO\n—");
+            estadoFuente.setTexto("SIN ARCHIVO\n—");
         }
         exportButton.setEnabled(selectedVideo != null && !exporting);
         if (createMotionAudioShareButton != null) {
@@ -3817,13 +3587,9 @@ public class MainActivity extends Activity {
                     updateUi();
                 }
                 String sizeText = size > 0 ? " · " + formatSize(size) : "";
-                sourceInfo.setText(name + "\n" + finalDetails + sizeText
+                estadoFuente.setTexto(name + "\n" + finalDetails + sizeText
                         + "\nORIGINAL · SIN RECOMPRIMIR");
-                if (!finalHasAudio) {
-                    sourceInfo.setTextColor(AMBER);
-                } else {
-                    sourceInfo.setTextColor(MUTED);
-                }
+                estadoFuente.setColorRol(finalHasAudio ? "muted" : "amber");
                 if (!exporting) {
                     setStatus("FUENTE CARGADA\n" + name + "\n" + finalDetails + sizeText
                             + (finalHasAudio ? "" : "\n⚠ Este vídeo no tiene audio: "
@@ -4003,7 +3769,7 @@ public class MainActivity extends Activity {
     }
 
     private void setStatus(String text) {
-        status.setText(text);
+        estadoRegistro.setTexto(text);
     }
 
     private void trace(String message) {
@@ -4091,6 +3857,10 @@ public class MainActivity extends Activity {
         }
         if (entregVideoView != null) {
             entregVideoView.release();
+        }
+        if (propietarioSecciones != null) {
+            propietarioSecciones.destruir();
+            propietarioSecciones = null;
         }
         super.onDestroy();
     }
