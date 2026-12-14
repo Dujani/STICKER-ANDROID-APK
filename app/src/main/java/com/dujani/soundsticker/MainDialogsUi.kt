@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -846,6 +847,8 @@ object AyudaModoActualizacionCompose {
         }
     }
 
+    fun contrastePublico(fondo: Int): Int = contrasteSobre(fondo)
+
     private fun contrasteSobre(fondo: Int): Int =
         if (Color(fondo).let {
                 0.2126 * it.red + 0.7152 * it.green + 0.0722 * it.blue
@@ -1205,3 +1208,834 @@ object AyudaModoActualizacionCompose {
     }
 }
 
+
+/**
+ * TEMA, PERSONALIZAR COLORES, estilo por opción y selector de color
+ * (fase 4, subfase b): antes los pintaba MainActivity con vistas
+ * clásicas y repintaba el panel a mano en cada cambio. En Compose el
+ * repintado es en tiempo real por la señal de ThemeManager, sin
+ * cerrar la ventana ni perder la navegación; aplicar un color/modo
+ * sigue llamando a `applyThemeLive` de la pantalla principal.
+ */
+object TemaCompose {
+
+    @Composable
+    private fun BotonTema(
+        etiqueta: String,
+        color: Int,
+        primario: Boolean,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit
+    ) {
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        val miuix = ThemeManager.getUiStyle(context) ==
+            ThemeManager.STYLE_MIUIX
+        val forma = RoundedCornerShape(
+            (StyleConfigStore.controlRadius(
+                context, if (miuix) 24f else 14f
+            ) * ThemeManager.cornerScale(context)).dp
+        )
+        val relleno = if (primario) {
+            Color(color).copy(alpha = 0x2E / 255f)
+        } else {
+            Color(palette.bg).copy(alpha = 0x59 / 255f)
+        }
+        val borde = if (primario) {
+            Color(color)
+        } else {
+            Color(palette.stroke).copy(alpha = 0x8C / 255f)
+        }
+        Box(
+            modifier
+                .fillMaxWidth()
+                .heightIn(
+                    min = StyleConfigStore.controlHeightDp(context, 46).dp
+                )
+                .clip(forma)
+                .background(relleno)
+                .then(labBorder(borde, forma, 1.5.dp))
+                .clickable { onClick() }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) {
+            androidx.compose.material3.Text(
+                UiText.mayusculas(etiqueta).toString(),
+                color = Color(if (primario) color else palette.muted),
+                fontSize = fspFuncion(),
+                fontFamily = appFontFamily(),
+                fontWeight = pesoGlobal(),
+                letterSpacing = fsp(1.2f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 2
+            )
+        }
+    }
+
+    @Composable
+    private fun RejillaTema(
+        tarjetas: List<@Composable () -> Unit>
+    ) {
+        for (i in tarjetas.indices step 2) {
+            androidx.compose.foundation.layout.Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+            ) {
+                Box(Modifier.weight(1f)) { tarjetas[i]() }
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    if (i + 1 < tarjetas.size) tarjetas[i + 1]()
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun TarjetaModo(
+        nombre: String,
+        descripcion: String,
+        seleccionada: Boolean,
+        onClick: () -> Unit
+    ) {
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        val forma = RoundedCornerShape(
+            (14f * ThemeManager.cornerScale(context)).dp
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(forma)
+                .background(
+                    if (seleccionada) {
+                        Color(palette.accent).copy(alpha = 0x2E / 255f)
+                    } else {
+                        Color(palette.card)
+                    }
+                )
+                .then(
+                    labBorder(
+                        Color(
+                            if (seleccionada) palette.accent
+                            else palette.stroke
+                        ),
+                        forma, 1.dp
+                    )
+                )
+                .clickable { onClick() }
+                .padding(10.dp),
+            horizontalAlignment =
+                androidx.compose.ui.Alignment.CenterHorizontally
+        ) {
+            TextoEnvio(
+                nombre,
+                if (seleccionada) palette.accent else palette.muted,
+                tamanoBase = 11f,
+                centrado = true
+            )
+            TextoEnvio(
+                descripcion,
+                palette.muted,
+                tamanoBase = 9f,
+                centrado = true
+            )
+        }
+    }
+
+    @Composable
+    private fun TarjetaColor(
+        nombre: String,
+        estado: String?,
+        colorMuestra: Int,
+        altoMuestra: Int,
+        anchoMuestra: Int,
+        rellenoVertical: Int,
+        onClick: () -> Unit
+    ) {
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        val forma = RoundedCornerShape(
+            (12f * ThemeManager.cornerScale(context)).dp
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(forma)
+                .background(
+                    Color(
+                        StyleConfigStore.conOpacidadTarjeta(
+                            context, palette.card
+                        )
+                    )
+                )
+                .then(labBorder(Color(palette.stroke), forma, 1.dp))
+                .clickable { onClick() }
+                .padding(
+                    horizontal = 10.dp,
+                    vertical = rellenoVertical.dp
+                ),
+            horizontalAlignment =
+                androidx.compose.ui.Alignment.CenterHorizontally
+        ) {
+            TextoEnvio(
+                nombre.uppercase(java.util.Locale.US),
+                palette.muted,
+                tamanoBase = 10f,
+                centrado = true
+            )
+            if (estado != null) {
+                TextoEnvio(
+                    estado,
+                    palette.accent,
+                    tamanoBase = 8f,
+                    centrado = true
+                )
+            }
+            val formaMuestra = RoundedCornerShape(
+                (8f * ThemeManager.cornerScale(context)).dp
+            )
+            Box(
+                Modifier
+                    .padding(top = if (estado != null) 5.dp else 6.dp)
+                    .width(anchoMuestra.dp)
+                    .height(altoMuestra.dp)
+                    .clip(formaMuestra)
+                    .background(Color(colorMuestra))
+                    .then(
+                        labBorder(
+                            Color(colorMuestra).copy(alpha = 0xAA / 255f),
+                            formaMuestra, 1.5.dp
+                        )
+                    )
+            )
+        }
+    }
+
+    @Composable
+    private fun ChipsModo(
+        seleccionado: Int,
+        onElegir: (Int) -> Unit
+    ) {
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        val nombres = listOf("SÓLIDO", "DEGRAD.", "CONTORNO", "SIN FONDO")
+        androidx.compose.foundation.layout.Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp)
+        ) {
+            for (i in nombres.indices) {
+                if (i > 0) Spacer(Modifier.width(4.dp))
+                val forma = RoundedCornerShape(
+                    (10f * ThemeManager.cornerScale(context)).dp
+                )
+                val elegido = i == seleccionado
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(forma)
+                        .background(
+                            if (elegido) {
+                                Color(palette.accent)
+                                    .copy(alpha = 0x2E / 255f)
+                            } else {
+                                Color(
+                                    StyleConfigStore.conOpacidadTarjeta(
+                                        context, palette.card
+                                    )
+                                )
+                            }
+                        )
+                        .then(
+                            labBorder(
+                                Color(
+                                    if (elegido) palette.accent
+                                    else palette.stroke
+                                ),
+                                forma, 1.dp
+                            )
+                        )
+                        .clickable { onElegir(i) }
+                        .padding(horizontal = 4.dp, vertical = 10.dp),
+                    contentAlignment =
+                        androidx.compose.ui.Alignment.Center
+                ) {
+                    TextoEnvio(
+                        nombres[i],
+                        if (elegido) {
+                            AyudaModoActualizacionCompose
+                                .contrastePublico(palette.accent)
+                        } else {
+                            palette.accent
+                        },
+                        tamanoBase = 9f,
+                        centrado = true
+                    )
+                }
+            }
+        }
+    }
+
+    private fun nombreModoOpcion(modo: Int): String = when (modo) {
+        ThemeManager.OPTION_SOLID -> "SÓLIDO"
+        ThemeManager.OPTION_GRADIENT -> "DEGRADADO"
+        ThemeManager.OPTION_TRANSPARENT -> "SIN FONDO"
+        else -> "CONTORNO"
+    }
+
+    @JvmStatic
+    fun mostrarTema(
+        activity: Activity,
+        alAplicarTema: Runnable,
+        alAbrirTemas: Runnable
+    ): Dialog? = mostrarDialogoCompose(activity) { atras, _ ->
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        PanelEnvio(
+            palette,
+            variantePrincipal = true,
+            rellenoHorizontal = 20,
+            rellenoVertical = 18
+        ) {
+            AyudaModoActualizacionCompose.Cabecera(
+                "◐", 18f, "text", "TEMA", 16f, true, atras
+            )
+            val modo = ThemeManager.getMode(context)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .height(470.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                val modos = listOf(
+                    Triple(
+                        "PERSONALIZADO", "Elige el color de cada parte",
+                        ThemeManager.MODE_CUSTOM
+                    ),
+                    Triple(
+                        "MATERIAL AMOLED", "Negro puro y alto contraste",
+                        ThemeManager.MODE_AMOLED
+                    ),
+                    Triple(
+                        "MATERIAL YOU",
+                        "Colores dinámicos del sistema (Android 12+)",
+                        ThemeManager.MODE_YOU
+                    ),
+                    Triple(
+                        "MATERIAL CLARO",
+                        "Interfaz clara para todo el sistema",
+                        ThemeManager.MODE_LIGHT
+                    ),
+                    Triple(
+                        "MATERIAL OSCURO", "Interfaz oscura equilibrada",
+                        ThemeManager.MODE_DARK
+                    )
+                )
+                RejillaTema(modos.map { (nombre, descripcion, valor) ->
+                    {
+                        TarjetaModo(
+                            nombre, descripcion, modo == valor
+                        ) {
+                            ThemeManager.setMode(context, valor)
+                            alAplicarTema.run()
+                        }
+                    }
+                })
+                Spacer(Modifier.height(8.dp))
+                BotonTema(
+                    "TEMAS, FONDOS Y ESTILO", palette.accent, true
+                ) {
+                    // No cerrar TEMA: al volver de Temas se sigue en
+                    // esta ventana y Atrás retrocede paso a paso.
+                    alAbrirTemas.run()
+                }
+                Spacer(Modifier.height(8.dp))
+                BotonTema(
+                    "PERSONALIZAR COLORES", palette.accent, false
+                ) {
+                    mostrarPersonalizar(activity, alAplicarTema)
+                }
+                if (modo == ThemeManager.MODE_CUSTOM) {
+                    TextoEnvio(
+                        "COLORES PERSONALIZADOS",
+                        palette.accent,
+                        tamanoBase = 9f,
+                        centrado = true,
+                        modifier = Modifier.padding(
+                            top = 14.dp, bottom = 6.dp
+                        )
+                    )
+                    val custom = ThemeManager.custom(context)
+                    val colores = listOf(
+                        Triple("Fondo", ThemeManager.KEY_BG, custom.bg),
+                        Triple(
+                            "Tarjetas", ThemeManager.KEY_CARD, custom.card
+                        ),
+                        Triple(
+                            "Borde", ThemeManager.KEY_STROKE, custom.stroke
+                        ),
+                        Triple("Texto", ThemeManager.KEY_TEXT, custom.text),
+                        Triple(
+                            "Texto secundario", ThemeManager.KEY_MUTED,
+                            custom.muted
+                        ),
+                        Triple(
+                            "Acento", ThemeManager.KEY_ACCENT, custom.accent
+                        ),
+                        Triple(
+                            "Botón verde", ThemeManager.KEY_GREEN,
+                            custom.green
+                        ),
+                        Triple(
+                            "Botón ámbar", ThemeManager.KEY_AMBER,
+                            custom.amber
+                        ),
+                        Triple(
+                            "Botón rojo", ThemeManager.KEY_RED, custom.red
+                        ),
+                        Triple(
+                            "Sección 01", ThemeManager.KEY_SEC1,
+                            custom.section[0]
+                        ),
+                        Triple(
+                            "Sección 02", ThemeManager.KEY_SEC2,
+                            custom.section[1]
+                        ),
+                        Triple(
+                            "Sección 03", ThemeManager.KEY_SEC3,
+                            custom.section[2]
+                        ),
+                        Triple(
+                            "Sección 04", ThemeManager.KEY_SEC4,
+                            custom.section[3]
+                        )
+                    )
+                    RejillaTema(colores.map { (nombre, clave, color) ->
+                        {
+                            TarjetaColor(
+                                nombre, null, color, 22, 30, 10
+                            ) {
+                                mostrarSelectorColor(
+                                    activity, nombre, color
+                                ) { elegido ->
+                                    ThemeManager.setCustom(
+                                        context, clave, elegido
+                                    )
+                                    ThemeManager.setMode(
+                                        context, ThemeManager.MODE_CUSTOM
+                                    )
+                                    alAplicarTema.run()
+                                }
+                            }
+                        }
+                    })
+                    androidx.compose.foundation.layout.Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            BotonEnvio(
+                                "RESTABLECER",
+                                estiloAccionPrincipal(
+                                    context, "RESTABLECER", false,
+                                    palette.muted, palette.muted, palette
+                                ),
+                                margenSuperiorDp = 0,
+                                rellenoHorizontal = 14,
+                                rellenoVertical = 10,
+                                espaciadoLetras = true,
+                                onClick = {
+                                    ThemeManager.resetCustom(context)
+                                    alAplicarTema.run()
+                                }
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f))
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            BotonTema("CERRAR", palette.accent, true) { atras() }
+        }
+    }
+
+    @JvmStatic
+    fun mostrarPersonalizar(
+        activity: Activity,
+        alAplicarTema: Runnable
+    ): Dialog? = mostrarDialogoCompose(activity) { atras, _ ->
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        PanelEnvio(
+            palette,
+            variantePrincipal = true,
+            rellenoHorizontal = 20,
+            rellenoVertical = 18
+        ) {
+            AyudaModoActualizacionCompose.Cabecera(
+                null, 16f, "contraste",
+                "PERSONALIZAR COLORES", 13f, true, atras
+            )
+            val modoGlobal = ThemeManager.optionStyle(context, "global").mode
+            TextoEnvio(
+                "ESTILO GLOBAL · " + nombreModoOpcion(modoGlobal),
+                palette.muted,
+                tamanoBase = 9f,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            ChipsModo(modoGlobal) { valor ->
+                ThemeManager.setGlobalOptionMode(context, valor)
+                alAplicarTema.run()
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .height(380.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                RejillaTema(ThemeManager.OPTIONS.map { opcion ->
+                    val clave = opcion[0]
+                    val etiqueta = opcion[1]
+                    val estilo = ThemeManager.optionStyle(context, clave)
+                    ({
+                        TarjetaColor(
+                            etiqueta,
+                            nombreModoOpcion(estilo.mode),
+                            if (estilo.custom) {
+                                estilo.color1
+                            } else {
+                                palette.accent
+                            },
+                            18, 28, 9
+                        ) {
+                            mostrarEstiloOpcion(
+                                activity, clave, etiqueta, alAplicarTema
+                            )
+                        }
+                    })
+                })
+            }
+            androidx.compose.foundation.layout.Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+            ) {
+                Box(Modifier.weight(1f)) {
+                    BotonTema(
+                        "RESTABLECER TODO", palette.muted, false
+                    ) {
+                        ThemeManager.clearOptionOverrides(context)
+                        alAplicarTema.run()
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    BotonEnvio(
+                        "CERRAR",
+                        estiloAccionPrincipal(
+                            context, "CERRAR", true,
+                            palette.accent, palette.accent, palette
+                        ),
+                        margenSuperiorDp = 0,
+                        rellenoHorizontal = 14,
+                        rellenoVertical = 10,
+                        espaciadoLetras = true,
+                        onClick = atras
+                    )
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun mostrarEstiloOpcion(
+        activity: Activity,
+        clave: String,
+        etiqueta: String,
+        alAplicarTema: Runnable
+    ): Dialog? = mostrarDialogoCompose(activity) { atras, _ ->
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        val estilo = remember(clave) {
+            ThemeManager.optionStyle(context, clave)
+        }
+        var modo by remember(clave) { mutableStateOf(estilo.mode) }
+        var c1 by remember(clave) {
+            mutableStateOf(
+                if (estilo.custom) estilo.color1 else palette.accent
+            )
+        }
+        var c2 by remember(clave) {
+            mutableStateOf(
+                if (estilo.custom) estilo.color2 else palette.green
+            )
+        }
+        var borde by remember(clave) {
+            mutableStateOf(
+                if (estilo.custom) estilo.stroke else palette.accent
+            )
+        }
+        var contorno by remember(clave) { mutableStateOf(estilo.outline) }
+        PanelEnvio(
+            palette,
+            variantePrincipal = true,
+            rellenoHorizontal = 20,
+            rellenoVertical = 18
+        ) {
+            TituloEnvio(
+                etiqueta.uppercase(java.util.Locale.US),
+                palette.accent
+            )
+            ChipsModo(modo) { modo = it }
+            androidx.compose.foundation.layout.Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                verticalAlignment =
+                    androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                TextoEnvio(
+                    "Contorno en sólido/degradado",
+                    palette.muted,
+                    tamanoBase = 11f,
+                    modifier = Modifier.weight(1f)
+                )
+                ThinSwitch(
+                    checked = contorno,
+                    palette = palette,
+                    onChange = { contorno = it }
+                )
+            }
+            val colores = listOf(
+                Triple("Color principal", c1) { v: Int -> c1 = v },
+                Triple("Color secundario", c2) { v: Int -> c2 = v },
+                Triple("Borde", borde) { v: Int -> borde = v }
+            )
+            RejillaTema(colores.map { (nombre, color, aplicar) ->
+                {
+                    TarjetaColor(nombre, null, color, 22, 30, 10) {
+                        mostrarSelectorColor(
+                            activity, nombre, color, aplicar
+                        )
+                    }
+                }
+            })
+            androidx.compose.foundation.layout.Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+            ) {
+                Box(Modifier.weight(1f)) {
+                    BotonEnvio(
+                        "CANCELAR",
+                        estiloAccionPrincipal(
+                            context, "CANCELAR", false,
+                            palette.muted, palette.muted, palette
+                        ),
+                        margenSuperiorDp = 0,
+                        rellenoHorizontal = 14,
+                        rellenoVertical = 10,
+                        espaciadoLetras = true,
+                        onClick = atras
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    BotonEnvio(
+                        "APLICAR",
+                        estiloAccionPrincipal(
+                            context, "APLICAR", true,
+                            palette.accent, palette.accent, palette
+                        ),
+                        margenSuperiorDp = 0,
+                        rellenoHorizontal = 14,
+                        rellenoVertical = 10,
+                        espaciadoLetras = true,
+                        onClick = {
+                            ThemeManager.setOptionMode(context, clave, modo)
+                            ThemeManager.setOptionColor(
+                                context, clave, ThemeManager.COLOR_1, c1
+                            )
+                            ThemeManager.setOptionColor(
+                                context, clave, ThemeManager.COLOR_2, c2
+                            )
+                            ThemeManager.setOptionColor(
+                                context, clave,
+                                ThemeManager.COLOR_BORDER, borde
+                            )
+                            ThemeManager.setOptionOutline(
+                                context, clave, contorno
+                            )
+                            alAplicarTema.run()
+                            // Aplicar retrocede a PERSONALIZAR COLORES,
+                            // que se repinta al volver.
+                            atras()
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun mostrarSelectorColor(
+        activity: Activity,
+        nombre: String,
+        inicial: Int,
+        alAplicar: java.util.function.IntConsumer
+    ): Dialog? = mostrarDialogoCompose(activity) { atras, cerrar ->
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        var rojo by remember(inicial) {
+            mutableStateOf(android.graphics.Color.red(inicial))
+        }
+        var verde by remember(inicial) {
+            mutableStateOf(android.graphics.Color.green(inicial))
+        }
+        var azul by remember(inicial) {
+            mutableStateOf(android.graphics.Color.blue(inicial))
+        }
+        val color = android.graphics.Color.rgb(rojo, verde, azul)
+        PanelEnvio(
+            palette,
+            variantePrincipal = true,
+            rellenoHorizontal = 20,
+            rellenoVertical = 18
+        ) {
+            TituloEnvio(
+                "COLOR · " + nombre.uppercase(java.util.Locale.US),
+                palette.accent
+            )
+            val formaPreview = RoundedCornerShape(
+                (14f * ThemeManager.cornerScale(context)).dp
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .height(54.dp)
+                    .clip(formaPreview)
+                    .background(Color(color))
+                    .then(
+                        labBorder(
+                            Color(color).copy(alpha = 0xAA / 255f),
+                            formaPreview, 1.5.dp
+                        )
+                    )
+            )
+            TextoEnvio(
+                String.format(
+                    java.util.Locale.US, "#%02X%02X%02X",
+                    rojo, verde, azul
+                ),
+                palette.muted,
+                tamanoBase = 11f,
+                centrado = true,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            val canales = listOf(
+                Triple("R", rojo) { v: Int -> rojo = v },
+                Triple("G", verde) { v: Int -> verde = v },
+                Triple("B", azul) { v: Int -> azul = v }
+            )
+            for ((etiqueta, valor, aplicar) in canales) {
+                androidx.compose.foundation.layout.Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment =
+                        androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Box(Modifier.width(22.dp)) {
+                        TextoEnvio(
+                            etiqueta, palette.muted, tamanoBase = 11f
+                        )
+                    }
+                    Box(Modifier.weight(1f)) {
+                        ThinSlider(
+                            value = valor.toFloat(),
+                            range = 0f..255f,
+                            palette = palette,
+                            onChange = { aplicar(it.toInt()) }
+                        )
+                    }
+                }
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+            ) {
+                for (fila in ThemeManager.SWATCHES.toList().chunked(6)) {
+                    androidx.compose.foundation.layout.Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                    ) {
+                        for (muestra in fila) {
+                            val forma = RoundedCornerShape(
+                                (8f * ThemeManager.cornerScale(context)).dp
+                            )
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .padding(end = 4.dp)
+                                    .height(30.dp)
+                                    .clip(forma)
+                                    .background(Color(muestra))
+                                    .then(
+                                        labBorder(
+                                            Color(muestra).copy(
+                                                alpha = 0xAA / 255f
+                                            ),
+                                            forma, 1.5.dp
+                                        )
+                                    )
+                                    .clickable {
+                                        rojo = android.graphics.Color
+                                            .red(muestra)
+                                        verde = android.graphics.Color
+                                            .green(muestra)
+                                        azul = android.graphics.Color
+                                            .blue(muestra)
+                                    }
+                            )
+                        }
+                    }
+                }
+            }
+            androidx.compose.foundation.layout.Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+            ) {
+                Box(Modifier.weight(1f)) {
+                    BotonEnvio(
+                        "CANCELAR",
+                        estiloAccionPrincipal(
+                            context, "CANCELAR", false,
+                            palette.muted, palette.muted, palette
+                        ),
+                        margenSuperiorDp = 0,
+                        rellenoHorizontal = 14,
+                        rellenoVertical = 10,
+                        espaciadoLetras = true,
+                        onClick = atras
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    BotonTema("APLICAR", palette.accent, true) {
+                        alAplicar.accept(color)
+                        cerrar()
+                    }
+                }
+            }
+        }
+    }
+}
