@@ -63,6 +63,8 @@ public final class StickerTranscoder {
         public final int height;
         /** Pico del audio normalizado (0..1); 0 significa silencio. */
         public final float audioPeak;
+        public double audioRmsDbfs = -120.0;
+        public long audioMissingMs;
 
         Result(long durationUs, int width, int height, float audioPeak) {
             this.durationUs = durationUs;
@@ -174,12 +176,15 @@ public final class StickerTranscoder {
             long duration = mux(output, video, audio);
             MediaTrace.log(context, operation, "mux durationUs=" + duration
                     + " bytes=" + output.length());
-            verify(output, context, operation);
+            verify(output, context, operation, duration);
             MediaTrace.log(context, operation, "verify OK output=" + output
                     + " bytes=" + output.length());
 
             progress(listener, 100, "Sticker listo");
-            return new Result(duration, SIZE, SIZE, audio.peak);
+            Result result = new Result(duration, SIZE, SIZE, audio.peak);
+            result.audioRmsDbfs = audio.rmsDbfs;
+            result.audioMissingMs = audio.missingMs;
+            return result;
         } finally {
             videoExtractor.release();
             audioExtractor.release();
@@ -204,6 +209,8 @@ public final class StickerTranscoder {
         MediaFormat format;
         final List<Sample> samples = new ArrayList<>();
         float peak;
+        double rmsDbfs = -120.0;
+        long missingMs;
     }
 
     private static final class Sample {
@@ -246,28 +253,32 @@ public final class StickerTranscoder {
             decoder.start();
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            int maxFrames = (int) (maxUs * srcRate / 1_000_000L) + srcRate / 4;
-            FloatSink pcm = new FloatSink(Math.min(maxFrames, srcRate * 11));
+            int targetSamples = (int) Math.max(1L, maxUs * AUDIO_RATE / 1_000_000L);
+            PcmTimeline timeline = new PcmTimeline(targetSamples);
             boolean inputDone = false;
             boolean outputDone = false;
             int pcmEncoding = android.media.AudioFormat.ENCODING_PCM_16BIT;
-            long firstPts = Long.MIN_VALUE;
+            long endPts = startUs + maxUs;
+            long lastProgressMs = System.currentTimeMillis();
 
             while (!outputDone) {
+                if (System.currentTimeMillis() - lastProgressMs > 30_000L) {
+                    throw new IOException("Decodificador de audio sin progreso durante 30 s");
+                }
                 if (!inputDone) {
                     int inIndex = decoder.dequeueInputBuffer(TIMEOUT_US);
                     if (inIndex >= 0) {
                         ByteBuffer buffer = decoder.getInputBuffer(inIndex);
                         int size = buffer == null ? -1 : extractor.readSampleData(buffer, 0);
                         long pts = extractor.getSampleTime();
-                        if (size < 0 || (firstPts != Long.MIN_VALUE && pts - firstPts >= maxUs)) {
+                        if (size < 0 || (pts >= 0 && pts >= endPts)) {
                             decoder.queueInputBuffer(inIndex, 0, 0, 0,
                                     MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                             inputDone = true;
                         } else {
-                            if (firstPts == Long.MIN_VALUE) firstPts = pts;
                             decoder.queueInputBuffer(inIndex, 0, size, pts, 0);
                             extractor.advance();
+                            lastProgressMs = System.currentTimeMillis();
                         }
                     }
                 }
@@ -289,42 +300,50 @@ public final class StickerTranscoder {
                     continue;
                 }
                 if (outIndex >= 0) {
-                    if (info.size > 0 && pcm.size() < maxFrames) {
+                    if (info.size > 0) {
                         ByteBuffer buffer = decoder.getOutputBuffer(outIndex);
                         if (buffer != null) {
-                            appendPcm(buffer, info, pcmEncoding, srcChannels, pcm, maxFrames);
+                            float[] chunk = extractMono(buffer, info, pcmEncoding,
+                                    srcChannels);
+                            // Posición por PTS real: HE-AAC declara la
+                            // frecuencia del núcleo (mitad) en el formato de
+                            // entrada y el decodificador entrega el doble;
+                            // limitar frames con la frecuencia inicial
+                            // truncaba el audio a la mitad y el resto se
+                            // rellenaba con silencio (stickers mudos desde
+                            // el quinto segmento de 5 s).
+                            timeline.addFloat(chunk, chunk.length, srcRate,
+                                    info.presentationTimeUs - startUs);
                         }
                     }
                     decoder.releaseOutputBuffer(outIndex, false);
+                    lastProgressMs = System.currentTimeMillis();
                     if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                         outputDone = true;
                     }
                 }
             }
 
-            if (pcm.size() == 0) {
+            if (timeline.missingSamples() >= timeline.length()) {
                 throw new IOException("No se pudo decodificar el audio del vídeo");
             }
-
-            int outFrames = Math.min((int) (maxUs * AUDIO_RATE / 1_000_000L),
-                    (int) ((long) pcm.size() * AUDIO_RATE / srcRate));
-            short[] mono = resampleTo48kMono(pcm.toArray(), srcRate, outFrames);
-            int target = (int) (maxUs * AUDIO_RATE / 1_000_000L);
+            short[] mono = timeline.samples();
             if (loopToFill) {
-                if (mono.length > 0 && mono.length < target) {
-                    short[] looped = new short[target];
-                    for (int i = 0; i < target; i++) {
-                        looped[i] = mono[i % mono.length];
+                int filled = timeline.length() - timeline.missingSamples();
+                if (filled > 0 && timeline.missingSamples() > 0) {
+                    // Solo para el modo bucle explícito: repetir el tramo
+                    // real decodificado, nunca silencio inventado.
+                    int lastFilled = mono.length - 1;
+                    while (lastFilled > 0 && mono[lastFilled] == 0) lastFilled--;
+                    int period = Math.max(1, lastFilled + 1);
+                    for (int i = period; i < mono.length; i++) {
+                        mono[i] = mono[i % period];
                     }
-                    mono = looped;
                 }
-            } else if (mono.length < target) {
-                // Si la pista de audio del origen termina antes que el vídeo,
-                // el sticker conserva la duración pedida con silencio al final
-                // en lugar de un audio truncado.
-                short[] padded = new short[target];
-                System.arraycopy(mono, 0, padded, 0, mono.length);
-                mono = padded;
+            } else if (timeline.missingSamples() > AUDIO_RATE * 150 / 1000) {
+                throw new IOException("Audio incompleto en el intermedio: faltan "
+                        + timeline.missingMs() + " ms de " + (maxUs / 1000)
+                        + " ms; no se rellena con silencio");
             }
 
             AudioData encoded = encodePcmToAac(mono, listener);
@@ -334,6 +353,8 @@ public final class StickerTranscoder {
                 if (abs > peak) peak = abs;
             }
             encoded.peak = peak / 32768f;
+            encoded.rmsDbfs = timeline.rmsDbfs();
+            encoded.missingMs = timeline.missingMs();
             return encoded;
         } finally {
             if (decoder != null) {
@@ -346,47 +367,30 @@ public final class StickerTranscoder {
         }
     }
 
-    private static void appendPcm(ByteBuffer buffer, MediaCodec.BufferInfo info,
-                                  int encoding, int channels, FloatSink sink, int maxFrames) {
+    /** Extrae un buffer decodificado a mono flotante (-1..1). */
+    private static float[] extractMono(ByteBuffer buffer, MediaCodec.BufferInfo info,
+                                       int encoding, int channels) {
         buffer.position(info.offset);
         buffer.limit(info.offset + info.size);
         if (channels < 1) channels = 1;
-        int frames = info.size / (2 * channels);
         if (encoding == android.media.AudioFormat.ENCODING_PCM_FLOAT) {
             java.nio.FloatBuffer fb = buffer.asFloatBuffer();
-            int available = Math.min(fb.remaining() / channels, maxFrames - sink.size());
-            for (int i = 0; i < available; i++) {
+            int frames = fb.remaining() / channels;
+            float[] out = new float[frames];
+            for (int i = 0; i < frames; i++) {
                 float sum = 0f;
                 for (int c = 0; c < channels; c++) sum += fb.get();
-                sink.add(sum / channels);
+                out[i] = sum / channels;
             }
-        } else {
-            java.nio.ShortBuffer sb = buffer.asShortBuffer();
-            int available = Math.min(frames, maxFrames - sink.size());
-            for (int i = 0; i < available; i++) {
-                int sum = 0;
-                for (int c = 0; c < channels; c++) sum += sb.get();
-                sink.add(sum / (float) (channels * 32768f));
-            }
+            return out;
         }
-    }
-
-    private static short[] resampleTo48kMono(float[] in, int srcRate, int outFrames) {
-        if (outFrames <= 0) outFrames = 1;
-        short[] out = new short[outFrames];
-        double step = srcRate / (double) AUDIO_RATE;
-        double pos = 0;
-        for (int i = 0; i < outFrames; i++) {
-            int index = (int) pos;
-            double frac = pos - index;
-            float a = in[Math.min(index, in.length - 1)];
-            float b = in[Math.min(index + 1, in.length - 1)];
-            float value = (float) (a + (b - a) * frac);
-            if (value > 1f) value = 1f;
-            if (value < -1f) value = -1f;
-            out[i] = (short) (value * 32767f);
-            pos += step;
-            if (index >= in.length) break;
+        java.nio.ShortBuffer sb = buffer.asShortBuffer();
+        int frames = sb.remaining() / channels;
+        float[] out = new float[frames];
+        for (int i = 0; i < frames; i++) {
+            int sum = 0;
+            for (int c = 0; c < channels; c++) sum += sb.get();
+            out[i] = sum / (float) (channels * 32768f);
         }
         return out;
     }
@@ -441,13 +445,25 @@ public final class StickerTranscoder {
                 drainAudioEncoder(encoder, info, result, false);
             }
 
-            int inIndex = encoder.dequeueInputBuffer(TIMEOUT_US);
-            if (inIndex >= 0) {
-                encoder.queueInputBuffer(inIndex, 0, 0,
-                        (long) pcm.length * 1_000_000L / AUDIO_RATE,
-                        MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+            long eosDeadline = System.currentTimeMillis() + 30_000L;
+            boolean eosQueued = false;
+            while (!eosQueued) {
+                if (System.currentTimeMillis() > eosDeadline) {
+                    throw new IOException("Codificador AAC sin aceptar EOS en 30 s");
+                }
+                int inIndex = encoder.dequeueInputBuffer(TIMEOUT_US);
+                if (inIndex >= 0) {
+                    encoder.queueInputBuffer(inIndex, 0, 0,
+                            (long) pcm.length * 1_000_000L / AUDIO_RATE,
+                            MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                    eosQueued = true;
+                }
+                drainAudioEncoder(encoder, info, result, false);
             }
             while (true) {
+                if (System.currentTimeMillis() > eosDeadline) {
+                    throw new IOException("Codificador AAC sin terminar en 30 s");
+                }
                 if (drainAudioEncoder(encoder, info, result, true)) break;
             }
 
@@ -498,34 +514,6 @@ public final class StickerTranscoder {
             }
             encoder.releaseOutputBuffer(index, false);
             if (eos) return true;
-        }
-    }
-
-    private static final class FloatSink {
-        private float[] data;
-        private int count;
-
-        FloatSink(int capacity) {
-            data = new float[Math.max(capacity, 1024)];
-        }
-
-        void add(float value) {
-            if (count == data.length) {
-                float[] bigger = new float[data.length * 2];
-                System.arraycopy(data, 0, bigger, 0, count);
-                data = bigger;
-            }
-            data[count++] = value;
-        }
-
-        int size() {
-            return count;
-        }
-
-        float[] toArray() {
-            float[] copy = new float[count];
-            System.arraycopy(data, 0, copy, 0, count);
-            return copy;
         }
     }
 
@@ -1077,7 +1065,8 @@ public final class StickerTranscoder {
     }
 
     /** Comprueba que el MP4 final tenga vídeo y audio reales. */
-    private static void verify(File file, Context context, String operation)
+    private static void verify(File file, Context context, String operation,
+                               long expectedDurationUs)
             throws IOException {
         MediaExtractor extractor = new MediaExtractor();
         try {
@@ -1108,6 +1097,19 @@ public final class StickerTranscoder {
             }
             if (!hasVideo) throw new IOException("El MP4 se generó sin pista de vídeo");
             if (!hasAudio) throw new IOException("El MP4 se generó sin pista de audio");
+            // Decodificación completa del intermedio: una primera muestra
+            // no prueba que el audio llegue al final.
+            AudioProbe.Decoded decoded = AudioProbe.decodificarCompleto(file);
+            long expectedSamples = expectedDurationUs * AUDIO_RATE / 1_000_000L;
+            MediaTrace.log(context, operation, "verify decoded samples="
+                    + decoded.samples + " expected=" + expectedSamples
+                    + " rmsDbfs=" + decoded.rmsDbfs + " peak=" + decoded.peak);
+            if (!decoded.ok || decoded.samples < expectedSamples
+                    - AUDIO_RATE * 150L / 1000L) {
+                throw new IOException("El MP4 intermedio no decodifica completo: "
+                        + decoded.samples + " muestras de " + expectedSamples
+                        + " " + decoded.error);
+            }
         } finally {
             extractor.release();
         }

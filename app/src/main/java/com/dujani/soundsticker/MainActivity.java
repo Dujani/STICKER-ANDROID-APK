@@ -145,6 +145,9 @@ public class MainActivity extends Activity {
     private int motionSegmentSeconds = 5;
     private final LinkedHashSet<Integer> motionSelectedDurations = new LinkedHashSet<>();
     private StickerPlan currentPlan;
+    private AudioWindowAnalyzer.Analysis audioAnalysis;
+    private String audioAnalysisKey;
+    private boolean audioAnalysisRunning;
     private TextView planPreview;
     private long sourceDurationMs;
     private long fragmentStartMs;
@@ -5122,6 +5125,41 @@ public class MainActivity extends Activity {
         } else {
             text.append("Intervalos:\n").append(plan.intervalsText());
             planPreview.setTextColor(MUTED);
+        }
+        // Análisis de audio por ventanas de 250 ms: avisa ANTES de generar
+        // qué segmentos serán parcial o totalmente mudos de origen.
+        String analysisKey = selectedVideo + "|" + plan.trimStartMs + "|"
+                + plan.trimEndMs;
+        if (audioAnalysis != null && analysisKey.equals(audioAnalysisKey)) {
+            java.util.List<String> warnings = audioAnalysis.warningsFor(plan);
+            if (!warnings.isEmpty()) {
+                text.append("\nAudio de origen:\n");
+                for (String warning : warnings) {
+                    text.append("⚠ ").append(warning).append('\n');
+                }
+                planPreview.setTextColor(AMBER);
+            } else if (audioAnalysis.windowRmsDbfs.length > 0) {
+                text.append("\nAudio de origen: audible en todos los segmentos.");
+            }
+        } else if (!audioAnalysisRunning) {
+            audioAnalysisRunning = true;
+            final android.net.Uri uri = selectedVideo;
+            final long trimStart = plan.trimStartMs;
+            final long trimEnd = plan.trimEndMs;
+            final String key = analysisKey;
+            new Thread(() -> {
+                AudioWindowAnalyzer.Analysis result = AudioWindowAnalyzer.analyze(
+                        MainActivity.this, uri, trimStart, trimEnd);
+                runOnUiThread(() -> {
+                    audioAnalysisRunning = false;
+                    if (result.error.isEmpty()) {
+                        audioAnalysis = result;
+                        audioAnalysisKey = key;
+                        updatePlanPreview();
+                    }
+                });
+            }, "audio-window-analysis").start();
+            text.append("\nAnalizando audio de origen…");
         }
         planPreview.setText(text.toString());
     }

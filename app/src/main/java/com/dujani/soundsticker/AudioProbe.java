@@ -1,5 +1,6 @@
 package com.dujani.soundsticker;
 
+import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
@@ -26,7 +27,185 @@ public final class AudioProbe {
         public String error;
     }
 
+    /** Resultado de decodificar el archivo completo a PCM. */
+    public static final class Decoded {
+        public boolean ok;
+        public long samples;
+        public double rmsDbfs = -120.0;
+        public int peak;
+        public double[] windowRmsDbfs = new double[0];
+        public String error = "";
+    }
+
     private AudioProbe() {
+    }
+
+    /**
+     * Decodifica el audio completo (no solo recorre timestamps) y mide
+     * muestras, RMS total y por ventanas de 500 ms. Es la puerta que
+     * detecta un Ogg estructuralmente válido pero mudo o truncado.
+     */
+    public static Decoded decodificarCompleto(File file) {
+        Decoded out = new Decoded();
+        if (file == null || !file.isFile() || file.length() <= 0) {
+            out.error = "archivo vacío";
+            return out;
+        }
+        MediaExtractor extractor = new MediaExtractor();
+        MediaCodec decoder = null;
+        try {
+            extractor.setDataSource(file.getAbsolutePath());
+            int track = -1;
+            MediaFormat format = null;
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat f = extractor.getTrackFormat(i);
+                String mime = f.getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) {
+                    track = i;
+                    format = f;
+                    break;
+                }
+            }
+            if (track < 0) {
+                out.error = "sin pista de audio";
+                return out;
+            }
+            extractor.selectTrack(track);
+            String mime = format.getString(MediaFormat.KEY_MIME);
+            int rate = format.containsKey(MediaFormat.KEY_SAMPLE_RATE)
+                    ? format.getInteger(MediaFormat.KEY_SAMPLE_RATE) : 48_000;
+            int channels = format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
+                    ? format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 1;
+            decoder = MediaCodec.createDecoderByType(mime);
+            decoder.configure(format, null, null, 0);
+            decoder.start();
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            int encoding = android.media.AudioFormat.ENCODING_PCM_16BIT;
+            boolean inputDone = false;
+            boolean outputDone = false;
+            long deadline = System.currentTimeMillis() + 60_000L;
+            java.util.List<Double> windowSums = new java.util.ArrayList<>();
+            java.util.List<Long> windowCounts = new java.util.ArrayList<>();
+            double sumSquares = 0;
+            long totalFrames = 0;
+            int peak = 0;
+            while (!outputDone) {
+                if (System.currentTimeMillis() > deadline) {
+                    out.error = "decodificación sin terminar en 60 s";
+                    return out;
+                }
+                if (!inputDone) {
+                    int inIndex = decoder.dequeueInputBuffer(10_000);
+                    if (inIndex >= 0) {
+                        ByteBuffer buffer = decoder.getInputBuffer(inIndex);
+                        int size = buffer == null ? -1
+                                : extractor.readSampleData(buffer, 0);
+                        if (size < 0) {
+                            decoder.queueInputBuffer(inIndex, 0, 0, 0,
+                                    MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inputDone = true;
+                        } else {
+                            decoder.queueInputBuffer(inIndex, 0, size,
+                                    Math.max(0L, extractor.getSampleTime()), 0);
+                            extractor.advance();
+                        }
+                    }
+                }
+                int outIndex = decoder.dequeueOutputBuffer(info, 10_000);
+                if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat outFormat = decoder.getOutputFormat();
+                    if (outFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                        encoding = outFormat.getInteger(MediaFormat.KEY_PCM_ENCODING);
+                    }
+                    if (outFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        int value = outFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                        if (value > 0) rate = value;
+                    }
+                    if (outFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                        int value = outFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                        if (value > 0) channels = value;
+                    }
+                    continue;
+                }
+                if (outIndex >= 0) {
+                    boolean eos = (info.flags
+                            & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                    if (info.size > 0) {
+                        ByteBuffer buffer = decoder.getOutputBuffer(outIndex);
+                        if (buffer != null) {
+                            buffer.position(info.offset);
+                            buffer.limit(info.offset + info.size);
+                            int ch = Math.max(1, channels);
+                            int windowFrames = Math.max(1, rate / 2);
+                            if (encoding
+                                    == android.media.AudioFormat.ENCODING_PCM_FLOAT) {
+                                java.nio.FloatBuffer fb = buffer.asFloatBuffer();
+                                while (fb.remaining() >= ch) {
+                                    float sum = 0f;
+                                    for (int c = 0; c < ch; c++) sum += fb.get();
+                                    int value = Math.round(sum / ch * 32767f);
+                                    peak = Math.max(peak, Math.abs(value));
+                                    sumSquares += (double) value * value;
+                                    int w = (int) (totalFrames / windowFrames);
+                                    while (windowSums.size() <= w) {
+                                        windowSums.add(0.0);
+                                        windowCounts.add(0L);
+                                    }
+                                    windowSums.set(w, windowSums.get(w)
+                                            + (double) value * value);
+                                    windowCounts.set(w, windowCounts.get(w) + 1);
+                                    totalFrames++;
+                                }
+                            } else {
+                                java.nio.ShortBuffer sb = buffer.asShortBuffer();
+                                while (sb.remaining() >= ch) {
+                                    int sum = 0;
+                                    for (int c = 0; c < ch; c++) sum += sb.get();
+                                    int value = sum / ch;
+                                    peak = Math.max(peak, Math.abs(value));
+                                    sumSquares += (double) value * value;
+                                    int w = (int) (totalFrames / windowFrames);
+                                    while (windowSums.size() <= w) {
+                                        windowSums.add(0.0);
+                                        windowCounts.add(0L);
+                                    }
+                                    windowSums.set(w, windowSums.get(w)
+                                            + (double) value * value);
+                                    windowCounts.set(w, windowCounts.get(w) + 1);
+                                    totalFrames++;
+                                }
+                            }
+                        }
+                    }
+                    decoder.releaseOutputBuffer(outIndex, false);
+                    if (eos) outputDone = true;
+                }
+            }
+            out.samples = rate > 0 ? totalFrames * 48_000L / rate : totalFrames;
+            out.peak = peak;
+            double rms = totalFrames == 0 ? 0 : Math.sqrt(sumSquares / totalFrames);
+            out.rmsDbfs = rms <= 0 ? -120.0 : 20.0 * Math.log10(rms / 32768.0);
+            out.windowRmsDbfs = new double[windowSums.size()];
+            for (int i = 0; i < windowSums.size(); i++) {
+                long count = windowCounts.get(i);
+                double wrms = count == 0 ? 0
+                        : Math.sqrt(windowSums.get(i) / count);
+                out.windowRmsDbfs[i] = wrms <= 0 ? -120.0
+                        : 20.0 * Math.log10(wrms / 32768.0);
+            }
+            out.ok = totalFrames > 0;
+            if (!out.ok) out.error = "sin muestras decodificadas";
+            return out;
+        } catch (Exception e) {
+            out.error = e.getClass().getSimpleName() + ": " + e.getMessage();
+            return out;
+        } finally {
+            if (decoder != null) {
+                try { decoder.stop(); } catch (Exception ignored) { }
+                try { decoder.release(); } catch (Exception ignored) { }
+            }
+            try { extractor.release(); } catch (Exception ignored) { }
+        }
     }
 
     /** Inspecciona el contenedor con MediaExtractor (códec, canales, frecuencia). */
@@ -133,7 +312,7 @@ public final class AudioProbe {
             if (ultimoUs < 0) return false;
             long realMs = ultimoUs / 1000L;
             if (durationMs <= 0) return realMs > 0;
-            return realMs + 250L >= durationMs;
+            return realMs + 60L >= durationMs;
         } catch (Exception e) {
             return false;
         } finally {

@@ -900,9 +900,12 @@ public final class StickerPackBuilder {
         // pack borraba el primero con sus pares de audio, y con 12 pasaba
         // igual al crear 30 stickers individuales seguidos (los pares
         // 1..18 desaparecían antes de poder enviarlos o reenviarlos).
+        long limiteCola = System.currentTimeMillis() - 24L * 60 * 60 * 1000;
         for (int i = 64; i < packs.size(); i++) {
             Pack old = packs.get(i);
             if (keepId.equals(old.id)) continue;
+            // Nunca borrar un pack reciente: puede estar en cola de envío.
+            if (old.createdAt > limiteCola) continue;
             deleteRecursive(dir(context, old.id));
             prefs(context).edit().remove("pack:" + old.id).apply();
         }

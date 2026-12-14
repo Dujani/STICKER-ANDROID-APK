@@ -41,6 +41,9 @@ public final class OpusEncoder {
         public int peak;
         public boolean silencioOrigen;
         public long muestras;
+        public long faltanMs;
+        public double rmsDecodificadoDbfs = -120.0;
+        public long muestrasDecodificadas;
         public String motivo = "";
     }
 
@@ -81,7 +84,8 @@ public final class OpusEncoder {
             decoder.start();
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            ShortSink pcm = new ShortSink(RATE * 12);
+            int objetivoMuestras = (int) Math.max(1L, maxUs * RATE / 1_000_000L);
+            PcmTimeline pcm = new PcmTimeline(objetivoMuestras);
             boolean inputDone = false;
             boolean outputDone = false;
             final long firstPts = Math.max(0L, startUs);
@@ -155,8 +159,11 @@ public final class OpusEncoder {
                                             * srcRate / 1_000_000L));
                             ByteBuffer buffer = decoder.getOutputBuffer(outIndex);
                             if (buffer != null && take > 0) {
-                                appendPcm(buffer, info, pcmEncoding, channels, pcm,
-                                        skip, take);
+                                float[] chunk = extractMono(buffer, info, pcmEncoding,
+                                        channels, skip, take);
+                                long chunkStartUs = Math.max(firstPts, bufferStartUs)
+                                        - firstPts;
+                                pcm.addFloat(chunk, chunk.length, srcRate, chunkStartUs);
                             }
                         }
                     }
@@ -165,27 +172,21 @@ public final class OpusEncoder {
                     if (fin) outputDone = true;
                 }
             }
-            if (pcm.size == 0) { report.motivo = "sin PCM decodificado en el tramo"; return report; }
-
-            short[] mono = resample(pcm.data, pcm.size, srcRate, RATE,
-                    (int) Math.min(maxUs * RATE / 1_000_000L, pcm.size * (long) RATE / srcRate));
-            if (mono.length == 0) { report.motivo = "PCM vacío tras remuestrear"; return report; }
-            // Política explícita de desajuste de duración: solo se completa
-            // con silencio un hueco pequeño (priming del decodificador,
-            // <=150 ms). Si falta más audio, NO se inventa: se devuelve
-            // fallo para que el llamador reintente ese sticker o informe
-            // del segmento sin cobertura. Rellenar medio sticker con
-            // silencio hacía que la validación de duración diera por bueno
-            // un audio cortado a la mitad («se corta / no se escucha»).
-            int objetivo = (int) Math.max(0L, maxUs * RATE / 1_000_000L);
-            if (objetivo > mono.length) {
-                int faltan = objetivo - mono.length;
-                if (faltan > RATE * 150 / 1000) { report.motivo = "cobertura de audio insuficiente: faltan " + (faltan * 1000L / RATE) + " ms"; return report; }
-                short[] completado = new short[objetivo];
-                System.arraycopy(mono, 0, completado, 0, mono.length);
-                mono = completado;
+            report.faltanMs = pcm.missingMs();
+            if (pcm.missingSamples() >= pcm.length()) {
+                report.motivo = "sin PCM decodificado en el tramo";
+                return report;
             }
-
+            // Sin relleno inventado: si la línea de tiempo tiene huecos
+            // mayores que el priming (150 ms), el tramo no tiene cobertura
+            // completa y se informa en vez de entregar silencio cortado.
+            if (pcm.missingSamples() > RATE * 150 / 1000) {
+                report.motivo = "cobertura de audio insuficiente: faltan "
+                        + report.faltanMs + " ms en la línea de tiempo";
+                return report;
+            }
+            short[] mono = pcm.samples();
+            if (mono.length == 0) { report.motivo = "PCM vacío"; return report; }
             {
                 double suma = 0;
                 int pico = 0;
@@ -215,28 +216,33 @@ public final class OpusEncoder {
                 encoder.start();
 
                 if (output.exists() && !output.delete()) { report.motivo = "no se pudo limpiar el temporal"; return report; }
-                writer = new OggOpusWriter(output, RATE, 1,
-                        (int) (output.getName().hashCode() ^ System.nanoTime()));
-                writer.begin();
 
                 MediaCodec.BufferInfo outInfo = new MediaCodec.BufferInfo();
                 final int frame = 960;
+                // Última trama completa: el granule final recorta el relleno.
+                int paddedLength = ((mono.length + frame - 1) / frame) * frame;
                 int offset = 0;
                 boolean eosQueued = false;
-                long granule = 0;
-                long lastPtsUs = -1;
-                int packets = 0;
+                int preSkip = 312;
+                java.util.List<byte[]> packets = new java.util.ArrayList<>();
+                long tocSamples = 0;
+                long encoderDeadline = System.currentTimeMillis() + 60_000L;
 
                 while (true) {
+                    if (System.currentTimeMillis() > encoderDeadline) {
+                        report.motivo = "codificador Opus sin terminar en 60 s";
+                        return report;
+                    }
                     if (!eosQueued) {
                         int inIndex = encoder.dequeueInputBuffer(TIMEOUT_US);
                         if (inIndex >= 0) {
                             ByteBuffer buffer = encoder.getInputBuffer(inIndex);
                             if (buffer != null) {
                                 buffer.clear();
-                                int count = Math.min(frame, mono.length - offset);
+                                int count = Math.min(frame, paddedLength - offset);
                                 for (int i = 0; i < count; i++) {
-                                    buffer.putShort(mono[offset + i]);
+                                    buffer.putShort(offset + i < mono.length
+                                            ? mono[offset + i] : (short) 0);
                                 }
                                 if (count <= 0) {
                                     encoder.queueInputBuffer(inIndex, 0, 0,
@@ -254,39 +260,55 @@ public final class OpusEncoder {
 
                     int outIndex = encoder.dequeueOutputBuffer(outInfo, TIMEOUT_US);
                     if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        int parsed = preSkipFromFormat(encoder.getOutputFormat());
+                        if (parsed >= 0) preSkip = parsed;
                         continue;
                     }
                     if (outIndex >= 0) {
                         boolean eos = (outInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
-                        if (outInfo.size > 0
-                                && (outInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                        if (outInfo.size > 0) {
                             ByteBuffer data = encoder.getOutputBuffer(outIndex);
                             if (data != null) {
                                 data.position(outInfo.offset);
                                 data.limit(outInfo.offset + outInfo.size);
                                 byte[] packet = new byte[outInfo.size];
                                 data.get(packet);
-                                long pts = Math.max(0L, outInfo.presentationTimeUs);
-                                long samples = lastPtsUs < 0
-                                        ? frame
-                                        : Math.round((pts - lastPtsUs) * RATE / 1_000_000.0);
-                                // El codificador Opus de Android usa tramas de
-                                // 20 ms; se acota por si entrega una trama
-                                // distinta (2,5 a 60 ms) sin romper el granule.
-                                if (samples < 120L || samples > 2_880L) samples = frame;
-                                granule += samples;
-                                lastPtsUs = pts;
-                                writer.writePacket(packet, granule);
-                                packets++;
+                                if ((outInfo.flags
+                                        & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                                    int parsed = preSkipFromOpusHead(packet);
+                                    if (parsed >= 0) preSkip = parsed;
+                                } else {
+                                    int samples = OpusPacket.durationSamples(
+                                            packet, 0, packet.length);
+                                    if (samples <= 0) {
+                                        report.motivo = "paquete Opus con TOC inválido";
+                                        return report;
+                                    }
+                                    tocSamples += samples;
+                                    packets.add(packet);
+                                }
                             }
                         }
                         encoder.releaseOutputBuffer(outIndex, false);
                         if (eos) break;
                     }
                 }
-                if (packets == 0) { report.motivo = "codificador Opus sin paquetes"; return report; }
-                // Granule final exacto: recorta el relleno de la última trama.
-                writer.finish(mono.length);
+                if (packets.isEmpty()) { report.motivo = "codificador Opus sin paquetes"; return report; }
+                if (tocSamples < mono.length) {
+                    report.motivo = "codificador Opus entregó " + tocSamples
+                            + " muestras para " + mono.length + " de entrada";
+                    return report;
+                }
+                writer = new OggOpusWriter(output, RATE, 1,
+                        (int) (output.getName().hashCode() ^ System.nanoTime()), preSkip);
+                writer.begin();
+                long granule = preSkip;
+                for (byte[] packet : packets) {
+                    granule += OpusPacket.durationSamples(packet, 0, packet.length);
+                    writer.writePacket(packet, granule);
+                }
+                // Granule final RFC 7845: pre-skip + muestras reproducibles.
+                writer.finish((long) preSkip + mono.length);
                 writer.close();
                 writer = null;
 
@@ -294,6 +316,24 @@ public final class OpusEncoder {
                 if (!valido.valido) {
                     output.delete();
                     report.motivo = "Ogg/Opus rechazado: " + valido.motivo;
+                    return report;
+                }
+                AudioProbe.Decoded decoded = AudioProbe.decodificarCompleto(output);
+                report.muestrasDecodificadas = decoded.samples;
+                report.rmsDecodificadoDbfs = decoded.rmsDbfs;
+                if (!decoded.ok
+                        || Math.abs(decoded.samples - mono.length) > 960L) {
+                    output.delete();
+                    report.motivo = "decodificación completa no coincide: "
+                            + decoded.samples + " muestras vs " + mono.length
+                            + " " + decoded.error;
+                    return report;
+                }
+                if (!report.silencioOrigen
+                        && Math.abs(decoded.rmsDbfs - report.rmsDbfs) > 3.0) {
+                    output.delete();
+                    report.motivo = "nivel decodificado distinto del original: "
+                            + decoded.rmsDbfs + " vs " + report.rmsDbfs + " dBFS";
                     return report;
                 }
                 report.ok = output.isFile() && output.length() > 0;
@@ -332,69 +372,52 @@ public final class OpusEncoder {
         }
     }
 
-    private static void appendPcm(ByteBuffer buffer, MediaCodec.BufferInfo info,
-                                  int encoding, int channels, ShortSink sink,
-                                  int skipFrames, int takeFrames) {
+    private static int preSkipFromFormat(MediaFormat format) {
+        if (format == null || !format.containsKey("csd-0")) return -1;
+        ByteBuffer csd = format.getByteBuffer("csd-0");
+        if (csd == null) return -1;
+        byte[] bytes = new byte[csd.remaining()];
+        csd.duplicate().get(bytes);
+        return preSkipFromOpusHead(bytes);
+    }
+
+    private static int preSkipFromOpusHead(byte[] packet) {
+        if (packet == null || packet.length < 12) return -1;
+        String magic = new String(packet, 0, 8, java.nio.charset.StandardCharsets.US_ASCII);
+        if (!"OpusHead".equals(magic)) return -1;
+        return (packet[10] & 0xff) | ((packet[11] & 0xff) << 8);
+    }
+
+    /** Extrae un buffer decodificado a mono flotante, con recorte exacto. */
+    private static float[] extractMono(ByteBuffer buffer, MediaCodec.BufferInfo info,
+                                       int encoding, int channels,
+                                       int skipFrames, int takeFrames) {
         buffer.position(info.offset);
         buffer.limit(info.offset + info.size);
         if (channels < 1) channels = 1;
-        int frames = info.size / (2 * channels);
         if (encoding == android.media.AudioFormat.ENCODING_PCM_FLOAT) {
             java.nio.FloatBuffer fb = buffer.asFloatBuffer();
-            int available = Math.min(takeFrames, fb.remaining() / channels - skipFrames);
+            int available = Math.max(0,
+                    Math.min(takeFrames, fb.remaining() / channels - skipFrames));
+            float[] out = new float[available];
             for (int i = 0; i < skipFrames * channels && fb.hasRemaining(); i++) fb.get();
             for (int i = 0; i < available; i++) {
                 float sum = 0f;
                 for (int c = 0; c < channels; c++) sum += fb.get();
-                sink.add((short) Math.max(-32768, Math.min(32767,
-                        (sum / channels) * 32767f)));
+                out[i] = sum / channels;
             }
-        } else {
-            java.nio.ShortBuffer sb = buffer.asShortBuffer();
-            int available = Math.min(takeFrames,
-                    Math.min(frames, sb.remaining() / channels) - skipFrames);
-            for (int i = 0; i < skipFrames * channels && sb.hasRemaining(); i++) sb.get();
-            for (int i = 0; i < available; i++) {
-                int sum = 0;
-                for (int c = 0; c < channels; c++) sum += sb.get();
-                sink.add((short) (sum / channels));
-            }
+            return out;
         }
-    }
-
-    private static short[] resample(short[] input, int inputSize, int srcRate, int dstRate,
-                                    int maxFrames) {
-        int frames = Math.min(maxFrames, (int) ((long) inputSize * dstRate / srcRate));
-        if (frames <= 0) return new short[0];
-        short[] out = new short[frames];
-        double step = srcRate / (double) dstRate;
-        double pos = 0;
-        for (int i = 0; i < frames; i++) {
-            int index = (int) pos;
-            double frac = pos - index;
-            short a = input[Math.min(index, inputSize - 1)];
-            short b = input[Math.min(index + 1, inputSize - 1)];
-            out[i] = (short) (a + (b - a) * frac);
-            pos += step;
+        java.nio.ShortBuffer sb = buffer.asShortBuffer();
+        int available = Math.max(0,
+                Math.min(takeFrames, sb.remaining() / channels - skipFrames));
+        float[] out = new float[available];
+        for (int i = 0; i < skipFrames * channels && sb.hasRemaining(); i++) sb.get();
+        for (int i = 0; i < available; i++) {
+            int sum = 0;
+            for (int c = 0; c < channels; c++) sum += sb.get();
+            out[i] = sum / (float) (channels * 32768f);
         }
         return out;
-    }
-
-    private static final class ShortSink {
-        short[] data;
-        int size;
-
-        ShortSink(int capacity) {
-            data = new short[Math.max(1024, capacity)];
-        }
-
-        void add(short value) {
-            if (size == data.length) {
-                short[] bigger = new short[data.length * 2];
-                System.arraycopy(data, 0, bigger, 0, size);
-                data = bigger;
-            }
-            data[size++] = value;
-        }
     }
 }

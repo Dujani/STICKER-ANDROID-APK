@@ -22,6 +22,8 @@ final class OggOpusValidator {
         public int packets;
         public boolean eos;
         public int pages;
+        public int preSkip;
+        public long packetSamples;
     }
 
     private static final int[] CRC_TABLE = new int[256];
@@ -55,6 +57,10 @@ final class OggOpusValidator {
             boolean sawHead = false;
             boolean sawTags = false;
             boolean sawAudio = false;
+            int expectedSequence = 0;
+            int serial = 0;
+            long previousAudioGranule = -1;
+            long totalTocSamples = 0;
 
             while (pos < length) {
                 if (length - pos < 27) {
@@ -79,6 +85,28 @@ final class OggOpusValidator {
                     return result;
                 }
                 long granule = readLongLE(pageHeader, 6);
+                int pageSerial = readIntLE(pageHeader, 14);
+                int sequence = readIntLE(pageHeader, 18);
+                if (pageIndex == 0) {
+                    serial = pageSerial;
+                } else if (pageSerial != serial) {
+                    result.motivo = "serial Ogg distinto en la página " + pageIndex;
+                    return result;
+                }
+                if (sequence != expectedSequence) {
+                    result.motivo = "secuencia Ogg rota en la página " + pageIndex
+                            + " (" + sequence + " != " + expectedSequence + ")";
+                    return result;
+                }
+                expectedSequence++;
+                if ((flags & 0x01) != 0) {
+                    result.motivo = "página Ogg de continuación no soportada";
+                    return result;
+                }
+                if (pageIndex > 0 && (flags & 0x02) != 0) {
+                    result.motivo = "BOS en página posterior " + pageIndex;
+                    return result;
+                }
                 int segments = pageHeader[26] & 0xff;
                 if (segments == 0) {
                     result.motivo = "página Ogg sin segmentos";
@@ -127,19 +155,39 @@ final class OggOpusValidator {
                         return result;
                     }
                     sawHead = true;
+                    if (granule != 0) {
+                        result.motivo = "granule de OpusHead distinto de 0";
+                        return result;
+                    }
+                    if ((body[8] & 0xff) != 1) {
+                        result.motivo = "versión OpusHead desconocida";
+                        return result;
+                    }
                     int channels = body[9] & 0xff;
                     if (channels != 1) {
                         result.motivo = "OpusHead no es mono (" + channels + " canales)";
                         return result;
                     }
-                    int preSkip = (body[10] & 0xff) | ((body[11] & 0xff) << 8);
-                    if (preSkip < 0) {
-                        result.motivo = "pre-skip Opus inválido";
+                    result.preSkip = (body[10] & 0xff) | ((body[11] & 0xff) << 8);
+                    if (result.preSkip > 5760) {
+                        result.motivo = "pre-skip Opus fuera de rango";
+                        return result;
+                    }
+                    if (readIntLE(body, 12) != 48_000) {
+                        result.motivo = "OpusHead no declara 48 kHz";
+                        return result;
+                    }
+                    if (body[18] != 0) {
+                        result.motivo = "familia de mapeo Opus no soportada";
                         return result;
                     }
                 } else if (pageIndex == 1) {
                     if (body.length < 8 || !startsWith(body, "OpusTags")) {
                         result.motivo = "falta OpusTags";
+                        return result;
+                    }
+                    if (granule != 0) {
+                        result.motivo = "granule de OpusTags distinto de 0";
                         return result;
                     }
                     sawTags = true;
@@ -152,12 +200,55 @@ final class OggOpusValidator {
                         result.motivo = "granule no monotónico en la página " + pageIndex;
                         return result;
                     }
-                    // Paquetes completos: cada segmento < 255 cierra un paquete.
+                    // Reconstruir paquetes desde el lacing y sumar la
+                    // duración TOC real de cada uno.
+                    long pageTocSamples = 0;
+                    int packetStart = 0;
+                    int packetLength = 0;
                     for (int i = 0; i < lacing.length; i++) {
-                        if ((lacing[i] & 0xff) < 255) result.packets++;
+                        int segment = lacing[i] & 0xff;
+                        packetLength += segment;
+                        if (segment < 255) {
+                            if (packetLength == 0) {
+                                result.motivo = "paquete Opus vacío en la página "
+                                        + pageIndex;
+                                return result;
+                            }
+                            int samples = OpusPacket.durationSamples(
+                                    body, packetStart, packetLength);
+                            if (samples <= 0) {
+                                result.motivo = "TOC Opus inválido en la página "
+                                        + pageIndex;
+                                return result;
+                            }
+                            pageTocSamples += samples;
+                            result.packets++;
+                            packetStart += packetLength;
+                            packetLength = 0;
+                        }
+                    }
+                    if (packetLength != 0) {
+                        result.motivo = "paquete Opus partido entre páginas";
+                        return result;
+                    }
+                    totalTocSamples += pageTocSamples;
+                    boolean esEos = (flags & 0x04) != 0;
+                    long granuleEsperado = result.preSkip + totalTocSamples;
+                    if (!esEos && granule != granuleEsperado) {
+                        result.motivo = "granule no coincide con TOC en la página "
+                                + pageIndex + " (" + granule + " != "
+                                + granuleEsperado + ")";
+                        return result;
+                    }
+                    if (esEos && (granule > granuleEsperado
+                            || granuleEsperado - granule >= pageTocSamples)) {
+                        result.motivo = "granule final fuera del recorte de la "
+                                + "última página";
+                        return result;
                     }
                     if (result.packets > 0) sawAudio = true;
                     previousGranule = granule;
+                    previousAudioGranule = granule;
                 }
 
                 result.pages++;
@@ -194,7 +285,9 @@ final class OggOpusValidator {
                 result.motivo = "duración Ogg nula";
                 return result;
             }
-            result.durationMs = previousGranule * 1000L / 48_000L;
+            result.packetSamples = totalTocSamples;
+            result.durationMs = Math.max(0L,
+                    (previousGranule - result.preSkip) * 1000L / 48_000L);
             result.valido = true;
             return result;
         } catch (IOException e) {

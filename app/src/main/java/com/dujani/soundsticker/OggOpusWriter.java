@@ -47,6 +47,9 @@ final class OggOpusWriter {
     private final int sampleRate;
     private final int channels;
     private final int serial;
+    private final int preSkip;
+    private long totalPacketSamples;
+    private int packetCount;
     private final List<byte[]> pending = new ArrayList<>();
     private int pendingSegments;
     private int pendingBody;
@@ -55,10 +58,20 @@ final class OggOpusWriter {
     private boolean finished;
 
     OggOpusWriter(File file, int sampleRate, int channels, int serial) throws IOException {
+        this(file, sampleRate, channels, serial, 312);
+    }
+
+    OggOpusWriter(File file, int sampleRate, int channels, int serial, int preSkip)
+            throws IOException {
         this.out = new BufferedOutputStream(new FileOutputStream(file));
         this.sampleRate = sampleRate > 0 ? sampleRate : 48_000;
         this.channels = channels > 0 ? channels : 1;
         this.serial = serial;
+        this.preSkip = Math.max(0, Math.min(65_535, preSkip));
+    }
+
+    int preSkip() {
+        return preSkip;
     }
 
     void begin() throws IOException {
@@ -74,9 +87,10 @@ final class OggOpusWriter {
         head[7] = 'd';
         head[8] = 1;                    // versión
         head[9] = (byte) channels;
-        // Pre-skip de libopus para tramas de 20 ms (312 muestras = 6,5 ms).
-        head[10] = (byte) (312 & 0xff);
-        head[11] = (byte) ((312 >> 8) & 0xff);
+        // Pre-skip real del codificador (csd-0 de MediaCodec); el granule
+        // de cada página es preSkip + muestras reproducibles (RFC 7845).
+        head[10] = (byte) (preSkip & 0xff);
+        head[11] = (byte) ((preSkip >> 8) & 0xff);
         writeIntLE(head, 12, sampleRate);       // frecuencia de entrada
         writeShortLE(head, 16, 0);              // ganancia de salida
         head[18] = 0;                           // familia de mapeo 0 (mono/estéreo)
@@ -100,12 +114,18 @@ final class OggOpusWriter {
         if (!headersWritten) begin();
         if (packet == null || packet.length == 0) return;
         if (finished) throw new IOException("El Ogg ya está cerrado");
-        int segments = (packet.length + 254) / 255;
+        int segments = packet.length / 255 + 1;
         if (!pending.isEmpty() && (pending.size() >= MAX_PACKETS_PER_PAGE
                 || pendingSegments + segments > MAX_SEGMENTS_PER_PAGE
                 || pendingBody + packet.length > MAX_BODY_PER_PAGE)) {
             flushPending(granuleOfLastPending(), false);
         }
+        int packetSamples = OpusPacket.durationSamples(packet, 0, packet.length);
+        if (packetSamples <= 0) {
+            throw new IOException("Paquete Opus con TOC inválido");
+        }
+        totalPacketSamples += packetSamples;
+        packetCount++;
         pending.add(packet.clone());
         pendingSegments += segments;
         pendingBody += packet.length;
@@ -126,15 +146,31 @@ final class OggOpusWriter {
     void finish(long finalGranule) throws IOException {
         if (finished) return;
         if (!headersWritten) begin();
-        long granule = finalGranule > 0 ? finalGranule : lastGranule;
+        if (packetCount == 0) {
+            throw new IOException("Ogg/Opus sin paquetes de audio");
+        }
+        long maxGranule = preSkip + totalPacketSamples;
+        long granule = finalGranule > 0 ? finalGranule : maxGranule;
+        if (granule < preSkip || granule > maxGranule) {
+            throw new IOException("Granule final fuera de rango: " + granule
+                    + " (preSkip=" + preSkip + ", paquetes=" + totalPacketSamples + ")");
+        }
+        if (granule < lastGranule && pending.isEmpty()) {
+            throw new IOException("Granule final no monotónico");
+        }
         if (!pending.isEmpty()) {
             flushPending(granule, true);
         } else {
-            // Página EOS vacía: no aporta audio, pero deja el flujo cerrado.
-            writePage(0x04, granule, List.of(new byte[0]));
+            // EOS sin paquetes: página con cero segmentos de cuerpo no es
+            // válida en este muxer; el último flush ya debió llevar EOS.
+            throw new IOException("Ogg/Opus cerrado sin página EOS");
         }
         out.flush();
         finished = true;
+    }
+
+    boolean isFinished() {
+        return finished;
     }
 
     void close() {

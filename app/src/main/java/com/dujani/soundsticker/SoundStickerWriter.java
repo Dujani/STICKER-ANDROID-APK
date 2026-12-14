@@ -85,7 +85,20 @@ public final class SoundStickerWriter {
         File outWebp = new File(dir, base + ".webp");
         injectExif(animatedWebp, outWebp, exif);
         File outOgg = new File(dir, base + ".ogg");
-        copy(ogg, outOgg);
+        // Copia atómica: temporal + rename, para que una interrupción no
+        // deje un Ogg truncado con el hash del archivo bueno.
+        File tmpOgg = new File(dir, base + ".ogg.tmp-" + System.nanoTime());
+        copy(ogg, tmpOgg);
+        if (outOgg.exists() && !outOgg.delete()) {
+            tmpOgg.delete();
+            throw new IOException("No se pudo reemplazar el audio anterior");
+        }
+        if (!tmpOgg.renameTo(outOgg)) {
+            tmpOgg.delete();
+            throw new IOException("No se pudo guardar el audio del sticker");
+        }
+        // Hash sobre el archivo ya copiado, no sobre el origen.
+        sha = sha256Base64(outOgg);
 
         SoundSticker sticker = new SoundSticker();
         sticker.webp = outWebp;
@@ -302,6 +315,14 @@ public final class SoundStickerWriter {
         if (Math.abs(oggValido.durationMs - duracionWebp) > TOLERANCIA_DURACION_MS) {
             return "duración del audio (" + oggValido.durationMs
                     + " ms) distinta de la del sticker (" + duracionWebp + " ms)";
+        }
+        // Decodificación completa: la estructura puede ser perfecta con el
+        // audio mudo o truncado; solo el PCM decodificado lo demuestra.
+        AudioProbe.Decoded decoded = AudioProbe.decodificarCompleto(ogg);
+        long expectedSamples = duracionWebp * 48L;
+        if (!decoded.ok || Math.abs(decoded.samples - expectedSamples) > 960L) {
+            return "el audio no decodifica completo: " + decoded.samples
+                    + " muestras de " + expectedSamples + " " + decoded.error;
         }
         return null;
     }
