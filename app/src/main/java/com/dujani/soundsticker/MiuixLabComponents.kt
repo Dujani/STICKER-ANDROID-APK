@@ -141,7 +141,7 @@ internal fun MiuixLabCard(
         )
     ) {
         Column(Modifier.padding(16.dp)) {
-            Row(
+            if (number.isNotEmpty() || title.isNotEmpty()) Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (centerTitle) Arrangement.Center
@@ -171,7 +171,9 @@ internal fun MiuixLabCard(
                     fontWeight = pesoGlobal()
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            if (number.isNotEmpty() || title.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+            }
             content()
         }
     }

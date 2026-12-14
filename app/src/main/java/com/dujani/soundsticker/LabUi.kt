@@ -258,7 +258,7 @@ fun LabCard(
             .then(labBorder(sectionColor.copy(alpha = 0.55f), shape))
             .padding(16.dp)
     ) {
-        Row(
+        if (number.isNotEmpty() || title.isNotEmpty()) Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (centerTitle) Arrangement.Center
@@ -287,7 +287,9 @@ fun LabCard(
                 letterSpacing = fsp(2f)
             )
         }
-        Spacer(Modifier.height(12.dp))
+        if (number.isNotEmpty() || title.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+        }
         content()
     }
 }

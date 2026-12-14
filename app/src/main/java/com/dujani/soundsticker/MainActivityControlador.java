@@ -288,6 +288,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
         // ya tienen horas; nunca el de una ejecución en curso.
         new Thread(() -> TerminalScriptManager.limpiarAntiguos(this),
                 "limpiar-guiones").start();
+        // APK temporal de la actualización ya instalada: se borra al abrir
+        // la app actualizada (y cualquier residuo de versiones superadas).
+        new Thread(() -> Actualizaciones.INSTANCE.limpiarApksTemporales(this),
+                "limpiar-apk-temporales").start();
         handleTestIntent(getIntent());
         handleUiIntent(getIntent());
         handleDeepLink(getIntent());

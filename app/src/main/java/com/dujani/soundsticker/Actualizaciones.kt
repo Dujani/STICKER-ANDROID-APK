@@ -172,6 +172,7 @@ object Actualizaciones {
         progreso: (Long, Long) -> Unit = { _, _ -> }
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            limpiarApksTemporales(context)
             val dir = File(context.cacheDir, "actualizaciones").apply { mkdirs() }
             val destino = File(dir, info.apkNombre.ifBlank { "actualizacion.apk" })
             val parcial = File(dir, destino.name + ".part")
@@ -242,6 +243,119 @@ object Actualizaciones {
             }
             destino
         }
+    }
+
+
+    /**
+     * Limpieza del APK temporal de actualización.
+     *
+     * Borra los APK que la propia app descargó para actualizarse y que ya
+     * son residuo: versión menor o igual que la instalada (ya instalada o
+     * superada), descargas parciales viejas y archivos que ni siquiera son
+     * un APK de esta app. Se conserva un APK de versión superior a la
+     * instalada, porque es el que permite reintentar la instalación si el
+     * usuario la canceló o falló. Nunca toca archivos ajenos al
+     * actualizador: solo mira las carpetas propias de actualización y, en
+     * Descargas públicas, nombres exactos del asset publicado.
+     *
+     * Se llama al abrir la app, al recibir MY_PACKAGE_REPLACED (justo tras
+     * instalar la actualización) y antes de descargar otra. Devuelve
+     * cuántos archivos se borraron.
+     */
+    fun limpiarApksTemporales(context: Context): Int {
+        var borrados = 0
+        var bytes = 0L
+        runCatching {
+            val instalada = versionNumerica(versionInstalada(context))
+            val propias = listOfNotNull(
+                File(context.cacheDir, "actualizaciones"),
+                context.externalCacheDir?.let { File(it, "actualizaciones") },
+                File(context.filesDir, "actualizaciones"),
+                context.getExternalFilesDir(null)?.let { File(it, "actualizaciones") },
+                context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+            )
+            for (dir in propias) {
+                val archivos = dir.listFiles() ?: continue
+                for (archivo in archivos) {
+                    if (!archivo.isFile) continue
+                    val nombre = archivo.name.lowercase()
+                    if (!nombre.endsWith(".apk") && !nombre.endsWith(".apk.part")) continue
+                    if (esResiduoApk(context, archivo, instalada)) {
+                        val tamano = archivo.length()
+                        if (archivo.delete()) { borrados++; bytes += tamano }
+                    }
+                }
+            }
+            // Descargas públicas: solo el nombre exacto del asset publicado
+            // y solo si su versión ya está instalada o superada.
+            @Suppress("DEPRECATION")
+            val descargas = android.os.Environment.getExternalStoragePublicDirectory(
+                android.os.Environment.DIRECTORY_DOWNLOADS
+            )
+            descargas?.listFiles()?.forEach { archivo ->
+                if (!archivo.isFile) return@forEach
+                if (!PATRON_ASSET_APK.matches(archivo.name)) return@forEach
+                if (esResiduoApk(context, archivo, instalada)) {
+                    val tamano = archivo.length()
+                    if (archivo.delete()) { borrados++; bytes += tamano }
+                }
+            }
+        }
+        if (borrados > 0) {
+            android.util.Log.i(
+                "Actualizaciones",
+                "Limpieza de APK temporales: $borrados archivo(s) borrado(s), " +
+                    formatoBytes(bytes) + " liberados."
+            )
+        }
+        return borrados
+    }
+
+    private val PATRON_ASSET_APK =
+        Regex("^StickerWhatsappAndroid-.+\\.apk(\\.part)?$", RegexOption.IGNORE_CASE)
+
+    /** true si el archivo es residuo borrable del actualizador. */
+    private fun esResiduoApk(
+        context: Context,
+        archivo: File,
+        instalada: List<Int>?
+    ): Boolean {
+        val parcial = archivo.name.lowercase().endsWith(".part")
+        if (parcial) {
+            // Una parcial reciente puede ser una descarga en curso: solo se
+            // borra si es vieja o de una versión ya instalada/superada.
+            val vieja = System.currentTimeMillis() - archivo.lastModified() >
+                60L * 60 * 1000
+            if (vieja) return true
+        }
+        val version = versionDeNombreApk(archivo.name)
+            ?: versionDeArchivoApk(context, archivo)
+        if (version == null) {
+            // Ni el nombre ni el paquete declaran versión de esta app:
+            // en las carpetas del actualizador es residuo.
+            return !parcial
+        }
+        if (instalada == null) return false
+        // Superior a la instalada: se conserva para reintentar la instalación.
+        return comparar(version, instalada) <= 0
+    }
+
+    /** Versión declarada en el nombre del asset («…-2.65.44-debug.apk»). */
+    fun versionDeNombreApk(nombre: String): List<Int>? {
+        val limpio = nombre.removeSuffix(".part")
+        val coincidencia = Regex("-(\\d+\\.\\d+\\.\\d+)").find(limpio)
+            ?: return null
+        return versionNumerica(coincidencia.groupValues[1])
+    }
+
+    private fun versionDeArchivoApk(context: Context, archivo: File): List<Int>? {
+        if (archivo.name.lowercase().endsWith(".part")) return null
+        val info = runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(archivo.absolutePath, 0)
+        }.getOrNull() ?: return null
+        if (info.packageName != context.packageName) return null
+        return info.versionName?.let { versionNumerica(it) }
     }
 
     /** Abre el instalador del sistema; los datos se conservan. */

@@ -132,6 +132,16 @@ class BootReceiver : BroadcastReceiver() {
         val pendiente = goAsync()
         Thread({
             try {
+                if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                    // La actualización ya se instaló: el APK temporal
+                    // descargado se borra del sistema en este momento.
+                    val borrados = Actualizaciones.limpiarApksTemporales(context)
+                    WhatsAppFondoManager.registrarArranque(
+                        context,
+                        "ACTUALIZACIÓN: APK temporal limpiado tras instalar " +
+                            "($borrados archivo(s) borrado(s))."
+                    )
+                }
                 recuperarBloqueante(context)
             } catch (t: Throwable) {
                 Log.w("WhatsAppFondo", "Fallo al recuperar tras reinicio", t)

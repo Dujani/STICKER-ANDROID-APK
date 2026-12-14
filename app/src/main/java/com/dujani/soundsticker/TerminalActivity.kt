@@ -487,7 +487,7 @@ private fun TerminalScreen(
             LabCard(
                 palette = palette,
                 number = "",
-                title = "SESIÓN LOCAL",
+                title = "",
                 sectionColor = Color(palette.accent),
                 modifier = Modifier
                     .fillMaxWidth()
