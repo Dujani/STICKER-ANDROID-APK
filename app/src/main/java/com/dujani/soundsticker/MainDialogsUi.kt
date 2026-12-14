@@ -14,7 +14,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -283,5 +290,467 @@ object DialogoPrincipalCompose {
             activity, titulo, colorTituloRol, tamanoTitulo,
             listOf(bloque), emptyList()
         ) ?: Dialog(activity)
+    }
+}
+
+/**
+ * Selector de destinatarios y diálogo de nombres (fase 4, subfase a):
+ * antes los pintaba MainActivity con CheckBox/EditText clásicos. Solo
+ * cambia quién pinta; selección, filtrado, resumen, modo Baileys,
+ * nombres aleatorios y envío siguen con la misma lógica y textos.
+ */
+object DestinosCompose {
+
+    fun interface AlEnviar {
+        fun enviar(
+            destinos: List<SoundStickerSendFlow.Destino>,
+            nativo: Boolean
+        )
+    }
+
+    private fun resumenSeleccion(
+        seleccion: Map<String, SoundStickerSendFlow.Destino>
+    ): String {
+        if (seleccion.isEmpty()) return "SELECCIONADOS: 0"
+        val texto = StringBuilder("SELECCIONADOS: ").append(seleccion.size)
+        var mostrados = 0
+        for (destino in seleccion.values) {
+            if (mostrados >= 6) {
+                texto.append("\n… y ").append(seleccion.size - 6)
+                    .append(" más")
+                break
+            }
+            texto.append("\n· ")
+                .append(if (destino.esGrupo) "GRUPO " else "CHAT ")
+                .append(destino.nombre)
+            mostrados++
+        }
+        return texto.toString()
+    }
+
+    @JvmStatic
+    fun mostrarDestinos(
+        activity: Activity,
+        lista: List<SoundStickerSendFlow.Destino>,
+        modoNativoInicial: Boolean,
+        alCambiarModo: java.util.function.Consumer<Boolean>,
+        alSinSeleccion: Runnable,
+        alEnviar: AlEnviar,
+        alCompartir: Runnable
+    ): Dialog? = mostrarDialogoCompose(activity) { atras, cerrar ->
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        var buscar by remember {
+            mutableStateOf("")
+        }
+        var modoNativo by remember {
+            mutableStateOf(modoNativoInicial)
+        }
+        val seleccion = remember {
+            mutableStateMapOf<
+                String, SoundStickerSendFlow.Destino>()
+        }
+        // Orden de selección = orden de marcado, como el LinkedHashMap.
+        val orden = remember {
+            mutableStateListOf<String>()
+        }
+        val altoPantalla = LocalConfiguration.current.screenHeightDp
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = (altoPantalla * 0.88f).dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            PanelEnvio(
+                palette,
+                variantePrincipal = true,
+                rellenoHorizontal = 20,
+                rellenoVertical = 18
+            ) {
+                TituloEnvio("ELEGIR DESTINATARIOS", palette.accent)
+                TextoEnvio(
+                    "Marca todos los contactos y grupos que quieras: se envía el mismo " +
+                        "sticker a cada uno, sin volver a crearlo. Puedes combinar contactos " +
+                        "y grupos y buscar por nombre, número o JID.\n\n" +
+                        "El envío es en serie, respeta el ritmo de WhatsApp y muestra un " +
+                        "resultado por destinatario. Un fallo en uno no detiene a los demás.\n\n" +
+                        "AUDIO INTEGRADO (BAILEYS, PREDETERMINADO): un solo " +
+                        "audioStickerMessage por sticker, con el Ogg completo y su " +
+                        "duración. La reproducción la decide el cliente de WhatsApp.\n\n" +
+                        "Desmarcado: sticker + nota de voz (separado), como alternativa.",
+                    palette.muted,
+                    tamanoBase = 9f,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 6.dp)
+                )
+                androidx.compose.foundation.layout.Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment =
+                        androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    androidx.compose.material3.Checkbox(
+                        checked = modoNativo,
+                        onCheckedChange = { marcado ->
+                            modoNativo = marcado
+                            alCambiarModo.accept(marcado)
+                        },
+                        colors = androidx.compose.material3
+                            .CheckboxDefaults.colors(
+                                checkedColor = Color(palette.accent),
+                                uncheckedColor = Color(palette.accent)
+                            )
+                    )
+                    TextoEnvio(
+                        "Audio integrado en el sticker (Baileys)",
+                        palette.text,
+                        tamanoBase = 9f
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                LabTextField(
+                    value = buscar,
+                    onValueChange = { buscar = it },
+                    hint = "Buscar contactos o grupos…",
+                    palette = palette
+                )
+                TextoEnvio(
+                    resumenSeleccion(
+                        orden.mapNotNull { seleccion[it] }
+                            .associateBy { it.jid }
+                    ),
+                    palette.amber,
+                    tamanoBase = 10f,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                )
+                val visibles = SoundStickerSendFlow.filtrarDestinos(
+                    lista, buscar
+                )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp)
+                        .height(330.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (visibles.isEmpty()) {
+                        TextoEnvio(
+                            "No hay chats ni grupos que coincidan.",
+                            palette.red,
+                            tamanoBase = 9f,
+                            modifier = Modifier.padding(
+                                top = 8.dp, bottom = 8.dp
+                            )
+                        )
+                    } else {
+                        for (grupos in listOf(false, true)) {
+                            val seccion = visibles.filter {
+                                it.esGrupo == grupos
+                            }
+                            if (seccion.isEmpty()) continue
+                            TextoEnvio(
+                                (if (grupos) "GRUPOS" else "CONTACTOS") +
+                                    " · " + seccion.size,
+                                if (grupos) palette.amber else palette.accent,
+                                tamanoBase = 9f,
+                                modifier = Modifier.padding(
+                                    top = 8.dp, bottom = 2.dp
+                                )
+                            )
+                            for (destino in seccion) {
+                                val marcado =
+                                    seleccion.containsKey(destino.jid)
+                                androidx.compose.foundation.layout.Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 1.dp),
+                                    verticalAlignment =
+                                        androidx.compose.ui.Alignment
+                                            .CenterVertically
+                                ) {
+                                    androidx.compose.material3.Checkbox(
+                                        checked = marcado,
+                                        onCheckedChange = { nuevo ->
+                                            if (nuevo) {
+                                                seleccion[destino.jid] =
+                                                    destino
+                                                if (!orden.contains(
+                                                        destino.jid
+                                                    )
+                                                ) orden.add(destino.jid)
+                                            } else {
+                                                seleccion.remove(destino.jid)
+                                                orden.remove(destino.jid)
+                                            }
+                                        },
+                                        colors = androidx.compose.material3
+                                            .CheckboxDefaults.colors(
+                                                checkedColor = Color(
+                                                    if (grupos) palette.amber
+                                                    else palette.accent
+                                                ),
+                                                uncheckedColor = Color(
+                                                    if (grupos) palette.amber
+                                                    else palette.accent
+                                                )
+                                            )
+                                    )
+                                    TextoEnvio(
+                                        destino.nombre + "\n" + destino.jid +
+                                            if (destino.esPropio) {
+                                                "\n(tu propio chat)"
+                                            } else {
+                                                ""
+                                            },
+                                        palette.text,
+                                        tamanoBase = 9f
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                BotonEnvio(
+                    "DESELECCIONAR TODOS",
+                    estiloAccionPrincipal(
+                        context, "DESELECCIONAR TODOS", false,
+                        palette.text, palette.text, palette
+                    ),
+                    margenSuperiorDp = 6,
+                    rellenoHorizontal = 14,
+                    rellenoVertical = 10,
+                    espaciadoLetras = true,
+                    onClick = {
+                        seleccion.clear()
+                        orden.clear()
+                    }
+                )
+                BotonEnvio(
+                    "ENVIAR A SELECCIONADOS",
+                    estiloAccionPrincipal(
+                        context, "ENVIAR A SELECCIONADOS", true,
+                        palette.green, palette.green, palette
+                    ),
+                    margenSuperiorDp = 8,
+                    rellenoHorizontal = 14,
+                    rellenoVertical = 10,
+                    espaciadoLetras = true,
+                    onClick = {
+                        if (seleccion.isEmpty()) {
+                            alSinSeleccion.run()
+                        } else {
+                            cerrar()
+                            alEnviar.enviar(
+                                orden.mapNotNull { seleccion[it] },
+                                modoNativo
+                            )
+                        }
+                    }
+                )
+                BotonEnvio(
+                    "COMPARTIR CON EL SELECTOR DE WHATSAPP (SIN AUDIO)",
+                    estiloAccionPrincipal(
+                        context,
+                        "COMPARTIR CON EL SELECTOR DE WHATSAPP (SIN AUDIO)",
+                        false, palette.text, palette.text, palette
+                    ),
+                    margenSuperiorDp = 5,
+                    rellenoHorizontal = 14,
+                    rellenoVertical = 10,
+                    espaciadoLetras = true,
+                    onClick = {
+                        cerrar()
+                        alCompartir.run()
+                    }
+                )
+                BotonEnvio(
+                    "CANCELAR",
+                    estiloAccionPrincipal(
+                        context, "CANCELAR", false,
+                        palette.text, palette.text, palette
+                    ),
+                    margenSuperiorDp = 5,
+                    rellenoHorizontal = 14,
+                    rellenoVertical = 10,
+                    espaciadoLetras = true,
+                    onClick = atras
+                )
+            }
+        }
+    }
+
+    /** Resultado de guardar/aleatorio: campos nuevos o error visible. */
+    class ResultadoNombres(
+        @JvmField val campos: List<String>?,
+        @JvmField val error: String,
+        @JvmField val indiceError: Int
+    )
+
+    fun interface AlGuardarNombres {
+        /** Null = guardado y envío lanzado; si no, error a mostrar. */
+        fun guardar(
+            todos: String,
+            campos: List<String>
+        ): ResultadoNombres?
+    }
+
+    fun interface AlAleatorio {
+        fun aplicar(
+            todos: String,
+            campos: List<String>
+        ): ResultadoNombres
+    }
+
+    @JvmStatic
+    fun mostrarNombres(
+        activity: Activity,
+        total: Int,
+        nombreComunInicial: String,
+        nombresPrevios: List<String>,
+        alGuardar: AlGuardarNombres,
+        alAleatorio: AlAleatorio
+    ): Dialog? = mostrarDialogoCompose(activity) { atras, cerrar ->
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        var todos by remember {
+            mutableStateOf(nombreComunInicial)
+        }
+        val campos = remember {
+            mutableStateListOf<String>().apply {
+                for (i in 0 until total) {
+                    add(nombresPrevios.getOrElse(i) { "" })
+                }
+            }
+        }
+        var error by remember {
+            mutableStateOf("")
+        }
+        val focos = remember {
+            List(total) {
+                androidx.compose.ui.focus.FocusRequester()
+            }
+        }
+        val altoPantalla = LocalConfiguration.current.screenHeightDp
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = (altoPantalla * 0.88f).dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            PanelEnvio(
+                palette,
+                variantePrincipal = true,
+                rellenoHorizontal = 20,
+                rellenoVertical = 18
+            ) {
+                TituloEnvio("NOMBRE DEL STICKER", palette.accent)
+                TextoEnvio(
+                    "Escribe el nombre que verás en WhatsApp al abrir la información " +
+                        "del sticker. No se añaden duraciones, nombres de archivo ni marcas: " +
+                        "solo el nombre que escribas.\n\n" +
+                        "Cada sticker conserva su propio nombre y se envía a todos los " +
+                        "destinatarios seleccionados.",
+                    palette.muted,
+                    tamanoBase = 9f,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 6.dp)
+                )
+                Spacer(Modifier.height(2.dp))
+                LabTextField(
+                    value = todos,
+                    onValueChange = { todos = it },
+                    hint = "Nombre para todos (opcional)",
+                    palette = palette
+                )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(230.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    for (i in 0 until total) {
+                        Spacer(Modifier.height(2.dp))
+                        LabTextField(
+                            value = campos[i],
+                            onValueChange = { campos[i] = it },
+                            hint = "Sticker " + (i + 1) + " · nombre",
+                            palette = palette,
+                            modifier = Modifier.focusRequester(focos[i])
+                        )
+                    }
+                }
+                if (error.isNotEmpty()) {
+                    TextoEnvio(
+                        error,
+                        palette.red,
+                        tamanoBase = 9f,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                } else {
+                    Spacer(Modifier.height(4.dp))
+                }
+                BotonEnvio(
+                    "GUARDAR NOMBRE Y ENVIAR",
+                    estiloAccionPrincipal(
+                        context, "GUARDAR NOMBRE Y ENVIAR", true,
+                        palette.green, palette.green, palette
+                    ),
+                    margenSuperiorDp = 8,
+                    rellenoHorizontal = 14,
+                    rellenoVertical = 10,
+                    espaciadoLetras = true,
+                    onClick = {
+                        val resultado = alGuardar.guardar(
+                            todos, campos.toList()
+                        )
+                        if (resultado == null) {
+                            cerrar()
+                        } else {
+                            error = resultado.error
+                            if (resultado.indiceError in 0 until total) {
+                                runCatching {
+                                    focos[resultado.indiceError]
+                                        .requestFocus()
+                                }
+                            }
+                        }
+                    }
+                )
+                BotonEnvio(
+                    "NOMBRE ALEATORIO",
+                    estiloAccionPrincipal(
+                        context, "NOMBRE ALEATORIO", false,
+                        palette.accent, palette.accent, palette
+                    ),
+                    margenSuperiorDp = 6,
+                    rellenoHorizontal = 14,
+                    rellenoVertical = 10,
+                    espaciadoLetras = true,
+                    onClick = {
+                        val resultado = alAleatorio.aplicar(
+                            todos, campos.toList()
+                        )
+                        if (resultado.campos != null) {
+                            for (i in campos.indices) {
+                                campos[i] = resultado.campos
+                                    .getOrElse(i) { campos[i] }
+                            }
+                        }
+                        error = resultado.error
+                    }
+                )
+                BotonEnvio(
+                    "CANCELAR",
+                    estiloAccionPrincipal(
+                        context, "CANCELAR", false,
+                        palette.text, palette.text, palette
+                    ),
+                    margenSuperiorDp = 6,
+                    rellenoHorizontal = 14,
+                    rellenoVertical = 10,
+                    espaciadoLetras = true,
+                    onClick = atras
+                )
+            }
+        }
     }
 }

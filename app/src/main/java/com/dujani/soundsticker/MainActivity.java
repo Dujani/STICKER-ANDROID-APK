@@ -6635,223 +6635,49 @@ public class MainActivity extends Activity {
      * envía sin una elección explícita: muestra contactos individuales,
      * conversaciones y grupos, permite buscar y exige pulsar ENVIAR.
      */
-    private void pintarDestinosMulti(final LinearLayout list,
-                                    final java.util.List<SoundStickerSendFlow.Destino> lista,
-                                    final EditText buscar,
-                                    final java.util.LinkedHashMap<String,
-                                            SoundStickerSendFlow.Destino> seleccion,
-                                    final TextView resumen) {
-        list.removeAllViews();
-        java.util.List<SoundStickerSendFlow.Destino> visibles =
-                SoundStickerSendFlow.filtrarDestinos(lista, buscar.getText().toString());
-        if (visibles.isEmpty()) {
-            TextView none = new TextView(this);
-            none.setText("No hay chats ni grupos que coincidan.");
-            none.setTextSize(9);
-            none.setTextColor(RED);
-            none.setPadding(0, dp(8), 0, dp(8));
-            list.addView(none);
-        } else {
-            pintarSeccionDestinos(list, visibles, false, seleccion, resumen);
-            pintarSeccionDestinos(list, visibles, true, seleccion, resumen);
-        }
-        actualizarResumenSeleccion(seleccion, resumen);
-    }
-
-    private void pintarSeccionDestinos(final LinearLayout list,
-                                       final java.util.List<SoundStickerSendFlow.Destino> visibles,
-                                       final boolean grupos,
-                                       final java.util.LinkedHashMap<String,
-                                               SoundStickerSendFlow.Destino> seleccion,
-                                       final TextView resumen) {
-        java.util.List<SoundStickerSendFlow.Destino> seccion = new java.util.ArrayList<>();
-        for (SoundStickerSendFlow.Destino destino : visibles) {
-            if (destino.getEsGrupo() == grupos) seccion.add(destino);
-        }
-        if (seccion.isEmpty()) return;
-        TextView cabecera = new TextView(this);
-        cabecera.setText((grupos ? "GRUPOS" : "CONTACTOS") + " · " + seccion.size());
-        cabecera.setTextSize(9);
-        cabecera.setLetterSpacing(0.08f);
-        cabecera.setTextColor(grupos ? AMBER : ACCENT);
-        cabecera.setPadding(0, dp(8), 0, dp(2));
-        list.addView(cabecera);
-        for (final SoundStickerSendFlow.Destino destino : seccion) {
-            final CheckBox fila = new CheckBox(this);
-            fila.setText(destino.getNombre() + "\n" + destino.getJid()
-                    + (destino.getEsPropio()
-                    ? "\n(tu propio chat)" : ""));
-            fila.setTextSize(9);
-            fila.setTextColor(TEXT);
-            fila.setButtonTintList(android.content.res.ColorStateList.valueOf(
-                    grupos ? AMBER : ACCENT));
-            fila.setChecked(seleccion.containsKey(destino.getJid()));
-            fila.setOnCheckedChangeListener((button, marcado) -> {
-                if (marcado) seleccion.put(destino.getJid(), destino);
-                else seleccion.remove(destino.getJid());
-                actualizarResumenSeleccion(seleccion, resumen);
-            });
-            list.addView(fila, lpMatchWrapTop(dp(1)));
-        }
-    }
-
-    private void actualizarResumenSeleccion(
-            final java.util.LinkedHashMap<String, SoundStickerSendFlow.Destino> seleccion,
-            final TextView resumen) {
-        if (seleccion.isEmpty()) {
-            resumen.setText("SELECCIONADOS: 0");
-            return;
-        }
-        StringBuilder texto = new StringBuilder("SELECCIONADOS: ")
-                .append(seleccion.size());
-        int mostrados = 0;
-        for (SoundStickerSendFlow.Destino destino : seleccion.values()) {
-            if (mostrados >= 6) {
-                texto.append("\n… y ").append(seleccion.size() - 6).append(" más");
-                break;
-            }
-            texto.append("\n· ")
-                    .append(destino.getEsGrupo() ? "GRUPO " : "CHAT ")
-                    .append(destino.getNombre());
-            mostrados++;
-        }
-        resumen.setText(texto.toString());
-    }
-
     private void showDestinosWhatsApp(final StickerPackBuilder.Pack pack,
                                       final SoundStickerWriter.SoundSticker sound,
                                       final File media,
                                       final java.util.List<SoundStickerSendFlow.Destino> lista) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("ELEGIR DESTINATARIOS");
-        title.setTextSize(13);
-        title.setTextColor(ACCENT);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView note = new TextView(this);
-        note.setText("Marca todos los contactos y grupos que quieras: se envía el mismo "
-                + "sticker a cada uno, sin volver a crearlo. Puedes combinar contactos "
-                + "y grupos y buscar por nombre, número o JID.\n\n"
-                + "El envío es en serie, respeta el ritmo de WhatsApp y muestra un "
-                + "resultado por destinatario. Un fallo en uno no detiene a los demás.\n\n"
-                + "AUDIO INTEGRADO (BAILEYS, PREDETERMINADO): un solo "
-                + "audioStickerMessage por sticker, con el Ogg completo y su "
-                + "duración. La reproducción la decide el cliente de WhatsApp.\n\n"
-                + "Desmarcado: sticker + nota de voz (separado), como alternativa.");
-        note.setTextSize(9);
-        note.setTextColor(MUTED);
-        note.setPadding(0, dp(6), 0, dp(6));
-        panel.addView(note);
-
-        final CheckBox modoNativo = new CheckBox(this);
-        modoNativo.setText("Audio integrado en el sticker (Baileys)");
-        modoNativo.setTextSize(9);
-        modoNativo.setTextColor(TEXT);
-        modoNativo.setChecked(ExperimentalAudio.INSTANCE.activo(this));
-        modoNativo.setOnCheckedChangeListener((button, checked) -> {
-            try {
-                ExperimentalAudio.INSTANCE.guardar(this, checked);
-            } catch (RuntimeException e) {
-                uiToast("No se pudo guardar la preferencia experimental",
-                        Toast.LENGTH_SHORT).show();
-            }
-        });
-        panel.addView(modoNativo, lpMatchWrapTop(dp(4)));
-
-        final EditText buscar = new EditText(this);
-        buscar.setHint("Buscar contactos o grupos…");
-        buscar.setTextSize(10);
-        buscar.setSingleLine(true);
-        panel.addView(buscar, lpMatchWrapTop(dp(2)));
-
-        final TextView resumen = new TextView(this);
-        resumen.setText("SELECCIONADOS: 0");
-        resumen.setTextSize(10);
-        resumen.setTextColor(AMBER);
-        resumen.setPadding(0, dp(6), 0, dp(4));
-        panel.addView(resumen);
-
-        final java.util.LinkedHashMap<String, SoundStickerSendFlow.Destino> seleccion =
-                new java.util.LinkedHashMap<>();
-        final LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        final ScrollView scroll = new ScrollView(this);
-        scroll.addView(list);
-        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(330));
-        scrollLp.topMargin = dp(2);
-        panel.addView(scroll, scrollLp);
-
-        pintarDestinosMulti(list, lista, buscar, seleccion, resumen);
-
-        buscar.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void afterTextChanged(android.text.Editable s) {
-                pintarDestinosMulti(list, lista, buscar, seleccion, resumen);
-            }
-        });
-
-        Button desmarcar = action("DESELECCIONAR TODOS", false, STROKE, TEXT);
-        desmarcar.setOnClickListener(v -> {
-            seleccion.clear();
-            pintarDestinosMulti(list, lista, buscar, seleccion, resumen);
-        });
-        panel.addView(desmarcar, lpMatchWrapTop(dp(6)));
-
-        Button enviar = action("ENVIAR A SELECCIONADOS", true,
-                GREEN, contrastText(GREEN));
-        enviar.setOnClickListener(v -> {
-            if (seleccion.isEmpty()) {
-                uiToast("Marca al menos un contacto o grupo.",
-                        Toast.LENGTH_LONG).show();
-                return;
-            }
-            dialog.dismiss();
-            // Si la casilla no está disponible se respeta el modo persistido;
-            // el flujo principal es nativo desde esta versión.
-            boolean nativo = ExperimentalAudio.INSTANCE.activo(this);
-            try {
-                nativo = modoNativo.isChecked();
-            } catch (RuntimeException ignored) {
-            }
-            java.util.List<SoundStickerSendFlow.Destino> destinos =
-                    new java.util.ArrayList<>(seleccion.values());
-            pedirNombresYEnviar(pack, sound, media, destinos,
-                    nativo ? "nativo" : "separado");
-        });
-        panel.addView(enviar, lpMatchWrapTop(dp(8)));
-
-        Button compartir = action("COMPARTIR CON EL SELECTOR DE WHATSAPP (SIN AUDIO)",
-                false, STROKE, TEXT);
-        compartir.setOnClickListener(v -> {
-            dialog.dismiss();
-            if (sound != null && sound.webp != null && sound.webp.isFile()) {
-                try {
-                    Intent intent = WhatsAppIntegrationManager.buildSingleFileIntent(
-                            MainActivity.this, sound.webp, "image/webp");
-                    WhatsAppIntegrationManager.share(MainActivity.this, intent,
-                            "Compartir sticker con WhatsApp");
-                } catch (RuntimeException e) {
-                    showEnvioError("No se pudo preparar el archivo para WhatsApp: "
-                            + e.getMessage());
-                }
-            } else if (pack != null && pack.stickers != null && !pack.stickers.isEmpty()) {
-                WhatsAppIntegrationManager.shareWebps(
-                        MainActivity.this, pack, new java.util.ArrayList<>(pack.stickers));
-            } else {
-                showEnvioError("No hay un WebP preparado para compartir.");
-            }
-        });
-        panel.addView(compartir, lpMatchWrapTop(dp(5)));
-
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(5)));
-        showDialogWindow(dialog, panel);
+        // Fase 4: lo pinta Compose (DestinosCompose) con la misma
+        // selección múltiple, búsqueda, resumen y acciones; la lógica
+        // de envío sigue aquí.
+        DestinosCompose.mostrarDestinos(this, lista,
+                ExperimentalAudio.INSTANCE.activo(this),
+                marcado -> {
+                    try {
+                        ExperimentalAudio.INSTANCE.guardar(this, marcado);
+                    } catch (RuntimeException e) {
+                        uiToast("No se pudo guardar la preferencia experimental",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                },
+                () -> uiToast("Marca al menos un contacto o grupo.",
+                        Toast.LENGTH_LONG).show(),
+                (destinos, nativo) -> pedirNombresYEnviar(pack, sound, media,
+                        destinos, nativo ? "nativo" : "separado"),
+                () -> {
+                    if (sound != null && sound.webp != null && sound.webp.isFile()) {
+                        try {
+                            Intent intent = WhatsAppIntegrationManager
+                                    .buildSingleFileIntent(
+                                            MainActivity.this, sound.webp,
+                                            "image/webp");
+                            WhatsAppIntegrationManager.share(MainActivity.this,
+                                    intent, "Compartir sticker con WhatsApp");
+                        } catch (RuntimeException e) {
+                            showEnvioError("No se pudo preparar el archivo para WhatsApp: "
+                                    + e.getMessage());
+                        }
+                    } else if (pack != null && pack.stickers != null
+                            && !pack.stickers.isEmpty()) {
+                        WhatsAppIntegrationManager.shareWebps(
+                                MainActivity.this, pack,
+                                new java.util.ArrayList<>(pack.stickers));
+                    } else {
+                        showEnvioError("No hay un WebP preparado para compartir.");
+                    }
+                });
     }
 
     /**
@@ -6945,147 +6771,92 @@ public class MainActivity extends Activity {
             lanzarEnvioAutomatico(pack, sound, media, destinos, modo);
             return;
         }
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText("NOMBRE DEL STICKER");
-        title.setTextSize(13);
-        title.setTextColor(ACCENT);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-
-        TextView note = new TextView(this);
-        note.setText("Escribe el nombre que verás en WhatsApp al abrir la información "
-                + "del sticker. No se añaden duraciones, nombres de archivo ni marcas: "
-                + "solo el nombre que escribas.\n\n"
-                + "Cada sticker conserva su propio nombre y se envía a todos los "
-                + "destinatarios seleccionados.");
-        note.setTextSize(9);
-        note.setTextColor(MUTED);
-        note.setPadding(0, dp(6), 0, dp(6));
-        panel.addView(note);
-
-        final EditText todos = new EditText(this);
-        todos.setHint("Nombre para todos (opcional)");
-        todos.setSingleLine(true);
-        todos.setTextSize(10);
-        if (total == 1 && pack.stickerNames.size() == 1) {
-            todos.setText(pack.stickerNames.get(0));
-        }
-        panel.addView(todos, lpMatchWrapTop(dp(2)));
-
-        final java.util.List<EditText> campos = new java.util.ArrayList<>();
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout lista = new LinearLayout(this);
-        lista.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(lista);
-        for (int i = 0; i < total; i++) {
-            EditText campo = new EditText(this);
-            campo.setSingleLine(true);
-            campo.setTextSize(9);
-            campo.setHint("Sticker " + (i + 1) + " · nombre");
-            String previo = i < pack.stickerNames.size() ? pack.stickerNames.get(i) : "";
-            if (previo == null || previo.trim().isEmpty()) {
-                previo = "";
-            }
-            campo.setText(previo);
-            campos.add(campo);
-            lista.addView(campo, lpMatchWrapTop(dp(2)));
-        }
-        panel.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(230)));
-
-        final TextView error = new TextView(this);
-        error.setTextSize(9);
-        error.setTextColor(RED);
-        error.setPadding(0, dp(4), 0, 0);
-        panel.addView(error);
-
         // Nombres aleatorios aplicados en este diálogo, por índice: al
         // pulsar de nuevo se regeneran solo esos; un nombre escrito o
         // editado por la persona se respeta como personalizado.
         final java.util.Map<Integer, String> aleatoriosAplicados =
                 new java.util.HashMap<>();
-
-        Button guardar = action("GUARDAR NOMBRE Y ENVIAR", true,
-                GREEN, contrastText(GREEN));
-        guardar.setOnClickListener(v -> {
-            String comun = SoundStickerWriter.limpiarNombre(todos.getText().toString());
-            java.util.List<String> nombres = new java.util.ArrayList<>();
-            for (int i = 0; i < total; i++) {
-                // El nombre propio (personalizado o aleatorio) manda; el
-                // «Nombre para todos» solo rellena los que queden vacíos.
-                String nombre = SoundStickerWriter.limpiarNombre(
-                        campos.get(i).getText().toString());
-                if (nombre.isEmpty()) nombre = comun;
-                if (nombre.isEmpty()) {
-                    error.setText("Escribe un nombre para el sticker " + (i + 1) + ".");
-                    campos.get(i).requestFocus();
-                    return;
-                }
-                nombres.add(nombre);
-            }
-            try {
-                for (int i = 0; i < objetivos.size(); i++) {
-                    int indice = indices.get(i);
-                    String nombre = indice >= 0 && indice < nombres.size()
-                            ? nombres.get(indice) : nombres.get(0);
-                    SoundStickerWriter.aplicarNombre(objetivos.get(i), nombre,
-                            SoundStickerWriter.AUTOR_VISIBLE, pack.id);
-                }
-                if (sound != null && sound.webp != null && sound.webp.isFile()) {
-                    SoundStickerWriter.aplicarNombre(sound.webp, nombres.get(0),
-                            SoundStickerWriter.AUTOR_VISIBLE, pack.id);
-                }
-            } catch (Exception e) {
-                error.setText("No se pudo escribir el nombre en el sticker: "
-                        + (e.getMessage() == null ? e.getClass().getSimpleName()
-                        : e.getMessage()));
-                return;
-            }
-            pack.stickerNames.clear();
-            pack.stickerNames.addAll(nombres);
-            boolean mismo = true;
-            for (int i = 0; i < nombres.size(); i++) {
-                if (i < pack.stickers.size()) {
-                    pack.stickers.get(i).accessibility = nombres.get(i);
-                }
-                if (!nombres.get(i).equals(nombres.get(0))) mismo = false;
-            }
-            if (mismo) pack.name = nombres.get(0);
-            StickerPackBuilder.save(this, pack);
-            dialog.dismiss();
-            lanzarEnvioAutomatico(pack, sound, media, destinos, modo);
-        });
-        panel.addView(guardar, lpMatchWrapTop(dp(8)));
-
-        Button aleatorio = action("NOMBRE ALEATORIO", false, ACCENT, ACCENT);
-        aleatorio.setOnClickListener(v -> {
-            java.util.List<String> actuales = new java.util.ArrayList<>();
-            for (EditText campo : campos) actuales.add(campo.getText().toString());
-            kotlin.Pair<java.util.List<String>, java.util.Map<Integer, String>> resultado =
-                    NombresAleatorios.INSTANCE.aplicar(actuales, aleatoriosAplicados,
-                            todos.getText().toString(),
-                            kotlin.random.Random.Default);
-            if (resultado.getFirst().equals(actuales)) {
-                error.setText("Ya hay nombre para todos o personalizado en cada "
-                        + "sticker; borra el que quieras regenerar.");
-                return;
-            }
-            aleatoriosAplicados.clear();
-            aleatoriosAplicados.putAll(resultado.getSecond());
-            for (int i = 0; i < campos.size(); i++) {
-                campos.get(i).setText(resultado.getFirst().get(i));
-            }
-            error.setText("");
-        });
-        panel.addView(aleatorio, lpMatchWrapTop(dp(6)));
-
-        Button cancelar = action("CANCELAR", false, STROKE, TEXT);
-        cancelar.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancelar, lpMatchWrapTop(dp(6)));
-        showDialogWindow(dialog, panel);
+        java.util.List<String> previos = new java.util.ArrayList<>();
+        for (int i = 0; i < total; i++) {
+            String previo = i < pack.stickerNames.size()
+                    ? pack.stickerNames.get(i) : "";
+            previos.add(previo == null || previo.trim().isEmpty() ? "" : previo);
+        }
+        // Fase 4: lo pinta Compose (DestinosCompose) con los mismos
+        // campos y botones; guardar/aleatorio siguen con esta lógica.
+        DestinosCompose.mostrarNombres(this, total,
+                total == 1 && pack.stickerNames.size() == 1
+                        ? pack.stickerNames.get(0) : "",
+                previos,
+                (todosTexto, camposTexto) -> {
+                    String comun = SoundStickerWriter.limpiarNombre(todosTexto);
+                    java.util.List<String> nombres = new java.util.ArrayList<>();
+                    for (int i = 0; i < total; i++) {
+                        // El nombre propio (personalizado o aleatorio) manda; el
+                        // «Nombre para todos» solo rellena los que queden vacíos.
+                        String nombre = SoundStickerWriter.limpiarNombre(
+                                camposTexto.get(i));
+                        if (nombre.isEmpty()) nombre = comun;
+                        if (nombre.isEmpty()) {
+                            return new DestinosCompose.ResultadoNombres(null,
+                                    "Escribe un nombre para el sticker "
+                                            + (i + 1) + ".", i);
+                        }
+                        nombres.add(nombre);
+                    }
+                    try {
+                        for (int i = 0; i < objetivos.size(); i++) {
+                            int indice = indices.get(i);
+                            String nombre = indice >= 0 && indice < nombres.size()
+                                    ? nombres.get(indice) : nombres.get(0);
+                            SoundStickerWriter.aplicarNombre(objetivos.get(i),
+                                    nombre, SoundStickerWriter.AUTOR_VISIBLE,
+                                    pack.id);
+                        }
+                        if (sound != null && sound.webp != null
+                                && sound.webp.isFile()) {
+                            SoundStickerWriter.aplicarNombre(sound.webp,
+                                    nombres.get(0),
+                                    SoundStickerWriter.AUTOR_VISIBLE, pack.id);
+                        }
+                    } catch (Exception e) {
+                        return new DestinosCompose.ResultadoNombres(null,
+                                "No se pudo escribir el nombre en el sticker: "
+                                        + (e.getMessage() == null
+                                        ? e.getClass().getSimpleName()
+                                        : e.getMessage()), -1);
+                    }
+                    pack.stickerNames.clear();
+                    pack.stickerNames.addAll(nombres);
+                    boolean mismo = true;
+                    for (int i = 0; i < nombres.size(); i++) {
+                        if (i < pack.stickers.size()) {
+                            pack.stickers.get(i).accessibility = nombres.get(i);
+                        }
+                        if (!nombres.get(i).equals(nombres.get(0))) mismo = false;
+                    }
+                    if (mismo) pack.name = nombres.get(0);
+                    StickerPackBuilder.save(this, pack);
+                    lanzarEnvioAutomatico(pack, sound, media, destinos, modo);
+                    return null;
+                },
+                (todosTexto, camposTexto) -> {
+                    kotlin.Pair<java.util.List<String>,
+                            java.util.Map<Integer, String>> resultado =
+                            NombresAleatorios.INSTANCE.aplicar(camposTexto,
+                                    aleatoriosAplicados, todosTexto,
+                                    kotlin.random.Random.Default);
+                    if (resultado.getFirst().equals(camposTexto)) {
+                        return new DestinosCompose.ResultadoNombres(null,
+                                "Ya hay nombre para todos o personalizado en cada "
+                                        + "sticker; borra el que quieras regenerar.",
+                                -1);
+                    }
+                    aleatoriosAplicados.clear();
+                    aleatoriosAplicados.putAll(resultado.getSecond());
+                    return new DestinosCompose.ResultadoNombres(
+                            resultado.getFirst(), "", -1);
+                });
     }
 
     private void lanzarEnvioAutomatico(final StickerPackBuilder.Pack pack,
