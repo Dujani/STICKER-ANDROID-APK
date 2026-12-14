@@ -57,8 +57,8 @@ import java.util.function.Supplier
  * ventana son los de `dialogPanel`/`action`/`panelStroke`/
  * `addFrameMenuRow`/`showDialogWindow`. La lógica (packs, papelera,
  * exportación, reproductor, fragmento) sigue en MainActivity y llega
- * aquí como datos y acciones ya preparadas. El editor de recorte y la
- * pantalla principal quedan para la siguiente subfase.
+ * aquí como datos y acciones ya preparadas. El editor de recorte se
+ * migró en 2.65.38 (`CropEditorUi.kt`); queda la pantalla principal.
  */
 object DialogosInternosCompose {
 

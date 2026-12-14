@@ -194,12 +194,12 @@ class EditingDirectivesTest {
         }
         instrumentation.waitForIdleSync()
 
+        // Fase 4 (2.65.38): el editor lo pinta Compose con
+        // CropEditorView incrustado; título y botones se comprueban
+        // por el árbol de accesibilidad (semántica Compose).
         val roots = windowRoots()
-        val labels = roots.flatMap { root ->
-            collect(root) { it is TextView }.map { (it as TextView).text.toString() }
-        }
-        assertTrue("El editor debe identificarse como 512×512",
-            labels.any { it.contains("CENTRAR VÍDEO · 512×512") })
+        assertNotNull("El editor debe identificarse como 512×512",
+            nodoAccesible("CENTRAR VÍDEO · 512×512"))
 
         val editors = roots.flatMap { root -> collect(root) { it is CropEditorView } }
             .map { it as CropEditorView }
@@ -210,11 +210,10 @@ class EditingDirectivesTest {
         assertEquals("El recuadro de referencia debe ser 512×512",
             box.width(), box.height())
 
-        val addKey = roots.flatMap { root -> collect(root) { it is Button } }
-            .map { it as Button }
-            .firstOrNull { it.text.toString() == "+ CLAVE" }
-        assertNotNull("El editor de vídeo debe ofrecer claves", addKey)
-        instrumentation.runOnMainSync { addKey!!.performClick() }
+        assertNotNull("El editor de vídeo debe ofrecer claves",
+            nodoAccesible("+ CLAVE"))
+        assertTrue("«+ CLAVE» debe poder pulsarse",
+            pulsarNodoAccesible("+ CLAVE"))
         instrumentation.waitForIdleSync()
         assertEquals("Añadir clave debe registrarla en el vídeo",
             1, (field("videoTrack") as MotionTrack).size())
@@ -369,6 +368,29 @@ class EditingDirectivesTest {
     }
 
     // ------------------------------------------------------------- utilidades
+
+    /** Nodo de accesibilidad con ese texto en la ventana activa. */
+    private fun nodoAccesible(
+        texto: String
+    ): android.view.accessibility.AccessibilityNodeInfo? {
+        val raiz = instrumentation.uiAutomation.rootInActiveWindow
+            ?: return null
+        return raiz.findAccessibilityNodeInfosByText(texto).firstOrNull()
+    }
+
+    /** Pulsa el nodo con ese texto o su ancestro pulsable. */
+    private fun pulsarNodoAccesible(texto: String): Boolean {
+        var nodo = nodoAccesible(texto) ?: return false
+        while (true) {
+            if (nodo.isClickable) {
+                return nodo.performAction(
+                    android.view.accessibility.AccessibilityNodeInfo
+                        .ACTION_CLICK
+                )
+            }
+            nodo = nodo.parent ?: return false
+        }
+    }
 
     private fun textView(label: String): TextView? {
         return collect(activity.window.decorView) { it is TextView }

@@ -42,6 +42,8 @@ fun ThinSlider(
     steps: Int = 0,
     color: Color = Color(palette.accent),
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onFinished: (() -> Unit)? = null,
     onChange: (Float) -> Unit
 ) {
     val fraccion = if (range.endInclusive > range.start) {
@@ -54,6 +56,8 @@ fun ThinSlider(
     Slider(
         value = value.coerceIn(range.start, range.endInclusive),
         onValueChange = onChange,
+        onValueChangeFinished = onFinished,
+        enabled = enabled,
         valueRange = range,
         steps = steps,
         modifier = modifier.fillMaxWidth().height(40.dp),

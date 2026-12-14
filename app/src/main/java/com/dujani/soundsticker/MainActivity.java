@@ -8432,18 +8432,9 @@ public class MainActivity extends Activity {
         final CropSettings initial = (forVideo
                 ? (videoTrack.isEmpty() ? videoCrop : videoTrack.cropAt(time))
                 : cropFotogramaEfectivo(time)).copy();
-        final Dialog progress = new Dialog(this);
-        progress.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout loading = dialogPanel();
-        TextView loadingTitle = new TextView(this);
-        loadingTitle.setText("PREPARANDO ENCUADRE");
-        loadingTitle.setTextSize(12);
-        loadingTitle.setTextColor(GREEN);
-        loadingTitle.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        loading.addView(loadingTitle);
-        progress.setCancelable(false);
-        progress.setCanceledOnTouchOutside(false);
-        showDialogWindow(progress, loading);
+        // Fase 4 (2.65.38): preparación y editor los pinta Compose
+        // (EditorRecorteCompose); la lógica sigue aquí.
+        final Dialog progress = EditorRecorteCompose.mostrarPreparando(this);
         new Thread(() -> {
             Bitmap raw = null;
             String error = null;
@@ -8469,92 +8460,20 @@ public class MainActivity extends Activity {
     private void showCropEditorDialog(final boolean forVideo, final int frameIndex,
                                       final long time, final Bitmap bitmap,
                                       final CropSettings initial) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = dialogPanel();
-        TextView title = new TextView(this);
-        title.setText(forVideo ? "CENTRAR VÍDEO · 512×512" : "CENTRAR IMAGEN · 512×512");
-        title.setTextSize(13);
-        title.setTextColor(GREEN);
-        title.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        panel.addView(title);
-        TextView hint = new TextView(this);
-        hint.setText("El cuadrado brillante marca el sticker 512×512 sobre el vídeo completo. "
-                + "Arrastra para centrar y ajusta el zoom."
-                + (forVideo ? "\nMueve la línea de tiempo y añade claves para seguir "
-                + "el movimiento durante todo el vídeo." : ""));
-        hint.setTextSize(9);
-        hint.setTextColor(MUTED);
-        hint.setPadding(0, dp(6), 0, dp(8));
-        panel.addView(hint);
-
-        final Bitmap[] current = {bitmap};
-        final long[] currentTime = {Math.max(0, time)};
-        final CropEditorView editor = new CropEditorView(this);
-        editor.setFullFramePreview(true);
-        editor.setBitmap(bitmap);
-        editor.setCrop(initial.copy());
-        LinearLayout.LayoutParams editorLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(280));
-        editorLp.gravity = Gravity.CENTER_HORIZONTAL;
-        panel.addView(editor, editorLp);
-
-        final TextView zoomLabel = new TextView(this);
-        zoomLabel.setTextSize(9);
-        zoomLabel.setTextColor(MUTED);
-        zoomLabel.setGravity(Gravity.CENTER);
-        panel.addView(zoomLabel, lpMatchWrapTop(dp(6)));
-        final android.widget.SeekBar zoom = new android.widget.SeekBar(this);
-        zoom.setMax(200);
-        zoom.setProgress(Math.round((initial.zoom - 1f) * 100f));
-        zoom.setProgressTintList(ColorStateList.valueOf(GREEN));
-        zoom.setProgressBackgroundTintList(ColorStateList.valueOf(STROKE));
-        zoom.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(android.widget.SeekBar seekBar, int value,
-                                          boolean fromUser) {
-                float z = 1f + value / 100f;
-                editor.setZoom(z);
-                zoomLabel.setText(String.format(Locale.US,
-                        "ZOOM %.1f× · arrastra para centrar", z));
-            }
-
-            @Override
-            public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
-            }
-        });
-        zoomLabel.setText(String.format(Locale.US, "ZOOM %.1f× · arrastra para centrar",
-                initial.zoom));
-        panel.addView(zoom, lpMatchWrapTop(dp(2)));
-
-        // ---- Línea de tiempo y claves (solo vídeo) ----
-        final TextView trackLabel = new TextView(this);
-        trackLabel.setTextSize(9);
-        trackLabel.setTextColor(ACCENT);
-        trackLabel.setTypeface(AppearanceStore.INSTANCE.fuenteActual(getApplicationContext()));
-        final android.widget.SeekBar timeline;
-        final Runnable loadFrame;
-        if (forVideo) {
-            timeline = new android.widget.SeekBar(this);
-            long duration = Math.max(1, sourceDurationMs);
-            timeline.setMax(1000);
-            timeline.setProgressTintList(ColorStateList.valueOf(AMBER));
-            timeline.setThumbTintList(ColorStateList.valueOf(AMBER));
-
-            loadFrame = () -> {
-                final long target = currentTime[0];
-                timeline.setEnabled(false);
-                trackLabel.setText("CARGANDO " + formatTime(target) + "…");
-                new Thread(() -> {
+        // Fase 4 (2.65.38): el contenedor y los controles los pinta
+        // Compose (EditorRecorteCompose) con CropEditorView incrustado;
+        // fotogramas, claves, aplicar y retroceso son los de siempre.
+        final Dialog[] dialogo = new Dialog[1];
+        dialogo[0] = EditorRecorteCompose.mostrarEditor(this, forVideo, bitmap,
+                initial, Math.max(0, time), sourceDurationMs,
+                this::formatTime,
+                () -> videoTrack.summary(),
+                (tiempoMs, alTerminar) -> new Thread(() -> {
                     Bitmap next = null;
                     String failure = null;
                     try {
                         next = FrameExtractor.rawFrameAt(
-                                MainActivity.this, selectedVideo, target, 1024);
+                                MainActivity.this, selectedVideo, tiempoMs, 1024);
                     } catch (Exception e) {
                         failure = e.getMessage() == null
                                 ? e.getClass().getSimpleName() : e.getMessage();
@@ -8562,138 +8481,46 @@ public class MainActivity extends Activity {
                     final Bitmap loaded = next;
                     final String error = failure;
                     runOnUiThread(() -> {
-                        timeline.setEnabled(true);
-                        if (!dialog.isShowing()) {
+                        if (dialogo[0] == null || !dialogo[0].isShowing()) {
                             if (loaded != null) loaded.recycle();
                             return;
                         }
-                        if (loaded == null) {
-                            trackLabel.setTextColor(AMBER);
-                            trackLabel.setText("No se pudo leer el fotograma: " + error);
-                            return;
-                        }
-                        CropSettings at = videoTrack.isEmpty()
-                                ? videoCrop : videoTrack.cropAt(currentTime[0]);
-                        editor.setCrop(at);
-                        zoom.setProgress(Math.round((at.zoom - 1f) * 100f));
-                        Bitmap old = current[0];
-                        current[0] = loaded;
-                        editor.setBitmap(loaded);
-                        if (old != null && old != bitmap && !old.isRecycled()) {
-                            old.recycle();
-                        }
-                        updateTrackLabel(trackLabel, currentTime[0]);
+                        CropSettings at = loaded == null ? null
+                                : (videoTrack.isEmpty()
+                                        ? videoCrop : videoTrack.cropAt(tiempoMs));
+                        alTerminar.terminar(
+                                new EditorRecorteCompose.ResultadoFotograma(
+                                        loaded, at, error));
                     });
-                }, "crop-timeline-frame").start();
-            };
-
-            timeline.setOnSeekBarChangeListener(
-                    new android.widget.SeekBar.OnSeekBarChangeListener() {
-                        @Override
-                        public void onProgressChanged(android.widget.SeekBar seekBar,
-                                                      int progress, boolean fromUser) {
-                            if (!fromUser) return;
-                            currentTime[0] = Math.max(0,
-                                    sourceDurationMs * progress / 1000L);
-                            trackLabel.setText("POSICIÓN " + formatTime(currentTime[0]));
-                        }
-
-                        @Override
-                        public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
-                        }
-
-                        @Override
-                        public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
-                            loadFrame.run();
-                        }
-                    });
-            timeline.setProgress((int) Math.max(0, Math.min(1000,
-                    currentTime[0] * 1000L / duration)));
-            panel.addView(trackLabel, lpMatchWrapTop(dp(6)));
-            panel.addView(timeline, lpMatchWrapTop(dp(2)));
-            updateTrackLabel(trackLabel, currentTime[0]);
-
-            LinearLayout keyRow = new LinearLayout(this);
-            keyRow.setOrientation(LinearLayout.HORIZONTAL);
-            Button addKey = action("+ CLAVE", false, AMBER, contrastText(AMBER));
-            addKey.setOnClickListener(v -> {
-                recordEdit();
-                videoTrack.put(currentTime[0], editor.getCrop());
-                updateTrackLabel(trackLabel, currentTime[0]);
-                uiToast("Clave guardada en " + formatTime(currentTime[0]),
-                        Toast.LENGTH_SHORT).show();
-            });
-            keyRow.addView(addKey, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            Button removeKey = action("− CLAVE", false, STROKE, TEXT);
-            removeKey.setOnClickListener(v -> {
-                if (videoTrack.remove(currentTime[0])) {
+                }, "crop-timeline-frame").start(),
+                (tiempoMs, recorte) -> {
                     recordEdit();
-                    updateTrackLabel(trackLabel, currentTime[0]);
-                } else {
-                    uiToast("No hay clave en " + formatTime(currentTime[0]),
+                    videoTrack.put(tiempoMs, recorte);
+                    uiToast("Clave guardada en " + formatTime(tiempoMs),
                             Toast.LENGTH_SHORT).show();
-                }
-            });
-            LinearLayout.LayoutParams removeLp = new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            removeLp.leftMargin = dp(6);
-            keyRow.addView(removeKey, removeLp);
-            panel.addView(keyRow, lpMatchWrapTop(dp(6)));
-        } else {
-            timeline = null;
-            loadFrame = null;
-        }
-
-        Button center = action("CENTRAR (AUTO)", false, GREEN, GREEN);
-        center.setOnClickListener(v -> {
-            editor.setCrop(CropSettings.center());
-            zoom.setProgress(0);
-            zoomLabel.setText("ZOOM 1.0× · arrastra para centrar");
-        });
-        panel.addView(center, lpMatchWrapTop(dp(6)));
-
-        Button apply = action(forVideo ? "APLICAR AL VÍDEO" : "APLICAR A ESTA IMAGEN",
-                true, GREEN, contrastText(GREEN));
-        apply.setOnClickListener(v -> {
-            CropSettings value = editor.getCrop();
-            dialog.dismiss();
-            if (forVideo && !videoTrack.isEmpty()) {
-                recordEdit();
-                videoTrack.put(currentTime[0], value);
-                videoCrop = value.copy();
-                refreshAfterTracking();
-                setStatus("SEGUIMIENTO APLICADO\n" + videoTrack.summary());
-            } else {
-                applyCrop(forVideo, time, value, false);
-            }
-        });
-        panel.addView(apply, lpMatchWrapTop(dp(6)));
-
-        Button applyAll = action("APLICAR A TODO (FOTOGRAMAS + VÍDEO)",
-                true, AMBER, contrastText(AMBER));
-        applyAll.setOnClickListener(v -> {
-            dialog.dismiss();
-            applyCrop(forVideo, time, editor.getCrop(), true);
-        });
-        panel.addView(applyAll, lpMatchWrapTop(dp(6)));
-
-        Button cancel = action("CANCELAR", false, STROKE, TEXT);
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(cancel, lpMatchWrapTop(dp(8)));
-        dialog.setOnDismissListener(d -> {
-            if (current[0] != null && !current[0].isRecycled()) current[0].recycle();
-            if (bitmap != null && bitmap != current[0] && !bitmap.isRecycled()) {
-                bitmap.recycle();
-            }
-        });
-        showDialogWindow(dialog, panel);
-    }
-
-    private void updateTrackLabel(TextView label, long timeMs) {
-        if (label == null) return;
-        label.setTextColor(ACCENT);
-        label.setText("POSICIÓN " + formatTime(timeMs) + " · " + videoTrack.summary());
+                    return true;
+                },
+                (tiempoMs, recorte) -> {
+                    if (videoTrack.remove(tiempoMs)) {
+                        recordEdit();
+                        return true;
+                    }
+                    uiToast("No hay clave en " + formatTime(tiempoMs),
+                            Toast.LENGTH_SHORT).show();
+                    return false;
+                },
+                (recorte, tiempoActualMs) -> {
+                    if (forVideo && !videoTrack.isEmpty()) {
+                        recordEdit();
+                        videoTrack.put(tiempoActualMs, recorte);
+                        videoCrop = recorte.copy();
+                        refreshAfterTracking();
+                        setStatus("SEGUIMIENTO APLICADO\n" + videoTrack.summary());
+                    } else {
+                        applyCrop(forVideo, time, recorte, false);
+                    }
+                },
+                recorte -> applyCrop(forVideo, time, recorte, true));
     }
 
     /** Refresca las vistas después de cambiar el seguimiento. */
