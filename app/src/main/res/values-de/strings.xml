@@ -49,11 +49,8 @@
     <string name="finder_root_folder">Ordner</string>
     <string name="theme_title">THEMES UND HINTERGRÜNDE</string>
     <string name="theme_subtitle">UNENDLICHE KOMBINATIONEN · 28 HINTERGRÜNDE · GLOBALER WECHSEL</string>
-    <string name="theme_card_global">GLOBALES THEME</string>
     <string name="theme_card_random">ZUFÄLLIGES THEMA</string>
     <string name="theme_global_help">Jedes Tippen erzeugt eine neue, einzigartige Kombination aus Farben, Hintergrund, Ecken und Stil. Es gibt keine vorgegebenen Themes: alle vorhandenen Möglichkeiten werden kombiniert.</string>
-    <string name="theme_apply">THEME ANWENDEN</string>
-    <string name="theme_random">ZUFÄLLIG</string>
     <string name="theme_card_bg">ANIMIERTER HINTERGRUND</string>
     <string name="theme_bg_help">Wird auf einem einzigen Canvas gezeichnet, den sich die Screens mit futuristischem Hintergrund teilen.</string>
     <string name="theme_footer">Das aktive Theme wird in ThemeManager gespeichert und beim Neustart der App wiederhergestellt.</string>
@@ -69,12 +66,7 @@
     <string name="theme_reset_confirm">Zum Standardthema zurückkehren? Die aktuellen Theme-Einstellungen werden gelöscht. Sticker und WhatsApp-Sitzungen bleiben unberührt.</string>
     <string name="theme_cancel">ABBRECHEN</string>
     <string name="theme_reset_do">ZURÜCKSETZEN</string>
-    <string name="theme_active">● AKTIV</string>
-    <string name="theme_inactive">○</string>
     <string name="language_card">APP-SPRACHE</string>
     <string name="language_help">Gilt für die gesamte Oberfläche. Der Bildschirm startet beim Wechsel neu.</string>
     <string name="language_system">SYSTEM</string>
-    <string-array name="bg_names">
-        <item>Gitter</item>,         <item>Partikel</item>,         <item>Matrix</item>,         <item>Galaxie</item>,         <item>Nebel</item>,         <item>Schaltkreise</item>
-    </string-array>
 </resources>

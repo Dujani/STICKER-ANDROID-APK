@@ -51,11 +51,8 @@
     <string name="finder_root_folder">carpeta</string>
     <string name="theme_title">TEMAS Y FONDOS</string>
     <string name="theme_subtitle">COMBINACIONES INFINITAS · 28 FONDOS · CAMBIO GLOBAL</string>
-    <string name="theme_card_global">TEMA GLOBAL</string>
     <string name="theme_card_random">TEMA ALEATORIO</string>
     <string name="theme_global_help">Cada toque crea una combinación nueva e irrepetible de colores, fondo, contornos y estilo. No hay temas predefinidos: se combinan todas las posibilidades existentes.</string>
-    <string name="theme_apply">APLICAR TEMA</string>
-    <string name="theme_random">ALEATORIO</string>
     <string name="theme_card_bg">FONDO ANIMADO</string>
     <string name="theme_bg_help">Un único motor dibuja el fondo en todas las pantallas y diálogos. Se pausa al salir de la app, respeta «reducir movimiento» y nunca bloquea los toques.</string>
     <string name="theme_footer">El tema activo se guarda en ThemeManager y se restaura al reiniciar la aplicación.</string>
@@ -71,8 +68,6 @@
     <string name="theme_reset_confirm">¿Volver al tema por defecto? Se borrarán los ajustes de tema actuales. Los stickers y las sesiones de WhatsApp no se tocan.</string>
     <string name="theme_cancel">CANCELAR</string>
     <string name="theme_reset_do">RESETEAR</string>
-    <string name="theme_active">● ACTIVO</string>
-    <string name="theme_inactive">○</string>
     <string name="typography_card">TIPOGRAFÍA</string>
     <string name="typography_help">Tamaño, familia, peso y estilo de toda la app, sin excepciones ni pantallas excluidas.</string>
     <string name="typography_size">TAMAÑO DE LETRA</string>
@@ -80,7 +75,6 @@
     <string name="typography_reset">RESTABLECER</string>
     <string name="typography_family">FAMILIA TIPOGRÁFICA</string>
     <string name="typography_search_hint">BUSCAR TIPOGRAFÍA</string>
-    <string name="typography_category">CATEGORÍA</string>
     <string name="typography_favorites">FAVORITOS</string>
     <string name="typography_preview_text">Aa Bb Cc · ÁÉÍÓÚ áéíóú ñ Ñ ¿¡ 0123456789</string>
     <string name="typography_weight">PESO</string>
@@ -89,33 +83,17 @@
     <string name="typography_italic">CURSIVA</string>
     <string name="typography_bold_italic">NEGRITA CURSIVA</string>
     <string name="typography_download">DESCARGAR</string>
-    <string name="typography_downloaded">DESCARGADA</string>
-    <string name="typography_downloading">DESCARGANDO…</string>
     <string name="typography_download_ok">Tipografía descargada y aplicada.</string>
     <string name="typography_download_error">No se pudo descargar: %1$s</string>
-    <string name="typography_applied">Tipografía aplicada: %1$s</string>
     <string name="typography_total">%1$d tipografías reales disponibles</string>
-    <string name="typography_system_section">FAMILIAS DEL SISTEMA</string>
     <string name="typography_no_results">Ninguna tipografía coincide con la búsqueda.</string>
-    <string name="typography_weight_unavailable">Peso no disponible en esta familia</string>
-    <string name="typography_italic_unavailable">Esta familia no ofrece cursiva</string>
-    <string name="typography_favorite_add">Añadir a favoritos</string>
-    <string name="typography_favorite_remove">Quitar de favoritos</string>
     <string name="typography_contour_card">CONTORNOS GLOBALES</string>
     <string name="typography_contour_help">Contornos globales para menús, submenús, opciones, botones, diálogos, avisos y ajustes. La intensidad controla el brillo (0 los oculta) y el grosor fija el trazo de 0 a 10 en toda la interfaz.</string>
     <string name="typography_contour">INTENSIDAD DEL CONTORNO</string>
     <string name="typography_contour_thickness">GROSOR DEL CONTORNO</string>
-    <string name="typography_corner_title">REDONDEO DE CONTORNOS</string>
     <string name="typography_corner_help" formatted="false">Un único porcentaje redondea tarjetas, diálogos, botones y controles de toda la app. 1 % es cuadrado y 100 % es píldora; se guarda con el tema y no duplica el control de contornos.</string>
     <string name="ui_style_card">ESTILO DE INTERFAZ</string>
-    <string name="ui_style_help">MATERIAL 3, LIQUID GLASS y MIUIX usan el mismo ThemeManager. MIUIX abre sus componentes reales (MiuixTheme, Card, Button, Switch, Slider) sin sobrescribir la tipografía ni los colores del tema activo.</string>
-    <string name="ui_style_open_miuix">ABRIR AJUSTES MIUIX</string>
-    <string name="ui_style_miuix_active">MIUIX ACTIVO · esquinas %1$d %% · opacidad %2$d %% · desenfoque %3$d</string>
-    <string name="ui_style_miuix_inactive">MIUIX INACTIVO · se aplica con sus ajustes reales</string>
     <string name="language_card">IDIOMA DE LA APP</string>
     <string name="language_help">Se aplica a toda la interfaz. La pantalla se reinicia al cambiar.</string>
     <string name="language_system">SISTEMA</string>
-    <string-array name="bg_names">
-        <item>Malla</item>,         <item>Partículas</item>,         <item>Matrix</item>,         <item>Galaxia</item>,         <item>Nebulosa</item>,         <item>Circuitos</item>
-    </string-array>
 </resources>

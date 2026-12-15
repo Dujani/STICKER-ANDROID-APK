@@ -104,8 +104,9 @@ class TelegramWorker(
             }
         }
 
-        val token = AlmacenTelegram.tokenParaEnviar(context)
+        val tokenChars = AlmacenTelegram.tokenParaEnviarChars(context)
             ?: return Result.success()
+        val token = String(tokenChars)
         var planActual = plan ?: return Result.success()
         var error: TelegramBot.ResultadoApi.Error? = null
         while (!planActual.terminado && error == null) {
@@ -127,6 +128,8 @@ class TelegramWorker(
                 ColaInformes.guardarPlan(context, planActual)
             }
         }
+        // El token en memoria se borra en cuanto termina el envío.
+        tokenChars.fill('\u0000')
         val claves = planActual.claves.toSet()
         return if (error == null) {
             ColaInformes.actualizar(context) {

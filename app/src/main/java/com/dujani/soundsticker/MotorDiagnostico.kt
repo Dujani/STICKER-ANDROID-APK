@@ -692,7 +692,8 @@ object MotorDiagnostico {
         )
     }
 
-    private fun hashFirma(context: Context): String? = runCatching {
+    /** SHA-256 del certificado de firma instalado; null si no se puede leer. */
+    fun hashFirma(context: Context): String? = runCatching {
         val info = context.packageManager.getPackageInfo(
             context.packageName, PackageManager.GET_SIGNING_CERTIFICATES
         )

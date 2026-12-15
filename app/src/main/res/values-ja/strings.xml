@@ -49,11 +49,8 @@
     <string name="finder_root_folder">フォルダー</string>
     <string name="theme_title">テーマと背景</string>
     <string name="theme_subtitle">無限の組み合わせ · 28 背景 · 全体変更</string>
-    <string name="theme_card_global">全体テーマ</string>
     <string name="theme_card_random">ランダムテーマ</string>
     <string name="theme_global_help">タップするたびに、色・背景・角丸・スタイルの新しい組み合わせを生成します。プリセットテーマはなく、既存のすべての可能性を組み合わせます。</string>
-    <string name="theme_apply">テーマを適用</string>
-    <string name="theme_random">ランダム</string>
     <string name="theme_card_bg">アニメーション背景</string>
     <string name="theme_bg_help">未来的な背景を使う画面で共有される単一の Canvas に描画されます。</string>
     <string name="theme_footer">有効なテーマは ThemeManager に保存され、アプリ再起動時に復元されます。</string>
@@ -69,17 +66,7 @@
     <string name="theme_reset_confirm">既定のテーマに戻しますか？現在のテーマ設定は消去されます。ステッカーとWhatsAppのセッションは影響を受けません。</string>
     <string name="theme_cancel">キャンセル</string>
     <string name="theme_reset_do">リセット</string>
-    <string name="theme_active">● 有効</string>
-    <string name="theme_inactive">○</string>
     <string name="language_card">アプリの言語</string>
     <string name="language_help">インターフェース全体に適用されます。変更時に画面が再起動します。</string>
     <string name="language_system">システム</string>
-    <string-array name="bg_names">
-        <item>メッシュ</item>
-        <item>粒子</item>
-        <item>マトリックス</item>
-        <item>銀河</item>
-        <item>星雲</item>
-        <item>回路</item>
-    </string-array>
 </resources>

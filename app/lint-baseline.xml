@@ -718,85 +718,28 @@
         <location file="src/main/res/values/strings.xml" line="46" column="13" />
     </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.theme_card_global` appears to be unused" errorLine1="    &lt;string name=&quot;theme_card_global&quot;&gt;TEMA GLOBAL&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="54" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.theme_apply` appears to be unused" errorLine1="    &lt;string name=&quot;theme_apply&quot;&gt;APLICAR TEMA&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="57" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.theme_random` appears to be unused" errorLine1="    &lt;string name=&quot;theme_random&quot;&gt;ALEATORIO&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="58" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.theme_active` appears to be unused" errorLine1="    &lt;string name=&quot;theme_active&quot;&gt;● ACTIVO&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="74" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.theme_inactive` appears to be unused" errorLine1="    &lt;string name=&quot;theme_inactive&quot;&gt;○&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="75" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.typography_category` appears to be unused" errorLine1="    &lt;string name=&quot;typography_category&quot;&gt;CATEGORÍA&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="83" column="13" />
-    </issue>
 
     <issue id="UnusedResources" message="The resource `R.string.typography_download` appears to be unused" errorLine1="    &lt;string name=&quot;typography_download&quot;&gt;DESCARGAR&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location file="src/main/res/values/strings.xml" line="91" column="13" />
     </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.typography_downloaded` appears to be unused" errorLine1="    &lt;string name=&quot;typography_downloaded&quot;&gt;DESCARGADA&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="92" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.typography_downloading` appears to be unused" errorLine1="    &lt;string name=&quot;typography_downloading&quot;&gt;DESCARGANDO…&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="93" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.typography_applied` appears to be unused" errorLine1="    &lt;string name=&quot;typography_applied&quot;&gt;Tipografía aplicada: %1$s&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="96" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.typography_system_section` appears to be unused" errorLine1="    &lt;string name=&quot;typography_system_section&quot;&gt;FAMILIAS DEL SISTEMA&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="98" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.typography_favorite_add` appears to be unused" errorLine1="    &lt;string name=&quot;typography_favorite_add&quot;&gt;Añadir a favoritos&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="102" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.typography_favorite_remove` appears to be unused" errorLine1="    &lt;string name=&quot;typography_favorite_remove&quot;&gt;Quitar de favoritos&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="103" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.typography_corner_title` appears to be unused" errorLine1="    &lt;string name=&quot;typography_corner_title&quot;&gt;REDONDEO DE CONTORNOS&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="108" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.typography_corner_help` appears to be unused" errorLine1="    &lt;string name=&quot;typography_corner_help&quot; formatted=&quot;false&quot;&gt;Un único porcentaje redondea tarjetas, diálogos, botones y controles de toda la app. 1 % es cuadrado y 100 % es píldora; se guarda con el tema y no duplica el control de contornos.&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="109" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.ui_style_help` appears to be unused" errorLine1="    &lt;string name=&quot;ui_style_help&quot;&gt;MATERIAL 3, LIQUID GLASS y MIUIX usan el mismo ThemeManager. MIUIX abre sus componentes reales (MiuixTheme, Card, Button, Switch, Slider) sin sobrescribir la tipografía ni los colores del tema activo.&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="111" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.ui_style_open_miuix` appears to be unused" errorLine1="    &lt;string name=&quot;ui_style_open_miuix&quot;&gt;ABRIR AJUSTES MIUIX&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="112" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.ui_style_miuix_active` appears to be unused" errorLine1="    &lt;string name=&quot;ui_style_miuix_active&quot;&gt;MIUIX ACTIVO · esquinas %1$d %% · opacidad %2$d %% · desenfoque %3$d&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="113" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.ui_style_miuix_inactive` appears to be unused" errorLine1="    &lt;string name=&quot;ui_style_miuix_inactive&quot;&gt;MIUIX INACTIVO · se aplica con sus ajustes reales&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="114" column="13" />
-    </issue>
 
-    <issue id="UnusedResources" message="The resource `R.array.bg_names` appears to be unused" errorLine1="    &lt;string-array name=&quot;bg_names&quot;&gt;" errorLine2="                  ~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="118" column="19" />
-    </issue>
 
     <issue id="UseOfNonLambdaOffsetOverload" message="State backed values should use the lambda overload of Modifier.offset" errorLine1="                    .offset(x = desplazamiento, y = 2.dp)" errorLine2="                     ~~~~~~">
         <location file="src/main/java/com/dujani/soundsticker/ThinControls.kt" line="284" column="22" />

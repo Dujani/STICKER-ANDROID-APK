@@ -49,11 +49,8 @@
     <string name="finder_root_folder">文件夹</string>
     <string name="theme_title">主题与背景</string>
     <string name="theme_subtitle">无限组合 · 28 种背景 · 全局更改</string>
-    <string name="theme_card_global">全局主题</string>
     <string name="theme_card_random">随机主题</string>
     <string name="theme_global_help">每次点击都会创建全新的颜色、背景、圆角和风格组合，不会重复。没有预设主题：所有现有可能性都会参与组合。</string>
-    <string name="theme_apply">应用主题</string>
-    <string name="theme_random">随机</string>
     <string name="theme_card_bg">动态背景</string>
     <string name="theme_bg_help">由使用未来风格背景的屏幕共享同一个 Canvas 绘制。</string>
     <string name="theme_footer">当前主题保存在 ThemeManager 中，应用重新启动后恢复。</string>
@@ -69,17 +66,7 @@
     <string name="theme_reset_confirm">返回默认主题？当前主题设置将被清除。贴纸和 WhatsApp 会话不受影响。</string>
     <string name="theme_cancel">取消</string>
     <string name="theme_reset_do">重置</string>
-    <string name="theme_active">● 已启用</string>
-    <string name="theme_inactive">○</string>
     <string name="language_card">应用语言</string>
     <string name="language_help">应用于整个界面。更改后屏幕会重新启动。</string>
     <string name="language_system">系统</string>
-    <string-array name="bg_names">
-        <item>网格</item>
-        <item>粒子</item>
-        <item>矩阵</item>
-        <item>星系</item>
-        <item>星云</item>
-        <item>电路</item>
-    </string-array>
 </resources>

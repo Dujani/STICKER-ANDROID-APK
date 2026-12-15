@@ -83,6 +83,10 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { cargar() }
     }
+    // El token escrito no queda en memoria al salir de la sección.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { token = ""; ultimoTokenValidado = "" }
+    }
 
     // Validación automática al pegar/introducir el token: getMe y, si es
     // válido, detección automática de chats sin pasos extra.

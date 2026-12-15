@@ -50,11 +50,8 @@
     <string name="finder_root_folder">folder</string>
     <string name="theme_title">THEMES AND BACKGROUNDS</string>
     <string name="theme_subtitle">INFINITE COMBINATIONS · 28 BACKGROUNDS · GLOBAL CHANGE</string>
-    <string name="theme_card_global">GLOBAL THEME</string>
     <string name="theme_card_random">RANDOM THEME</string>
     <string name="theme_global_help">Each tap creates a new, unrepeatable combination of colors, background, corners and style. There are no predefined themes: every existing possibility is combined.</string>
-    <string name="theme_apply">APPLY THEME</string>
-    <string name="theme_random">RANDOM</string>
     <string name="theme_card_bg">ANIMATED BACKGROUND</string>
     <string name="theme_bg_help">Drawn on a single Canvas shared by the screens that use the futuristic background.</string>
     <string name="theme_footer">The active theme is saved in ThemeManager and restored when the app restarts.</string>
@@ -70,12 +67,7 @@
     <string name="theme_reset_confirm">Return to the default theme? Current theme settings will be erased. Stickers and WhatsApp sessions are not touched.</string>
     <string name="theme_cancel">CANCEL</string>
     <string name="theme_reset_do">RESET</string>
-    <string name="theme_active">● ACTIVE</string>
-    <string name="theme_inactive">○</string>
     <string name="language_card">APP LANGUAGE</string>
     <string name="language_help">Applies to the whole interface. The screen restarts when changed.</string>
     <string name="language_system">SYSTEM</string>
-    <string-array name="bg_names">
-        <item>Mesh</item>,         <item>Particles</item>,         <item>Matrix</item>,         <item>Galaxy</item>,         <item>Nebula</item>,         <item>Circuits</item>
-    </string-array>
 </resources>

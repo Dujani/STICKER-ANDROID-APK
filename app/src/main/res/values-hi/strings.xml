@@ -49,11 +49,8 @@
     <string name="finder_root_folder">फ़ोल्डर</string>
     <string name="theme_title">थीम और बैकग्राउंड</string>
     <string name="theme_subtitle">असीमित संयोजन · 28 बैकग्राउंड · ग्लोबल बदलाव</string>
-    <string name="theme_card_global">ग्लोबल थीम</string>
     <string name="theme_card_random">यादृच्छिक थीम</string>
     <string name="theme_global_help">हर टैप रंगों, बैकग्राउंड, कोनों और शैली का नया और अनोखा संयोजन बनाता है। कोई पूर्वनिर्धारित थीम नहीं है: सभी मौजूदा संभावनाएँ मिलाई जाती हैं।</string>
-    <string name="theme_apply">थीम लागू करें</string>
-    <string name="theme_random">यादृच्छिक</string>
     <string name="theme_card_bg">एनिमेटेड बैकग्राउंड</string>
     <string name="theme_bg_help">भविष्यवादी बैकग्राउंड वाली स्क्रीनों द्वारा साझा एक ही Canvas पर बनाया जाता है।</string>
     <string name="theme_footer">सक्रिय थीम ThemeManager में सहेजी जाती है और ऐप फिर से खुलने पर बहाल होती है।</string>
@@ -69,17 +66,7 @@
     <string name="theme_reset_confirm">डिफ़ॉल्ट थीम पर लौटें? मौजूदा थीम सेटिंग्स मिट जाएंगी। स्टिकर और WhatsApp सत्र नहीं छुए जाएंगे।</string>
     <string name="theme_cancel">रद्द करें</string>
     <string name="theme_reset_do">रीसेट करें</string>
-    <string name="theme_active">● सक्रिय</string>
-    <string name="theme_inactive">○</string>
     <string name="language_card">ऐप की भाषा</string>
     <string name="language_help">पूरे इंटरफ़ेस पर लागू होती है। बदलने पर स्क्रीन फिर से शुरू होती है।</string>
     <string name="language_system">सिस्टम</string>
-    <string-array name="bg_names">
-        <item>जाल</item>
-        <item>कण</item>
-        <item>मैट्रिक्स</item>
-        <item>आकाशगंगा</item>
-        <item>नीहारिका</item>
-        <item>सर्किट</item>
-    </string-array>
 </resources>

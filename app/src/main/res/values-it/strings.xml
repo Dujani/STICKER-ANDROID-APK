@@ -49,11 +49,8 @@
     <string name="finder_root_folder">cartella</string>
     <string name="theme_title">TEMI E SFONDI</string>
     <string name="theme_subtitle">COMBINAZIONI INFINITE · 28 SFONDI · CAMBIO GLOBALE</string>
-    <string name="theme_card_global">TEMA GLOBALE</string>
     <string name="theme_card_random">TEMA CASUALE</string>
     <string name="theme_global_help">Ogni tocco crea una combinazione nuova e irripetibile di colori, sfondo, contorni e stile. Non ci sono temi predefiniti: si combinano tutte le possibilità esistenti.</string>
-    <string name="theme_apply">APPLICA TEMA</string>
-    <string name="theme_random">CASUALE</string>
     <string name="theme_card_bg">SFONDO ANIMATO</string>
     <string name="theme_bg_help">Disegnato su un unico Canvas condiviso dalle schermate che usano lo sfondo futuristico.</string>
     <string name="theme_footer">Il tema attivo viene salvato in ThemeManager e ripristinato al riavvio dell’app.</string>
@@ -69,12 +66,7 @@
     <string name="theme_reset_confirm">Tornare al tema predefinito? Le impostazioni attuali del tema verranno cancellate. Gli sticker e le sessioni WhatsApp non vengono toccati.</string>
     <string name="theme_cancel">ANNULLA</string>
     <string name="theme_reset_do">AZZERA</string>
-    <string name="theme_active">● ATTIVO</string>
-    <string name="theme_inactive">○</string>
     <string name="language_card">LINGUA DELL’APP</string>
     <string name="language_help">Si applica a tutta l’interfaccia. La schermata si riavvia al cambio.</string>
     <string name="language_system">SISTEMA</string>
-    <string-array name="bg_names">
-        <item>Griglia</item>,         <item>Particelle</item>,         <item>Matrix</item>,         <item>Galassia</item>,         <item>Nebulosa</item>,         <item>Circuiti</item>
-    </string-array>
 </resources>

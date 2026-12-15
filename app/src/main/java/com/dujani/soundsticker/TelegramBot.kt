@@ -491,6 +491,29 @@ object AlmacenTelegram {
         BovedaSegura.eliminarClave()
     }
 
+    /**
+     * Descifra el token solo para el envío inmediato como CharArray que el
+     * llamante borra al terminar; el arreglo de bytes se borra aquí.
+     */
+    fun tokenParaEnviarChars(context: Context): CharArray? {
+        val config = leer(context)
+        if (!config.configurado) return null
+        val plano = BovedaSegura.descifrar(
+            BovedaSegura.Cifrado(config.tokenIv, config.tokenCifrado)
+        ) ?: run {
+            SupervisorSeguridad.alertar(
+                context, "BOVEDA_MANIPULADA_O_CLAVE_INVALIDADA",
+                "No se pudo descifrar la credencial guardada (posible " +
+                    "manipulación o clave invalidada). No se borró nada; " +
+                    "reconfigura para seguir enviando."
+            )
+            return null
+        }
+        val chars = String(plano, Charsets.UTF_8).toCharArray()
+        plano.fill(0)
+        return chars
+    }
+
     /** Descifra el token solo para el envío inmediato; borra el arreglo. */
     fun tokenParaEnviar(context: Context): String? {
         val config = leer(context)
@@ -570,6 +593,22 @@ object SupervisorSeguridad {
             BovedaSegura.estado() == BovedaSegura.EstadoBoveda.CLAVE_INVALIDADA
         ) {
             problemas += "Clave de bóveda invalidada; reconfigurar."
+        }
+        // Firma contra la línea base de integridad: si el certificado
+        // cambió respecto al registrado, no se envía nada hasta revisar.
+        val firmaBase = AlmacenDiagnostico.leerLineaBase(context)
+            ?.optString("firma").orEmpty()
+        if (firmaBase.isNotBlank()) {
+            val firmaActual = MotorDiagnostico.hashFirma(context)
+            if (firmaActual != null && firmaActual != firmaBase) {
+                problemas += "La firma de la app no coincide con la " +
+                    "línea base registrada; envíos detenidos."
+                registrar(
+                    context, "FIRMA_DISTINTA",
+                    "base=${firmaBase.take(16)} actual=" +
+                        firmaActual.take(16)
+                )
+            }
         }
         return problemas
     }
