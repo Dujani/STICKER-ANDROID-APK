@@ -171,6 +171,62 @@ object SoundStickerSendFlow {
             }
     }
 
+    /**
+     * Conecta el resultado real del envío con el registro de etapas:
+     * TRANSMITIDO solo con messageId aceptado por el servidor, RECIBIDO
+     * solo con recibo de entrega/lectura de WhatsApp y REPRODUCCIÓN solo
+     * si el resultado trae comprobación en el receptor. Sin evidencia,
+     * ninguna etapa avanza.
+     */
+    fun registrarEtapas(context: Context, envio: Envio) {
+        runCatching {
+            val intermedia =
+                "Validación previa al envío superada en el flujo de envío."
+            fun registrarUno(
+                nombre: String?, messageId: String?, estado: String?
+            ) {
+                if (nombre.isNullOrBlank() || messageId.isNullOrBlank()) return
+                AlmacenEtapas.registrar(
+                    context, nombre, EtapaWhatsApp.TRANSMITIDO,
+                    "Aceptado por el servidor, messageId $messageId.",
+                    evidenciaIntermedia = intermedia
+                )
+                if (estado == "entregado" || estado == "leido") {
+                    AlmacenEtapas.registrar(
+                        context, nombre, EtapaWhatsApp.RECIBIDO,
+                        "Recibo de WhatsApp: $estado (messageId $messageId).",
+                        confirmacionExterna = true
+                    )
+                }
+            }
+            for (destino in envio.destinos) {
+                for (mensaje in destino.mensajes) {
+                    registrarUno(
+                        mensaje.nombre ?: mensaje.archivo,
+                        mensaje.messageId ?: mensaje.stickerMessageId,
+                        mensaje.estado
+                    )
+                }
+            }
+            registrarUno(
+                envio.contenido ?: envio.operacionId,
+                envio.messageId ?: envio.stickerMessageId,
+                envio.estado
+            )
+            if (envio.reproduccion == "comprobada") {
+                val nombre = envio.contenido ?: envio.operacionId
+                if (!nombre.isNullOrBlank()) {
+                    AlmacenEtapas.registrar(
+                        context, nombre,
+                        EtapaWhatsApp.REPRODUCCION_VERIFICADA,
+                        "Reproducción comprobada en el dispositivo receptor.",
+                        confirmacionExterna = true
+                    )
+                }
+            }
+        }
+    }
+
     @JvmStatic
     fun log(context: Context): File {
         val registros = File(context.filesDir, "terminal/registros")

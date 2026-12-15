@@ -130,6 +130,12 @@ object MotorDiagnostico {
             )
             progreso(indice + 1, detectores.size, detector.first.nombre)
         }
+        // Tras diagnosticar (la evidencia ya quedó registrada), la
+        // recuperación segura se invoca automáticamente: temporales
+        // propios y latido obsoleto, con respaldo y anti-ciclos.
+        runCatching {
+            RecuperacionAutonoma.ejecutarSeguras(context, incluirLatido = true)
+        }
         resultados
     }
 

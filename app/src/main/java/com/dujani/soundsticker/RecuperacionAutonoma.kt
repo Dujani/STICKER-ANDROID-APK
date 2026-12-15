@@ -121,6 +121,26 @@ object RecuperacionAutonoma {
         return ResultadoRecuperacion(accion, restantes == 0, detalle)
     }
 
+    /** ¿Hay trabajo seguro pendiente para esta acción? */
+    fun hayTrabajoPendiente(
+        context: Context,
+        accion: Accion,
+        ahoraMs: Long = System.currentTimeMillis()
+    ): Boolean = objetivos(context, accion, ahoraMs).isNotEmpty()
+
+    /**
+     * Invocación automática cuando es segura: solo ejecuta acciones con
+     * objetivos reales (temporales propios viejos; latido obsoleto solo si
+     * [incluirLatido], para no borrar la evidencia antes de diagnosticar).
+     * Con respaldo, validación posterior y anti-ciclos de [ejecutar].
+     */
+    fun ejecutarSeguras(
+        context: Context, incluirLatido: Boolean
+    ): List<ResultadoRecuperacion> = Accion.entries
+        .filter { incluirLatido || it != Accion.RECONCILIAR_LATIDO }
+        .filter { hayTrabajoPendiente(context, it) }
+        .map { ejecutar(context, it) }
+
     private fun objetivos(
         context: Context, accion: Accion, ahoraMs: Long
     ): List<File> = when (accion) {

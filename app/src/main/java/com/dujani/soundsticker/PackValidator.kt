@@ -107,22 +107,31 @@ object PackValidator {
                     )
                 }
             }
-            // Validación autónoma (fase 3): estructura, animación y
-            // centrado del marco tras generar y antes de terminar/enviar.
-            // Se registra siempre; rechaza por motivos estructurales.
-            val autonoma = ValidacionAutonoma.validarArchivos(file, null)
+            // Validación autónoma: estructura, animación y centrado
+            // verificable del contenido (píxeles del primer fotograma
+            // decodificados) y del marco, tras generar y antes de
+            // terminar/enviar. Un sticker descentrado rechaza el pack.
+            val caja = cajaContenidoDecodificada(file)
+            val autonoma = ValidacionAutonoma.validarArchivos(
+                file, null, cajaContenido = caja
+            )
             ValidacionAutonoma.registrar(context, autonoma)
-            val estructurales = autonoma.motivosRechazo.filter {
+            val rechazantes = autonoma.motivosRechazo.filter {
                 it.startsWith("Estructura") || it.startsWith("Animación") ||
-                    it.startsWith("Tamaño")
+                    it.startsWith("Tamaño") || it.startsWith("Centrado")
             }
-            if (estructurales.isNotEmpty()) {
+            if (rechazantes.isNotEmpty()) {
                 return Result(
                     false,
                     "«" + sticker.fileName + "» rechazado por validación " +
-                        "autónoma: " + estructurales.joinToString("; ")
+                        "autónoma: " + rechazantes.joinToString("; ")
                 )
             }
+            // Etapa real: el sticker existe y validó en esta ruta.
+            AlmacenEtapas.registrar(
+                context, sticker.fileName, EtapaWhatsApp.VALIDO,
+                autonoma.resumen()
+            )
             val options = BitmapFactory.Options()
             options.inJustDecodeBounds = true
             BitmapFactory.decodeFile(file.absolutePath, options)
@@ -180,6 +189,32 @@ object PackValidator {
                 (if (animatedCount > 0) "animados" else "estáticos") +
                 ", portada 96×96."
         )
+    }
+
+    /**
+     * Caja del contenido no transparente decodificando el primer
+     * fotograma. Null si no se puede decodificar (la validación lo deja
+     * como NO VERIFICABLE, no como correcto).
+     */
+    private fun cajaContenidoDecodificada(file: File): IntArray? {
+        val bitmap = try {
+            BitmapFactory.decodeFile(file.absolutePath)
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        return try {
+            val pixeles = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(
+                pixeles, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height
+            )
+            ValidacionAutonoma.cajaContenidoDesdePixeles(
+                pixeles, bitmap.width, bitmap.height
+            )
+        } catch (_: Exception) {
+            null
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     /** Firma RIFF/WEBP real. */

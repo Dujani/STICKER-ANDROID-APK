@@ -345,13 +345,47 @@ object ValidacionAutonoma {
     }
 
     fun validarArchivos(
-        webp: File, ogg: File?, duracionEsperadaMs: Long? = null
+        webp: File,
+        ogg: File?,
+        duracionEsperadaMs: Long? = null,
+        cajaContenido: IntArray? = null
     ): ResultadoValidacionSticker = validar(
         webp.name,
         if (webp.isFile) webp.readBytes() else ByteArray(0),
         ogg?.takeIf { it.isFile }?.readBytes(),
-        duracionEsperadaMs
+        duracionEsperadaMs,
+        cajaContenido
     )
+
+    /**
+     * Caja envolvente del contenido no transparente desde píxeles ya
+     * decodificados (ARGB). Muestrea cada 2 px: precisión suficiente para
+     * la tolerancia de centrado. Null si todo es transparente.
+     */
+    fun cajaContenidoDesdePixeles(
+        pixeles: IntArray, ancho: Int, alto: Int, umbralAlfa: Int = 16
+    ): IntArray? {
+        if (ancho <= 0 || alto <= 0 || pixeles.size < ancho * alto) return null
+        var minX = ancho; var minY = alto; var maxX = -1; var maxY = -1
+        var y = 0
+        while (y < alto) {
+            var x = 0
+            val fila = y * ancho
+            while (x < ancho) {
+                val alfa = (pixeles[fila + x] ushr 24) and 0xFF
+                if (alfa > umbralAlfa) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+                x += 2
+            }
+            y += 2
+        }
+        if (maxX < 0) return null
+        return intArrayOf(minX, minY, maxX - minX + 1, maxY - minY + 1)
+    }
 
     /** Registro persistente acotado de validaciones (para el diagnóstico). */
     fun registrar(context: Context, resultado: ResultadoValidacionSticker) {
@@ -456,5 +490,142 @@ object MatrizLotes {
                 validos
             )
         }
+    }
+}
+
+
+/**
+ * Registro persistente de etapas WhatsApp por sticker, conectado al flujo
+ * real: PackValidator registra VÁLIDO tras validar y el flujo de envío
+ * registra TRANSMITIDO solo con messageId aceptado por el servidor, y
+ * RECIBIDO/REPRODUCCIÓN solo con recibo/confirmación externa real. Sin
+ * evidencia ninguna etapa avanza.
+ */
+object AlmacenEtapas {
+
+    private val candado = Any()
+    private const val MAX_REGISTROS = 300
+
+    private fun archivo(context: Context): File =
+        File(context.filesDir, "diagnostico/etapas_whatsapp.txt")
+
+    private fun codificar(texto: String): String =
+        java.util.Base64.getEncoder()
+            .encodeToString(texto.toByteArray(Charsets.UTF_8))
+
+    private fun decodificar(texto: String): String =
+        runCatching {
+            String(java.util.Base64.getDecoder().decode(texto), Charsets.UTF_8)
+        }.getOrDefault("")
+
+    fun leer(context: Context): List<RegistroEtapas> = synchronized(candado) {
+        leerSinCandado(context)
+    }
+
+    private fun leerSinCandado(context: Context): List<RegistroEtapas> {
+        val f = archivo(context)
+        if (!f.isFile) return emptyList()
+        return runCatching {
+            f.readLines().mapNotNull { linea ->
+                val p = linea.split('\t')
+                if (p.size < 3) return@mapNotNull null
+                val evidencias = p.drop(2).mapNotNull { parte ->
+                    val corte = parte.indexOf(':')
+                    if (corte <= 0) null else {
+                        val etapa = runCatching {
+                            EtapaWhatsApp.valueOf(parte.substring(0, corte))
+                        }.getOrNull() ?: return@mapNotNull null
+                        etapa to decodificar(parte.substring(corte + 1))
+                    }
+                }.toMap()
+                RegistroEtapas(
+                    sticker = decodificar(p[0]),
+                    etapa = runCatching { EtapaWhatsApp.valueOf(p[1]) }
+                        .getOrDefault(EtapaWhatsApp.GENERADO),
+                    evidencias = evidencias
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun guardarSinCandado(
+        context: Context, registros: List<RegistroEtapas>
+    ) {
+        archivo(context).parentFile?.mkdirs()
+        val texto = registros.takeLast(MAX_REGISTROS).joinToString("\n") { r ->
+            val partes = mutableListOf(codificar(r.sticker), r.etapa.name)
+            r.evidencias.forEach { (etapa, evidencia) ->
+                partes += etapa.name + ":" + codificar(
+                    TelegramBot.filtrarSecretos(evidencia)
+                )
+            }
+            partes.joinToString("\t")
+        }
+        FileGuard.reemplazarAtomico(
+            archivo(context),
+            (if (texto.isEmpty()) "" else texto + "\n").toByteArray()
+        )
+    }
+
+    /**
+     * Avanza el sticker hasta [destino] paso a paso. Las etapas
+     * intermedias usan [evidenciaIntermedia] (p. ej. la validación previa
+     * al envío que el flujo ya hizo); sin ella no se salta ninguna etapa.
+     * Idempotente: registrar la etapa actual o una anterior no retrocede.
+     */
+    fun registrar(
+        context: Context,
+        sticker: String,
+        destino: EtapaWhatsApp,
+        evidencia: String,
+        evidenciaIntermedia: String? = null,
+        confirmacionExterna: Boolean = false
+    ): RegistroEtapas? {
+        if (sticker.isBlank() || evidencia.isBlank()) return null
+        return synchronized(candado) {
+            val registros = leerSinCandado(context).toMutableList()
+            val indice = registros.indexOfFirst { it.sticker == sticker }
+            var actual = if (indice >= 0) registros[indice] else RegistroEtapas(
+                sticker = sticker,
+                etapa = EtapaWhatsApp.GENERADO,
+                evidencias = mapOf(
+                    EtapaWhatsApp.GENERADO to "Archivo generado en el dispositivo."
+                )
+            )
+            if (destino.ordinal <= actual.etapa.ordinal) {
+                return@synchronized actual
+            }
+            while (actual.etapa.ordinal < destino.ordinal) {
+                val siguiente = EtapaWhatsApp.entries[actual.etapa.ordinal + 1]
+                val evidenciaPaso = if (siguiente == destino) {
+                    evidencia
+                } else {
+                    evidenciaIntermedia ?: return@synchronized null
+                }
+                actual = actual.avanzar(
+                    siguiente, evidenciaPaso,
+                    confirmacionExterna = confirmacionExterna &&
+                        siguiente == destino
+                ) ?: return@synchronized null
+            }
+            if (indice >= 0) registros[indice] = actual else registros += actual
+            guardarSinCandado(context, registros)
+            actual
+        }
+    }
+
+    fun textoResumen(context: Context): String {
+        val registros = leer(context)
+        if (registros.isEmpty()) {
+            return "Etapas WhatsApp: sin registros aún (se crean al " +
+                "validar y enviar stickers reales)."
+        }
+        val conteo = EtapaWhatsApp.entries.mapNotNull { etapa ->
+            val n = registros.count { it.etapa == etapa }
+            if (n > 0) "${etapa.etiqueta}: $n" else null
+        }
+        return "Etapas WhatsApp (${registros.size} sticker(s)): " +
+            conteo.joinToString(" · ") +
+            ". RECIBIDO/REPRODUCCIÓN solo con confirmación externa real."
     }
 }

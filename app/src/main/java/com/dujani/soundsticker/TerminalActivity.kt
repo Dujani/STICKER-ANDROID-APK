@@ -346,6 +346,9 @@ private fun TerminalScreen(
                     resultadoAutoLeido = true
                     envioAuto = resultadoAutomatico
                         ?.let { SoundStickerSendFlow.leerEnvio(java.io.File(it)) }
+                    envioAuto?.let {
+                        SoundStickerSendFlow.registrarEtapas(context, it)
+                    }
                     val codigo = finishedSession.exitStatus
                     errorAuto = when {
                         envioAuto?.ok == true -> null
@@ -448,6 +451,9 @@ private fun TerminalScreen(
                 resultadoAutoLeido = true
                 envioAuto = resultadoAutomatico
                     ?.let { SoundStickerSendFlow.leerEnvio(java.io.File(it)) }
+                    envioAuto?.let {
+                        SoundStickerSendFlow.registrarEtapas(context, it)
+                    }
                 estado = when {
                     envioAuto?.ok == true -> "El envío ya se había completado."
                     envioAuto != null -> "El envío ya se había ejecutado."

@@ -38,6 +38,14 @@ object VigilanteDiagnostico {
         instalarCapturaExcepciones(app)
         registrarPrimerPlano(app)
         iniciarLatido(app)
+        // Recuperación automática segura al arrancar: temporales propios
+        // viejos, con respaldo y anti-ciclos. El latido obsoleto se
+        // reconcilia tras el diagnóstico para conservar su evidencia.
+        Thread({
+            runCatching {
+                RecuperacionAutonoma.ejecutarSeguras(app, incluirLatido = false)
+            }
+        }, "recuperacion-automatica").apply { isDaemon = true; start() }
     }
 
     fun arranqueProceso(): Long = arranqueProcesoMs

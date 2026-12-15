@@ -146,12 +146,18 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             }
             resultados = nuevos
             val fusionados = withContext(Dispatchers.IO) {
+                val previos = AlmacenDiagnostico.leerEventos(context)
+                val detectados = nuevos.flatMap { it.eventos }
                 val fusion = LogicaHistorialDiagnostico.fusionar(
-                    AlmacenDiagnostico.leerEventos(context),
-                    nuevos.flatMap { it.eventos },
-                    System.currentTimeMillis()
+                    previos, detectados, System.currentTimeMillis()
                 )
                 AlmacenDiagnostico.guardarEventos(context, fusion)
+                // El diagnóstico manual también encola informes: cada
+                // fallo/vulnerabilidad nuevo o que empeora se informa
+                // automáticamente, sin repetir lo ya informado.
+                LogicaHistorialDiagnostico.eventosParaInformar(
+                    previos, detectados
+                ).forEach { ColaInformes.encolarEvento(context, it) }
                 AlmacenDiagnostico.guardarUltimaEjecucion(
                     context, if (completo) "completo" else "rápido",
                     System.currentTimeMillis()
@@ -633,6 +639,9 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                                 "(1-30 × 5/10/20/30 s); en esta " +
                                                 "autoprueba sin generador quedan " +
                                                 "NO EJECUTADO, no aprobados."
+                                        )
+                                        appendLine(
+                                            AlmacenEtapas.textoResumen(context)
                                         )
                                         append(
                                             if (ultimas.isEmpty()) {

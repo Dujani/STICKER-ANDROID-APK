@@ -244,6 +244,27 @@ object LogicaHistorialDiagnostico {
             .take(maxEventos)
     }
 
+    /**
+     * Eventos de una ejecución (manual o automática) que deben encolarse
+     * como informe: los nuevos y los que empeoraron o cambiaron de forma
+     * material. Repetir el diagnóstico sin cambios no reenvía lo mismo:
+     * la agrupación anti-duplicados se respeta también aquí.
+     */
+    fun eventosParaInformar(
+        previos: List<EventoDiagnostico>,
+        nuevos: List<EventoDiagnostico>
+    ): List<EventoDiagnostico> {
+        val antes = previos.associateBy { it.claveDedup() }
+        return nuevos.filter { nuevo ->
+            val previo = antes[nuevo.claveDedup()]
+            previo == null ||
+                nuevo.gravedad.ordinal < previo.gravedad.ordinal ||
+                nuevo.tipo != previo.tipo ||
+                nuevo.problema != previo.problema ||
+                nuevo.evidencia != previo.evidencia
+        }
+    }
+
     fun filtrar(
         eventos: List<EventoDiagnostico>,
         gravedad: GravedadDiagnostico? = null,
