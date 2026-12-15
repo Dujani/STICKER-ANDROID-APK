@@ -1,0 +1,152 @@
+# Aviso automático de subidas al repositorio.
+#
+# Al hacer push a main y al publicar una release, envía el aviso al
+# endpoint público de informes con el formato establecido: titular
+# destacado, bloque citado con los puntos clave y, aparte, el log
+# completo en TXT adjunto. No usa ningún secreto: solo la URL pública.
+name: Aviso de subidas
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  aviso:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enviar aviso de la subida
+        env:
+          EVENTO: ${{ github.event_name }}
+          REPOSITORIO: ${{ github.repository }}
+          REFERENCIA: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          AUTOR: ${{ github.actor }}
+        run: |
+          python3 - <<'PY'
+          import html, json, os, time, urllib.request
+
+          evento = os.environ["EVENTO"]
+          repo = os.environ["REPOSITORIO"]
+          ref = os.environ["REFERENCIA"]
+          sha = os.environ["SHA"]
+          autor = os.environ["AUTOR"]
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+              datos_evento = json.load(f)
+
+          def esc(texto):
+              return html.escape(str(texto), quote=False)
+
+          if evento == "release":
+              rel = datos_evento.get("release", {})
+              version = rel.get("tag_name", ref)
+              titular = f"Nueva versión publicada: {version}"
+              cambios = (rel.get("body") or "").strip() or "(sin notas)"
+              puntos = [
+                  ("Tipo", "Publicación de versión"),
+                  ("Versión", version),
+                  ("Repositorio", repo),
+                  ("Autor", autor),
+                  ("Cambios", cambios[:900]),
+                  ("Enlace", rel.get("html_url", "")),
+              ]
+              clave = f"repo-release-{version}"
+              app = str(version)[:32]
+              log = [
+                  "SoundStickerStudio - Log de publicación",
+                  f"Versión: {version}",
+                  f"Nombre: {rel.get('name', '')}",
+                  f"Repositorio: {repo}",
+                  f"Autor: {autor}",
+                  f"Publicada: {rel.get('published_at', '')}",
+                  f"Enlace: {rel.get('html_url', '')}",
+                  "",
+                  "CAMBIOS / NOTAS",
+                  cambios,
+                  "",
+                  "ARCHIVOS",
+              ]
+              for activo in rel.get("assets", []):
+                  log.append(
+                      f"- {activo.get('name', '')} "
+                      f"({activo.get('size', 0)} bytes) "
+                      f"{activo.get('browser_download_url', '')}"
+                  )
+          else:
+              commits = datos_evento.get("commits", [])
+              mensajes = [
+                  (c.get("message") or "").splitlines()[0]
+                  for c in commits if c.get("message")
+              ]
+              titular = "Nueva subida al repositorio"
+              puntos = [
+                  ("Tipo", "Push a " + ref.replace("refs/heads/", "")),
+                  ("Repositorio", repo),
+                  ("Commit", sha[:12]),
+                  ("Autor", autor),
+                  ("Cambios", "; ".join(mensajes)[:900] or "(sin mensajes)"),
+                  ("Enlace", datos_evento.get("compare", "")),
+              ]
+              clave = f"repo-push-{sha}"
+              app = "repositorio"
+              log = [
+                  "SoundStickerStudio - Log de subida al repositorio",
+                  f"Repositorio: {repo}",
+                  f"Referencia: {ref}",
+                  f"Commit: {sha}",
+                  f"Autor: {autor}",
+                  f"Comparación: {datos_evento.get('compare', '')}",
+                  "",
+                  "COMMITS",
+              ]
+              for c in commits:
+                  log.append(f"- {c.get('id', '')[:12]} {c.get('message', '')}")
+                  log.append(f"  {c.get('url', '')}")
+
+          resumen = "<b><i>" + esc(titular) + "</i></b>\n\n<blockquote>" + \
+              "\n".join(
+                  f"- <b>{esc(nombre)}:</b> {esc(valor)}"
+                  for nombre, valor in puntos if str(valor).strip()
+              ) + "</blockquote>"
+          payload = {
+              "version": 1,
+              "instalacion": "00000000-0000-4000-8000-000000000001",
+              "app": app,
+              "gravedad": "INFORMATIVO",
+              "claves": [clave[:128]],
+              "mensajes": [resumen[:4096]],
+              "formatos": ["HTML"],
+              "documento": {
+                  "nombre": "subida-repositorio.txt",
+                  "contenido": ("\n".join(log) + "\n")[:200000],
+              },
+          }
+          cuerpo = json.dumps(payload).encode("utf-8")
+          ultimo_error = None
+          for intento in range(3):
+              try:
+                  peticion = urllib.request.Request(
+                      "https://informes.laboratoriodestickers.workers.dev/informe",
+                      data=cuerpo,
+                      headers={
+                          "content-type": "application/json",
+                          "user-agent": "SoundStickerStudio-aviso/1.0",
+                      },
+                      method="POST",
+                  )
+                  with urllib.request.urlopen(peticion, timeout=30) as r:
+                      respuesta = json.loads(r.read().decode("utf-8"))
+                  if respuesta.get("ok"):
+                      print("Aviso enviado:", respuesta)
+                      break
+                  ultimo_error = f"respuesta no ok: {respuesta}"
+              except Exception as e:  # noqa: BLE001
+                  ultimo_error = f"{type(e).__name__}: {e}"
+              time.sleep(5 * (intento + 1))
+          else:
+              raise SystemExit(f"No se pudo enviar el aviso: {ultimo_error}")
+          PY
