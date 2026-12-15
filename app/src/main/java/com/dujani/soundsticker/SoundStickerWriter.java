@@ -263,6 +263,67 @@ public final class SoundStickerWriter {
         }
     }
 
+    /**
+     * Aplica nombres a varios WebP como una transacción: respaldo de cada
+     * original, aplicación sobre copias de trabajo y sustitución solo si
+     * todos salen bien. Si algo falla a mitad, rollback completo: ningún
+     * sticker queda renombrado a medias. Debe llamarse fuera del hilo UI.
+     */
+    public static void aplicarNombresTransaccional(
+            java.util.List<File> archivos, java.util.List<String> nombres,
+            String publisher, String packId) throws Exception {
+        if (archivos == null || nombres == null
+                || archivos.size() != nombres.size()) {
+            throw new IOException("Lista de nombres incompleta");
+        }
+        String sello = System.nanoTime() + "";
+        java.util.List<File> respaldos = new ArrayList<>();
+        java.util.List<File> trabajos = new ArrayList<>();
+        try {
+            for (int i = 0; i < archivos.size(); i++) {
+                File original = archivos.get(i);
+                if (original == null || !original.isFile()) {
+                    throw new IOException("Falta el WebP del sticker " + (i + 1));
+                }
+                File respaldo = new File(original.getParentFile(),
+                        original.getName() + ".respaldo-nombre-" + sello);
+                copy(original, respaldo);
+                respaldos.add(respaldo);
+                File trabajo = new File(original.getParentFile(),
+                        original.getName() + ".trabajo-nombre-" + sello);
+                copy(original, trabajo);
+                trabajos.add(trabajo);
+                aplicarNombre(trabajo, nombres.get(i), publisher, packId);
+            }
+            // Todos preparados: sustitución de cada original por su trabajo.
+            for (int i = 0; i < archivos.size(); i++) {
+                File original = archivos.get(i);
+                File trabajo = trabajos.get(i);
+                if (!trabajo.renameTo(original)) {
+                    copy(trabajo, original);
+                    trabajo.delete();
+                }
+            }
+            for (File respaldo : respaldos) respaldo.delete();
+        } catch (Exception e) {
+            // Rollback: restaurar cada original desde su respaldo.
+            for (int i = 0; i < respaldos.size(); i++) {
+                try {
+                    File original = archivos.get(i);
+                    File respaldo = respaldos.get(i);
+                    if (respaldo.isFile()) {
+                        copy(respaldo, original);
+                        respaldo.delete();
+                    }
+                } catch (Exception ignored) {
+                    // El respaldo queda junto al sticker para recuperación.
+                }
+            }
+            for (File trabajo : trabajos) trabajo.delete();
+            throw e;
+        }
+    }
+
     /** Nombre visible: sin controles, sin saltos y con un máximo razonable. */
     public static String limpiarNombre(String nombre) {
         if (nombre == null) return "";

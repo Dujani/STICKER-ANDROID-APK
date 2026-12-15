@@ -27,6 +27,15 @@ public final class PackUploader {
             "https://catbox.moe/user/api.php";
     private static final long MAX_BYTES = 50L * 1024 * 1024;
 
+    /** La subida pudo completarse aunque la respuesta se perdiera. */
+    public static final class SubidaInciertaException extends IOException {
+        public SubidaInciertaException(String host, Throwable causa) {
+            super("Estado incierto: la copia pudo quedar subida a " + host
+                    + " aunque no llegó la respuesta. No se vuelve a subir "
+                    + "para no crear otra copia.", causa);
+        }
+    }
+
     private PackUploader() {
     }
 
@@ -34,25 +43,33 @@ public final class PackUploader {
         return LINK_BASE + "?url=" + Uri.encode(publicFileUrl);
     }
 
-    public static String upload(File file) throws IOException {
+    private static void validarArchivo(File file) throws IOException {
         if (file == null || !file.isFile() || file.length() == 0) {
             throw new IOException("El archivo del pack no existe");
         }
         if (file.length() > MAX_BYTES) {
             throw new IOException("El pack supera el límite de 50 MB");
         }
-        IOException last = null;
-        try {
-            return post(LITTERBOX, "fileToUpload", file, true);
-        } catch (IOException e) {
-            last = e;
-        }
-        try {
-            return post(CATBOX, "fileToUpload", file, false);
-        } catch (IOException e) {
-            if (last != null) e.addSuppressed(last);
-            throw e;
-        }
+    }
+
+    /**
+     * Subida temporal a Litterbox (72 h). Es la única subida automática:
+     * nunca se pasa a un alojamiento permanente sin consentimiento expreso
+     * para ese host (ver {@link #uploadCatboxPermanente}).
+     */
+    public static String upload(File file) throws IOException {
+        validarArchivo(file);
+        return post(LITTERBOX, "fileToUpload", file, true);
+    }
+
+    /**
+     * Subida a Catbox, donde el archivo queda alojado de forma permanente
+     * (sin caducidad de 72 h). Solo debe llamarse tras mostrar esa
+     * permanencia y obtener un sí expreso del usuario para Catbox.
+     */
+    public static String uploadCatboxPermanente(File file) throws IOException {
+        validarArchivo(file);
+        return post(CATBOX, "fileToUpload", file, false);
     }
 
     private static String post(String endpoint, String fileField, File file,
@@ -67,14 +84,27 @@ public final class PackUploader {
                 "multipart/form-data; boundary=" + boundary);
         connection.setRequestProperty("User-Agent",
                 "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36");
+        boolean enviado = false;
         try {
             try (OutputStream out = connection.getOutputStream()) {
                 writeField(out, boundary, "reqtype", "fileupload");
                 if (litterbox) writeField(out, boundary, "time", "72h");
                 writeFile(out, boundary, fileField, file);
                 out.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                enviado = true;
             }
-            int code = connection.getResponseCode();
+            int code;
+            try {
+                code = connection.getResponseCode();
+            } catch (IOException e) {
+                // El cuerpo ya salió: la copia pudo quedar alojada.
+                if (enviado) {
+                    throw new SubidaInciertaException(
+                            litterbox ? "Litterbox" : "Catbox", e);
+                }
+                throw e;
+            }
             InputStream stream = code >= 200 && code < 300
                     ? connection.getInputStream() : connection.getErrorStream();
             String body = stream == null ? "" : readAll(stream).trim();

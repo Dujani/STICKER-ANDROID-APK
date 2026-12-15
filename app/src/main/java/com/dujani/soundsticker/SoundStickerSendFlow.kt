@@ -42,10 +42,14 @@ object SoundStickerSendFlow {
         val audioMessageId: String? = null,
         val estado: String? = null,
         val error: String? = null,
-        val audioIntegrado: Boolean = false
+        val audioIntegrado: Boolean = false,
+        /** Aceptación desconocida: pudo enviarse; no reintentar. */
+        val incierto: Boolean = false
     ) {
         val estadoLegible: String
             get() = when {
+                incierto -> "Estado incierto: pudo haberse enviado. " +
+                    "Comprueba el chat antes de reenviar."
                 error != null -> "Error: $error"
                 estado == "leido" -> "Leído por WhatsApp."
                 estado == "entregado" -> "Entregado por WhatsApp."
@@ -96,7 +100,9 @@ object SoundStickerSendFlow {
         val destinos: List<DestinoEnvio> = emptyList(),
         val correctos: Int = 0,
         val conFallos: Int = 0,
-        val totalDestinos: Int = 0
+        val totalDestinos: Int = 0,
+        /** Aceptación desconocida en algún mensaje: no reintentar. */
+        val incierto: Boolean = false
     ) {
         /** Fase visible obligatoria, derivada del estado real del envío. */
         val faseLegible: String
@@ -200,7 +206,10 @@ object SoundStickerSendFlow {
             argumentos.add("--numeros")
             argumentos.add(archivoContactos.absolutePath)
         }
-        val codigo = ejecutar(context, argumentos)
+        // Presupuesto coherente: Node se autolimita a 100 s en destinos;
+        // aquí 115 s y, si vence, se mata el árbol entero (sin Node
+        // huérfano reteniendo bloqueo/sesión).
+        val codigo = ejecutar(context, argumentos, 115)
         val json = leerJson(resultado)
         if (codigo != 0 || json == null || !json.optBoolean("ok", false)) {
             val detalle = json?.optString("error", "")
@@ -376,7 +385,9 @@ object SoundStickerSendFlow {
             destinos = destinos,
             correctos = correctos,
             conFallos = conFallos,
-            totalDestinos = json.optInt("totalDestinos", destinos.size)
+            totalDestinos = json.optInt("totalDestinos", destinos.size),
+            incierto = json.optBoolean("incierto", false) ||
+                todosLosMensajes.any { it.incierto }
         )
     }
 
@@ -394,7 +405,8 @@ object SoundStickerSendFlow {
                     .takeIf { it.isNotBlank() },
                 estado = item.optString("estado", "").takeIf { it.isNotBlank() },
                 error = item.optString("error", "").takeIf { it.isNotBlank() },
-                audioIntegrado = item.optBoolean("audioIntegrado", false)
+                audioIntegrado = item.optBoolean("audioIntegrado", false),
+                incierto = item.optBoolean("incierto", false)
             )
         }
     }
@@ -600,6 +612,34 @@ object SoundStickerSendFlow {
         destinos, "--pares ${citar(pares.absolutePath)}", nombres, resultado, modo
     )
 
+    /** Selección con lista explícita de pares [{webp,ogg}] en orden. */
+    @JvmStatic
+    @JvmOverloads
+    fun guionSeleccionParesLista(
+        destinos: File,
+        listaPares: File,
+        nombres: File? = null,
+        resultado: File,
+        modo: String = "nativo"
+    ): String = guionSeleccionBase(
+        destinos, "--pares-lista ${citar(listaPares.absolutePath)}",
+        nombres, resultado, modo
+    )
+
+    /** Selección con lista explícita de WebP sin audio, en orden. */
+    @JvmStatic
+    @JvmOverloads
+    fun guionSeleccionWebpsLista(
+        destinos: File,
+        listaWebps: File,
+        nombres: File? = null,
+        resultado: File,
+        modo: String = "nativo"
+    ): String = guionSeleccionBase(
+        destinos, "--webp-lista ${citar(listaWebps.absolutePath)}",
+        nombres, resultado, modo
+    )
+
     @JvmStatic
     @JvmOverloads
     fun guionSeleccionWebp(
@@ -709,7 +749,11 @@ object SoundStickerSendFlow {
     private fun citar(texto: String): String =
         "'" + texto.replace("'", "'\\''") + "'"
 
-    private fun ejecutar(context: Context, argumentos: List<String>): Int {
+    private fun ejecutar(
+        context: Context,
+        argumentos: List<String>,
+        timeoutSegundos: Long = 120
+    ): Int {
         val spec = try {
             TerminalEnvironment.prepare(context)
         } catch (t: Throwable) {
@@ -732,14 +776,89 @@ object SoundStickerSendFlow {
         }
         return try {
             val proceso = constructor.start()
-            if (!proceso.waitFor(120, TimeUnit.SECONDS)) {
-                proceso.destroyForcibly()
+            if (!proceso.waitFor(timeoutSegundos, TimeUnit.SECONDS)) {
+                matarArbol(proceso)
                 -1
             } else {
                 proceso.exitValue()
             }
         } catch (t: Throwable) {
             -1
+        }
+    }
+
+    /**
+     * Mata el proceso y todos sus descendientes (sh → sticker.sh → Node):
+     * destroyForcibly sobre el shell dejaba Node huérfano con la sesión.
+     * Se recorre /proc por ppid, SIGTERM y luego SIGKILL a los que queden.
+     */
+    private fun matarArbol(proceso: Process) {
+        // Process.pid() no existe en el stub de Android: se lee el campo
+        // pid de la implementación (UNIXProcess/ProcessImpl) por reflexión.
+        val raiz = try {
+            var clase: Class<*>? = proceso.javaClass
+            var valor = -1L
+            while (clase != null && valor <= 0) {
+                try {
+                    val campo = clase.getDeclaredField("pid")
+                    campo.isAccessible = true
+                    valor = (campo.get(proceso) as Number).toLong()
+                } catch (_: Throwable) {
+                }
+                clase = clase.superclass
+            }
+            valor
+        } catch (_: Throwable) {
+            -1L
+        }
+        val victimas = mutableListOf<Long>()
+        if (raiz > 0) {
+            val hijosPorPadre = mutableMapOf<Long, MutableList<Long>>()
+            try {
+                File("/proc").listFiles()?.forEach { entrada ->
+                    val pid = entrada.name.toLongOrNull() ?: return@forEach
+                    try {
+                        val stat = File(entrada, "stat").readText()
+                        val resto = stat.substringAfterLast(')').trim()
+                            .split(Regex("\\s+"))
+                        val ppid = resto.getOrNull(1)?.toLongOrNull()
+                            ?: return@forEach
+                        hijosPorPadre.getOrPut(ppid) { mutableListOf() }.add(pid)
+                    } catch (_: Throwable) {
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+            val cola = ArrayDeque<Long>()
+            cola.add(raiz)
+            while (cola.isNotEmpty()) {
+                val actual = cola.removeFirst()
+                victimas.add(actual)
+                hijosPorPadre[actual]?.let { cola.addAll(it) }
+            }
+        }
+        // Primero los descendientes, después la raíz.
+        for (pid in victimas.asReversed()) {
+            try {
+                android.os.Process.sendSignal(pid.toInt(), 15)
+            } catch (_: Throwable) {
+            }
+        }
+        try {
+            proceso.waitFor(3, TimeUnit.SECONDS)
+        } catch (_: Throwable) {
+        }
+        for (pid in victimas.asReversed()) {
+            if (File("/proc/$pid").exists()) {
+                try {
+                    android.os.Process.sendSignal(pid.toInt(), 9)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        try {
+            proceso.destroyForcibly()
+        } catch (_: Throwable) {
         }
     }
 

@@ -172,21 +172,31 @@ object ShizukuEngine {
             "ro\\.treble|ro\\.hardware|ro\\.board|ro\\.virtual|ro\\.debuggable"
 
     fun props(filtro: String? = null): String {
+        // El filtro se aplica en Kotlin sobre la salida de getprop: nunca se
+        // interpola en un shell, así una comilla no puede inyectar comandos.
         val patron = filtro?.takeIf { it.isNotBlank() } ?: filtroPorDefecto()
-        val principal = ejecutar("getprop | grep -i -E '$patron' | sort")
-        val ab = ejecutar(
-            "printf 'ro.boot.slot_suffix=%s\\n' \"\$(getprop ro.boot.slot_suffix)\"; " +
-                "printf 'ro.build.ab_update=%s\\n' \"\$(getprop ro.build.ab_update)\"; " +
-                "printf 'ro.product.name=%s\\n' \"\$(getprop ro.product.name)\""
-        )
+        val regex = try {
+            Regex(patron, RegexOption.IGNORE_CASE)
+        } catch (_: Throwable) {
+            return "ERROR: filtro de propiedades no válido."
+        }
+        val principal = ejecutar("getprop").salida.lineSequence()
+            .filter { regex.containsMatchIn(it) }
+            .sorted()
+            .joinToString("\n")
+        val ab = listOf(
+            "ro.boot.slot_suffix", "ro.build.ab_update", "ro.product.name"
+        ).joinToString("\n") { clave ->
+            "$clave=" + ejecutar("getprop $clave").salida.trim()
+        }
         return buildString {
             appendLine("PROPIEDADES (filtro: $patron)")
             appendLine("────────────────────────────────────────")
-            appendLine(principal.salida.trimEnd())
+            appendLine(principal.ifBlank { "(sin coincidencias)" })
             appendLine()
             appendLine("A/B Y PRODUCTO")
             appendLine("────────────────────────────────────────")
-            appendLine(ab.salida.trimEnd())
+            appendLine(ab)
         }
     }
 
@@ -328,16 +338,77 @@ object ShizukuEngine {
     fun shellSeguro(comando: String): String {
         val limpio = comando.trim()
         if (limpio.isEmpty()) return "ERROR: falta el comando."
+        // Sin metacaracteres de shell en absoluto: nada de ; & | $ ` < >
+        // comillas, paréntesis, saltos ni sustituciones. Cada token se
+        // valida contra una lista blanca y el comando se reconstruye con
+        // tokens citados, así «getprop; rm …» o «$(…)» no pueden colarse.
+        if (limpio.any { it in ";|&$`<>(){}\\\"'\n\r*?~#!" }) {
+            return "ERROR: comando no permitido (metacaracteres de shell). " +
+                "Solo lectura, un comando simple sin tuberías ni redirecciones."
+        }
+        val tokens = limpio.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val tokenSeguro = Regex("^[A-Za-z0-9._/:=@%+,-]+$")
+        if (tokens.isEmpty() || tokens.any { !tokenSeguro.matches(it) }) {
+            return "ERROR: argumentos no permitidos."
+        }
         val permitidos = listOf(
             "getprop", "logcat", "dumpsys", "settings list", "settings get",
             "pm list", "pm path", "appops get", "ps", "top", "df", "du",
             "ls", "cat /proc", "cat /sys", "wm size", "wm density",
             "ip addr", "ifconfig", "uptime", "date", "id", "whoami", "uname"
         )
-        if (permitidos.none { limpio == it || limpio.startsWith("$it ") }) {
-            return "ERROR: comando no permitido. Solo lectura: ${permitidos.joinToString(", ")}"
+        val base = permitidos.firstOrNull {
+            limpio == it || limpio.startsWith("$it ")
+        } ?: return "ERROR: comando no permitido. Solo lectura: " +
+            permitidos.joinToString(", ")
+        val resto = tokens.drop(base.split(" ").size)
+        // Validación por comando de los argumentos que quedan.
+        val errorArgumentos: String? = when (base) {
+            "cat /proc", "cat /sys" ->
+                if (resto.size != 1 || resto[0].contains("..")) {
+                    "cat solo acepta una ruta bajo /proc o /sys sin «..»."
+                } else null
+            "ls", "du" ->
+                if (resto.any {
+                        it.contains("..") ||
+                            (it.startsWith("/") &&
+                                !listOf("/sdcard", "/storage", "/proc", "/sys",
+                                    "/system", "/data/local/tmp")
+                                    .any { raiz -> it == raiz || it.startsWith("$raiz/") })
+                    }) {
+                    "$base solo acepta rutas públicas del sistema."
+                } else null
+            "settings list" ->
+                if (resto.size != 1 ||
+                    resto[0] !in listOf("global", "secure", "system")) {
+                    "settings list exige global, secure o system."
+                } else null
+            "settings get" ->
+                if (resto.size != 2 ||
+                    resto[0] !in listOf("global", "secure", "system") ||
+                    !Regex("^[A-Za-z0-9_.-]+$").matches(resto[1])) {
+                    "settings get exige espacio y clave válidos."
+                } else null
+            "pm list", "pm path", "appops get" ->
+                if (resto.any { !Regex("^[A-Za-z0-9_.-]+$").matches(it) }) {
+                    "Solo nombres de paquete/clave válidos."
+                } else null
+            "dumpsys" ->
+                if (resto.size > 2 ||
+                    resto.any { !Regex("^[A-Za-z0-9_.-]+$").matches(it) }) {
+                    "dumpsys solo acepta el nombre del servicio."
+                } else null
+            "getprop" ->
+                if (resto.size > 1 ||
+                    resto.any { !Regex("^[A-Za-z0-9_.-]+$").matches(it) }) {
+                    "getprop solo acepta una clave."
+                } else null
+            else -> null
         }
-        return ejecutar(limpio).salida
+        if (errorArgumentos != null) return "ERROR: $errorArgumentos"
+        // Reconstruido solo con tokens validados y citados.
+        val reconstruido = tokens.joinToString(" ") { "'$it'" }
+        return ejecutar(reconstruido).salida
     }
 
     fun guardarDiagnostico(context: Context): File {

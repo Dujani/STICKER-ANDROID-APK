@@ -597,7 +597,54 @@ public final class UniversalZip {
         Content content = new Content();
         File mediaDir = new File(new File(context.getFilesDir(), "imported_media"),
                 "zip_" + System.nanoTime());
+        try {
+            return readInternal(context, zipFile, source, content, mediaDir);
+        } catch (Exception e) {
+            // Nada a medias: la carpeta de medios de esta importación se
+            // borra entera si algo no valida.
+            deleteRecursive(mediaDir);
+            throw e;
+        }
+    }
+
+    private static void deleteRecursive(File file) {
+        if (file == null || !file.exists()) return;
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) deleteRecursive(child);
+        }
+        file.delete();
+    }
+
+    private static Content readInternal(Context context, File zipFile, String source,
+                                        Content content, File mediaDir) throws Exception {
         try (ZipFile zip = new ZipFile(zipFile)) {
+            // Límites totales antes de extraer nada: entradas, duplicados y
+            // tamaño descomprimido declarado. Un ZIP malicioso no llena el
+            // disco ni sobrescribe media con nombres repetidos.
+            java.util.Enumeration<? extends ZipEntry> todas = zip.entries();
+            java.util.Set<String> nombres = new java.util.HashSet<>();
+            int totalEntradas = 0;
+            long totalDescomprimido = 0;
+            while (todas.hasMoreElements()) {
+                ZipEntry entrada = todas.nextElement();
+                totalEntradas++;
+                if (totalEntradas > 200) {
+                    throw new IOException("El ZIP tiene demasiadas entradas");
+                }
+                if (!nombres.add(entrada.getName())) {
+                    throw new IOException("El ZIP contiene entradas duplicadas: "
+                            + entrada.getName());
+                }
+                long tamano = entrada.getSize();
+                if (tamano > 0) {
+                    totalDescomprimido += tamano;
+                    if (totalDescomprimido > 128L * 1024 * 1024) {
+                        throw new IOException(
+                                "El ZIP descomprimido supera el límite de 128 MB");
+                    }
+                }
+            }
             ZipEntry stkEntry = zip.getEntry("stk.json");
             if (stkEntry != null) {
                 JSONObject stk = new JSONObject(readEntry(zip, stkEntry));
@@ -619,12 +666,20 @@ public final class UniversalZip {
             JSONObject manifest = new JSONObject(readEntry(zip, manifestEntry));
             JSONArray media = manifest.optJSONArray("media");
             if (media != null) {
+                if (media.length() > 10) {
+                    throw new IOException("El ZIP declara demasiados medios");
+                }
+                java.util.Set<String> mediaVistos = new java.util.HashSet<>();
                 for (int i = 0; i < media.length(); i++) {
                     JSONObject item = media.getJSONObject(i);
                     String name = baseName(item.optString("file", ""));
-                    if (name.isEmpty()) continue;
+                    if (name.isEmpty() || !mediaVistos.add(name)) {
+                        throw new IOException("Medio declarado sin nombre o repetido: " + name);
+                    }
                     ZipEntry entry = zip.getEntry(name);
-                    if (entry == null) continue;
+                    if (entry == null) {
+                        throw new IOException("Falta en el ZIP el medio declarado: " + name);
+                    }
                     if (!mediaDir.isDirectory() && !mediaDir.mkdirs()) {
                         throw new IOException("No se pudo crear la carpeta de medios");
                     }
@@ -639,10 +694,18 @@ public final class UniversalZip {
             }
             JSONArray sounds = manifest.optJSONArray("sound_stickers");
             if (sounds != null) {
+                if (sounds.length() > PackValidator.MAX_STICKERS) {
+                    throw new IOException("El ZIP declara demasiados stickers con audio");
+                }
+                java.util.Set<String> paresVistos = new java.util.HashSet<>();
                 for (int i = 0; i < sounds.length(); i++) {
                     JSONObject item = sounds.getJSONObject(i);
                     String webpName = baseName(item.optString("webp", "sound_sticker.webp"));
                     String audioName = baseName(item.optString("audio", "sound_sticker.ogg"));
+                    if (!paresVistos.add(webpName) || !paresVistos.add(audioName)) {
+                        throw new IOException("Par con audio repetido en el manifiesto: "
+                                + webpName);
+                    }
                     ZipEntry webpEntry = zip.getEntry(webpName);
                     ZipEntry audioEntry = zip.getEntry(audioName);
                     if (webpEntry == null || audioEntry == null) {
@@ -657,15 +720,25 @@ public final class UniversalZip {
                     File audio = new File(mediaDir, audioName);
                     extract(zip, webpEntry, webp, 2L * 1024 * 1024);
                     extract(zip, audioEntry, audio, 2L * 1024 * 1024);
+                    // Par completo validado (hash EXIF, duraciones iguales,
+                    // 512×512, límite): nunca se importa un sticker mudo.
+                    String errorPar = SoundStickerWriter.validarPar(webp, audio);
+                    if (errorPar != null) {
+                        throw new IOException("Par con audio inválido ("
+                                + webpName + "): " + errorPar);
+                    }
                     content.media.add(new MediaItem(webp, audio,
                             item.optString("name", "Sticker con audio"), 10_000));
                 }
             }
             JSONArray stickers = manifest.optJSONArray("stickers");
             if (stickers != null && stickers.length() > 0) {
+                if (stickers.length() > PackValidator.MAX_STICKERS) {
+                    throw new IOException("El ZIP declara demasiados stickers");
+                }
                 if (stickers.length() >= PackValidator.MIN_STICKERS) {
                     content.pack = PackImporter.importZip(context, zipFile, source);
-                } else {
+                } else if (stickers.length() == 1) {
                     JSONObject first = stickers.getJSONObject(0);
                     String name = baseName(first.optString("image_file", ""));
                     ZipEntry entry = name.isEmpty() ? null : zip.getEntry(name);
@@ -679,7 +752,14 @@ public final class UniversalZip {
                         } finally {
                             temp.delete();
                         }
+                    } else {
+                        throw new IOException("Falta el sticker declarado en el ZIP");
                     }
+                } else {
+                    throw new IOException("El ZIP declara " + stickers.length()
+                            + " stickers; un pack exige entre "
+                            + PackValidator.MIN_STICKERS + " y "
+                            + PackValidator.MAX_STICKERS);
                 }
             }
         }
@@ -842,9 +922,16 @@ public final class UniversalZip {
             long total = 0;
             while ((read = in.read(buffer)) > 0) {
                 total += read;
-                if (total > max) throw new IOException("Archivo del ZIP demasiado grande");
+                if (total > max) {
+                    out.close();
+                    destination.delete();
+                    throw new IOException("Archivo del ZIP demasiado grande");
+                }
                 out.write(buffer, 0, read);
             }
+        } catch (IOException e) {
+            destination.delete();
+            throw e;
         }
     }
 

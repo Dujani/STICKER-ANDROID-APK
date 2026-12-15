@@ -48,13 +48,9 @@ public final class MediaImporter {
                     "link_" + System.currentTimeMillis() + ".bin");
             HttpURLConnection connection = null;
             try {
-                connection = (HttpURLConnection) new URL(url).openConnection();
-                connection.setConnectTimeout(20000);
-                connection.setReadTimeout(60000);
-                connection.setInstanceFollowRedirects(true);
-                connection.setRequestProperty("User-Agent",
-                        "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36");
-                connection.setRequestProperty("Accept-Encoding", "identity");
+                // Solo HTTPS a host público, redirecciones validadas a
+                // mano: un enlace no descarga de localhost/LAN ni en claro.
+                connection = PackImporter.abrirConexionPublica(url);
                 int code = connection.getResponseCode();
                 if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
                 long total = 0;

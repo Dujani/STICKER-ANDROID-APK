@@ -94,6 +94,9 @@ public final class StickerPackBuilder {
          *  mínima fijada; vacío si todos la alcanzaron. No se persiste:
          *  es el aviso de esta creación. */
         public String avisoCalidad = "";
+        /** Vista de un solo sticker (REENVIAR ÚLTIMO): comparte id/carpeta
+         *  con el pack real pero jamás debe guardarse encima de él. */
+        public boolean vistaIndividual = false;
     }
 
     private StickerPackBuilder() {
@@ -928,6 +931,9 @@ public final class StickerPackBuilder {
     }
 
     public static void save(Context context, Pack pack) {
+        // Una vista individual no sobrescribe el manifiesto del pack real
+        // ni cambia el «último sticker» registrado.
+        if (pack == null || pack.vistaIndividual) return;
         prefs(context).edit()
                 .putString("pack:" + pack.id, toJson(pack).toString())
                 .putString("last_pack_name", pack.name)

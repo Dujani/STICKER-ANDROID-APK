@@ -107,17 +107,18 @@ public final class TrashManager {
         long size = file.length();
         long modified = file.lastModified();
 
-        boolean moved = file.renameTo(destination);
-        if (!moved) {
-            copy(file, destination);
-            if (!file.delete()) {
-                destination.delete();
-                throw new IOException("No se pudo quitar el archivo original");
-            }
-        }
+        // Copia verificada primero; el original solo se borra cuando la
+        // copia de la papelera está completa. Ante cualquier discrepancia
+        // se conserva el original (nunca se pierde la única copia).
+        copy(file, destination);
         if (!destination.isFile() || destination.length() != size) {
             destination.delete();
-            throw new IOException("La copia a la papelera quedó incompleta");
+            throw new IOException(
+                "La copia a la papelera quedó incompleta; el original se conserva");
+        }
+        if (!file.delete()) {
+            destination.delete();
+            throw new IOException("No se pudo quitar el archivo original");
         }
 
         Entry entry = new Entry();
@@ -135,9 +136,19 @@ public final class TrashManager {
         try {
             writeIndex(context, entries);
         } catch (IOException e) {
-            // Intenta devolver el archivo a su sitio si no se pudo registrar.
+            // Devolver el archivo a su sitio copiándolo y verificando; la
+            // copia de la papelera solo se borra tras verificar el retorno.
+            // Si tampoco se puede, la copia queda en la papelera y list()
+            // la recupera escaneando: nunca se pierde.
             File target = new File(context.getFilesDir(), entry.originalPath);
-            if (!target.exists()) destination.renameTo(target);
+            try {
+                if (!target.exists()) {
+                    copy(destination, target);
+                    if (target.length() == size) destination.delete();
+                }
+            } catch (IOException ignored) {
+                // Queda en la papelera, recuperable por escaneo.
+            }
             throw e;
         }
         return entry;
@@ -148,6 +159,7 @@ public final class TrashManager {
             List<Entry> entries = readIndex(context);
             boolean changed = false;
             List<Entry> valid = new ArrayList<>();
+            java.util.Set<String> registrados = new java.util.HashSet<>();
             for (Entry entry : entries) {
                 if (entry.trashName == null || entry.originalPath == null) {
                     changed = true;
@@ -159,7 +171,42 @@ public final class TrashManager {
                     continue;
                 }
                 if (entry.size <= 0) entry.size = file.length();
+                // Discrepancia de tamaño: se conserva la entrada y la copia
+                // tal cual (puede ser la única), actualizando el tamaño.
+                if (entry.size != file.length()) {
+                    entry.size = file.length();
+                    changed = true;
+                }
+                registrados.add(entry.trashName);
                 valid.add(entry);
+            }
+            // Reparación por escaneo: archivos de la papelera sin entrada
+            // (índice corrupto/borrado o fallo al registrar) vuelven a la
+            // lista en vez de quedar huérfanos e invisibles.
+            File[] hijos = trashDir(context).listFiles();
+            if (hijos != null) {
+                for (File hijo : hijos) {
+                    if (!hijo.isFile() || hijo.getName().equals(INDEX)
+                            || hijo.getName().startsWith(INDEX + ".")
+                            || registrados.contains(hijo.getName())) {
+                        continue;
+                    }
+                    Entry entry = new Entry();
+                    String nombre = hijo.getName();
+                    int guion = nombre.indexOf('_');
+                    entry.id = guion > 0 ? nombre.substring(0, guion)
+                            : String.valueOf(hijo.lastModified());
+                    entry.trashName = nombre;
+                    entry.displayName = guion > 0 && guion + 1 < nombre.length()
+                            ? nombre.substring(guion + 1) : nombre;
+                    entry.originalPath = "shared/" + entry.displayName;
+                    entry.mime = StickerPackShare.mimeFor(hijo);
+                    entry.size = hijo.length();
+                    entry.deletedAt = hijo.lastModified();
+                    entry.lastModified = hijo.lastModified();
+                    valid.add(entry);
+                    changed = true;
+                }
             }
             if (changed) {
                 try {
@@ -198,9 +245,19 @@ public final class TrashManager {
         if (!isAllowedTarget(context, target)) {
             throw new IOException("Ruta de restauración no permitida");
         }
+        File respaldo = null;
         if (target.exists()) {
             if (policy == ConflictPolicy.REPLACE) {
-                if (!target.isFile() || !target.delete()) {
+                if (!target.isFile()) {
+                    throw new IOException("No se pudo reemplazar el archivo existente");
+                }
+                // El existente se aparta, no se borra: si la restauración
+                // falla, vuelve a su sitio.
+                respaldo = new File(target.getParentFile(),
+                        target.getName() + ".respaldo-" + System.nanoTime());
+                copy(target, respaldo);
+                if (!target.delete()) {
+                    respaldo.delete();
                     throw new IOException("No se pudo reemplazar el archivo existente");
                 }
             } else {
@@ -209,19 +266,40 @@ public final class TrashManager {
         }
         File parent = target.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            if (respaldo != null) {
+                copy(respaldo, target);
+                respaldo.delete();
+            }
             throw new IOException("No se pudo crear la carpeta de destino");
         }
-        boolean moved = source.renameTo(target);
-        if (!moved) {
+        long tamanoReal = source.length();
+        try {
+            // Copia verificada; la papelera conserva su copia hasta el final.
             copy(source, target);
-            if (!source.delete()) {
+            if (!target.isFile() || target.length() != tamanoReal) {
                 target.delete();
-                throw new IOException("No se pudo quitar el archivo de la papelera");
+                throw new IOException(
+                    "La restauración quedó incompleta; la copia sigue en la papelera");
             }
+        } catch (IOException e) {
+            if (respaldo != null && !target.exists()) {
+                try {
+                    copy(respaldo, target);
+                } catch (IOException ignored) {
+                }
+            }
+            if (respaldo != null && target.isFile()
+                    && target.length() == respaldo.length()) {
+                respaldo.delete();
+            }
+            throw e;
         }
-        if (!target.isFile() || target.length() != entry.size) {
-            target.delete();
-            throw new IOException("La restauración quedó incompleta");
+        if (respaldo != null) respaldo.delete();
+        if (!source.delete()) {
+            // Restaurado y verificado; si la copia no se puede quitar, se
+            // informa pero no se borra lo restaurado.
+            throw new IOException(
+                "Restaurado, pero no se pudo quitar la copia de la papelera");
         }
         target.setLastModified(entry.lastModified > 0
                 ? entry.lastModified : System.currentTimeMillis());
@@ -289,6 +367,7 @@ public final class TrashManager {
         File index = new File(trashDir(context), INDEX);
         if (!index.isFile()) return entries;
         try (InputStream in = new FileInputStream(index)) {
+            // (el escaneo de list() recupera lo que un índice corrupto oculte)
             byte[] data = in.readNBytes(4 * 1024 * 1024);
             JSONArray array = new JSONArray(new String(data,
                     java.nio.charset.StandardCharsets.UTF_8));
@@ -305,7 +384,18 @@ public final class TrashManager {
                 entry.lastModified = json.optLong("lastModified", 0);
                 if (!entry.id.isEmpty() && !entry.trashName.isEmpty()) entries.add(entry);
             }
-        } catch (Exception ignored) {
+        } catch (Exception corrupto) {
+            // Índice corrupto: se aparta una copia para diagnóstico y el
+            // escaneo de list() reconstruye las entradas desde los archivos.
+            try {
+                File apartado = new File(trashDir(context),
+                        INDEX + ".corrupto-" + System.currentTimeMillis());
+                if (!index.renameTo(apartado)) {
+                    copy(index, apartado);
+                }
+            } catch (Exception ignored) {
+            }
+            return new ArrayList<>();
         }
         return entries;
     }

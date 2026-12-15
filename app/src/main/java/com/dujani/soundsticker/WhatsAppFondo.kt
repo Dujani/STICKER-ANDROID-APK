@@ -177,6 +177,8 @@ object WhatsAppFondo {
     @JvmStatic
     fun autoIniciar(context: Context) {
         WhatsAppFondoStore.iniciar(context)
+        // OFFLINE: nunca se auto-inicia la red de WhatsApp.
+        if (ModoOperacion.esOffline(context)) return
         if (!habilitado(context)) return
         if (!vinculado(context)) return
         if (!PermisosApp.notificaciones(context)) {

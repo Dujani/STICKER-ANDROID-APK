@@ -11,6 +11,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.zip.ZipEntry
@@ -49,31 +50,89 @@ object PackImporter {
         throw last ?: IOException("No se pudo descargar el pack")
     }
 
+    /**
+     * Solo HTTPS hacia un host público: un enlace no puede descargar de la
+     * red local (localhost, LAN, link-local) ni en claro. Se resuelve el
+     * host y se rechaza si alguna dirección es privada/reservada.
+     */
+    @JvmStatic
+    @Throws(IOException::class)
+    fun validarUrlPublica(url: String?): URL {
+        if (url.isNullOrEmpty()) throw IOException("El enlace está vacío")
+        val destino = try {
+            URL(url)
+        } catch (e: Exception) {
+            throw IOException("El enlace no es válido")
+        }
+        if (!"https".equals(destino.protocol, true)) {
+            throw IOException("Solo se descargan enlaces HTTPS")
+        }
+        val host = destino.host?.trim()?.lowercase()
+        if (host.isNullOrEmpty() || host == "localhost" ||
+            host.endsWith(".local") || host.endsWith(".localhost")
+        ) {
+            throw IOException("El enlace apunta a un destino local y se bloqueó")
+        }
+        val direcciones = try {
+            InetAddress.getAllByName(host)
+        } catch (e: Exception) {
+            throw IOException("No se pudo resolver el host del enlace: $host")
+        }
+        if (direcciones.isEmpty() || direcciones.any {
+                it.isLoopbackAddress || it.isSiteLocalAddress ||
+                    it.isLinkLocalAddress || it.isMulticastAddress ||
+                    it.isAnyLocalAddress
+            }
+        ) {
+            throw IOException(
+                "El enlace apunta a una dirección privada y se bloqueó")
+        }
+        return destino
+    }
+
+    /**
+     * Abre la conexión siguiendo redirecciones a mano (máx. 3), validando
+     * HTTPS/host público en cada salto: una redirección no puede llevar la
+     * descarga a la red local.
+     */
+    @JvmStatic
+    @Throws(IOException::class)
+    fun abrirConexionPublica(url: String?): HttpURLConnection {
+        var actual = validarUrlPublica(url)
+        for (salto in 0..3) {
+            val connection = actual.openConnection() as HttpURLConnection
+            connection.connectTimeout = 20_000
+            connection.readTimeout = 60_000
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36"
+            )
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            val code = connection.responseCode
+            if (code in 301..308) {
+                val location = connection.getHeaderField("Location")
+                connection.disconnect()
+                if (location.isNullOrEmpty() || salto == 3) {
+                    throw IOException("El enlace redirige demasiadas veces")
+                }
+                actual = validarUrlPublica(URL(actual, location).toString())
+                continue
+            }
+            return connection
+        }
+        throw IOException("El enlace redirige demasiadas veces")
+    }
+
     private fun importFromUrlOnce(
         context: Context,
         url: String?
     ): StickerPackBuilder.Pack {
-        if (url.isNullOrEmpty()) throw IOException("El enlace no es http/https")
-        val uri = Uri.parse(url)
-        val scheme = uri.scheme
-        if (scheme == null || !(scheme.equals("https", true)
-                    || scheme.equals("http", true))
-        ) {
-            throw IOException("El enlace no es http/https")
-        }
         val temp = File(
             context.cacheDir,
             "import_" + System.nanoTime() + ".wastickers"
         )
-        val connection = URL(url).openConnection() as HttpURLConnection
-        connection.connectTimeout = 20_000
-        connection.readTimeout = 60_000
-        connection.instanceFollowRedirects = true
-        connection.setRequestProperty(
-            "User-Agent",
-            "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36"
-        )
-        connection.setRequestProperty("Accept-Encoding", "identity")
+        val connection = abrirConexionPublica(url)
         try {
             val code = connection.responseCode
             if (code < 200 || code >= 300) throw IOException("HTTP $code")
@@ -114,7 +173,22 @@ object PackImporter {
         sourceUrl: String?
     ): StickerPackBuilder.Pack {
         if (zip == null || !zip.isFile) throw IOException("Archivo no encontrado")
+        // Staging + sustitución atómica: el pack existente no se toca hasta
+        // que el nuevo está extraído y validado por completo. Un fallo a
+        // mitad ya no deja el pack anterior mezclado/corrupto.
+        var staging: File? = null
+        var respaldo: File? = null
+        var destinoFinal: File? = null
+        try {
         ZipFile(zip).use { zipFile ->
+            val entradas = zipFile.entries().toList()
+            if (entradas.size > 200) {
+                throw IOException("El ZIP tiene demasiadas entradas (${entradas.size})")
+            }
+            val nombresEntradas = entradas.map { it.name }
+            if (nombresEntradas.size != nombresEntradas.toSet().size) {
+                throw IOException("El ZIP contiene entradas duplicadas")
+            }
             val manifestEntry = zipFile.getEntry("manifest.json")
                 ?: throw IOException("Falta manifest.json")
             val manifest = JSONObject(readEntry(zipFile, manifestEntry))
@@ -147,9 +221,18 @@ object PackImporter {
             pack.publicUrl = sourceUrl
             pack.createdAt = System.currentTimeMillis()
 
-            val dir = StickerPackBuilder.dir(context, identifier)
-            if (!dir.isDirectory && !dir.mkdirs()) {
-                throw IOException("No se pudo crear la carpeta del pack")
+            destinoFinal = StickerPackBuilder.dir(context, identifier)
+            val padre = destinoFinal!!.parentFile
+                ?: throw IOException("Carpeta de packs no disponible")
+            if (!padre.isDirectory && !padre.mkdirs()) {
+                throw IOException("No se pudo crear la carpeta de packs")
+            }
+            staging = File(
+                padre, ".staging-" + identifier.hashCode().toString(16) +
+                    "-" + System.nanoTime())
+            val dir = staging!!
+            if (!dir.mkdirs()) {
+                throw IOException("No se pudo crear la carpeta temporal del pack")
             }
 
             var tray = zipFile.getEntry(trayName)
@@ -174,11 +257,18 @@ object PackImporter {
                 )
             }
             var animatedCount = 0
+            val nombresVistos = HashSet<String>()
             for (i in 0 until stickers.length()) {
                 val item = stickers.getJSONObject(i)
                 val imageFile = baseName(item.optString("image_file", ""))
-                if (imageFile.isEmpty() || imageFile == "tray.png") continue
-                val entry = zipFile.getEntry(imageFile) ?: continue
+                if (imageFile.isEmpty() || imageFile == "tray.png") {
+                    throw IOException("El manifiesto declara un sticker sin archivo válido")
+                }
+                if (!nombresVistos.add(imageFile)) {
+                    throw IOException("El manifiesto repite el sticker $imageFile")
+                }
+                val entry = zipFile.getEntry(imageFile)
+                    ?: throw IOException("Falta en el ZIP el sticker declarado: $imageFile")
                 val out = File(dir, imageFile)
                 extract(zipFile, entry, out)
                 val stickerAnimated = PackValidator.isAnimatedWebp(out)
@@ -212,8 +302,13 @@ object PackImporter {
                     )
                 )
             }
-            if (pack.stickers.isEmpty()) {
-                throw IOException("Sin stickers válidos")
+            if (pack.stickers.size < PackValidator.MIN_STICKERS ||
+                pack.stickers.size > PackValidator.MAX_STICKERS
+            ) {
+                throw IOException(
+                    "El pack importado tendría ${pack.stickers.size} stickers; " +
+                        "WhatsApp exige entre ${PackValidator.MIN_STICKERS} y " +
+                        "${PackValidator.MAX_STICKERS}")
             }
             if (animatedCount != 0 && animatedCount != pack.stickers.size) {
                 throw IOException("El pack mezcla stickers estáticos y animados")
@@ -254,8 +349,47 @@ object PackImporter {
                     }
                 }
             }
-            StickerPackBuilder.save(context, pack)
+            // Validación completa superada: sustitución atómica con
+            // respaldo del anterior hasta confirmar el guardado.
+            val destino = destinoFinal!!
+            if (destino.exists()) {
+                respaldo = File(
+                    destino.parentFile,
+                    ".respaldo-" + identifier.hashCode().toString(16) +
+                        "-" + System.nanoTime())
+                if (!destino.renameTo(respaldo)) {
+                    throw IOException(
+                        "No se pudo apartar el pack anterior; no se sobrescribió nada")
+                }
+            }
+            if (!dir.renameTo(destino)) {
+                respaldo?.let { it.renameTo(destino) }
+                respaldo = null
+                throw IOException("No se pudo instalar el pack importado")
+            }
+            staging = null
+            try {
+                StickerPackBuilder.save(context, pack)
+            } catch (e: Exception) {
+                // Rollback: fuera el nuevo, dentro el anterior.
+                destino.deleteRecursively()
+                respaldo?.let { it.renameTo(destino) }
+                respaldo = null
+                throw e
+            }
+            respaldo?.deleteRecursively()
+            respaldo = null
             return pack
+        }
+        } catch (e: Exception) {
+            staging?.deleteRecursively()
+            // Si el respaldo quedó apartado y el destino no existe, se
+            // restaura el pack anterior tal cual estaba.
+            val destino = destinoFinal
+            if (respaldo != null && destino != null && !destino.exists()) {
+                respaldo!!.renameTo(destino)
+            }
+            throw e
         }
     }
 

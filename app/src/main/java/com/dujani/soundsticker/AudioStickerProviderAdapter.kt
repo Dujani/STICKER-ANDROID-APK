@@ -124,18 +124,23 @@ interface AudioStickerProviderAdapter {
         override fun displayName(): String =
             "Sticker con audio por la API oficial de WhatsApp"
 
-        override fun isAvailable(context: Context): Boolean =
-            WhatsAppAudioApiDetector.disponible(context)
+        // DESHABILITADO hasta conocer el contrato real publicado por Meta.
+        // El detector heurístico puede sospechar una capacidad, pero sin
+        // extras/columnas documentados no se puede asociar audio ni
+        // declarar éxito: attachAudio/hasAudio jamás fingen.
+        override fun isAvailable(context: Context): Boolean = false
 
         override fun unavailableReason(context: Context): String =
-            Unavailable().unavailableReason(context)
+            "La API oficial de stickers con audio no tiene todavía un " +
+                "contrato público conocido (extras/columnas), así que esta " +
+                "ruta permanece deshabilitada aunque el detector sospeche " +
+                "una capacidad. El audio se envía con Baileys."
 
-        override fun supportedMimeTypes(): List<String> =
-            listOf("audio/ogg; codecs=opus", "audio/mp4")
+        override fun supportedMimeTypes(): List<String> = emptyList()
 
-        override fun maxDurationMs(): Long = 30_000L
+        override fun maxDurationMs(): Long = 0L
 
-        override fun maxAudioBytes(): Long = 500L * 1024L
+        override fun maxAudioBytes(): Long = 0L
 
         override fun attachAudio(
             context: Context,
@@ -144,34 +149,19 @@ interface AudioStickerProviderAdapter {
             audio: File?,
             durationMs: Long,
             syncOffsetMs: Long
-        ): Result {
-            if (!isAvailable(context)) {
-                return Result(false, false, unavailableReason(context))
-            }
-            // La capacidad ya existe en el dispositivo: el llamador lanza
-            // ENABLE_STICKER_PACK para que WhatsApp relea el pack, ya con
-            // el audio asociado por su API.
-            return Result(
-                true, true,
-                "API oficial de stickers con audio detectada: se añade el " +
-                    "pack con su audio por la ruta oficial de WhatsApp."
-            )
-        }
+        ): Result = Result(false, false, unavailableReason(context))
 
         override fun detachAudio(
             context: Context,
             packId: String,
             stickerId: String
-        ): Result = Result(
-            isAvailable(context), true,
-            "Asociación de audio gestionada por la API oficial de WhatsApp."
-        )
+        ): Result = Result(false, false, unavailableReason(context))
 
         override fun hasAudio(
             context: Context,
             packId: String,
             stickerId: String
-        ): Boolean = isAvailable(context)
+        ): Boolean = false
 
         companion object {
             const val ID = "whatsapp-audio-sticker-official"
@@ -189,8 +179,9 @@ interface AudioStickerProviderAdapter {
 
         @JvmStatic
         fun current(context: Context): AudioStickerProviderAdapter =
-            if (WhatsAppAudioApiDetector.disponible(context)) OFFICIAL
-            else UNAVAILABLE
+            // Hasta que exista contrato real, siempre la implementación
+            // honesta de no disponible.
+            UNAVAILABLE
 
         @JvmStatic
         fun anyAvailable(context: Context): Boolean =

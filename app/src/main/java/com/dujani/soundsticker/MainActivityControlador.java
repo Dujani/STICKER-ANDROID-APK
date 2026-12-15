@@ -135,6 +135,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     private Uri selectedVideo;
     private File exportedFile;
+    /** Pack al que pertenece exportedFile; sin asociación no se comparte
+     *  como media de otro pack. */
+    private String exportedPackId;
     /** Último par sound sticker enviado: permite reenviarlo sin regenerar. */
     private StickerPackBuilder.Pack ultimoPackEnvio;
     private SoundStickerWriter.SoundSticker ultimoSoundEnvio;
@@ -518,8 +521,40 @@ public abstract class MainActivityControlador extends ComponentActivity {
     }
 
     private void importPackFromLink(final String url) {
-        trace("importando pack desde enlace: " + url);
-        Log.i(TAG, "importando pack desde enlace: " + url);
+        // Un enlace nunca descarga solo: se muestra el host y se confirma.
+        // Solo HTTPS; el host público (sin localhost/LAN) se valida al
+        // descargar y en cada redirección.
+        Uri uri = url == null ? null : Uri.parse(url);
+        String scheme = uri == null || uri.getScheme() == null
+                ? "" : uri.getScheme();
+        String host = uri == null || uri.getHost() == null
+                ? "" : uri.getHost();
+        if (!"https".equalsIgnoreCase(scheme) || host.isEmpty()) {
+            showImportError("El enlace no es HTTPS o no tiene host; "
+                    + "no se descargó nada.");
+            return;
+        }
+        DialogoPrincipalCompose.mostrar(this,
+                "DESCARGAR PACK DEL ENLACE", "amber", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                "Este enlace quiere descargar un pack desde:\n\n"
+                                        + host + "\n\n"
+                                        + "Solo se acepta HTTPS hacia hosts "
+                                        + "públicos; si el pack ya existe, se "
+                                        + "sustituirá solo tras validar el nuevo "
+                                        + "por completo.\n\n¿Descargar e importar?",
+                                "text", 9f, 8, 8)),
+                java.util.Arrays.asList(
+                        new DialogoPrincipalCompose.Opcion(
+                                "DESCARGAR E IMPORTAR", true, "green", 6,
+                                () -> descargarPackDeEnlace(url)),
+                        new DialogoPrincipalCompose.Opcion(
+                                "CANCELAR", false, "text", 10, () -> { })));
+    }
+
+    private void descargarPackDeEnlace(final String url) {
+        trace("importando pack desde enlace confirmado");
         final Dialog progress = importProgress("Descargando pack…");
         new Thread(() -> {
             try {
@@ -2473,6 +2508,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
      * la app esté al día: queda en el registro y se reintenta al volver.
      */
     private void buscarActualizacion(boolean forzar) {
+        // OFFLINE: ninguna consulta automática de red (ni al abrir ni cada
+        // 60 s). Al volver a ONLINE se comprueba de inmediato.
+        if (ModoOperacion.INSTANCE.esOffline(this)) return;
         long ahora = System.currentTimeMillis();
         if (!forzar && ahora - ultimaComprobacionActualizacion
                 < INTERVALO_COMPROBACION_MS) return;
@@ -2587,10 +2625,15 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     ModoOperacion.INSTANCE.guardar(this, modo);
                     actualizarEntradaModo();
                     if (ModoOperacion.OFFLINE.equals(modo)) {
+                        // Se detiene el fondo y cesan las consultas de red.
+                        new Thread(() -> WhatsAppFondoManager.INSTANCE
+                                .ejecutarBloqueante(this, "detener"),
+                                "detener-fondo-offline").start();
                         setStatus("MODO OFFLINE COMPLETO\n"
                                 + "Funciones locales idénticas y sin conexión.\n"
                                 + "WhatsApp y actualizaciones requieren Internet.");
                     } else {
+                        buscarActualizacion(true);
                         setStatus("MODO ONLINE COMPLETO\n"
                                 + "Funciones locales y de red habilitadas.\n"
                                 + "Ningún dato existente se modificó.");
@@ -4060,7 +4103,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
             File staging = null;
             try {
                 File media = motionMedia != null && motionMedia.isFile()
-                        ? motionMedia : exportedFile;
+                        ? motionMedia : mediaParaPack(pack);
+                registrarMediaPack(pack, media);
                 final java.util.List<SoundStickerWriter.SoundSticker> sonidos =
                         new java.util.ArrayList<>();
                 final java.util.List<String> detalle = new java.util.ArrayList<>();
@@ -4499,6 +4543,30 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     // Reapertura instantánea: mismo pack sin cambios.
                     zip = menuCacheZip;
                     pares = menuCachePares;
+                } else if (pack.vistaIndividual) {
+                    // Solo el par del sticker elegido, validado; el resto de
+                    // pares de la carpeta no entra en el reenvío.
+                    pares = new ArrayList<>();
+                    boolean validados = true;
+                    if (soundPreferido != null && soundPreferido.webp != null
+                            && soundPreferido.ogg != null) {
+                        String errorPar = SoundStickerWriter.validarPar(
+                                soundPreferido.webp, soundPreferido.ogg);
+                        if (errorPar != null) {
+                            throw new java.io.IOException(
+                                    "El último sticker no tiene audio íntegro: "
+                                            + errorPar);
+                        }
+                        pares.add(soundPreferido);
+                    }
+                    if (prep.cancelado.get()) return;
+                    zip = UniversalZip.writeConParesValidados(this, pack,
+                            media, media == null ? null : media.getName(),
+                            pares);
+                    if (zip == null || !zip.isFile() || zip.length() <= 0) {
+                        throw new java.io.IOException(
+                                "El ZIP generado no superó la validación");
+                    }
                 } else {
                     pares = UniversalZip.paresCompletosDelPack(this, pack);
                     boolean validados = true;
@@ -4751,15 +4819,24 @@ public abstract class MainActivityControlador extends ComponentActivity {
     void iniciarEnvioSoundSticker(final StickerPackBuilder.Pack pack,
                                   final SoundStickerWriter.SoundSticker sound,
                                   final File media) {
+        iniciarEnvioSoundSticker(pack, sound, media, false);
+    }
+
+    private void iniciarEnvioSoundSticker(final StickerPackBuilder.Pack pack,
+                                          final SoundStickerWriter.SoundSticker sound,
+                                          final File media,
+                                          final boolean contactosYaPedidos) {
         if (pack == null || pack.stickers == null || pack.stickers.isEmpty()) {
             uiToast( "No hay stickers para enviar", Toast.LENGTH_LONG).show();
             return;
         }
         // Sin agenda no se pueden ofrecer contactos individuales; se pide una
-        // vez y, si se deniega, el selector sigue mostrando grupos y el chat
-        // propio (nunca un destinatario fijo).
-        if (!ContactDirectory.tienePermiso(this)) {
-            pendienteContactos = () -> iniciarEnvioSoundSticker(pack, sound, media);
+        // vez y, si se deniega, se continúa solo con grupos y el chat propio
+        // SIN volver a pedirlo (antes la acción pendiente reentraba aquí y
+        // creaba un bucle de solicitud).
+        if (!contactosYaPedidos && !ContactDirectory.tienePermiso(this)) {
+            pendienteContactos = () ->
+                    iniciarEnvioSoundSticker(pack, sound, media, true);
             requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},
                     REQUEST_CONTACTOS);
             return;
@@ -5024,12 +5101,24 @@ public abstract class MainActivityControlador extends ComponentActivity {
     private java.util.List<File> paresSoundDelPack(StickerPackBuilder.Pack pack) {
         java.util.List<File> webps = new java.util.ArrayList<>();
         if (pack == null) return webps;
+        // Solo los pares de ESTE pack/vista: en la vista individual de
+        // REENVIAR ÚLTIMO, únicamente el par del sticker elegido, aunque la
+        // carpeta compartida contenga los demás pares del pack.
+        java.util.Set<Integer> numerosPermitidos = new java.util.HashSet<>();
+        if (pack.stickers != null) {
+            for (int i = 0; i < pack.stickers.size(); i++) {
+                int numero = numeroDePar(pack.stickers.get(i).fileName);
+                numerosPermitidos.add(numero > 0 ? numero : i + 1);
+            }
+        }
         File dir = StickerPackBuilder.dir(this, pack.id);
         File[] archivos = dir.listFiles();
         if (archivos == null) return webps;
         for (File archivo : archivos) {
             String nombre = archivo.getName();
             if (!nombre.startsWith("sound_sticker_") || !nombre.endsWith(".webp")) continue;
+            if (!numerosPermitidos.isEmpty()
+                    && !numerosPermitidos.contains(numeroDePar(nombre))) continue;
             File ogg = new File(dir, nombre.substring(0, nombre.length() - 5) + ".ogg");
             // No basta con que existan: un par con hash ajeno, audio roto o
             // duración distinta llegaba mudo. Solo cuentan pares íntegros.
@@ -5140,40 +5229,70 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         }
                         nombres.add(nombre);
                     }
-                    try {
-                        for (int i = 0; i < objetivos.size(); i++) {
-                            int indice = indices.get(i);
-                            String nombre = indice >= 0 && indice < nombres.size()
-                                    ? nombres.get(indice) : nombres.get(0);
-                            SoundStickerWriter.aplicarNombre(objetivos.get(i),
-                                    nombre, SoundStickerWriter.AUTOR_VISIBLE,
-                                    pack.id);
-                        }
-                        if (sound != null && sound.webp != null
-                                && sound.webp.isFile()) {
-                            SoundStickerWriter.aplicarNombre(sound.webp,
-                                    nombres.get(0),
+                    // Escritura EXIF fuera del hilo UI y transaccional: si
+                    // falla a mitad, rollback completo y el manifiesto no
+                    // se actualiza (antes bloqueaba la UI y dejaba el pack
+                    // renombrado a medias).
+                    final java.util.List<File> archivosNombre =
+                            new ArrayList<>(objetivos);
+                    final java.util.List<String> nombresArchivo =
+                            new ArrayList<>();
+                    for (int i = 0; i < objetivos.size(); i++) {
+                        int indice = indices.get(i);
+                        nombresArchivo.add(indice >= 0
+                                && indice < nombres.size()
+                                ? nombres.get(indice) : nombres.get(0));
+                    }
+                    if (sound != null && sound.webp != null
+                            && sound.webp.isFile()
+                            && !archivosNombre.contains(sound.webp)) {
+                        archivosNombre.add(sound.webp);
+                        nombresArchivo.add(nombres.get(0));
+                    }
+                    final Dialog progresoNombres = importProgress(
+                            "Escribiendo nombres en los stickers…");
+                    new Thread(() -> {
+                        String fallo = null;
+                        try {
+                            SoundStickerWriter.aplicarNombresTransaccional(
+                                    archivosNombre, nombresArchivo,
                                     SoundStickerWriter.AUTOR_VISIBLE, pack.id);
+                        } catch (Exception e) {
+                            fallo = e.getMessage() == null
+                                    ? e.getClass().getSimpleName()
+                                    : e.getMessage();
                         }
-                    } catch (Exception e) {
-                        return new DestinosCompose.ResultadoNombres(null,
-                                "No se pudo escribir el nombre en el sticker: "
-                                        + (e.getMessage() == null
-                                        ? e.getClass().getSimpleName()
-                                        : e.getMessage()), -1);
-                    }
-                    pack.stickerNames.clear();
-                    pack.stickerNames.addAll(nombres);
-                    boolean mismo = true;
-                    for (int i = 0; i < nombres.size(); i++) {
-                        if (i < pack.stickers.size()) {
-                            pack.stickers.get(i).accessibility = nombres.get(i);
-                        }
-                        if (!nombres.get(i).equals(nombres.get(0))) mismo = false;
-                    }
-                    if (mismo) pack.name = nombres.get(0);
-                    StickerPackBuilder.save(this, pack);
-                    lanzarEnvioAutomatico(pack, sound, media, destinos, modo);
+                        final String falloFinal = fallo;
+                        runOnUiThread(() -> {
+                            progresoNombres.dismiss();
+                            if (falloFinal != null) {
+                                showEnvioError("No se pudo escribir el "
+                                        + "nombre en los stickers: "
+                                        + falloFinal + "\n\nNingún sticker "
+                                        + "quedó renombrado a medias y no se "
+                                        + "envió nada.");
+                                return;
+                            }
+                            pack.stickerNames.clear();
+                            pack.stickerNames.addAll(nombres);
+                            boolean mismo = true;
+                            for (int i = 0; i < nombres.size(); i++) {
+                                if (i < pack.stickers.size()) {
+                                    pack.stickers.get(i).accessibility =
+                                            nombres.get(i);
+                                }
+                                if (!nombres.get(i).equals(nombres.get(0))) {
+                                    mismo = false;
+                                }
+                            }
+                            if (mismo && !pack.vistaIndividual) {
+                                pack.name = nombres.get(0);
+                            }
+                            StickerPackBuilder.save(this, pack);
+                            lanzarEnvioAutomatico(pack, sound, media,
+                                    destinos, modo);
+                        });
+                    }, "aplicar-nombres").start();
                     return null;
                 },
                 (todosTexto, camposTexto) -> {
@@ -5253,8 +5372,29 @@ public abstract class MainActivityControlador extends ComponentActivity {
             return;
         }
         if (!paresValidados.isEmpty()) {
-            guion = SoundStickerSendFlow.INSTANCE.guionSeleccionPares(
-                    destinosArchivo, StickerPackBuilder.dir(this, pack.id),
+            // Lista explícita de pares en orden: Node ya no escanea la
+            // carpeta (eso duplicaba sound_sticker_* junto a sticker_*).
+            File listaPares = new File(getCacheDir(),
+                    "pares_envio_" + sello + ".json");
+            try {
+                org.json.JSONArray arregloPares = new org.json.JSONArray();
+                for (File webpPar : paresValidados) {
+                    String nombrePar = webpPar.getName();
+                    File oggPar = new File(webpPar.getParentFile(),
+                            nombrePar.substring(0, nombrePar.length() - 5)
+                                    + ".ogg");
+                    arregloPares.put(new org.json.JSONObject()
+                            .put("webp", webpPar.getAbsolutePath())
+                            .put("ogg", oggPar.getAbsolutePath()));
+                }
+                escribirTexto(listaPares, arregloPares.toString());
+            } catch (Exception e) {
+                showEnvioError("No se pudo preparar la lista de pares: "
+                        + e.getMessage());
+                return;
+            }
+            guion = SoundStickerSendFlow.INSTANCE.guionSeleccionParesLista(
+                    destinosArchivo, listaPares,
                     nombresArchivo, resultado, modo);
         } else if (sound != null && sound.webp != null && sound.webp.isFile()
                 && sound.ogg != null && sound.ogg.isFile()) {
@@ -5264,10 +5404,25 @@ public abstract class MainActivityControlador extends ComponentActivity {
             guion = SoundStickerSendFlow.INSTANCE.guionSeleccionWebp(
                     destinosArchivo, sound.webp, null, nombresArchivo, resultado, modo);
         } else if (cantidad > 0) {
-            // Stickers estáticos o animados sin audio: cada WebP del pack se
-            // envía tal cual, conservando su animación y su nombre.
-            guion = SoundStickerSendFlow.INSTANCE.guionSeleccionWebp(
-                    destinosArchivo, StickerPackBuilder.dir(this, pack.id), null,
+            // Stickers sin audio: lista explícita de los WebP del pack en
+            // su orden (nunca escanear la carpeta: duplicaba y desordenaba).
+            File listaWebps = new File(getCacheDir(),
+                    "webps_envio_" + sello + ".json");
+            try {
+                org.json.JSONArray arregloWebps = new org.json.JSONArray();
+                File dirPack = StickerPackBuilder.dir(this, pack.id);
+                for (StickerPackBuilder.StickerFile sticker : pack.stickers) {
+                    arregloWebps.put(new File(dirPack, sticker.fileName)
+                            .getAbsolutePath());
+                }
+                escribirTexto(listaWebps, arregloWebps.toString());
+            } catch (Exception e) {
+                showEnvioError("No se pudo preparar la lista de stickers: "
+                        + e.getMessage());
+                return;
+            }
+            guion = SoundStickerSendFlow.INSTANCE.guionSeleccionWebpsLista(
+                    destinosArchivo, listaWebps,
                     nombresArchivo, resultado, modo);
         } else if (video != null) {
             File pares = new File(getCacheDir(), "envio_pares_" + sello);
@@ -5306,14 +5461,56 @@ public abstract class MainActivityControlador extends ComponentActivity {
         }
     }
 
-    private File resolverMedioConAudio(StickerPackBuilder.Pack pack, File media) {
-        if (media != null && media.isFile()) return media;
-        if (pack != null && pack.sourcePath != null) {
-            File source = new File(pack.sourcePath);
-            if (source.isFile()) return source;
+    /** Asocia una media a su pack/operación, persistente entre aperturas. */
+    private void registrarMediaPack(StickerPackBuilder.Pack pack, File media) {
+        if (pack == null || pack.id == null || media == null
+                || !media.isFile()) return;
+        try {
+            org.json.JSONObject mapa = new org.json.JSONObject(
+                    prefs.getString("media_por_pack", "{}"));
+            mapa.put(pack.id, media.getAbsolutePath());
+            prefs.edit().putString("media_por_pack", mapa.toString()).apply();
+        } catch (Exception ignored) {
         }
-        if (exportedFile != null && exportedFile.isFile()) return exportedFile;
+        if (media.equals(exportedFile)) exportedPackId = pack.id;
+    }
+
+    /**
+     * Media de ESTE pack: la registrada para él, su fuente, o el MP4
+     * exportado solo si se asoció a este pack. Nunca la media global
+     * obsoleta de otra operación.
+     */
+    private File mediaParaPack(StickerPackBuilder.Pack pack) {
+        if (pack == null) return null;
+        try {
+            org.json.JSONObject mapa = new org.json.JSONObject(
+                    prefs.getString("media_por_pack", "{}"));
+            String ruta = mapa.optString(pack.id, "");
+            if (!ruta.isEmpty()) {
+                File registrada = new File(ruta);
+                if (registrada.isFile() && registrada.length() > 0) {
+                    return registrada;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (pack.sourcePath != null) {
+            File source = new File(pack.sourcePath);
+            if (source.isFile() && source.length() > 0) return source;
+        }
+        if (exportedFile != null && exportedFile.isFile()
+                && pack.id != null && pack.id.equals(exportedPackId)) {
+            return exportedFile;
+        }
         return null;
+    }
+
+    private File resolverMedioConAudio(StickerPackBuilder.Pack pack, File media) {
+        if (media != null && media.isFile()) {
+            registrarMediaPack(pack, media);
+            return media;
+        }
+        return mediaParaPack(pack);
     }
 
     private void showEnvioError(String mensaje) {
@@ -6619,11 +6816,11 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                 Toast.LENGTH_LONG).show();
                         return;
                     }
+                    File mediaPack = mediaParaPack(pack);
                     showExportFormatDialog(pack,
                             new ArrayList<>(pack.stickers),
-                            exportedFile,
-                            exportedFile == null ? null
-                                    : exportedFile.getName(),
+                            mediaPack,
+                            mediaPack == null ? null : mediaPack.getName(),
                             null);
                 },
                 () -> {
@@ -6643,8 +6840,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     void showExportFormatFor(final StickerPackBuilder.Pack pack,
                              final List<StickerPackBuilder.StickerFile> stickers) {
-        showExportFormatDialog(pack, stickers, exportedFile,
-                exportedFile == null ? null : exportedFile.getName(), null);
+        File mediaPack = mediaParaPack(pack);
+        showExportFormatDialog(pack, stickers, mediaPack,
+                mediaPack == null ? null : mediaPack.getName(), null);
     }
 
     private void showExportFormatDialog(final StickerPackBuilder.Pack pack,
@@ -7127,8 +7325,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
             File stk = null;
             String error = null;
             try {
-                File media = exportedFile != null && exportedFile.isFile()
-                        ? exportedFile : null;
+                File media = mediaParaPack(pack);
                 stk = UniversalZip.writeStkPackage(this, pack, media,
                         media == null ? null : media.getName(), sound);
             } catch (Exception e) {
@@ -7185,9 +7382,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
             if (!novedad) return;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                uiToast("WhatsApp ya ofrece la API de stickers con audio: "
-                        + "la opción «AÑADIR PACK ANIMADO A WHATSAPP "
-                        + "(CON AUDIO)» ya está habilitada.",
+                uiToast("El detector sospecha una capacidad de stickers con "
+                        + "audio en WhatsApp, pero sin contrato público "
+                        + "conocido la ruta oficial sigue deshabilitada.",
                         Toast.LENGTH_LONG).show();
             });
         }, "detectar-api-audio-whatsapp").start();
@@ -7195,8 +7392,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     void addAnimatedPackWithAudio(final StickerPackBuilder.Pack pack,
                                   final SoundStickerWriter.SoundSticker sound) {
-        addAnimatedPackWithAudio(pack, sound,
-                exportedFile != null && exportedFile.isFile() ? exportedFile : null);
+        addAnimatedPackWithAudio(pack, sound, mediaParaPack(pack));
     }
 
     void addAnimatedPackWithAudio(final StickerPackBuilder.Pack pack,
@@ -7218,8 +7414,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
         }
         final PackValidator.Result validation = PackValidator.validate(this, pack);
         final File media = mediaSource != null && mediaSource.isFile()
-                ? mediaSource
-                : (exportedFile != null && exportedFile.isFile() ? exportedFile : null);
+                ? mediaSource : mediaParaPack(pack);
+        registrarMediaPack(pack, media);
         final WhatsAppCapabilities capabilities = WhatsAppCapabilities.detect(this);
         MediaTrace.log(this, "PACK-AUDIO", "valid=" + validation.ok + " "
                 + validation.message + " media=" + media
@@ -7234,32 +7430,15 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 + validation.message
                 + "\n\nPuedes compartir el MP4 con audio como archivo multimedia.";
         explanation += "\n\nCAPACIDADES\n" + capabilities.summary;
-        boolean apiAudio = WhatsAppAudioApiDetector.disponible(this);
+        // Ruta oficial deshabilitada hasta conocer el contrato real: el
+        // detector heurístico no basta para declarar audio asociado.
         explanation += "\n\nAUDIO EN PACK (API OFICIAL)\n"
-                + (apiAudio
-                ? "WhatsApp ya ofrece la API de stickers con audio en este "
-                + "dispositivo: puedes añadir el pack con su audio por la "
-                + "ruta oficial."
-                : AudioStickerProviderAdapter.Registry.current(this)
+                + AudioStickerProviderAdapter.Registry.current(this)
                 .unavailableReason(this)
-                + " Mientras tanto, la opción se marca «(próximamente, "
-                + "esperando API)» y el audio se envía con Baileys.");
+                + " La opción se marca «(próximamente, esperando API)» y el "
+                + "audio se envía con Baileys.";
         java.util.List<DialogoPrincipalCompose.Opcion> opciones =
                 new ArrayList<>();
-        if (apiAudio) {
-            opciones.add(new DialogoPrincipalCompose.Opcion(
-                    "AÑADIR PACK CON AUDIO (API OFICIAL)", true, "green", 6,
-                    () -> {
-                        AudioStickerProviderAdapter.Result r =
-                                AudioStickerProviderAdapter.Registry.current(this)
-                                        .attachAudio(this, pack.id, "", null, 0, 0);
-                        uiToast(r.message, Toast.LENGTH_LONG).show();
-                        if (r.ok) {
-                            pendingPackAnimated = true;
-                            launchAddPack(pack, packages.get(0));
-                        }
-                    }));
-        }
         opciones.add(new DialogoPrincipalCompose.Opcion(
                 "AÑADIR CON AUDIO (BAILEYS) · AUTOMÁTICO", true, "amber", 6,
                 () -> iniciarEnvioSoundSticker(pack, sound, media)));
@@ -7359,9 +7538,11 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 "CREAR ENLACE DEL PACK CON AUDIO", "accent", 13f,
                 java.util.Collections.singletonList(
                         new DialogoPrincipalCompose.Bloque(
-                                "El ZIP con el pack animado, el MP4 y el sound sticker se subirá a un "
-                                        + "alojamiento público: Litterbox (72 h) o Catbox si falla. Cualquiera con "
-                                        + "el enlace podrá descargarlo y abrirlo en esta app.\n\n"
+                                "El ZIP con el pack animado, el MP4 y el sound sticker se subirá a "
+                                        + "Litterbox, alojamiento público temporal (se borra a las 72 h). "
+                                        + "Si Litterbox falla, se te preguntará antes de usar cualquier "
+                                        + "otro alojamiento. Cualquiera con el enlace podrá descargarlo "
+                                        + "y abrirlo en esta app.\n\n"
                                         + "El destinatario verá la vista previa, podrá añadir el pack animado y "
                                         + "reproducir el audio del sound sticker.",
                                 "text", 9f, 8, 8)),
@@ -7374,22 +7555,61 @@ public abstract class MainActivityControlador extends ComponentActivity {
     }
 
     private void uploadZipLink(final File zip) {
-        final Dialog progress = importProgress("Subiendo ZIP y creando enlace…");
+        uploadZipLink(zip, false);
+    }
+
+    private void uploadZipLink(final File zip, final boolean catboxConfirmado) {
+        final Dialog progress = importProgress(catboxConfirmado
+                ? "Subiendo a Catbox (permanente)…"
+                : "Subiendo ZIP a Litterbox (72 h)…");
         new Thread(() -> {
             try {
-                String publicUrl = PackUploader.upload(zip);
+                String publicUrl = catboxConfirmado
+                        ? PackUploader.uploadCatboxPermanente(zip)
+                        : PackUploader.upload(zip);
                 final String link = PackUploader.appLink(publicUrl);
                 runOnUiThread(() -> {
                     progress.dismiss();
                     showZipLinkResult(zip, link);
+                });
+            } catch (PackUploader.SubidaInciertaException e) {
+                // Pudo quedar subida: no se crea otra copia en otro host.
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    uiToast(e.getMessage(), Toast.LENGTH_LONG).show();
                 });
             } catch (Exception e) {
                 final String text = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
                 runOnUiThread(() -> {
                     progress.dismiss();
-                    uiToast( "No se pudo crear el enlace: " + text,
-                            Toast.LENGTH_LONG).show();
+                    if (catboxConfirmado) {
+                        uiToast("No se pudo crear el enlace: " + text,
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    // Consentimiento por host: Catbox es permanente.
+                    DialogoPrincipalCompose.mostrar(this,
+                            "LITTERBOX NO RESPONDIÓ", "amber", 13f,
+                            java.util.Collections.singletonList(
+                                    new DialogoPrincipalCompose.Bloque(
+                                            "No se pudo subir a Litterbox (72 h): "
+                                                    + text + "\n\nLa alternativa "
+                                                    + "es Catbox, donde el archivo "
+                                                    + "queda alojado de forma "
+                                                    + "PERMANENTE, sin caducidad. "
+                                                    + "Cualquiera con el enlace "
+                                                    + "podrá descargarlo siempre."
+                                                    + "\n\n¿Subirlo a Catbox?",
+                                            "text", 9f, 8, 8)),
+                            java.util.Arrays.asList(
+                                    new DialogoPrincipalCompose.Opcion(
+                                            "SUBIR A CATBOX (PERMANENTE)",
+                                            true, "amber", 6,
+                                            () -> uploadZipLink(zip, true)),
+                                    new DialogoPrincipalCompose.Opcion(
+                                            "CANCELAR", false, "text", 10,
+                                            () -> { })));
                 });
             }
         }, "zip-link").start();
@@ -7456,11 +7676,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         || ultimo.sticker == null || webp == null
                         || !webp.isFile() || webp.length() <= 0) {
                     cerrarPreparacion(prep);
-                    uiToast("No hay ningún sticker válido para reenviar. Crea uno primero.",
-                            Toast.LENGTH_LONG).show();
-                    setStatus("SIN STICKER PARA REENVIAR\nCrea un sticker estático, animado "
-                            + "o con audio. Cuando exista, REENVIAR ÚLTIMO STICKER abrirá "
-                            + "el menú de Sticker con audio.");
+                    String motivo = LastStickerStore.motivoNoDisponible(this);
+                    uiToast(motivo, Toast.LENGTH_LONG).show();
+                    setStatus("SIN STICKER PARA REENVIAR\n" + motivo);
                     return;
                 }
                 final boolean conAudio = ultimo.conAudio();
@@ -7483,8 +7701,37 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         + " · " + tipo
                         + "\nAún no se ha enviado nada. Elige mecanismo y destinatario.");
                 prep.mensaje.set(
-                        "Preparando el menú con los pares WebP+Ogg verificados…");
-                prepararMenuAsync(prep, ultimo.pack, ultimo.sound, ultimo.media);
+                        "Preparando el menú con el último sticker verificado…");
+                // Vista individual: solo ese sticker, no el pack completo.
+                StickerPackBuilder.Pack vista = new StickerPackBuilder.Pack();
+                vista.id = ultimo.pack.id;
+                vista.name = ultimo.pack.name;
+                vista.publisher = ultimo.pack.publisher;
+                vista.trayFile = ultimo.pack.trayFile;
+                vista.animated = ultimo.pack.animated;
+                vista.segmentSeconds = ultimo.pack.segmentSeconds;
+                vista.imageDataVersion = ultimo.pack.imageDataVersion;
+                vista.sourcePath = ultimo.pack.sourcePath;
+                vista.sourceKey = ultimo.pack.sourceKey;
+                vista.createdAt = ultimo.pack.createdAt;
+                vista.vistaIndividual = true;
+                vista.stickers.add(ultimo.sticker);
+                int indiceNombre = numeroDePar(ultimo.sticker.fileName) - 1;
+                if (indiceNombre < 0) {
+                    for (int i = 0; i < ultimo.pack.stickers.size(); i++) {
+                        if (ultimo.pack.stickers.get(i).fileName
+                                .equals(ultimo.sticker.fileName)) {
+                            indiceNombre = i;
+                            break;
+                        }
+                    }
+                }
+                if (indiceNombre >= 0
+                        && indiceNombre < ultimo.pack.stickerNames.size()) {
+                    vista.stickerNames.add(
+                            ultimo.pack.stickerNames.get(indiceNombre));
+                }
+                prepararMenuAsync(prep, vista, ultimo.sound, ultimo.media);
             });
         }, "reenviar-ultimo-sticker").start();
     }
@@ -7634,8 +7881,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     }));
             break;
         }
-        final File media = exportedFile != null && exportedFile.isFile()
-                ? exportedFile : null;
+        final File media = mediaParaPack(pack);
         if (media != null) {
             opciones.add(new DialogoPrincipalCompose.Opcion(
                     "B · COMPARTIR MP4 AUDIOVISUAL", false, "amber", 6,

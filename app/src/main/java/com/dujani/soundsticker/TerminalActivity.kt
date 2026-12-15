@@ -24,7 +24,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -153,6 +155,33 @@ private fun TerminalScreen(
     var envioAuto by remember { mutableStateOf<SoundStickerSendFlow.Envio?>(null) }
     var errorAuto by remember { mutableStateOf<String?>(null) }
     var resultadoAutoLeido by remember { mutableStateOf(false) }
+    // Confirmación pendiente para acciones destructivas (LIMPIAR/CERRAR/SALIR).
+    var confirmacion by remember {
+        mutableStateOf<Triple<String, String, () -> Unit>?>(null)
+    }
+    /**
+     * ¿La sesión está ejecutando algo? La automática en curso, o un proceso
+     * en primer plano distinto del shell (tpgid de /proc/<pid>/stat).
+     * Escribir un comando en una sesión ocupada lo inyectaría en la entrada
+     * del programa en curso.
+     */
+    fun sesionOcupada(item: SesionAbierta): Boolean {
+        if (item.id == sesionAutoId && !resultadoAutoLeido) return true
+        val pid = item.session.shellPid
+        if (pid <= 0) return false
+        return try {
+            val stat = java.io.File("/proc/$pid/stat").readText()
+            val resto = stat.substringAfterLast(')').trim()
+                .split(Regex("\\s+"))
+            val tpgid = resto.getOrNull(5)?.toIntOrNull() ?: pid
+            tpgid != pid
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun activaOcupada(): Boolean = activa?.let { sesionOcupada(it) } ?: false
+
 
     // La extracción del motor de WhatsApp (≈32 MB) se hace fuera del hilo
     // principal para no bloquear la interfaz. Si falla, se informa sin cerrar
@@ -193,12 +222,13 @@ private fun TerminalScreen(
     fun guardarPrompt(nombre: String) {
         promptNombre = nombre
         prefs.edit().putString("prompt_nombre", nombre).apply()
-        // Se aplica ya a las sesiones interactivas abiertas (no a la
-        // automática de envío, cuyo proceso no debe recibir entrada) y las
-        // nuevas nacen con él desde el entorno (STICKER_PROMPT).
+        // Se aplica ya a las sesiones interactivas OCIOSAS (no a la
+        // automática ni a una ocupada ejecutando algo: interrumpirla con
+        // Ctrl+C destruiría su trabajo) y las nuevas nacen con él desde
+        // el entorno (STICKER_PROMPT).
         for (item in sesiones.toList()) {
-            if (item.id != sesionAutoId) {
-                item.session.write("\u0003export PS1='$nombre> '\r")
+            if (item.id != sesionAutoId && !sesionOcupada(item)) {
+                item.session.write("export PS1='$nombre> '\r")
             }
         }
         panelPersonalizar = false
@@ -230,10 +260,16 @@ private fun TerminalScreen(
         imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
     }
 
+
     fun enviar(comando: String) {
         val actual = session
         if (actual == null) {
             problema = "La sesión no está iniciada."
+            return
+        }
+        if (activaOcupada()) {
+            problema = "La sesión está ocupada ejecutando un proceso. " +
+                "Espera a que termine, cancélalo con CTRL+C o abre NUEVA SESIÓN."
             return
         }
         actual.write(comando + "\r")
@@ -244,6 +280,11 @@ private fun TerminalScreen(
         val actual = session
         if (actual == null) {
             problema = "La sesión no está iniciada."
+            return
+        }
+        if (activaOcupada()) {
+            problema = "La sesión está ocupada ejecutando un proceso. " +
+                "Espera a que termine, cancélalo con CTRL+C o abre NUEVA SESIÓN."
             return
         }
         actual.write(comando)
@@ -912,7 +953,15 @@ private fun TerminalScreen(
                     label = "LIMPIAR",
                     style = LabActionStyle.OUTLINE_MUTED,
                     palette = palette,
-                    onClick = { enviar("sticker whatsapp limpiar") },
+                    onClick = {
+                        confirmacion = Triple(
+                            "LIMPIAR RESTOS",
+                            "Se borrarán candados obsoletos, códigos de " +
+                                "vinculación pendientes y credenciales " +
+                                "incompletas si no hay sesión vinculada. " +
+                                "La sesión vinculada no se toca. ¿Continuar?"
+                        ) { enviar("sticker whatsapp limpiar") }
+                    },
                     compact = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -928,7 +977,17 @@ private fun TerminalScreen(
                     label = "CERRAR",
                     style = LabActionStyle.OUTLINE_AMBER,
                     palette = palette,
-                    onClick = { cerrarSesionActual() },
+                    onClick = {
+                        if (activaOcupada()) {
+                            confirmacion = Triple(
+                                "CERRAR SESIÓN OCUPADA",
+                                "Esta sesión está ejecutando un proceso y " +
+                                    "se interrumpirá al cerrarla. ¿Continuar?"
+                            ) { cerrarSesionActual() }
+                        } else {
+                            cerrarSesionActual()
+                        }
+                    },
                     compact = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -936,7 +995,19 @@ private fun TerminalScreen(
                     label = "SALIR",
                     style = LabActionStyle.OUTLINE_RED,
                     palette = palette,
-                    onClick = { onBack() },
+                    onClick = {
+                        val ocupadas = sesiones.count { sesionOcupada(it) }
+                        if (ocupadas > 0) {
+                            confirmacion = Triple(
+                                "SALIR DE LA TERMINAL",
+                                "Hay $ocupadas sesión(es) ejecutando " +
+                                    "procesos; al salir se cierran TODAS " +
+                                    "las sesiones y se interrumpen. ¿Continuar?"
+                            ) { onBack() }
+                        } else {
+                            onBack()
+                        }
+                    },
                     compact = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -949,6 +1020,27 @@ private fun TerminalScreen(
             )
         }
 
+        confirmacion?.let { (titulo, texto, accion) ->
+            AlertDialog(
+                onDismissRequest = { confirmacion = null },
+                title = { Text(titulo, color = Color(palette.text)) },
+                text = { Text(texto, color = Color(palette.muted)) },
+                containerColor = Color(palette.bg),
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmacion = null
+                        accion()
+                    }) {
+                        Text("SÍ, CONTINUAR", color = Color(palette.red))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmacion = null }) {
+                        Text("CANCELAR", color = Color(palette.accent))
+                    }
+                }
+            )
+        }
         if (panelPersonalizar) {
             PanelPersonalizarPrompt(
                 palette = palette,

@@ -41,7 +41,8 @@ public final class WhatsAppIntegrationManager {
     /** Comparte con cualquier app, sin limitar el paquete a WhatsApp. */
     public static void shareAny(Activity activity, Intent intent, String title) {
         prepareIntent(intent);
-        grantToResolvers(activity, intent);
+        // Sin grants a todas las apps que resuelven el intent: solo el
+        // chooser concede lectura temporal a la app que el usuario elija.
         try {
             Intent chooser = Intent.createChooser(intent, title);
             chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -66,8 +67,9 @@ public final class WhatsAppIntegrationManager {
         }
         intent.setPackage(pkg);
         prepareIntent(intent);
+        // Grant solo al paquete destino elegido (WhatsApp), no a todos los
+        // resolvers del intent.
         grantUris(activity, intent, pkg);
-        grantToResolvers(activity, intent);
         try {
             Intent chooser = Intent.createChooser(intent, title);
             chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -120,32 +122,6 @@ public final class WhatsAppIntegrationManager {
             }
         }
         return uris;
-    }
-
-    /**
-     * Algunos exploradores de archivos de fabricantes pierden el grant del
-     * chooser. Se concede lectura temporal a las apps que resuelven el intent.
-     */
-    private static void grantToResolvers(Activity activity, Intent intent) {
-        List<Uri> uris = urisOf(intent);
-        if (uris.isEmpty()) return;
-        try {
-            List<ResolveInfo> targets = activity.getPackageManager()
-                    .queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY);
-            for (ResolveInfo info : targets) {
-                if (info.activityInfo == null) continue;
-                String target = info.activityInfo.packageName;
-                if (target == null || target.equals(activity.getPackageName())) continue;
-                for (Uri uri : uris) {
-                    try {
-                        activity.grantUriPermission(target, uri,
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    } catch (RuntimeException ignored) {
-                    }
-                }
-            }
-        } catch (RuntimeException ignored) {
-        }
     }
 
     private static void grantUris(Activity activity, Intent intent, String pkg) {

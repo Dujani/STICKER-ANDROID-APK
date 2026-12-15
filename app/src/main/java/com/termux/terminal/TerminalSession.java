@@ -230,6 +230,11 @@ public final class TerminalSession extends TerminalOutput {
         notifyScreenUpdate();
     }
 
+    /** PID del shell de la sesión, o -1 si ya terminó. */
+    public int getShellPid() {
+        return mShellPid;
+    }
+
     /** Finish this terminal session by sending SIGKILL to the shell. */
     public void finishIfRunning() {
         if (isRunning()) {

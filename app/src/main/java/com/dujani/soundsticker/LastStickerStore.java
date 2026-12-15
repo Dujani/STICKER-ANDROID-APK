@@ -113,21 +113,33 @@ public final class LastStickerStore {
         prefs(context).edit().remove(KEY).apply();
     }
 
-    /** Devuelve la referencia guardada o la reconstruye desde el último pack. */
+    /**
+     * Devuelve exactamente el último sticker registrado. Si hay registro y
+     * ya no valida, devuelve null: jamás se sustituye por otro sticker
+     * anterior ni se degrada a mudo. El escaneo del último pack solo se usa
+     * cuando nunca hubo registro (instalaciones anteriores).
+     */
     public static Resuelto resolve(Context context) {
         if (context == null) return null;
         Registro registro = load(context);
-        Resuelto guardado = validar(context, registro);
-        if (guardado != null) return guardado;
-        Resuelto escaneado = escanearUltimoPack(context);
-        // Si lo último creado fue un sticker con audio y su par ya no es
-        // válido, jamás se degrada a un WebP silencioso: se informa y no se
-        // envía nada.
-        if (registro != null && KIND_AUDIO.equals(registro.kind)) {
-            return escaneado != null && KIND_AUDIO.equals(escaneado.kind)
-                    ? escaneado : null;
+        if (registro != null) return validar(context, registro);
+        return escanearUltimoPack(context);
+    }
+
+    /** Motivo legible si el último registrado ya no puede reenviarse. */
+    public static String motivoNoDisponible(Context context) {
+        Registro registro = load(context);
+        if (registro == null) {
+            return "Todavía no hay ningún sticker creado para reenviar.";
         }
-        return escaneado;
+        if (KIND_AUDIO.equals(registro.kind)) {
+            return "El último sticker (" + registro.stickerFile + ") ya no "
+                    + "tiene su par WebP+Ogg íntegro. No se enviará otro "
+                    + "sticker en su lugar ni una versión muda; vuelve a "
+                    + "crear el pack con audio.";
+        }
+        return "El último sticker (" + registro.stickerFile + ") ya no "
+                + "existe o no valida. No se enviará otro en su lugar.";
     }
 
     public static Registro load(Context context) {

@@ -23,8 +23,12 @@ object TerminalScriptManager {
     /** Los guiones de una ejecución en curso duran minutos, no horas. */
     private const val MAX_EDAD_MS = 6L * 60L * 60L * 1000L
 
-    /** Último guion reclamado desde la terminal, para no reejecutarlo. */
+    /** Último guion reclamado (compatibilidad con versiones anteriores). */
     private const val CLAVE_EJECUTADO = "ultimo_guion_ejecutado"
+
+    /** Registro persistente de operaciones reclamadas: ruta -> instante. */
+    private const val CLAVE_REGISTRO = "guiones_ejecutados"
+    private const val MAX_REGISTRO = 200
 
     data class Guion(val archivo: File, val comando: String)
 
@@ -128,10 +132,33 @@ object TerminalScriptManager {
     fun reclamarEjecucion(context: Context, guion: File): Boolean {
         val prefs = context.getSharedPreferences("terminal_auto", Context.MODE_PRIVATE)
         synchronized(prefs) {
-            if (prefs.getString(CLAVE_EJECUTADO, null) == guion.absolutePath) {
+            // Registro por operación, no solo el último: A→B→A no reejecuta
+            // A. La clave es la ruta única del guion (cada envío crea el
+            // suyo) y el registro persiste entre recreaciones/procesos.
+            val registro = try {
+                org.json.JSONObject(prefs.getString(CLAVE_REGISTRO, "{}") ?: "{}")
+            } catch (_: Exception) {
+                org.json.JSONObject()
+            }
+            if (registro.has(guion.absolutePath) ||
+                prefs.getString(CLAVE_EJECUTADO, null) == guion.absolutePath
+            ) {
                 return false
             }
-            prefs.edit().putString(CLAVE_EJECUTADO, guion.absolutePath).commit()
+            registro.put(guion.absolutePath, System.currentTimeMillis())
+            // Poda: se conservan las operaciones más recientes.
+            if (registro.length() > MAX_REGISTRO) {
+                val claves = registro.keys().asSequence()
+                    .sortedBy { registro.optLong(it, 0L) }
+                    .toList()
+                for (clave in claves.take(registro.length() - MAX_REGISTRO)) {
+                    registro.remove(clave)
+                }
+            }
+            prefs.edit()
+                .putString(CLAVE_REGISTRO, registro.toString())
+                .putString(CLAVE_EJECUTADO, guion.absolutePath)
+                .commit()
             return true
         }
     }

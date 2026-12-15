@@ -55,7 +55,7 @@ data class InspeccionFondo(
 )
 
 data class AjustesFondo(
-    val deseado: Boolean = true,
+    val deseado: Boolean = false,
     val recuperacion: Boolean = true,
     val ultimoEstado: String = EstadoSegundoPlano.DETENIDO.name,
     val ultimoError: String = "",
@@ -107,9 +107,10 @@ object WhatsAppFondoStore {
 
     fun actual(): AjustesFondo? = cache
 
+    /** Sin elección expresa del usuario, el fondo nace apagado. */
     fun deseado(context: Context): Boolean =
         cache?.deseado ?: context.getSharedPreferences(ESPEJO, Context.MODE_PRIVATE)
-            .getBoolean(CLAVE_ESPEJO, true)
+            .getBoolean(CLAVE_ESPEJO, false)
 
     fun recuperacion(context: Context): Boolean = cache?.recuperacion ?: true
 
@@ -144,7 +145,7 @@ object WhatsAppFondoStore {
         val espejoPrefs = context.getSharedPreferences(ESPEJO, Context.MODE_PRIVATE)
         return AjustesFondo(
             deseado = prefs[ClavesWaFondo.DESEADO]
-                ?: espejoPrefs.getBoolean(CLAVE_ESPEJO, true),
+                ?: espejoPrefs.getBoolean(CLAVE_ESPEJO, false),
             recuperacion = prefs[ClavesWaFondo.RECUPERACION] ?: true,
             ultimoEstado = prefs[ClavesWaFondo.ULTIMO_ESTADO]
                 ?: EstadoSegundoPlano.DETENIDO.name,
@@ -310,6 +311,17 @@ object WhatsAppFondoManager {
     }
 
     suspend fun activar(context: Context): InspeccionFondo {
+        if (ModoOperacion.esOffline(context)) {
+            val mensaje = "Modo OFFLINE: el segundo plano de WhatsApp no se " +
+                "activa. Cambia a ONLINE en la cabecera para usarlo."
+            registrar(context, "ACTIVAR: $mensaje")
+            return publicar(
+                context,
+                forzarEstado = EstadoSegundoPlano.DETENIDO,
+                detalle = mensaje,
+                error = mensaje
+            )
+        }
         if (!WhatsAppFondo.vinculado(context)) {
             val mensaje = "Sin sesión vinculada: no se inicia el segundo plano."
             registrar(context, "ACTIVAR: $mensaje")

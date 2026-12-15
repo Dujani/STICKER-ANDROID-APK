@@ -51,6 +51,19 @@ class BootReceiver : BroadcastReceiver() {
                 "ARRANQUE: deseado=${ajustes.deseado} recuperacion=${ajustes.recuperacion} " +
                     "sesion=${WhatsAppFondo.vinculado(context)}"
             )
+            if (ModoOperacion.esOffline(context)) {
+                ArranqueJob.cancelar(context)
+                WhatsAppFondoManager.publicar(
+                    context,
+                    forzarEstado = EstadoSegundoPlano.DETENIDO,
+                    detalle = "Modo OFFLINE: no se recupera el segundo plano."
+                )
+                WhatsAppFondoManager.registrarArranque(
+                    context,
+                    "ARRANQUE: detenido por modo OFFLINE."
+                )
+                return
+            }
             if (!ajustes.deseado) {
                 ArranqueJob.cancelar(context)
                 WhatsAppFondoManager.publicar(

@@ -109,8 +109,7 @@ public class StickerPackProvider extends ContentProvider {
 
     private String packId(Uri uri) {
         String id = uri.getLastPathSegment();
-        if (id == null || id.isEmpty() || id.contains("..")
-                || id.contains("/") || id.contains("\\")) {
+        if (id == null || !id.matches("[A-Za-z0-9._-]+") || id.contains("..")) {
             return "";
         }
         return id;
@@ -181,12 +180,41 @@ public class StickerPackProvider extends ContentProvider {
         if (segments.size() != 3) throw new FileNotFoundException("URI inválida: " + uri);
         String id = segments.get(1);
         String fileName = segments.get(2);
-        if (fileName.contains("..") || fileName.contains("/") || fileName.contains("\\")) {
-            throw new FileNotFoundException("Nombre de archivo inválido");
+        // Id y nombre estrictos, sin traversal en ninguno de los dos.
+        if (id == null || !id.matches("[A-Za-z0-9._-]+") || id.contains("..")
+                || fileName == null || !fileName.matches("[A-Za-z0-9._-]+")
+                || fileName.contains("..")) {
+            throw new FileNotFoundException("Identificador o archivo inválido");
         }
-        File file = new File(StickerPackBuilder.dir(getContext(), id), fileName);
-        if (!file.isFile()) throw new FileNotFoundException(file.getAbsolutePath());
-        return file;
+        // Allowlist exacta del manifiesto: solo la portada y los stickers
+        // declarados del pack. Ogg/JSON u otros archivos del directorio
+        // nunca salen por el provider oficial.
+        StickerPackBuilder.Pack pack = StickerPackBuilder.load(getContext(), id);
+        if (pack == null) throw new FileNotFoundException("Pack no encontrado");
+        boolean permitido = fileName.equals(pack.trayFile);
+        if (!permitido && pack.stickers != null) {
+            for (StickerPackBuilder.StickerFile sticker : pack.stickers) {
+                if (fileName.equals(sticker.fileName)) {
+                    permitido = true;
+                    break;
+                }
+            }
+        }
+        if (!permitido) {
+            throw new FileNotFoundException(
+                    "Archivo no declarado en el manifiesto del pack");
+        }
+        try {
+            File dir = StickerPackBuilder.dir(getContext(), id).getCanonicalFile();
+            File file = new File(dir, fileName).getCanonicalFile();
+            if (!file.getPath().startsWith(dir.getPath() + File.separator)) {
+                throw new FileNotFoundException("Ruta fuera del pack");
+            }
+            if (!file.isFile()) throw new FileNotFoundException(fileName);
+            return file;
+        } catch (java.io.IOException e) {
+            throw new FileNotFoundException("No se pudo resolver el archivo del pack");
+        }
     }
 
     @Override

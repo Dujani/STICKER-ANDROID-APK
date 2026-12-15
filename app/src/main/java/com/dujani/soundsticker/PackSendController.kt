@@ -750,9 +750,10 @@ class PackSendController(private val activity: Activity) {
                 TituloEnvio("CREAR ENLACE DE PACK", palette.accent)
                 TextoEnvio(
                     "Para que otra persona reciba el pack completo, el archivo " +
-                        ".wastickers se subirá a un alojamiento público: Litterbox (se borra a " +
-                        "las 72 h) o, si falla, Catbox. Cualquiera que tenga el enlace podrá " +
-                        "descargar el pack.\n\n" +
+                        ".wastickers se subirá a Litterbox, alojamiento público temporal " +
+                        "(se borra a las 72 h). Si Litterbox falla, se te preguntará antes " +
+                        "de usar cualquier otro alojamiento. Cualquiera que tenga el enlace " +
+                        "podrá descargar el pack.\n\n" +
                         "El destinatario abre el enlace, la app importa el pack y le ofrece " +
                         "añadirlo a su WhatsApp. No se comparte ningún dato de tu cuenta.",
                     palette.text,
@@ -776,7 +777,49 @@ class PackSendController(private val activity: Activity) {
         }
     }
 
-    private fun uploadAndShareLink(pack: StickerPackBuilder.Pack, video: Boolean) {
+    /** Consentimiento expreso para Catbox: alojamiento permanente. */
+    private fun confirmarCatboxPermanente(
+        pack: StickerPackBuilder.Pack,
+        video: Boolean,
+        falloLitterbox: String
+    ) {
+        mostrarDialogoCompose(activity) { atras, cerrar ->
+            val palette = rememberLabPalette()
+            val context = LocalContext.current
+            PanelEnvio(palette) {
+                TituloEnvio("LITTERBOX NO RESPONDIÓ", palette.amber)
+                TextoEnvio(
+                    "No se pudo subir a Litterbox (72 h): " + falloLitterbox +
+                        "\n\nLa alternativa es Catbox, donde el archivo queda " +
+                        "alojado de forma PERMANENTE, sin caducidad. Cualquiera " +
+                        "con el enlace podrá descargarlo siempre.\n\n" +
+                        "¿Subirlo a Catbox?",
+                    palette.text,
+                    tamanoBase = 9f,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)
+                )
+                BotonEnvio(
+                    "SUBIR A CATBOX (PERMANENTE)",
+                    estiloOpcionEnvio(context, palette.amber)
+                ) {
+                    cerrar()
+                    uploadAndShareLink(pack, video, catboxConfirmado = true)
+                }
+                BotonEnvio(
+                    "CANCELAR",
+                    estiloOpcionEnvio(context, palette.muted),
+                    margenSuperiorDp = 10,
+                    onClick = atras
+                )
+            }
+        }
+    }
+
+    private fun uploadAndShareLink(
+        pack: StickerPackBuilder.Pack,
+        video: Boolean,
+        catboxConfirmado: Boolean = false
+    ) {
         val progress = mostrarProgreso(
             "SUBIENDO PACK…", "Preparando el enlace público del pack…", null,
             centrarHint = true, margenHintSuperior = 10
@@ -787,7 +830,11 @@ class PackSendController(private val activity: Activity) {
             try {
                 val file = StickerPackShare.write(activity, pack)
                 StickerProgress.reportar(progressId, 35, "Subiendo el pack")
-                val publicUrl = PackUploader.upload(file)
+                val publicUrl = if (catboxConfirmado) {
+                    PackUploader.uploadCatboxPermanente(file)
+                } else {
+                    PackUploader.upload(file)
+                }
                 StickerProgress.reportar(progressId, 90, "Creando el enlace")
                 val link = PackUploader.appLink(publicUrl)
                 val valido = link != null && link.startsWith("http")
@@ -796,16 +843,28 @@ class PackSendController(private val activity: Activity) {
                     progress?.dismiss()
                     showLinkResult(pack, link, video)
                 }
+            } catch (e: PackUploader.SubidaInciertaException) {
+                // Pudo quedar subida: no se crea otra copia en otro host.
+                val message = e.message ?: e.javaClass.simpleName
+                StickerProgress.fallar(progressId, message)
+                activity.runOnUiThread {
+                    progress?.dismiss()
+                    message("SUBIDA CON ESTADO INCIERTO", message)
+                }
             } catch (e: Exception) {
                 val message = e.message ?: e.javaClass.simpleName
                 StickerProgress.fallar(progressId, message)
                 activity.runOnUiThread {
                     progress?.dismiss()
-                    message(
-                        "NO SE PUDO CREAR EL ENLACE",
-                        message + "\n\nPuedes enviar el archivo .wastickers directamente " +
-                            "o añadir el pack a tu WhatsApp."
-                    )
+                    if (catboxConfirmado) {
+                        message(
+                            "NO SE PUDO CREAR EL ENLACE",
+                            message + "\n\nPuedes enviar el archivo .wastickers directamente " +
+                                "o añadir el pack a tu WhatsApp."
+                        )
+                    } else {
+                        confirmarCatboxPermanente(pack, video, message)
+                    }
                 }
             }
         }, "pack-upload").start()

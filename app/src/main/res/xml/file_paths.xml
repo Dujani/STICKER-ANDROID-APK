@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Archivos internos: packs, ZIP/.STK, WebP, MP4, OGG. -->
-    <files-path name="files" path="." />
-    <!-- Archivos temporales preparados para compartir. -->
-    <cache-path name="cache" path="." />
-    <!-- Por si en el futuro se guardan exportaciones en el almacenamiento externo propio. -->
-    <external-files-path name="external_files" path="." />
-    <external-cache-path name="external_cache" path="." />
+    <!-- Solo exportación/compartido y actualización: nunca todo files/ ni
+         cache/ (sesiones, packs y datos privados quedan fuera). Los
+         archivos de otras carpetas se copian a files/shared al compartir. -->
+    <files-path name="shared" path="shared/" />
+    <cache-path name="actualizaciones" path="actualizaciones/" />
+    <external-files-path name="external_actualizaciones" path="actualizaciones/" />
+    <external-cache-path name="external_cache_actualizaciones" path="actualizaciones/" />
 </paths>
