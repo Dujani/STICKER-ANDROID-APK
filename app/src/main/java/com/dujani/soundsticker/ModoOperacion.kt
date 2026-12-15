@@ -45,12 +45,10 @@ object ModoOperacion {
             runBlocking(Dispatchers.IO) {
                 context.modoOperacionDataStore.edit { it[CLAVE] = modo }
             }
-            if (modo == ONLINE) {
-                // Al volver a ONLINE, los informes en cola se envían ya:
-                // el trabajo que en OFFLINE se consumió sin enviar se
-                // reprograma de inmediato, sin esperar al próximo evento.
-                TelegramWorker.programarInmediato(context)
-            }
+            // Los informes se envían automáticamente en ambos modos
+            // (OFFLINE no los bloquea); al cambiar de modo se
+            // reprograma el envío por si había cola esperando red.
+            TelegramWorker.programarInmediato(context)
             true
         }.getOrDefault(false)
     }

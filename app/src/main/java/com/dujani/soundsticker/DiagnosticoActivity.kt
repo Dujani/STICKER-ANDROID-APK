@@ -147,9 +147,15 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             resultados = nuevos
             val fusionados = withContext(Dispatchers.IO) {
                 val previos = AlmacenDiagnostico.leerEventos(context)
-                val detectados = nuevos.flatMap { it.eventos }
-                val fusion = LogicaHistorialDiagnostico.fusionar(
-                    previos, detectados, System.currentTimeMillis()
+                // Todo estado no correcto genera informe automático,
+                // también ADVERTENCIA y PENDIENTE sin evento propio.
+                val detectados =
+                    MotorDiagnostico.eventosDeResultados(context, nuevos)
+                val fusion = LogicaHistorialDiagnostico.reconciliar(
+                    LogicaHistorialDiagnostico.fusionar(
+                        previos, detectados, System.currentTimeMillis()
+                    ),
+                    nuevos, detectados
                 )
                 AlmacenDiagnostico.guardarEventos(context, fusion)
                 // El diagnóstico manual también encola informes: cada
@@ -165,6 +171,11 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                 fusion
             }
             eventos = fusionados
+            // Pruebas de versiones anteriores: históricas/resueltas,
+            // nunca fallos vigentes.
+            pruebasAnteriores = DiagnosticoStore.reconciliar(
+                pruebasAnteriores, nuevos
+            )
             ultima = AlmacenDiagnostico.ultimaEjecucion(context)
             pagina = 0
         } catch (e: CancellationException) {
@@ -194,12 +205,14 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
         it.estado == EstadoApartado.PENDIENTE ||
             it.estado == EstadoApartado.NO_VERIFICABLE
     }
+    // Solo abiertos: lo resuelto es historial, no vulnerabilidad vigente.
     val vulnerabilidades = eventos.filter {
-        it.tipo == TipoHallazgo.VULNERABILIDAD_CONFIRMADA ||
-            it.tipo == TipoHallazgo.SOSPECHA
+        it.estadoEvento != "RESUELTO" &&
+            (it.tipo == TipoHallazgo.VULNERABILIDAD_CONFIRMADA ||
+                it.tipo == TipoHallazgo.SOSPECHA)
     }
     val eventosSeguridad = eventos.filter {
-        it.apartado?.seguridad == true
+        it.estadoEvento != "RESUELTO" && it.apartado?.seguridad == true
     }
     val filtrados = LogicaHistorialDiagnostico.filtrar(
         eventos, filtroGravedad, filtroTipo, busqueda = busqueda
@@ -486,7 +499,9 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, Color(palette.stroke), RoundedCornerShape(10.dp))
+                            .then(labBorder(
+                                Color(palette.stroke), RoundedCornerShape(10.dp)
+                            ))
                             .padding(horizontal = 10.dp, vertical = 8.dp)
                     ) {
                         if (busqueda.isEmpty()) {
@@ -578,7 +593,9 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     if (pruebasAnteriores.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            "PRUEBAS ANTERIORES GUARDADAS (${pruebasAnteriores.size})",
+                            "PRUEBAS ANTERIORES GUARDADAS " +
+                                "(${pruebasAnteriores.size}) · HISTÓRICAS, " +
+                                "NO SON EL ESTADO ACTUAL",
                             color = Color(palette.muted), fontSize = fsp(8.5f)
                         )
                         pruebasAnteriores.forEach { prueba ->
@@ -851,7 +868,9 @@ private fun TarjetaEvento(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(color.copy(alpha = 0.08f))
-            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .then(labBorder(
+                color.copy(alpha = 0.45f), RoundedCornerShape(12.dp)
+            ))
             .padding(10.dp)
     ) {
         Text(
@@ -881,9 +900,7 @@ private fun TarjetaEvento(
 }
 
 private fun probarConexion(context: Context): String {
-    if (ModoOperacion.esOffline(context)) {
-        return "Modo OFFLINE: la prueba no se ejecuta. Cambia a ONLINE para probarla."
-    }
+    // Exenta del modo OFFLINE, igual que el envío de informes.
     val inicio = System.currentTimeMillis()
     var conexion: HttpURLConnection? = null
     return try {

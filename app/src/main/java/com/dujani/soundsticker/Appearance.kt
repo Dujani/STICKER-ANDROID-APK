@@ -1836,6 +1836,30 @@ private fun contrasteSobre(color: Int): androidx.compose.ui.graphics.Color =
  * Contorno global para Compose: devuelve un `Modifier` con el borde ya
  * escalado por la intensidad 0–100. A 0 no se dibuja nada.
  */
+/**
+ * Color de contorno global en vivo: intensidad/marcado aplicados y
+ * recomposición inmediata al cambiar grosor o intensidad en Temas.
+ */
+@androidx.compose.runtime.Composable
+fun colorContornoGlobal(
+    color: androidx.compose.ui.graphics.Color
+): androidx.compose.ui.graphics.Color {
+    val estado = AppearanceStore.estado.collectAsState().value
+    val factor = estado.outlineIntensity / 100f
+    if (factor <= 0.001f || estado.outlineThickness <= 0) {
+        return color.copy(alpha = 0f)
+    }
+    return color.copy(alpha = (color.alpha * factor).coerceIn(0f, 1f))
+}
+
+/** Grosor global del contorno en dp, en vivo (0 = sin contorno). */
+@androidx.compose.runtime.Composable
+fun grosorContornoDp(): androidx.compose.ui.unit.Dp {
+    val estado = AppearanceStore.estado.collectAsState().value
+    return if (estado.outlineIntensity <= 0) 0.dp
+    else estado.outlineThickness.dp
+}
+
 @androidx.compose.runtime.Composable
 fun labBorder(
     color: androidx.compose.ui.graphics.Color,

@@ -90,6 +90,56 @@ object DiagnosticoStore {
         return lista
     }
 
+    /**
+     * Reconcilia pruebas guardadas por versiones anteriores con el
+     * diagnóstico actual: lo ya corregido se marca HISTÓRICO/RESUELTO y
+     * las menciones a Shizuku (eliminado de la app) dejan de ser una
+     * prueba vigente. Nada histórico se presenta como fallo actual.
+     */
+    fun reconciliar(
+        pruebas: List<Prueba>,
+        resultados: List<ResultadoApartado>
+    ): List<Prueba> {
+        val porApartado = resultados.associateBy { it.apartadoId }
+        fun estadoActual(vararg ids: String): EstadoApartado? =
+            ids.firstNotNullOfOrNull { porApartado[it]?.estado }
+        return pruebas.map { prueba ->
+            val texto = (prueba.clave + " " + prueba.nombre + " " +
+                prueba.detalle).lowercase(java.util.Locale.getDefault())
+            val historica = when {
+                "shizuku" in texto ->
+                    "HISTÓRICO · RESUELTO (eliminado de la app; ya no es " +
+                        "una prueba vigente)"
+                "socket" in texto || "descifr" in texto ||
+                    "recibo" in texto || "recepci" in texto ||
+                    "acuse" in texto ->
+                    if (estadoActual("baileys") == EstadoApartado.CORRECTO) {
+                        "HISTÓRICO · RESUELTO (el estado actual del " +
+                            "segundo plano es correcto; los amarillos " +
+                            "antiguos se reconciliaron)"
+                    } else {
+                        "HISTÓRICO (ver el estado actual en el apartado 11)"
+                    }
+                "temperatura" in texto || "térmic" in texto ||
+                    "termic" in texto || "memoria" in texto ||
+                    "almacenamiento" in texto ->
+                    if (estadoActual("recursos", "memoria",
+                            "almacenamiento") == EstadoApartado.CORRECTO
+                    ) {
+                        "HISTÓRICO · RESUELTO (medición actual correcta)"
+                    } else {
+                        "HISTÓRICO (ver la medición actual en los " +
+                            "apartados 4, 5 y 18)"
+                    }
+                prueba.estado == Estado.CORRECTO -> prueba.estado
+                else -> "HISTÓRICO (guardada por una versión anterior; " +
+                    "el estado vigente es el de los 24 apartados)"
+            }
+            if (historica == prueba.estado) prueba
+            else prueba.copy(estado = historica)
+        }
+    }
+
     suspend fun ultimaEjecucion(context: Context): String? =
         context.datos.data.first()[HORA]
 }

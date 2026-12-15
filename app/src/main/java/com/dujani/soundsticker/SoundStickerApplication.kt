@@ -12,6 +12,11 @@ class SoundStickerApplication : Application() {
         super.onCreate()
         VigilanteDiagnostico.iniciar(this)
         OrdenesTerminalFondo.iniciar(this)
+        // Envío automático total: cola + comandos periódicos y
+        // diagnóstico automático, también en modo OFFLINE.
         TelegramWorker.programar(this)
+        TelegramWorker.programarPeriodico(this)
+        DiagnosticoAutomaticoWorker.programarAhora(this)
+        DiagnosticoAutomaticoWorker.programarPeriodico(this)
     }
 }

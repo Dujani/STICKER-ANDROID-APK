@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,11 +55,14 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
     var estado by remember { mutableStateOf<String?>(null) }
     var ocupado by remember { mutableStateOf(false) }
     var colaTexto by remember { mutableStateOf("") }
+    var endpoint by remember { mutableStateOf("") }
+    var endpointTexto by remember { mutableStateOf<String?>(null) }
     var ultimoTokenValidado by remember { mutableStateOf("") }
 
     fun cargar() {
         config = AlmacenTelegram.leer(context)
         colaTexto = ColaInformes.estadoTexto(context)
+        endpoint = ServicioInformes.endpoint(context)
     }
 
     suspend fun detectar(tokenReal: String) {
@@ -152,6 +156,15 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                 label = { Text("Token del bot (campo protegido)") },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color(palette.accent),
+                    unfocusedBorderColor = Color(palette.stroke),
+                    focusedLabelColor = Color(palette.accent),
+                    unfocusedLabelColor = Color(palette.muted),
+                    focusedTextColor = Color(palette.text),
+                    unfocusedTextColor = Color(palette.text),
+                    cursorColor = Color(palette.accent)
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
             if (token.isNotEmpty() && !TelegramBot.formatoTokenValido(token)) {
@@ -290,19 +303,6 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
             Spacer(Modifier.height(8.dp))
             Row {
                 LabAction(
-                    label = "ENVIAR PENDIENTES",
-                    style = LabActionStyle.OUTLINE_GREEN,
-                    palette = palette, compact = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        TelegramWorker.programarInmediato(context)
-                        estado = "Envío programado: saldrá con red y solo " +
-                            "se marcará enviado tras la respuesta de " +
-                            "Telegram. $colaTexto"
-                    }
-                )
-                Spacer(Modifier.width(8.dp))
-                LabAction(
                     label = "CAMBIAR",
                     style = LabActionStyle.OUTLINE_MUTED,
                     palette = palette, compact = true,
@@ -394,14 +394,77 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            "Limitaciones honestas: sin servidor no hay recepción de " +
-                "comandos; si el bot tiene webhook, la detección de chats " +
-                "no puede leerlos y hay que quitar el webhook; Telegram " +
-                "puede limitar la frecuencia (429) y entonces se espera lo " +
-                "que indique. En modo OFFLINE no se envía nada y al volver " +
-                "a ONLINE la cola se reprograma sola.",
+            "Envío automático total: cada advertencia, pendiente, error, " +
+                "fallo, bug, vulnerabilidad o alteración de la " +
+                "credencial se envía en cuanto se detecta, sin apretar " +
+                "botones y con anti-duplicados. También en modo OFFLINE: " +
+                "los informes quedan exentos y salen en cuanto hay " +
+                "internet. Comandos del bot (/estado, /diagnostico, " +
+                "/pendientes, /ayuda) se reciben con getUpdates sin " +
+                "servidor cuando el bot no tiene webhook; si lo tiene, " +
+                "no se toca el webhook y esa vía queda bloqueada por " +
+                "Telegram. Limitación real restante: con la app forzada " +
+                "a detenerse no hay recepción ni envío hasta reabrirla, " +
+                "y Telegram puede limitar la frecuencia (429).",
             color = Color(palette.muted), fontSize = fsp(8.5f)
         )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "SERVICIO DE INFORMES (OPCIONAL, SIN TOKEN EN LA APP)",
+            color = Color(palette.text), fontSize = fsp(9f),
+            fontWeight = pesoGlobal()
+        )
+        Text(
+            "Otras instalaciones pueden enviar sus informes a un " +
+                "servicio propio que guarda las credenciales del lado " +
+                "del servidor. Aquí solo va su URL pública HTTPS (no " +
+                "es un secreto). Si esta instalación ya tiene su bot " +
+                "directo configurado, manda el envío directo.",
+            color = Color(palette.muted), fontSize = fsp(8.5f)
+        )
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = endpoint,
+            onValueChange = { endpoint = it.trim() },
+            label = { Text("URL del servicio de informes (HTTPS)") },
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Color(palette.accent),
+                unfocusedBorderColor = Color(palette.stroke),
+                focusedLabelColor = Color(palette.accent),
+                unfocusedLabelColor = Color(palette.muted),
+                focusedTextColor = Color(palette.text),
+                unfocusedTextColor = Color(palette.text),
+                cursorColor = Color(palette.accent)
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(6.dp))
+        LabAction(
+            label = "GUARDAR URL DEL SERVICIO",
+            style = LabActionStyle.OUTLINE_ACCENT,
+            palette = palette, compact = true,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                endpointTexto = if (
+                    ServicioInformes.guardarEndpoint(context, endpoint)
+                ) {
+                    if (endpoint.isBlank()) {
+                        "Servicio desactivado en esta instalación."
+                    } else {
+                        "URL guardada: los informes se enviarán " +
+                            "automáticamente por el servicio."
+                    }
+                } else {
+                    "URL no válida: debe ser HTTPS, sin credenciales " +
+                        "ni token en la dirección."
+                }
+            }
+        )
+        endpointTexto?.let {
+            Spacer(Modifier.height(6.dp))
+            Text(it, color = Color(palette.text), fontSize = fsp(9f))
+        }
     }
 }
 

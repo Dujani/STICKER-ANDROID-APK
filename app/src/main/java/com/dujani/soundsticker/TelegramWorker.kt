@@ -7,15 +7,19 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 
 /**
- * Envío en segundo plano con WorkManager: espera a tener red (offline →
- * online), reintenta con espera creciente y solo marca ENVIADO tras
- * respuesta satisfactoria de Telegram. Sin consentimiento o sin
- * configuración no envía nada.
+ * Envío automático en segundo plano con WorkManager: espera a tener
+ * red real, reintenta con espera creciente y solo marca ENVIADO tras
+ * respuesta satisfactoria. El modo OFFLINE de la app NO bloquea los
+ * informes: quedan exentos y se envían en cuanto hay internet, sin
+ * apretar ningún botón. Sin configuración directa ni servicio
+ * intermediario no envía nada. Tras enviar (o si no hay cola) recoge
+ * comandos del bot con getUpdates cuando es posible.
  *
  * El lote agrupado se congela en un plan persistente antes de enviar y el
  * progreso por mensaje/trozo se guarda tras cada confirmación: un fallo a
@@ -29,23 +33,30 @@ class TelegramWorker(
 
     override suspend fun doWork(): Result {
         val context = applicationContext
-        if (ModoOperacion.esOffline(context)) {
-            // Modo OFFLINE elegido por Dujani: no se envía; queda en cola.
-            // Al volver a ONLINE, ModoOperacion.guardar reprograma este
-            // trabajo de inmediato.
-            return Result.success()
-        }
+        // OFFLINE no bloquea los informes (exentos, como la detección
+        // de actualización): solo manda la red real del dispositivo.
         val config = AlmacenTelegram.leer(context)
-        if (!config.configurado || !config.consentimiento) {
+        val directo = config.configurado && config.consentimiento
+        if (!directo && !ServicioInformes.configurado(context)) {
             return Result.success()
         }
-        val problemas = SupervisorSeguridad.verificar(context)
+        val problemas = if (directo) {
+            SupervisorSeguridad.verificar(context)
+        } else {
+            emptyList()
+        }
         if (problemas.isNotEmpty()) {
             SupervisorSeguridad.registrar(
                 context, "ENVIO_DETENIDO", problemas.joinToString("; ")
             )
-            return Result.success()
+            SupervisorSeguridad.alertar(
+                context, "ENVIO_DETENIDO", problemas.joinToString("; ")
+            )
+            if (!ServicioInformes.configurado(context)) {
+                return Result.success()
+            }
         }
+        val usarDirecto = directo && problemas.isEmpty()
         val ahora = System.currentTimeMillis()
 
         // Plan anterior a medias: se reanuda donde quedó, respetando la
@@ -78,7 +89,12 @@ class TelegramWorker(
             }
             val cola = ColaInformes.leer(context)
             val listos = ColaInformes.listosParaEnviar(cola, ahora)
-            if (listos.isEmpty()) return Result.success()
+            if (listos.isEmpty()) {
+                if (usarDirecto) {
+                    runCatching { TelegramBot.procesarComandos(context) }
+                }
+                return Result.success()
+            }
             val (mensajes, seleccionados) = ColaInformes.agrupar(
                 listos, config.dobleRepresentacion, config.frecuenciaMinutos,
                 config.ultimoEnvioMs, ahora
@@ -104,10 +120,36 @@ class TelegramWorker(
             }
         }
 
+        var planActual = plan ?: return Result.success()
+        if (!usarDirecto) {
+            // Vía servicio intermediario: sin token en la app; el
+            // servicio reenvía con sus secretos del lado servidor.
+            val gravedad = ColaInformes.leer(context)
+                .filter { it.clave in planActual.claves }
+                .minOfOrNull { it.gravedad } ?: GravedadDiagnostico.MEDIO
+            val resultado = ServicioInformes.enviar(
+                context, planActual.mensajes, planActual.claves, gravedad
+            )
+            val clavesServicio = planActual.claves.toSet()
+            return if (resultado.ok) {
+                ColaInformes.actualizar(context) {
+                    ColaInformes.marcarEnviados(it, clavesServicio)
+                }
+                ColaInformes.borrarPlan(context)
+                Result.success()
+            } else {
+                ColaInformes.actualizar(context) {
+                    ColaInformes.marcarFallo(
+                        it, clavesServicio, resultado.detalle,
+                        System.currentTimeMillis()
+                    )
+                }
+                Result.retry()
+            }
+        }
         val tokenChars = AlmacenTelegram.tokenParaEnviarChars(context)
             ?: return Result.success()
         val token = String(tokenChars)
-        var planActual = plan ?: return Result.success()
         var error: TelegramBot.ResultadoApi.Error? = null
         while (!planActual.terminado && error == null) {
             val mensaje = planActual.mensajes[planActual.mensajeActual]
@@ -145,6 +187,7 @@ class TelegramWorker(
                         "${claves.size} informe(s)"
                 )
             }
+            runCatching { TelegramBot.procesarComandos(context) }
             Result.success()
         } else {
             val detalle = TelegramBot.mensajeError(error)
@@ -180,6 +223,28 @@ class TelegramWorker(
 
         fun programar(context: Context, retrasoMinutos: Long = 0) {
             encolar(context, retrasoMinutos, ExistingWorkPolicy.KEEP)
+        }
+
+        /**
+         * Revisión periódica (mínimo de WorkManager: 15 min): envía lo
+         * que haya en cola y recoge comandos del bot con getUpdates,
+         * también en modo OFFLINE. Sin botones.
+         */
+        fun programarPeriodico(context: Context) {
+            runCatching {
+                val peticion = PeriodicWorkRequestBuilder<TelegramWorker>(
+                    15, TimeUnit.MINUTES
+                ).setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build()
+                ).build()
+                WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                    NOMBRE + "_periodico",
+                    androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+                    peticion
+                )
+            }
         }
 
         /**

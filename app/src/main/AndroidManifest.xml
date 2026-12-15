@@ -299,6 +299,13 @@
             android:readPermission="com.whatsapp.sticker.READ" />
 
 
+        <!-- Receptor de diagnóstico de WorkManager: exportado por la
+             librería y no necesario; se retira del manifiesto fusionado. -->
+        <receiver
+            android:name="androidx.work.impl.diagnostics.DiagnosticsReceiver"
+            android:exported="false"
+            tools:node="remove" />
+
         <!-- Archivos generados (ZIP, .STK, WebP, MP4, OGG) y APK de
              actualización para compartir/instalar con permiso temporal
              de lectura en Android 11+ / 16. Rutas acotadas en

@@ -51,6 +51,12 @@ class BootReceiver : BroadcastReceiver() {
                 "ARRANQUE: deseado=${ajustes.deseado} recuperacion=${ajustes.recuperacion} " +
                     "sesion=${WhatsAppFondo.vinculado(context)}"
             )
+            // Informes y diagnóstico automático quedan exentos del
+            // modo OFFLINE también tras reinicio/actualización.
+            TelegramWorker.programarInmediato(context)
+            TelegramWorker.programarPeriodico(context)
+            DiagnosticoAutomaticoWorker.programarAhora(context)
+            DiagnosticoAutomaticoWorker.programarPeriodico(context)
             if (ModoOperacion.esOffline(context)) {
                 ArranqueJob.cancelar(context)
                 WhatsAppFondoManager.publicar(
@@ -64,9 +70,6 @@ class BootReceiver : BroadcastReceiver() {
                 )
                 return
             }
-            // Informes en cola tras reinicio/actualización: se reprograma
-            // el envío (respeta consentimiento y modo dentro del worker).
-            TelegramWorker.programarInmediato(context)
             if (!ajustes.deseado) {
                 ArranqueJob.cancelar(context)
                 WhatsAppFondoManager.publicar(

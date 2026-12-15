@@ -1046,7 +1046,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
             .shadow(elevacion, forma, clip = false)
             .clip(forma)
             .background(ComposeColor(scheme.glassStrong))
-            .border(1.dp, ComposeColor(scheme.stroke), forma)
+            .then(bordeContorno(scheme.stroke, forma))
         if (descripcion != null) {
             modificador = modificador.semantics {
                 contentDescription = descripcion
@@ -1136,8 +1136,10 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                 nativo.drawCircle(cx, cy, radius, circulo)
                 val anillo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = 1.5.dp.toPx()
-                    color = DashboardTheme.withAlpha(scheme.green, 0x88)
+                    strokeWidth = OutlineIntensity.ancho(1.5f).dp.toPx()
+                    color = OutlineIntensity.color(
+                        DashboardTheme.withAlpha(scheme.green, 0x88)
+                    )
                 }
                 nativo.drawCircle(cx, cy, radius, anillo)
                 val texto = Paint(Paint.ANTI_ALIAS_FLAG).apply {

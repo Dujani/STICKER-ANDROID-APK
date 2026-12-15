@@ -50,7 +50,10 @@ data class ThemeCombination(
     val cardOpacity: Int,
     val blur: Int,
     val optionMode: Int,
+    /** Intensidad/marcado del contorno 0-100. */
     val outlineIntensity: Int,
+    /** Grosor del contorno 0-10 dp. */
+    val outlineThickness: Int = 2,
     val navBar: Int,
     val toolbar: Int,
     val progress: Int,
@@ -381,14 +384,25 @@ object InfiniteThemeLab {
     ): ThemeCombination {
         val random = Random(seed)
         val harmony = if (settings.harmony >= 0) settings.harmony else random.nextInt(11)
-        val claro = random.nextInt(100) < 18
+        // Familias reales del espacio infinito: claro, negro puro/casi
+        // negro con colores llamativos, y oscuro de color. La semilla es
+        // de 64 bits: combinaciones prácticamente infinitas, sin lista
+        // cerrada de temas.
+        val tirada = random.nextInt(100)
+        val fondoNegro = harmony == HARMONY_DARK || tirada < 30
+        val claro = !fondoNegro && tirada >= 82
         val intensidad = settings.intensity.coerceIn(0.1f, 1f)
 
         val hue = random.nextFloat() * 360f
-        val sat = when (harmony) {
-            HARMONY_PASTEL -> 0.28f + random.nextFloat() * 0.18f
-            HARMONY_VIBRANT -> 0.82f + random.nextFloat() * 0.18f
-            HARMONY_MONOCHROME -> 0.18f + random.nextFloat() * 0.20f
+        val sat = when {
+            fondoNegro && harmony != HARMONY_MONOCHROME &&
+                harmony != HARMONY_PASTEL ->
+                // Sobre negro, colores llamativos y bonitos de verdad.
+                0.78f + random.nextFloat() * 0.22f
+            harmony == HARMONY_PASTEL -> 0.28f + random.nextFloat() * 0.18f
+            harmony == HARMONY_VIBRANT -> 0.82f + random.nextFloat() * 0.18f
+            harmony == HARMONY_MONOCHROME ->
+                0.18f + random.nextFloat() * 0.20f
             else -> (0.55f + random.nextFloat() * 0.35f) * intensidad +
                 (1f - intensidad) * 0.35f
         }.coerceIn(0.05f, 1f)
@@ -416,18 +430,25 @@ object InfiniteThemeLab {
         val accent = color(accentHue, sat, light)
 
         val fondoClaro = claro && harmony != HARMONY_DARK
-        val bg = if (fondoClaro) {
-            color(hue + 8f, sat * 0.12f, 0.92f + random.nextFloat() * 0.05f)
-        } else {
-            color(
+        val bg = when {
+            fondoClaro ->
+                color(hue + 8f, sat * 0.12f, 0.92f + random.nextFloat() * 0.05f)
+            fondoNegro && random.nextInt(100) < 45 ->
+                // Negro puro de verdad en una parte de la familia.
+                0xFF000000.toInt()
+            fondoNegro ->
+                color(hue, sat * 0.25f, random.nextFloat() * 0.02f)
+            else -> color(
                 hue, sat * 0.38f,
                 0.035f + random.nextFloat() * 0.055f * (1.2f - intensidad)
             )
         }
-        val card = if (fondoClaro) {
-            color(hue + 4f, sat * 0.10f, 0.97f + random.nextFloat() * 0.02f)
-        } else {
-            color(hue, sat * 0.32f, 0.085f + random.nextFloat() * 0.07f)
+        val card = when {
+            fondoClaro ->
+                color(hue + 4f, sat * 0.10f, 0.97f + random.nextFloat() * 0.02f)
+            fondoNegro ->
+                color(hue, sat * 0.30f, 0.03f + random.nextFloat() * 0.05f)
+            else -> color(hue, sat * 0.32f, 0.085f + random.nextFloat() * 0.07f)
         }
         val stroke = blend(accent, if (fondoClaro) bg else card, 0.55f)
         val text = if (fondoClaro) {
@@ -479,8 +500,16 @@ object InfiniteThemeLab {
         } else {
             6 + random.nextInt(25)
         }
-        val outline = (2 + random.nextInt(7))
-            .let { (it * (0.35f + settings.effectIntensity * 0.65f)).toInt().coerceIn(0, 10) }
+        val outline = (45 + random.nextInt(56))
+            .let {
+                (it * (0.5f + settings.effectIntensity * 0.5f)).toInt()
+                    .coerceIn(20, 100)
+            }
+        val outlineThickness = (1 + random.nextInt(5))
+            .let {
+                (it * (0.5f + settings.effectIntensity * 0.7f)).toInt()
+                    .coerceIn(1, 10)
+            }
 
         var combinacion = ThemeCombination(
             seed = seed,
@@ -505,6 +534,7 @@ object InfiniteThemeLab {
             blur = blur,
             optionMode = optionMode,
             outlineIntensity = outline,
+            outlineThickness = outlineThickness,
             navBar = random.nextInt(3),
             toolbar = random.nextInt(2),
             progress = random.nextInt(3),
@@ -545,7 +575,8 @@ object InfiniteThemeLab {
             if (ThemeLabSettings.LOCK_OUTLINE in locks) {
                 combinacion = combinacion.copy(
                     cornerPercent = base.cornerPercent,
-                    outlineIntensity = base.outlineIntensity
+                    outlineIntensity = base.outlineIntensity,
+                    outlineThickness = base.outlineThickness
                 )
             }
             if (ThemeLabSettings.LOCK_GRADIENT in locks) {
@@ -584,6 +615,7 @@ object InfiniteThemeLab {
         ThemeManager.setBackgroundStyle(context, combinacion.bgStyle)
         ThemeManager.setGlobalOptionMode(context, combinacion.optionMode)
         AppearanceStore.setContorno(context, combinacion.outlineIntensity)
+        AppearanceStore.setGrosor(context, combinacion.outlineThickness)
         BackgroundStore.actualizar(context) { actual ->
             actual.copy(
                 effect = combinacion.bgEffect.takeIf { BackgroundCatalog.existe(it) }
@@ -638,6 +670,7 @@ object InfiniteThemeLab {
             blur = v.blur,
             optionMode = 0,
             outlineIntensity = AppearanceStore.intensidadContorno(),
+            outlineThickness = AppearanceStore.grosorContorno(),
             navBar = v.navBar,
             toolbar = v.toolbar,
             progress = v.progress,
@@ -706,6 +739,7 @@ object InfiniteThemeLab {
         put("blur", c.blur)
         put("option", c.optionMode)
         put("outline", c.outlineIntensity)
+        put("outlineThickness", c.outlineThickness)
         put("nav", c.navBar)
         put("toolbar", c.toolbar)
         put("progress", c.progress)
@@ -743,7 +777,13 @@ object InfiniteThemeLab {
                 cardOpacity = j.optInt("opacity", 210),
                 blur = j.optInt("blur", 18),
                 optionMode = j.optInt("option", 0),
-                outlineIntensity = j.optInt("outline", 5),
+                // Combinaciones antiguas guardaban 0-10: se escala a
+                // intensidad 0-100 para que el contorno se vea.
+                outlineIntensity = j.optInt("outline", 70).let {
+                    if (it in 0..10) it * 10 else it.coerceIn(0, 100)
+                },
+                outlineThickness = j.optInt("outlineThickness", 2)
+                    .coerceIn(0, 10),
                 navBar = j.optInt("nav", 0),
                 toolbar = j.optInt("toolbar", 0),
                 progress = j.optInt("progress", 0),

@@ -111,7 +111,8 @@ class StyleProgressDrawable @JvmOverloads constructor(
         canvas.drawRoundRect(rect, radius, radius, paint)
         paint.color = fill
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1.5f * density
+        paint.strokeWidth =
+            OutlineIntensity.ancho(1.5f) * density
         canvas.drawRoundRect(rect, radius, radius, paint)
         paint.style = Paint.Style.FILL
         rect.top += 1.5f * density

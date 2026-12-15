@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import androidx.compose.ui.graphics.luminance
 import android.app.Application
 import android.content.Context
 import androidx.compose.foundation.background
@@ -415,7 +416,7 @@ internal fun esquema(ajustes: MiuixSettings, palette: ThemeManager.Palette) =
     if (ajustes.dark) {
         darkColorScheme(
             primary = colorDe(ajustes.seed),
-            onPrimary = Color.White,
+            onPrimary = if (colorDe(ajustes.seed).luminance() > 0.5f) Color.Black else Color.White,
             background = colorDe(palette.bg),
             onBackground = colorDe(palette.text),
             surface = colorDe(palette.card),
@@ -432,7 +433,7 @@ internal fun esquema(ajustes: MiuixSettings, palette: ThemeManager.Palette) =
     } else {
         lightColorScheme(
             primary = colorDe(ajustes.seed),
-            onPrimary = Color.White,
+            onPrimary = if (colorDe(ajustes.seed).luminance() > 0.5f) Color.Black else Color.White,
             background = colorDe(palette.bg),
             onBackground = colorDe(palette.text),
             surface = colorDe(palette.card),

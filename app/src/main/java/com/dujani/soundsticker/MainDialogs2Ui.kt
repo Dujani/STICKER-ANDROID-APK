@@ -316,7 +316,10 @@ object DialogosInternosCompose {
                                 modifier = Modifier.size(32.dp),
                                 colors = CheckboxDefaults.colors(
                                     checkedColor = Color(palette.accent),
-                                    uncheckedColor = Color(palette.accent)
+                                    uncheckedColor =
+                                        colorContornoGlobal(
+                                            Color(palette.accent)
+                                        )
                                 )
                             )
                             StickerImageCompose(
@@ -1161,7 +1164,7 @@ object DialogosInternosCompose {
                 modifier = Modifier.size(34.dp),
                 colors = CheckboxDefaults.colors(
                     checkedColor = Color(color),
-                    uncheckedColor = Color(color)
+                    uncheckedColor = colorContornoGlobal(Color(color))
                 )
             )
             Column(

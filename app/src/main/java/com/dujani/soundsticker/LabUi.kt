@@ -737,8 +737,8 @@ fun LabSpinner(
         androidx.compose.material3.CircularProgressIndicator(
             modifier = modifier,
             color = color,
-            // Trazo mitad de grosor, como el resto de barras.
-            strokeWidth = 2.dp
+            // Grosor global de contorno, en vivo.
+            strokeWidth = grosorContornoDp().coerceAtLeast(1.dp)
         )
     }
 }

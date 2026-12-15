@@ -304,6 +304,110 @@ object TelegramBot {
         }
     }
 
+    /** Comandos reconocidos del bot (lógica pura). */
+    fun comandoDe(texto: String): String? {
+        val primera = texto.trim().split(Regex("\\s+")).firstOrNull()
+            ?.lowercase() ?: return null
+        val sinBot = primera.substringBefore('@')
+        return sinBot.takeIf {
+            it in setOf("/estado", "/diagnostico", "/pendientes", "/ayuda",
+                "/start")
+        }
+    }
+
+    /**
+     * Recepción de comandos sin servidor mediante getUpdates.
+     *
+     * Solo si el bot no tiene webhook: si lo tiene, no se llama a
+     * getUpdates ni se modifica el webhook (limitación real de la Bot
+     * API: webhook y getUpdates son excluyentes). Solo se obedecen
+     * mensajes del chat configurado. Se ejecuta cuando el worker corre
+     * (al enviar informes, al abrir la app y periódicamente); con la
+     * app forzada a detenerse no hay recepción hasta reabrirla: esa es
+     * la única limitación que queda sin servidor.
+     */
+    fun procesarComandos(context: Context): String {
+        val config = AlmacenTelegram.leer(context)
+        if (!config.configurado) return "sin configuración"
+        val tokenChars = AlmacenTelegram.tokenParaEnviarChars(context)
+            ?: return "credencial no descifrable"
+        val token = String(tokenChars)
+        try {
+            val (webhook, errorWebhook) = webhookActual(token)
+            if (errorWebhook != null) {
+                return "webhook no comprobable: " +
+                    mensajeError(errorWebhook)
+            }
+            if (!webhook.isNullOrBlank()) {
+                return "webhook activo: no se usa getUpdates ni se " +
+                    "modifica el webhook"
+            }
+            val offset = leerOffset(context, config.botId)
+            val parametros = mutableMapOf("limit" to "50", "timeout" to "0")
+            if (offset > 0) parametros["offset"] = offset.toString()
+            val r = llamar(token, "getUpdates", parametros)
+            if (r is ResultadoApi.Error) return mensajeError(r)
+            val lista = (r as ResultadoApi.Ok).json.optJSONArray("result")
+            val updateIds = mutableListOf<Long>()
+            var respondidos = 0
+            if (lista != null) {
+                for (i in 0 until lista.length()) {
+                    val upd = lista.optJSONObject(i) ?: continue
+                    updateIds += upd.optLong("update_id")
+                    val mensaje = upd.optJSONObject("message") ?: continue
+                    val chatId = mensaje.optJSONObject("chat")
+                        ?.optLong("id") ?: 0L
+                    if (chatId != config.chatId) continue
+                    val comando = comandoDe(mensaje.optString("text"))
+                        ?: continue
+                    val respuesta = respuestaComando(context, comando)
+                    val (_, error) = enviarTexto(token, chatId, respuesta)
+                    if (error == null) respondidos++
+                }
+            }
+            guardarOffset(
+                context, config.botId, siguienteOffset(offset, updateIds)
+            )
+            return "comandos respondidos: $respondidos"
+        } finally {
+            tokenChars.fill('\u0000')
+        }
+    }
+
+    private fun respuestaComando(context: Context, comando: String): String {
+        val eventos = AlmacenDiagnostico.leerEventos(context)
+            .filter { it.estadoEvento != "RESUELTO" }
+        return when (comando) {
+            "/ayuda", "/start" ->
+                "SoundStickerStudio · comandos: /estado, /diagnostico, " +
+                    "/pendientes, /ayuda. Los informes de fallos se " +
+                    "envían automáticamente, también en modo OFFLINE."
+            "/pendientes" -> ColaInformes.estadoTexto(context)
+            "/diagnostico" -> {
+                val ultima = AlmacenDiagnostico.ultimaEjecucion(context)
+                buildString {
+                    appendLine(
+                        "Último diagnóstico: " +
+                            (ultima?.let {
+                                java.text.SimpleDateFormat(
+                                    "yyyy-MM-dd HH:mm:ss",
+                                    java.util.Locale.getDefault()
+                                ).format(java.util.Date(it.second)) +
+                                    " (${it.first})"
+                            } ?: "sin ejecuciones")
+                    )
+                    appendLine("Eventos abiertos: ${eventos.size}")
+                    eventos.take(10).forEach { appendLine(it.resumen()) }
+                    append(ColaInformes.estadoTexto(context))
+                }.trim()
+            }
+            else -> // /estado
+                "SoundStickerStudio ${Actualizaciones.versionInstalada(context)} · " +
+                    "eventos abiertos: ${eventos.size} · " +
+                    ColaInformes.estadoTexto(context)
+        }
+    }
+
     /** Trozos de un mensaje según el límite de Telegram (lógica pura). */
     fun trozos(texto: String): List<String> =
         if (texto.isEmpty()) listOf("") else texto.chunked(4096)
@@ -558,6 +662,13 @@ object SupervisorSeguridad {
 
     fun alertar(context: Context, codigo: String, detalle: String) {
         registrar(context, codigo, detalle)
+        // Anti-duplicados: si la misma alerta ya está abierta en el
+        // historial, no se vuelve a registrar ni a encolar.
+        val yaAbierta = AlmacenDiagnostico.leerEventos(context).any {
+            it.codigo == "seguridad-" + codigo.lowercase() &&
+                it.estadoEvento != "RESUELTO"
+        }
+        if (yaAbierta) return
         AlmacenDiagnostico.registrarEvento(
             context,
             MotorDiagnostico.evento(

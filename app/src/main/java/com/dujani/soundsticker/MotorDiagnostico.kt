@@ -174,6 +174,49 @@ object MotorDiagnostico {
         )
     }
 
+    /**
+     * Eventos informables de una ejecución: los de cada detector más uno
+     * sintetizado por apartado en ADVERTENCIA/PENDIENTE/ERROR/
+     * NO_VERIFICABLE sin evento propio, para que ningún estado no
+     * correcto quede sin informar. CORRECTO no genera nada.
+     */
+    fun eventosDeResultados(
+        context: Context,
+        resultados: List<ResultadoApartado>
+    ): List<EventoDiagnostico> {
+        val eventos = resultados.flatMap { it.eventos }.toMutableList()
+        for (resultado in resultados) {
+            if (resultado.estado == EstadoApartado.CORRECTO) continue
+            if (resultado.eventos.isNotEmpty()) continue
+            val apartado = resultado.apartado
+            val (gravedad, tipo) = when (resultado.estado) {
+                EstadoApartado.ERROR ->
+                    GravedadDiagnostico.ALTO to TipoHallazgo.ERROR_OPERATIVO
+                EstadoApartado.ADVERTENCIA ->
+                    GravedadDiagnostico.MEDIO to TipoHallazgo.ANOMALIA
+                else ->
+                    GravedadDiagnostico.BAJO to TipoHallazgo.ANOMALIA
+            }
+            eventos.add(
+                evento(
+                    context, resultado.apartadoId,
+                    "ESTADO_" + resultado.estado.name,
+                    tipo, gravedad,
+                    "${apartado?.nombre ?: resultado.apartadoId}: " +
+                        resultado.estado.etiqueta,
+                    resultado.detalle,
+                    "Detectado por el motor de diagnóstico en esta ejecución.",
+                    "El apartado no está en estado correcto ahora mismo.",
+                    apartado?.nombre ?: resultado.apartadoId,
+                    "Revisa el apartado en Diagnóstico del sistema.",
+                    evidencia = resultado.evidencia,
+                    verificaciones = "Detector del apartado ejecutado ahora."
+                )
+            )
+        }
+        return eventos
+    }
+
     // -- Detectores -------------------------------------------------------
 
     private fun excepciones(context: Context): ResultadoApartado {
@@ -188,6 +231,21 @@ object MotorDiagnostico {
             )
         } else {
             val ultimo = eventos.maxByOrNull { it.ultimaVezMs }!!
+            val versionActual = Actualizaciones.versionInstalada(context)
+            if (ultimo.versionApp.isNotBlank() &&
+                ultimo.versionApp != versionActual
+            ) {
+                // Excepción de una versión anterior: historia, no un fallo
+                // vigente de la versión instalada.
+                return resultado(
+                    "excepciones", EstadoApartado.CORRECTO,
+                    "Sin excepciones en la versión actual; la última " +
+                        "registrada fue en la versión ${ultimo.versionApp} " +
+                        "(histórica).",
+                    "manejador=instalado · última histórica=" +
+                        "${ultimo.evidencia}"
+                )
+            }
             resultado(
                 "excepciones", EstadoApartado.ADVERTENCIA,
                 "Última excepción no controlada registrada en el historial " +
@@ -571,20 +629,59 @@ object MotorDiagnostico {
 
     private fun node(context: Context, completo: Boolean): ResultadoApartado {
         val node = binarioNativo(context, "libnode.so")
-        val versionEntorno = runCatching {
+        fun versionEntorno() = runCatching {
             File(context.filesDir, "terminal/node/.version").readText().trim()
         }.getOrNull()
-        val entornoOk = versionEntorno == TerminalEnvironment.VERSION
+        var entorno = versionEntorno()
+        var reparado = false
+        if (node.isFile && entorno != TerminalEnvironment.VERSION) {
+            // Entorno sin extraer o de otra versión: se repara aquí mismo
+            // (misma extracción atómica que al abrir la terminal), en vez
+            // de dejar una ADVERTENCIA eterna hasta abrir la terminal.
+            reparado = runCatching {
+                TerminalEnvironment.prepare(context)
+                true
+            }.getOrDefault(false)
+            entorno = versionEntorno()
+        }
+        val entornoOk = entorno == TerminalEnvironment.VERSION
+        if (!node.isFile) {
+            return resultado(
+                "node", EstadoApartado.ERROR,
+                "Falta el motor Node empaquetado (libnode.so).",
+                "libnode=ausente · entorno=${entorno ?: "sin datos"}/" +
+                    TerminalEnvironment.VERSION,
+                listOf(evento(
+                    context, "node", "NODE_AUSENTE",
+                    TipoHallazgo.ERROR_OPERATIVO, GravedadDiagnostico.ALTO,
+                    "Motor Node ausente",
+                    "No se encontró libnode.so en las librerías nativas.",
+                    "Hipótesis: instalación incompleta o ABI no compatible.",
+                    "WhatsApp en segundo plano y la CLI no pueden funcionar.",
+                    "Node.js integrado",
+                    "Reinstala la versión oficial sin borrar los datos.",
+                    evidencia = "nativeLibraryDir sin libnode.so",
+                    verificaciones = "Presencia del binario empaquetado."
+                ))
+            )
+        }
         if (!completo) {
             return resultado(
                 "node",
-                if (node.isFile && entornoOk) EstadoApartado.CORRECTO
-                else EstadoApartado.ADVERTENCIA,
-                "Motor Node empaquetado y entorno extraído " +
-                    if (entornoOk) "en la versión esperada."
-                    else "sin extraer o en otra versión (se reextrae al abrir la terminal).",
+                if (entornoOk) EstadoApartado.CORRECTO
+                else EstadoApartado.ERROR,
+                if (entornoOk) {
+                    "Motor Node empaquetado y entorno en la versión " +
+                        "esperada" +
+                        if (reparado) " (reextraído automáticamente ahora)."
+                        else "."
+                } else {
+                    "El entorno Node no se pudo dejar en la versión " +
+                        "esperada ni reextrayéndolo."
+                },
                 "libnode=${node.length() / 1048576} MB · entorno=" +
-                    "${versionEntorno ?: "sin datos"}/${TerminalEnvironment.VERSION}"
+                    "${entorno ?: "sin datos"}/${TerminalEnvironment.VERSION}" +
+                    if (reparado) " · reparado=sí" else ""
             )
         }
         val version = ejecutarVersion(node, listOf("--version"))
@@ -595,7 +692,7 @@ object MotorDiagnostico {
             if (ok) "Node se ejecutó y respondió su versión."
             else "Node no respondió o el entorno no coincide.",
             "node=${version ?: "sin respuesta"} · entorno=" +
-                "${versionEntorno ?: "sin datos"}/${TerminalEnvironment.VERSION}"
+                "${entorno ?: "sin datos"}/${TerminalEnvironment.VERSION}"
         )
     }
 
@@ -639,8 +736,11 @@ object MotorDiagnostico {
                 detalle = "Proceso vivo con conexión «${conexion.ifBlank { "sin datos" }}»."
             }
             else -> {
-                estado = EstadoApartado.PENDIENTE
-                detalle = "Fondo detenido y no deseado: nada que verificar."
+                // Detenido por elección del usuario es el estado real y
+                // correcto, no un PENDIENTE eterno.
+                estado = EstadoApartado.CORRECTO
+                detalle = "Fondo detenido por elección del usuario; " +
+                    "sin proceso que verificar."
             }
         }
         return resultado(
@@ -675,16 +775,21 @@ object MotorDiagnostico {
         }
         return resultado(
             "red",
+            // Estado real de la red, no del modo: OFFLINE es una
+            // elección válida (los informes de diagnóstico quedan
+            // exentos y siguen usando internet), no un PENDIENTE.
             when {
-                offline -> EstadoApartado.PENDIENTE
                 redActiva == null || !internet -> EstadoApartado.ADVERTENCIA
                 !validada -> EstadoApartado.ADVERTENCIA
                 else -> EstadoApartado.CORRECTO
             },
             when {
-                offline -> "Modo OFFLINE elegido por el usuario: red no se usa."
-                redActiva == null -> "Sin red activa."
+                redActiva == null ->
+                    "Sin red activa ahora; los informes quedan en cola " +
+                        "y salen al recuperar conexión."
                 !validada -> "Red presente pero no validada por Android."
+                offline -> "Red activa y validada. Modo OFFLINE de la " +
+                    "app: los informes de diagnóstico siguen enviándose."
                 else -> "Red activa y validada."
             },
             "transporte=$transporte · internet=$internet · validada=$validada · " +
@@ -794,12 +899,18 @@ object MotorDiagnostico {
         val waAuth = File(context.filesDir, "terminal/node/wa-auth.mjs")
         val whatsappMjs = File(context.filesDir, "terminal/node/whatsapp.mjs")
         val archivos = listOf(stickerSh, waAuth, whatsappMjs)
-        val presentes = archivos.count { it.isFile }
+        var presentes = archivos.count { it.isFile }
+        if (presentes < archivos.size) {
+            // Reparación automática: reextraer el entorno oficial en vez
+            // de dejar un PENDIENTE hasta abrir la terminal.
+            runCatching { TerminalEnvironment.prepare(context) }
+            presentes = archivos.count { it.isFile }
+        }
         if (!completo) {
             return resultado(
                 "integridad-archivos",
                 if (presentes == archivos.size) EstadoApartado.CORRECTO
-                else EstadoApartado.PENDIENTE,
+                else EstadoApartado.ERROR,
                 "Archivos críticos del motor $presentes/${archivos.size} presentes " +
                     "(hashes en completo).",
                 archivos.joinToString(" · ") {
@@ -809,11 +920,16 @@ object MotorDiagnostico {
         }
         val hashes = archivos.associate { it.name to sha256Archivo(it) }
         val previos = base?.optJSONObject("hashesMotor")
+        val versionBase = base?.optLong("versionCode", -1L) ?: -1L
+        val cambioVersion = versionBase > 0 &&
+            versionBase != Actualizaciones.versionCodeInstalado(context)
         val eventos = mutableListOf<EventoDiagnostico>()
         if (previos != null) {
             for ((nombre, hash) in hashes) {
                 val previo = previos.optString(nombre)
-                if (previo.isNotBlank() && hash != null && previo != hash) {
+                if (!cambioVersion && previo.isNotBlank() &&
+                    hash != null && previo != hash
+                ) {
                     eventos.add(
                         evento(
                             context, "integridad-archivos", "HASH_MOTOR_CAMBIADO",
@@ -835,14 +951,17 @@ object MotorDiagnostico {
         return resultado(
             "integridad-archivos",
             when {
-                presentes < archivos.size -> EstadoApartado.PENDIENTE
+                presentes < archivos.size -> EstadoApartado.ERROR
                 eventos.isNotEmpty() -> EstadoApartado.ADVERTENCIA
                 else -> EstadoApartado.CORRECTO
             },
-            if (previos == null) {
-                "Hashes calculados; línea base se crea en este diagnóstico completo."
-            } else {
-                "Hashes comparados con la línea base."
+            when {
+                previos == null ->
+                    "Hashes calculados; línea base se crea en este diagnóstico completo."
+                cambioVersion ->
+                    "Hashes de la versión actual; la línea base se " +
+                        "renueva tras la actualización legítima."
+                else -> "Hashes comparados con la línea base."
             },
             hashes.entries.joinToString(" · ") {
                 "${it.key}=${it.value?.take(12) ?: "sin hash"}…"
@@ -881,7 +1000,15 @@ object MotorDiagnostico {
         )
     }
 
-    private fun componentesExportados(context: Context): List<String> {
+    /** Componente exportado con su permiso (null = sin permiso). */
+    data class ComponenteExportado(
+        val clave: String,
+        val permiso: String?
+    )
+
+    private fun componentesExportadosDetalle(
+        context: Context
+    ): List<ComponenteExportado> {
         val pm = context.packageManager
         val info = runCatching {
             pm.getPackageInfo(
@@ -890,30 +1017,72 @@ object MotorDiagnostico {
                     PackageManager.GET_RECEIVERS or PackageManager.GET_PROVIDERS
             )
         }.getOrNull() ?: return emptyList()
-        val exportados = mutableListOf<String>()
+        val exportados = mutableListOf<ComponenteExportado>()
         info.activities?.filter { it.exported }?.forEach {
-            exportados.add("actividad:${it.name.substringAfterLast('.')}")
+            exportados.add(
+                ComponenteExportado(
+                    "actividad:${it.name.substringAfterLast('.')}", it.permission
+                )
+            )
         }
         info.services?.filter { it.exported }?.forEach {
-            exportados.add("servicio:${it.name.substringAfterLast('.')}")
+            exportados.add(
+                ComponenteExportado(
+                    "servicio:${it.name.substringAfterLast('.')}", it.permission
+                )
+            )
         }
         info.receivers?.filter { it.exported }?.forEach {
-            exportados.add("receptor:${it.name.substringAfterLast('.')}")
+            exportados.add(
+                ComponenteExportado(
+                    "receptor:${it.name.substringAfterLast('.')}", it.permission
+                )
+            )
         }
         info.providers?.filter { it.exported }?.forEach {
-            exportados.add("proveedor:${it.name.substringAfterLast('.')}")
+            exportados.add(
+                ComponenteExportado(
+                    "proveedor:${it.name.substringAfterLast('.')}",
+                    it.readPermission ?: it.writePermission
+                )
+            )
         }
-        return exportados.sorted()
+        return exportados.sortedBy { it.clave }
     }
 
-    private fun componentes(context: Context): ResultadoApartado {
-        val exportados = componentesExportados(context)
+    private fun componentesExportados(context: Context): List<String> =
+        componentesExportadosDetalle(context).map { it.clave }
+
+    /**
+     * Exportados inesperados de verdad: fuera del conjunto propio conocido
+     * y sin un permiso de sistema que los proteja. SystemJobService
+     * (BIND_JOB_SERVICE) y ProfileInstallReceiver (DUMP) son de las
+     * librerías, están protegidos por permisos que solo el sistema puede
+     * tener y no son una vulnerabilidad: marcarlos era un falso [ALTO].
+     */
+    fun exportadosInesperados(
+        detalle: List<ComponenteExportado>
+    ): List<ComponenteExportado> {
         val esperados = setOf(
             "actividad:MainActivity",
             "receptor:BootReceiver",
             "proveedor:StickerPackProvider"
         )
-        val inesperados = exportados.filter { it !in esperados }
+        val permisosSistema = setOf(
+            "android.permission.BIND_JOB_SERVICE",
+            "android.permission.DUMP",
+            "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
+            "android.permission.BIND_ACCESSIBILITY_SERVICE"
+        )
+        return detalle.filter {
+            it.clave !in esperados && it.permiso !in permisosSistema
+        }
+    }
+
+    private fun componentes(context: Context): ResultadoApartado {
+        val detalle = componentesExportadosDetalle(context)
+        val exportados = detalle.map { it.clave }
+        val inesperados = exportadosInesperados(detalle).map { it.clave }
         val eventos = mutableListOf<EventoDiagnostico>()
         if (inesperados.isNotEmpty()) {
             eventos.add(
@@ -938,8 +1107,17 @@ object MotorDiagnostico {
             "componentes",
             if (inesperados.isEmpty()) EstadoApartado.CORRECTO
             else EstadoApartado.ADVERTENCIA,
-            "Superficie exportada inventariada contra el conjunto esperado.",
-            "exportados=${exportados.joinToString(", ").ifBlank { "ninguno" }}",
+            if (inesperados.isEmpty()) {
+                "Superficie exportada conocida; los componentes de " +
+                    "librerías están protegidos por permisos de sistema."
+            } else {
+                "Superficie exportada inventariada contra el conjunto esperado."
+            },
+            "exportados=" + detalle.joinToString(", ") {
+                it.clave + (it.permiso?.let { p ->
+                    " [" + p.substringAfterLast('.') + "]"
+                } ?: "")
+            }.ifBlank { "ninguno" },
             eventos
         )
     }
@@ -1043,13 +1221,9 @@ object MotorDiagnostico {
                 "versión=$instalada · versionCode=$codigo"
             )
         }
-        if (ModoOperacion.esOffline(context)) {
-            return resultado(
-                "actualizacion", EstadoApartado.PENDIENTE,
-                "Modo OFFLINE: no se comprueba la actualización por red.",
-                "versión=$instalada · versionCode=$codigo"
-            )
-        }
+        // La detección de actualización queda exenta del modo OFFLINE
+        // (igual que los informes): se comprueba de verdad y solo se
+        // anuncia; descargar/instalar sigue siendo decisión del usuario.
         val comprobacion = Actualizaciones.comprobar(context)
         return comprobacion.fold(
             onSuccess = { info ->
@@ -1124,22 +1298,24 @@ object MotorDiagnostico {
 
     private fun modificaciones(context: Context, completo: Boolean): ResultadoApartado {
         val firma = hashFirma(context)
-        val exportados = componentesExportados(context)
+        val detalle = componentesExportadosDetalle(context)
+        val exportados = detalle.map { it.clave }
+        val inesperados = exportadosInesperados(detalle).map { it.clave }
         val base = AlmacenDiagnostico.leerLineaBase(context)
         if (base == null) {
-            if (completo) {
-                guardarLineaBase(context, firma, exportados)
-                return resultado(
-                    "modificaciones", EstadoApartado.CORRECTO,
-                    "Línea base creada en este diagnóstico completo " +
-                        "(firma, componentes y hashes del motor).",
-                    "firma=${firma?.take(16) ?: "sin datos"}… · exportados=${exportados.size}"
-                )
-            }
+            // La línea base se crea en el primer diagnóstico, rápido o
+            // completo: sin ella no hay PENDIENTE eterno que valga.
+            guardarLineaBase(context, firma, exportados)
             return resultado(
-                "modificaciones", EstadoApartado.PENDIENTE,
-                "Sin línea base todavía: se crea en el primer diagnóstico completo.",
-                "firma=${firma?.take(16) ?: "sin datos"}…"
+                "modificaciones",
+                if (inesperados.isEmpty()) EstadoApartado.CORRECTO
+                else EstadoApartado.ADVERTENCIA,
+                "Línea base creada ahora (firma, componentes y hashes " +
+                    "del motor) y comparada con el estado actual.",
+                "firma=${firma?.take(16) ?: "sin datos"}… · " +
+                    "exportados=${exportados.size}" +
+                    if (inesperados.isEmpty()) ""
+                    else " · inesperados=${inesperados.joinToString(", ")}"
             )
         }
         val eventos = mutableListOf<EventoDiagnostico>()
@@ -1164,35 +1340,45 @@ object MotorDiagnostico {
         val exportadosBase = base.optJSONArray("exportados")?.let { arreglo ->
             (0 until arreglo.length()).map { arreglo.optString(it) }.toSet()
         } ?: emptySet()
-        val nuevosExportados = exportados.filter { it !in exportadosBase }
-        if (nuevosExportados.isNotEmpty()) {
+        // Solo cuentan los inesperados de verdad (sin permiso de sistema);
+        // un componente protegido nuevo tras actualizar no es sospecha.
+        val nuevosInesperados = inesperados.filter { it !in exportadosBase }
+        if (nuevosInesperados.isNotEmpty()) {
             eventos.add(
                 evento(
                     context, "modificaciones", "EXPORTADOS_NUEVOS",
                     TipoHallazgo.SOSPECHA, GravedadDiagnostico.ALTO,
                     "Componentes exportados nuevos desde la línea base",
-                    "Aparecieron: ${nuevosExportados.joinToString(", ")}.",
+                    "Aparecieron: ${nuevosInesperados.joinToString(", ")}.",
                     "Hipótesis: actualización con cambios de manifiesto o " +
                         "modificación de la app.",
                     "Superficie accesible desde otras apps mayor que la registrada.",
                     "manifiesto",
                     "Si actualizaste, el diagnóstico completo renueva la línea base.",
-                    evidencia = "nuevos=${nuevosExportados.joinToString(", ")}",
+                    evidencia = "nuevos=${nuevosInesperados.joinToString(", ")}",
                     verificaciones = "PackageManager contra línea base."
                 )
             )
         }
-        if (completo && eventos.isEmpty()) {
+        val versionBase = base.optLong("versionCode", -1L)
+        val cambioVersion = versionBase > 0 &&
+            versionBase != Actualizaciones.versionCodeInstalado(context)
+        if (eventos.isEmpty() && (completo || cambioVersion)) {
+            // Actualización legítima (misma firma, sin inesperados): la
+            // línea base se renueva sola, sin advertencia falsa.
             guardarLineaBase(context, firma, exportados)
         }
         return resultado(
             "modificaciones",
             if (eventos.isEmpty()) EstadoApartado.CORRECTO
             else EstadoApartado.ADVERTENCIA,
-            if (eventos.isEmpty()) {
-                "Firma y componentes coinciden con la línea base."
-            } else {
-                "Diferencias contra la línea base; revisa los eventos."
+            when {
+                eventos.isNotEmpty() ->
+                    "Diferencias contra la línea base; revisa los eventos."
+                cambioVersion ->
+                    "Actualización legítima detectada (misma firma); " +
+                        "línea base renovada automáticamente."
+                else -> "Firma y componentes coinciden con la línea base."
             },
             "firma=${firma?.take(16) ?: "sin datos"}… · exportados=${exportados.size} · " +
                 "base=${base.optLong("creadaMs")}",

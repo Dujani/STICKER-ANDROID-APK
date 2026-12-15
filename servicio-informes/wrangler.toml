@@ -1,0 +1,14 @@
+# Servicio intermediario de informes (nivel gratuito de Cloudflare Workers).
+# Sin secretos en este archivo: el token y el chat se ponen como secretos
+# del servidor con `wrangler secret put` (ver README.md).
+name = "soundsticker-informes"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+# Opcional pero recomendado: KV gratuito para deduplicación persistente.
+# Crea el namespace y descomenta con su id:
+#   npx wrangler kv namespace create INFORMES_KV
+# [[kv_namespaces]]
+# binding = "INFORMES_KV"
+# id = "PON_AQUI_EL_ID_QUE_DEVUELVA_WRANGLER"

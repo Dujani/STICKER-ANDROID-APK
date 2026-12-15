@@ -248,11 +248,14 @@ object ColaInformes {
      */
     fun encolarEvento(context: Context, evento: EventoDiagnostico) {
         runCatching {
-            if (evento.codigo.startsWith("seguridad-") ||
-                evento.codigo.startsWith("telegram-")
-            ) return
+            // Solo se excluyen los eventos del propio envío (anti-ciclo);
+            // las alertas de seguridad —alteración, copia o extracción
+            // de la credencial— SÍ se informan automáticamente.
+            if (evento.codigo.startsWith("telegram-envio")) return
             val config = AlmacenTelegram.leer(context)
-            if (!config.configurado) return
+            if (!config.configurado &&
+                !ServicioInformes.configurado(context)
+            ) return
             // Automático: cada fallo/vulnerabilidad/error detectado se
             // informa (gravedad BAJO o mayor); lo INFORMATIVO no es un
             // fallo y no se envía. La agrupación anti-duplicados evita

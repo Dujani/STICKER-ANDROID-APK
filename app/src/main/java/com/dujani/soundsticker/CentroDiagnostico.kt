@@ -228,6 +228,7 @@ object LogicaHistorialDiagnostico {
             } else {
                 nuevo.copy(
                     id = previo.id,
+                    estadoEvento = "ABIERTO",
                     ocurrencias = previo.ocurrencias + 1,
                     primeraVezMs = previo.primeraVezMs,
                     ultimaVezMs = maxOf(previo.ultimaVezMs, nuevo.ultimaVezMs)
@@ -258,10 +259,45 @@ object LogicaHistorialDiagnostico {
         return nuevos.filter { nuevo ->
             val previo = antes[nuevo.claveDedup()]
             previo == null ||
+                // Reapareció tras estar resuelto: se informa de nuevo.
+                (previo.estadoEvento == "RESUELTO" &&
+                    nuevo.estadoEvento != "RESUELTO") ||
                 nuevo.gravedad.ordinal < previo.gravedad.ordinal ||
                 nuevo.tipo != previo.tipo ||
                 nuevo.problema != previo.problema ||
                 nuevo.evidencia != previo.evidencia
+        }
+    }
+
+    /**
+     * Reconcilia el historial con la ejecución actual: un evento abierto
+     * cuyo apartado ahora da CORRECTO y que no se volvió a detectar pasa
+     * a RESUELTO (histórico), no se presenta como fallo vigente. Las
+     * menciones a componentes eliminados (Shizuku) se resuelven igual.
+     * Si el fallo reaparece, la fusión lo reabre.
+     */
+    fun reconciliar(
+        eventos: List<EventoDiagnostico>,
+        resultados: List<ResultadoApartado>,
+        detectados: List<EventoDiagnostico>
+    ): List<EventoDiagnostico> {
+        val correctos = resultados
+            .filter { it.estado == EstadoApartado.CORRECTO }
+            .map { it.apartadoId }.toSet()
+        val clavesDetectadas = detectados.map { it.claveDedup() }.toSet()
+        return eventos.map { evento ->
+            val texto = (evento.problema + " " + evento.descripcion + " " +
+                evento.codigo + " " + evento.componente)
+                .lowercase(Locale.getDefault())
+            when {
+                evento.claveDedup() in clavesDetectadas ->
+                    evento.copy(estadoEvento = "ABIERTO")
+                "shizuku" in texto ->
+                    evento.copy(estadoEvento = "RESUELTO")
+                evento.apartadoId in correctos ->
+                    evento.copy(estadoEvento = "RESUELTO")
+                else -> evento
+            }
         }
     }
 
