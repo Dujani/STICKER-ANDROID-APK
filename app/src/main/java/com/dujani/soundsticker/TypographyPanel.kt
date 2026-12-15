@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.io.File
 
 /**
  * Tarjeta TEMAS → TIPOGRAFÍA.
@@ -82,6 +82,16 @@ fun TypographyCard(palette: ThemeManager.Palette) {
         AppearanceStore.Catalogo.sistema().firstOrNull { it.family == tipografia.family }
             ?: AppearanceStore.Catalogo.cargar(context)
                 .firstOrNull { it.family == tipografia.family }
+    }
+    // Al abrir y al cambiar familia/peso/estilo se garantiza la variante
+    // base real descargada (la exacta si existe; si no, la más cercana
+    // sobre la que sintetizar). La elección guardada se reaplica sola.
+    LaunchedEffect(tipografia.family, tipografia.weight, tipografia.italic) {
+        AppearanceStore.asegurarFuenteBase(
+            context, familiaActual, tipografia.weight, tipografia.italic
+        ) { motivo ->
+            mensaje = plantillaDescargaError.format(motivo)
+        }
     }
 
     LabCard(
@@ -273,17 +283,15 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         pesos.forEach { (peso, etiqueta) ->
-                            val disponible = familiaActual?.soportaPeso(peso) ?: true
+                            // Todos los pesos se pueden aplicar siempre: si
+                            // la familia no trae ese peso real, se aplica
+                            // por eje variable o negrita sintética sobre la
+                            // base más cercana. Nunca «N/D» ni deshabilitado.
                             TemaOption(
                                 etiqueta,
                                 tipografia.weight == peso,
                                 palette,
-                                Color(palette.accent),
-                                enabled = disponible,
-                                hint = if (disponible) null else
-                                    androidx.compose.ui.res.stringResource(
-                                        R.string.typography_weight_unavailable
-                                    )
+                                Color(palette.accent)
                             ) {
                                 AppearanceStore.setTipografia(
                                     context,
@@ -311,21 +319,23 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             AppearanceStore.setTipografia(context, tipografia.copy(italic = false))
                             recarga += 1
                         }
-                        val puedeCursiva = familiaActual?.italics ?: true
+                        // Cursiva siempre aplicable: real si la familia la
+                        // trae y por inclinación sintética si no. Se conserva
+                        // el peso ligero/medio elegido; NEGRITA CURSIVA
+                        // conserva un peso ya pesado (800/900).
                         TemaOption(
                             androidx.compose.ui.res.stringResource(R.string.typography_italic),
                             tipografia.italic && tipografia.weight < 700,
                             palette,
-                            Color(palette.green),
-                            enabled = puedeCursiva,
-                            hint = if (puedeCursiva) null else
-                                androidx.compose.ui.res.stringResource(
-                                    R.string.typography_italic_unavailable
-                                )
+                            Color(palette.green)
                         ) {
                             AppearanceStore.setTipografia(
                                 context,
-                                tipografia.copy(italic = true, weight = 400)
+                                tipografia.copy(
+                                    italic = true,
+                                    weight = if (tipografia.weight >= 700) 400
+                                    else tipografia.weight
+                                )
                             )
                             recarga += 1
                         }
@@ -333,16 +343,15 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             androidx.compose.ui.res.stringResource(R.string.typography_bold_italic),
                             tipografia.italic && tipografia.weight >= 700,
                             palette,
-                            Color(palette.green),
-                            enabled = puedeCursiva,
-                            hint = if (puedeCursiva) null else
-                                androidx.compose.ui.res.stringResource(
-                                    R.string.typography_italic_unavailable
-                                )
+                            Color(palette.green)
                         ) {
                             AppearanceStore.setTipografia(
                                 context,
-                                tipografia.copy(italic = true, weight = 700)
+                                tipografia.copy(
+                                    italic = true,
+                                    weight = if (tipografia.weight >= 700)
+                                        tipografia.weight else 700
+                                )
                             )
                             recarga += 1
                         }
@@ -351,7 +360,6 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             tipografia.widthStyle == 1,
                             palette,
                             Color(palette.amber),
-                            enabled = familiaActual?.condensed ?: false
                         ) {
                             AppearanceStore.setTipografia(
                                 context,
@@ -364,7 +372,6 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             tipografia.widthStyle == 2,
                             palette,
                             Color(palette.amber),
-                            enabled = familiaActual?.expanded ?: false
                         ) {
                             AppearanceStore.setTipografia(
                                 context,
@@ -400,6 +407,9 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 fontFamily = familiaPreview(context, tipografia, recarga),
                 fontWeight = FontWeight(tipografia.weight),
                 fontStyle = if (tipografia.italic) FontStyle.Italic else FontStyle.Normal,
+                style = androidx.compose.ui.text.TextStyle(
+                    fontSynthesis = androidx.compose.ui.text.font.FontSynthesis.All
+                ),
                 maxLines = 1,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
@@ -478,7 +488,15 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                         palette = palette,
                         recarga = recarga,
                         estado = fuentes[AppearanceStore.claveVariante(
-                            info.family, tipografia.weight, tipografia.italic
+                            info.family,
+                            SintesisTipografica.varianteBase(
+                                info.weights, info.italics,
+                                tipografia.weight, tipografia.italic
+                            ).peso,
+                            SintesisTipografica.varianteBase(
+                                info.weights, info.italics,
+                                tipografia.weight, tipografia.italic
+                            ).cursiva
                         )],
                         onApply = { peso, cursiva ->
                             aplicarFamilia(
@@ -488,11 +506,15 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             recarga += 1
                         },
                         onDownload = {
+                            val base = SintesisTipografica.varianteBase(
+                                info.weights, info.italics,
+                                tipografia.weight, tipografia.italic
+                            )
                             AppearanceStore.descargarFuente(
                                 context,
                                 info.family,
-                                tipografia.weight,
-                                tipografia.italic
+                                base.peso,
+                                base.cursiva
                             ) { ok, motivo ->
                                 recarga += 1
                                 mensaje = if (ok) {
@@ -572,9 +594,10 @@ private fun FontRow(
     val estadoReal = estado ?: if (sistema) {
         FuenteDescarga(EstadoFuente.DISPONIBLE)
     } else {
-        AppearanceStore.estadoFuente(
-            context, info.family, tipografia.weight, tipografia.italic
+        val base = SintesisTipografica.varianteBase(
+            info.weights, info.italics, tipografia.weight, tipografia.italic
         )
+        AppearanceStore.estadoFuente(context, info.family, base.peso, base.cursiva)
     }
     val shape = RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
     Column(
@@ -594,7 +617,7 @@ private fun FontRow(
                     if (seleccionada) 1.5.dp else 1.dp
                 )
             )
-            .clickable { onApply(400, false) }
+            .clickable { onApply(tipografia.weight, tipografia.italic) }
             .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -714,13 +737,30 @@ private fun EstadoFuenteEtiqueta(
 private fun ValidadorTipografia(tipografia: AppTypography, recarga: Int) {
     // Mantiene vivo el preview cuando cambia la fuente descargada.
     val contexto = LocalContext.current
+    val baseDescargada = AppearanceStore.fuenteBase(contexto, tipografia)
     val estado = AppearanceStore.estadoFuente(
-        contexto, tipografia.family, tipografia.weight, tipografia.italic
+        contexto, tipografia.family,
+        baseDescargada?.peso ?: tipografia.weight,
+        baseDescargada?.cursiva ?: tipografia.italic
     )
     val palette = ThemeManager.load(contexto)
     val (texto, color) = when (estado.estado) {
-        EstadoFuente.DESCARGADA ->
-            "DESCARGADA Y VERIFICADA · ${tipografia.family}" to Color(palette.green)
+        EstadoFuente.DESCARGADA -> {
+            val exacta = baseDescargada == null || baseDescargada.variable ||
+                SintesisTipografica.esExacta(
+                    SintesisTipografica.Variante(
+                        baseDescargada.peso, baseDescargada.cursiva
+                    ),
+                    tipografia.weight, tipografia.italic
+                )
+            if (exacta) {
+                "DESCARGADA Y VERIFICADA · ${tipografia.family}" to
+                    Color(palette.green)
+            } else {
+                "APLICADA CON SÍNTESIS · ${tipografia.family}" to
+                    Color(palette.green)
+            }
+        }
         EstadoFuente.DESCARGANDO ->
             "DESCARGANDO · ${(estado.progreso * 100).toInt()}%" to Color(palette.amber)
         EstadoFuente.VERIFICANDO ->
@@ -746,47 +786,17 @@ private fun familiaPreview(
     context: android.content.Context,
     tipografia: AppTypography,
     recarga: Int
-): FontFamily {
-    val sistema = AppearanceStore.esFamiliaSistema(tipografia.family)
-    if (sistema) return familiaSistema(tipografia.family)
-    val archivo = AppearanceStore.archivoFuente(
-        context, tipografia.family, tipografia.weight, tipografia.italic
-    )
-    return fuenteDesdeArchivo(archivo, tipografia) ?: FontFamily.SansSerif
-}
+): FontFamily = familiaTipografica(context, tipografia)
 
 @Composable
 private fun familiaDeInfo(
     context: android.content.Context,
     info: AppearanceStore.FontFamilyInfo,
     recarga: Int
-): FontFamily {
-    if (AppearanceStore.esFamiliaSistema(info.family)) return familiaSistema(info.family)
-    val archivo = AppearanceStore.archivoFuente(context, info.family, 400, false)
-    return fuenteDesdeArchivo(archivo, null) ?: FontFamily.SansSerif
-}
-
-private fun familiaSistema(family: String): FontFamily = when {
-    family.startsWith("serif") -> FontFamily.Serif
-    family.startsWith("monospace") -> FontFamily.Monospace
-    family == "cursive" || family == "casual" -> FontFamily.Cursive
-    else -> FontFamily.SansSerif
-}
-
-private fun fuenteDesdeArchivo(archivo: File?, tipografia: AppTypography?): FontFamily? {
-    if (archivo == null || !archivo.isFile || archivo.length() <= 0) return null
-    return try {
-        FontFamily(
-            androidx.compose.ui.text.font.Font(
-                archivo,
-                weight = FontWeight(tipografia?.weight ?: 400),
-                style = if (tipografia?.italic == true) FontStyle.Italic else FontStyle.Normal
-            )
-        )
-    } catch (_: RuntimeException) {
-        null
-    }
-}
+): FontFamily = familiaTipografica(
+    context,
+    AppTypography(family = info.family, weight = 400, italic = false)
+)
 
 private fun aplicarFamilia(
     context: android.content.Context,
@@ -796,27 +806,20 @@ private fun aplicarFamilia(
     cursiva: Boolean,
     onMessage: (String) -> Unit
 ) {
-    val pesoReal = if (info.soportaPeso(peso)) peso else {
-        info.weights.minByOrNull { Math.abs(it - peso) } ?: 400
-    }
-    val cursivaReal = cursiva && info.italics
+    // La elección se guarda tal cual, aunque la familia no traiga ese peso
+    // o cursiva reales: se aplica por eje variable o síntesis sobre la
+    // variante base más cercana, que es la que se descarga.
     AppearanceStore.setTipografia(
         context,
         actual.copy(
             family = info.family,
             catalogName = info.family.uppercase(),
-            weight = pesoReal,
-            italic = cursivaReal
+            weight = peso,
+            italic = cursiva
         )
     )
-    if (!AppearanceStore.esFamiliaSistema(info.family) &&
-        !AppearanceStore.tieneFuenteDescargada(context, info.family, pesoReal, cursivaReal)
-    ) {
-        AppearanceStore.descargarFuente(context, info.family, pesoReal, cursivaReal) { ok, motivo ->
-            if (!ok) {
-                onMessage(context.getString(R.string.typography_download_error, motivo))
-            }
-        }
+    AppearanceStore.asegurarFuenteBase(context, info, peso, cursiva) { motivo ->
+        onMessage(context.getString(R.string.typography_download_error, motivo))
     }
 }
 

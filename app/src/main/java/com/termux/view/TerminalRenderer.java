@@ -34,10 +34,23 @@ public final class TerminalRenderer {
     private final float[] asciiMeasures = new float[127];
 
     public TerminalRenderer(int textSize, Typeface typeface) {
+        this(textSize, typeface, false, 0f);
+    }
+
+    /**
+     * Con síntesis tipográfica: negrita sintética e inclinación cuando la
+     * familia elegida no trae el peso/cursiva reales pedidos en
+     * TEMAS → TIPOGRAFÍA. Se aplica antes de medir para que el ancho de
+     * celda ya incluya el efecto.
+     */
+    public TerminalRenderer(int textSize, Typeface typeface,
+                            boolean fakeBold, float textSkewX) {
         mTextSize = textSize;
         mTypeface = typeface;
 
         mTextPaint.setTypeface(typeface);
+        mTextPaint.setFakeBoldText(fakeBold);
+        mTextPaint.setTextSkewX(textSkewX);
         mTextPaint.setAntiAlias(true);
         mTextPaint.setTextSize(textSize);
 

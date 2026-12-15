@@ -113,6 +113,7 @@ object UiText {
             AppearanceStore.funcionesSp() * AppearanceStore.factorGlobal()
         )
         vista.typeface = AppearanceStore.fuenteActual(vista.context)
+        AppearanceStore.aplicarSintesis(vista)
         vista.setTextScaleX(AppearanceStore.anchoTexto())
     }
 

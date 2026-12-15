@@ -495,16 +495,26 @@ public final class TerminalView extends View {
      *
      * @param textSize the new font size, in density-independent pixels.
      */
+    private boolean mFakeBold;
+    private float mTextSkewX;
+
     public void setTextSize(int textSize) {
-        mRenderer = new TerminalRenderer(textSize, mRenderer == null ? Typeface.MONOSPACE : mRenderer.mTypeface);
+        mRenderer = new TerminalRenderer(textSize, mRenderer == null ? Typeface.MONOSPACE : mRenderer.mTypeface, mFakeBold, mTextSkewX);
         updateSize();
     }
 
     public void setTypeface(Typeface newTypeface) {
+        setTypeface(newTypeface, false, 0f);
+    }
+
+    /** Familia con la síntesis de peso/cursiva de TEMAS → TIPOGRAFÍA. */
+    public void setTypeface(Typeface newTypeface, boolean fakeBold, float textSkewX) {
+        mFakeBold = fakeBold;
+        mTextSkewX = textSkewX;
         // La familia puede fijarse antes que el tamaño: se crea el renderer
         // con un tamaño base para no dejar la vista sin tipografía.
         int tamano = mRenderer == null ? 10 : mRenderer.mTextSize;
-        mRenderer = new TerminalRenderer(tamano, newTypeface);
+        mRenderer = new TerminalRenderer(tamano, newTypeface, fakeBold, textSkewX);
         updateSize();
         invalidate();
     }

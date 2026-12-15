@@ -209,12 +209,14 @@ object PackPreview {
         name.textSize = 11f
         name.setTextColor(palette.text)
         name.typeface = AppearanceStore.fuenteActual(activity)
+        AppearanceStore.aplicarSintesis(name)
         texts.addView(name)
 
         val meta = TextView(activity)
         meta.text = metaPack(StickerPackBuilder.dir(activity, pack.id), pack)
         meta.textSize = 9f
         meta.typeface = AppearanceStore.fuenteActual(activity)
+        AppearanceStore.aplicarSintesis(meta)
         meta.setTextColor(palette.muted)
         meta.setPadding(0, dp(activity, 3f), 0, 0)
         texts.addView(meta)

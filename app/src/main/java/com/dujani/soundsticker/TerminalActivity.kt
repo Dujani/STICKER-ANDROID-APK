@@ -257,7 +257,11 @@ private fun TerminalScreen(
     LaunchedEffect(letrasSp, apariencia.typography) {
         // Primero el tamaño (crea el renderer) y después la familia.
         terminalView?.setTextSize(letrasPx(letrasSp))
-        terminalView?.setTypeface(AppearanceStore.fuenteActual(context))
+        val sintesis = AppearanceStore.sintesisActual(context)
+        terminalView?.setTypeface(
+            AppearanceStore.fuenteActual(context),
+            sintesis.negritaSintetica, sintesis.inclinacion
+        )
     }
 
     DisposableEffect(Unit) {
@@ -651,7 +655,12 @@ private fun TerminalScreen(
                                 val view = TerminalView(ctx, null)
                                 view.setBackgroundColor(palette.bg)
                                 view.setTextSize(letrasPx(letrasSp))
-                                view.setTypeface(AppearanceStore.fuenteActual(ctx))
+                                val sintesisTerminal = AppearanceStore.sintesisActual(ctx)
+                                view.setTypeface(
+                                    AppearanceStore.fuenteActual(ctx),
+                                    sintesisTerminal.negritaSintetica,
+                                    sintesisTerminal.inclinacion
+                                )
                                 view.isFocusable = true
                                 view.isFocusableInTouchMode = true
                                 terminalView = view

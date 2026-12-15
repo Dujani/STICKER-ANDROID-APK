@@ -212,6 +212,7 @@ object AppearanceStore {
             val prefs = runBlocking { context.aparienciaDataStore.data.first() }
             aplicarPreferencias(prefs)
             sincronizarTema(context)
+            asegurarFuenteBaseActual(context)
         } catch (_: Exception) {
             // Si DataStore aún no está disponible se conservan los valores por
             // defecto; la escucha reactiva los aplicará en cuanto lleguen.
@@ -557,7 +558,8 @@ object AppearanceStore {
         // Una sola resolución de la familia por recorrido: evita reconstruir
         // la fuente en cada vista y garantiza exactamente el mismo Typeface.
         escalarInterno(
-            raiz, factorGlobal(), fuenteActual(raiz.context), anchoTexto()
+            raiz, factorGlobal(), fuenteActual(raiz.context), anchoTexto(),
+            sintesisActual(raiz.context)
         )
     }
 
@@ -706,7 +708,8 @@ object AppearanceStore {
         vista: View?,
         factor: Float,
         tipo: Typeface,
-        ancho: Float
+        ancho: Float,
+        sintesis: SintesisActual
     ) {
         if (vista == null) return
         if (vista is TextView) {
@@ -726,6 +729,11 @@ object AppearanceStore {
             }
             vista.setTextSize(TypedValue.COMPLEX_UNIT_SP, tamanoFinal)
             vista.typeface = tipo
+            // Negrita/cursiva sintéticas cuando la familia no trae la
+            // variante real: el peso y el estilo elegidos se aplican
+            // siempre, también en las vistas Java heredadas.
+            vista.paint.isFakeBoldText = sintesis.negritaSintetica
+            vista.paint.textSkewX = sintesis.inclinacion
             // La variante condensada/expandida también llega a todas las
             // vistas heredadas, igual que la familia y el tamaño.
             vista.setTextScaleX(ancho)
@@ -767,7 +775,7 @@ object AppearanceStore {
         }
         if (vista is ViewGroup) {
             for (i in 0 until vista.childCount) {
-                escalarInterno(vista.getChildAt(i), factor, tipo, ancho)
+                escalarInterno(vista.getChildAt(i), factor, tipo, ancho, sintesis)
             }
         }
     }
@@ -821,15 +829,30 @@ object AppearanceStore {
         }
         val estilo = estiloTypeface(typography.weight, typography.italic)
         if (esFamiliaSistema(typography.family)) {
-            return Typeface.create(typography.family, estilo)
-        }
-        val archivo = archivoFuente(context, typography.family, typography.weight, typography.italic)
-        if (archivo != null && archivo.isFile && archivo.length() > 0) {
+            // Peso exacto pedido sobre la familia del sistema: si es
+            // variable se aplica el eje wght/ital; si no, Android elige la
+            // variante real más cercana y marca el estilo para la síntesis.
             return try {
-                Typeface.Builder(archivo)
-                    .setWeight(typography.weight)
+                Typeface.create(
+                    Typeface.create(typography.family, Typeface.NORMAL),
+                    typography.weight.coerceIn(100, 900),
+                    typography.italic
+                )
+            } catch (_: RuntimeException) {
+                Typeface.create(typography.family, estilo)
+            }
+        }
+        // Base real más cercana ya descargada (no necesariamente la variante
+        // exacta pedida): sobre ella actúan el eje variable si el archivo lo
+        // trae y, si es estático, la negrita/inclinación sintéticas que
+        // aplica sintesisActual() en cada vista.
+        val base = fuenteBase(context, typography)
+        if (base != null) {
+            return try {
+                Typeface.Builder(base.archivo)
+                    .setWeight(typography.weight.coerceIn(100, 900))
                     .setItalic(typography.italic)
-                    .build()
+                    .build() ?: Typeface.create(typography.family, estilo)
             } catch (_: RuntimeException) {
                 Typeface.create(typography.family, estilo)
             }
@@ -837,6 +860,165 @@ object AppearanceStore {
         // La fuente elegida aún no está descargada: se usa una familia del
         // sistema como respaldo visible hasta que la descarga termine.
         return FUENTE_PREDETERMINADA
+    }
+
+    /** Archivo base real de la familia y la variante que ese archivo trae. */
+    data class FuenteBase(
+        val archivo: File,
+        val peso: Int,
+        val cursiva: Boolean,
+        val variable: Boolean
+    )
+
+    /**
+     * Mejor archivo descargado de la familia para aplicar lo pedido: la
+     * variante exacta si existe y, si no, la real más cercana sobre la que
+     * sintetizar. Null si la familia aún no tiene ningún archivo descargado.
+     */
+    @JvmStatic
+    fun fuenteBase(context: Context?, typography: AppTypography): FuenteBase? {
+        if (context == null || esFamiliaSistema(typography.family)) return null
+        val dir = File(context.filesDir, "fuentes")
+        val archivos = dir.listFiles() ?: return null
+        val prefijo = nombreFamiliaArchivo(typography.family) + "_"
+        val patron = Regex("^" + Regex.escape(prefijo) + "(\\d+)_(i|n)_w\\.ttf$")
+        val candidatas = archivos.mapNotNull { archivo ->
+            if (!archivo.isFile || archivo.length() <= 0) return@mapNotNull null
+            val coincidencia = patron.matchEntire(archivo.name)
+                ?: return@mapNotNull null
+            val variante = SintesisTipografica.Variante(
+                peso = coincidencia.groupValues[1].toInt(),
+                cursiva = coincidencia.groupValues[2] == "i"
+            )
+            variante to archivo
+        }
+        val elegida = SintesisTipografica.elegirDescargada(
+            candidatas.map { it.first }, typography.weight, typography.italic
+        ) ?: return null
+        val archivo = candidatas.first { it.first == elegida }.second
+        return FuenteBase(
+            archivo = archivo,
+            peso = elegida.peso,
+            cursiva = elegida.cursiva,
+            variable = esFuenteVariable(archivo)
+        )
+    }
+
+    /** Síntesis que hay que aplicar sobre la base para la elección vigente. */
+    data class SintesisActual(
+        val negritaSintetica: Boolean,
+        val inclinacion: Float
+    )
+
+    /**
+     * Negrita e inclinación sintéticas de la elección vigente. Con fuente
+     * variable el eje ya da el peso/estilo exactos y no se sintetiza nada;
+     * con familia del sistema las variantes reales existen. Solo la base
+     * estática descargada necesita síntesis.
+     */
+    @JvmStatic
+    fun sintesisActual(context: Context?): SintesisActual {
+        val typography = _estado.value.typography
+        val base = fuenteBase(context, typography)
+            ?: return SintesisActual(false, 0f)
+        if (base.variable) return SintesisActual(false, 0f)
+        return SintesisActual(
+            negritaSintetica = SintesisTipografica.negritaSintetica(
+                base.peso, typography.weight
+            ),
+            inclinacion = SintesisTipografica.inclinacionSintetica(
+                base.cursiva, typography.italic
+            )
+        )
+    }
+
+    /** Aplica la síntesis vigente a una vista de texto Java suelta. */
+    @JvmStatic
+    fun aplicarSintesis(vista: TextView?) {
+        if (vista == null) return
+        val sintesis = sintesisActual(vista.context)
+        vista.paint.isFakeBoldText = sintesis.negritaSintetica
+        vista.paint.textSkewX = sintesis.inclinacion
+    }
+
+    /**
+     * Garantiza que la variante base real de la elección vigente esté
+     * descargada (la exacta si la familia la ofrece; si no, la más cercana
+     * sobre la que sintetizar). Se llama al abrir la app y al cambiar de
+     * familia, peso o estilo: la elección guardada se reaplica sola.
+     */
+    @JvmStatic
+    fun asegurarFuenteBase(
+        context: Context,
+        info: FontFamilyInfo?,
+        pesoPedido: Int,
+        cursivaPedida: Boolean,
+        alFallar: ((String) -> Unit)? = null
+    ) {
+        if (info == null || esFamiliaSistema(info.family)) return
+        val base = SintesisTipografica.varianteBase(
+            info.weights, info.italics, pesoPedido, cursivaPedida
+        )
+        if (tieneFuenteDescargada(context, info.family, base.peso, base.cursiva)) {
+            return
+        }
+        descargarFuente(context, info.family, base.peso, base.cursiva) { ok, motivo ->
+            if (!ok) alFallar?.invoke(motivo)
+        }
+    }
+
+    private var baseAseguradaPara: String? = null
+
+    /** Reaplica al abrir: si falta la base de la elección guardada, se baja. */
+    @JvmStatic
+    @Synchronized
+    fun asegurarFuenteBaseActual(context: Context) {
+        val typography = _estado.value.typography
+        if (esFamiliaSistema(typography.family)) return
+        if (fuenteBase(context, typography) != null) return
+        val clave = typography.family + "|" + typography.weight + "|" +
+            typography.italic
+        if (baseAseguradaPara == clave) return
+        baseAseguradaPara = clave
+        val info = Catalogo.cargar(context)
+            .firstOrNull { it.family == typography.family } ?: return
+        asegurarFuenteBase(context, info, typography.weight, typography.italic)
+    }
+
+    /**
+     * ¿El archivo trae tabla `fvar` (fuente variable)? Se lee el directorio
+     * de tablas sfnt; en una colección (ttc) se sigue el primer desplazamiento.
+     */
+    private fun esFuenteVariable(archivo: File): Boolean {
+        return try {
+            java.io.RandomAccessFile(archivo, "r").use { raf ->
+                fun u32(posicion: Long): Long {
+                    raf.seek(posicion)
+                    return ((raf.read().toLong() and 0xFF) shl 24) or
+                        ((raf.read().toLong() and 0xFF) shl 16) or
+                        ((raf.read().toLong() and 0xFF) shl 8) or
+                        (raf.read().toLong() and 0xFF)
+                }
+                fun u16(posicion: Long): Int {
+                    raf.seek(posicion)
+                    return ((raf.read() and 0xFF) shl 8) or (raf.read() and 0xFF)
+                }
+                var base = 0L
+                if (u32(0) == 0x74746366L) { // 'ttcf'
+                    base = u32(12)
+                }
+                val tablas = u16(base + 4)
+                if (tablas <= 0 || tablas > 256) return false
+                for (i in 0 until tablas) {
+                    if (u32(base + 12 + i * 16L) == 0x66766172L) { // 'fvar'
+                        return true
+                    }
+                }
+                false
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun estiloTypeface(weight: Int, italic: Boolean): Int {
@@ -869,13 +1051,15 @@ object AppearanceStore {
         return file != null && file.isFile && file.length() > 0
     }
 
-    private fun claveFuente(family: String, weight: Int, italic: Boolean): String {
-        val limpio = family.lowercase(Locale.US)
+    private fun nombreFamiliaArchivo(family: String): String =
+        family.lowercase(Locale.US)
             .replace(Regex("[^a-z0-9]+"), "_")
             .trim('_')
             .ifEmpty { "fuente" }
-        return "${limpio}_${weight}_${if (italic) "i" else "n"}"
-    }
+
+    private fun claveFuente(family: String, weight: Int, italic: Boolean): String =
+        "${nombreFamiliaArchivo(family)}_${weight}_${if (italic) "i" else "n"}"
+
 
     /** Clave estable de una variante, para consultar [fuentes] desde Compose. */
     @JvmStatic
@@ -1411,24 +1595,50 @@ private fun fuenteCompose(
             else -> androidx.compose.ui.text.font.FontFamily.SansSerif
         }
     }
-    val archivo = AppearanceStore.archivoFuente(
-        contexto, typography.family, typography.weight, typography.italic
-    )
-    if (archivo == null || !archivo.isFile || archivo.length() <= 0) {
-        return androidx.compose.ui.text.font.FontFamily.SansSerif
-    }
+    // Base real más cercana descargada. Se declara con el peso y estilo que
+    // el archivo trae de verdad (no los pedidos): así el resolutor de
+    // Compose, con FontSynthesis.All en los estilos globales, sintetiza la
+    // negrita y la inclinación que falten. Si el archivo es variable, el
+    // eje wght/ital da exactamente lo pedido y se declara como tal.
+    val base = AppearanceStore.fuenteBase(contexto, typography)
+        ?: return androidx.compose.ui.text.font.FontFamily.SansSerif
     return try {
-        androidx.compose.ui.text.font.FontFamily(
-            androidx.compose.ui.text.font.Font(
-                archivo,
-                weight = androidx.compose.ui.text.font.FontWeight(typography.weight),
-                style = if (typography.italic) {
-                    androidx.compose.ui.text.font.FontStyle.Italic
-                } else {
-                    androidx.compose.ui.text.font.FontStyle.Normal
-                }
+        if (base.variable) {
+            androidx.compose.ui.text.font.FontFamily(
+                androidx.compose.ui.text.font.Font(
+                    base.archivo,
+                    weight = androidx.compose.ui.text.font.FontWeight(
+                        typography.weight
+                    ),
+                    style = if (typography.italic) {
+                        androidx.compose.ui.text.font.FontStyle.Italic
+                    } else {
+                        androidx.compose.ui.text.font.FontStyle.Normal
+                    },
+                    variationSettings = androidx.compose.ui.text.font
+                        .FontVariation.Settings(
+                            androidx.compose.ui.text.font.FontVariation.weight(
+                                typography.weight
+                            ),
+                            androidx.compose.ui.text.font.FontVariation.italic(
+                                if (typography.italic) 1f else 0f
+                            )
+                        )
+                )
             )
-        )
+        } else {
+            androidx.compose.ui.text.font.FontFamily(
+                androidx.compose.ui.text.font.Font(
+                    base.archivo,
+                    weight = androidx.compose.ui.text.font.FontWeight(base.peso),
+                    style = if (base.cursiva) {
+                        androidx.compose.ui.text.font.FontStyle.Italic
+                    } else {
+                        androidx.compose.ui.text.font.FontStyle.Normal
+                    }
+                )
+            )
+        }
     } catch (_: RuntimeException) {
         androidx.compose.ui.text.font.FontFamily.SansSerif
     }
@@ -1468,6 +1678,10 @@ fun AppTypographyScope(content: @androidx.compose.runtime.Composable () -> Unit)
         fontFamily = familia,
         fontWeight = peso,
         fontStyle = estilo,
+        // Si la familia no trae el peso/estilo real, se sintetiza (negrita
+        // e inclinación) sobre la base más cercana: ninguna elección de
+        // PESO/ESTILO queda sin aplicar.
+        fontSynthesis = androidx.compose.ui.text.font.FontSynthesis.All,
         fontSize = androidx.compose.ui.unit.TextUnit(
             base.fontSize.value * escala,
             base.fontSize.type
@@ -1544,6 +1758,8 @@ fun AppTypographyScope(content: @androidx.compose.runtime.Composable () -> Unit)
                     fontFamily = familia,
                     fontWeight = peso,
                     fontStyle = estilo,
+                    fontSynthesis = androidx.compose.ui.text.font
+                        .FontSynthesis.All,
                     fontSize = (14f * escala).sp,
                     lineHeight = (20f * escala).sp,
                     textGeometricTransform = androidx.compose.ui.text.style

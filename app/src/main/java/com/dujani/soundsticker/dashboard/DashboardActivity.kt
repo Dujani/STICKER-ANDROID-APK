@@ -1143,6 +1143,9 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                 val texto = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = 0xFFFFFFFF.toInt()
                     typeface = fuente
+                    val sintesis = AppearanceStore.sintesisActual(context)
+                    isFakeBoldText = sintesis.negritaSintetica
+                    textSkewX = sintesis.inclinacion
                     textAlign = Paint.Align.CENTER
                     textSize = w * 0.46f
                 }

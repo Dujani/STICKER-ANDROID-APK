@@ -505,6 +505,7 @@ fun textStylesGlobales(): TextStyles {
         fontFamily = familia,
         fontWeight = peso,
         fontStyle = estilo,
+        fontSynthesis = androidx.compose.ui.text.font.FontSynthesis.All,
         fontSize = fsp(base),
         lineHeight = fsp(base * 1.35f),
         textGeometricTransform = androidx.compose.ui.text.style
@@ -519,6 +520,7 @@ fun textStylesGlobales(): TextStyles {
             fontFamily = familia,
             fontWeight = peso,
             fontStyle = estilo,
+            fontSynthesis = androidx.compose.ui.text.font.FontSynthesis.All,
             fontSize = fspFuncion(),
             lineHeight = fsp(tipografia.functionsSp * 1.35f),
             textGeometricTransform = androidx.compose.ui.text.style
@@ -528,6 +530,7 @@ fun textStylesGlobales(): TextStyles {
             fontFamily = familia,
             fontWeight = peso,
             fontStyle = estilo,
+            fontSynthesis = androidx.compose.ui.text.font.FontSynthesis.All,
             fontSize = fspDescripcion(),
             lineHeight = fsp(tipografia.descriptionsSp * 1.35f),
             textGeometricTransform = androidx.compose.ui.text.style
