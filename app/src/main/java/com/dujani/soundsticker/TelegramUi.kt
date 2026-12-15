@@ -595,15 +595,16 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
             Spacer(Modifier.height(8.dp))
             TituloDiagnostico(palette, "HISTORIAL DE ENVÍOS")
             Spacer(Modifier.height(8.dp))
-            lineasHistorialEnvios(config.historial)
-                .forEachIndexed { indice, linea ->
-                    if (indice > 0) Spacer(Modifier.height(6.dp))
-                    TextoRectangulo(
-                        palette, linea,
-                        color = Color(palette.text), tamano = 8.5f,
-                        estado = estadoContornoLineaEnvio(linea)
-                    )
-                }
+            // 3 columnas, cada envío una celda con cantidad y
+            // fecha juntos, mismo diseño que SUBSECCIONES.
+            RejillaDiagnostico(
+                3, enviosHistorial(config.historial)
+            ) { envio, modifier ->
+                CeldaTextoDiagnostico(
+                    palette, envio, modifier,
+                    estado = estadoContornoLineaEnvio(envio)
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         TextoRectangulo(
@@ -702,4 +703,51 @@ internal fun lineasHistorialEnvios(historial: List<String>): List<String> {
         } else linea
     }
     return unicas.takeLast(10).reversed()
+}
+
+/**
+ * Envíos del historial para la rejilla de 3 columnas: cada envío en
+ * una sola celda con cantidad y fecha juntos («1 informe(s) ·
+ * 2026-12-15 15:40 · ENVIADO»), también si el registro guardado
+ * venía partido en dos líneas (cantidad por un lado y fecha por
+ * otro). Lógica pura, probable en JVM.
+ */
+internal fun enviosHistorial(historial: List<String>): List<String> {
+    val formato = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+    val cantidadSuelta = Regex("^\\d+ informe\\(s\\)$")
+    val envios = mutableListOf<String>()
+    var cantidadPendiente: String? = null
+    var anteriorClave: String? = null
+    for (linea in historial) {
+        val limpia = linea.trim()
+        if (cantidadSuelta.matches(limpia)) {
+            cantidadPendiente = limpia
+            continue
+        }
+        val partes = linea.split("\t", limit = 3)
+        val clave = if (partes.size == 3) {
+            partes[1] + "|" + partes[2]
+        } else linea
+        if (clave == anteriorClave) {
+            cantidadPendiente = null
+            continue
+        }
+        anteriorClave = clave
+        envios += if (partes.size == 3) {
+            val ms = partes[0].toLongOrNull()
+            val fecha = if (ms != null && ms > 0) {
+                formato.format(Date(ms))
+            } else partes[0]
+            val detalle = partes[2].ifBlank { cantidadPendiente ?: "" }
+            listOf(detalle, fecha, partes[1])
+                .filter { it.isNotBlank() }
+                .joinToString(" · ")
+        } else {
+            listOfNotNull(cantidadPendiente, limpia)
+                .joinToString(" · ")
+        }
+        cantidadPendiente = null
+    }
+    cantidadPendiente?.let { envios += it }
+    return envios.takeLast(12).reversed()
 }

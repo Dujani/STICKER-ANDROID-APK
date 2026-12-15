@@ -300,6 +300,8 @@ internal fun RectanguloDiagnostico(
     modifier: Modifier = Modifier,
     accent: Color = Color(palette.accent),
     estado: EstadoContorno? = null,
+    colorContornoFijo: Color? = null,
+    destacado: Boolean = false,
     rellenoHorizontal: androidx.compose.ui.unit.Dp = 12.dp,
     rellenoVertical: androidx.compose.ui.unit.Dp = 10.dp,
     onClick: (() -> Unit)? = null,
@@ -313,7 +315,8 @@ internal fun RectanguloDiagnostico(
     // Con estado, el contorno lleva su color fijo a plena opacidad
     // (labBorder aplica grosor e intensidad personalizados); sin
     // estado se conserva el acento del tema atenuado de siempre.
-    val colorContorno = estado?.let { ColoresEstadoDiagnostico.de(it) }
+    val colorContorno = colorContornoFijo
+        ?: estado?.let { ColoresEstadoDiagnostico.de(it) }
     val tinte = colorContorno ?: accent
     Column(
         modifier
@@ -322,7 +325,7 @@ internal fun RectanguloDiagnostico(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        lerp(superficie, tinte, 0.05f)
+                        lerp(superficie, tinte, if (destacado) 0.22f else 0.05f)
                             .copy(alpha = superficie.alpha),
                         superficie
                     )
@@ -345,6 +348,73 @@ internal fun RectanguloDiagnostico(
 internal fun <T> filasDeTres(opciones: List<T>): List<List<T>> =
     opciones.chunked(3)
 
+/** Filas de N columnas uniformes (lógica pura, probable en JVM). */
+internal fun <T> filasDe(columnas: Int, elementos: List<T>): List<List<T>> =
+    elementos.chunked(columnas.coerceAtLeast(1))
+
+/**
+ * Rejilla de celdas con el mismo diseño que SUBSECCIONES: contornos y
+ * tamaño de celda uniformes, texto completo sin recortes (envuelve) y
+ * la última fila incompleta conservando el ancho de columna.
+ */
+@Composable
+internal fun <T> RejillaDiagnostico(
+    columnas: Int,
+    elementos: List<T>,
+    celda: @Composable (T, Modifier) -> Unit
+) {
+    filasDe(columnas, elementos).forEachIndexed { fila, grupo ->
+        if (fila > 0) Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            grupo.forEach { elemento ->
+                celda(elemento, Modifier.weight(1f).fillMaxHeight())
+            }
+            repeat(columnas - grupo.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+/** Celda de texto centrada, mismo diseño que las de SUBSECCIONES. */
+@Composable
+internal fun CeldaTextoDiagnostico(
+    palette: ThemeManager.Palette,
+    texto: String,
+    modifier: Modifier = Modifier,
+    estado: EstadoContorno? = null,
+    tamano: Float = 8.5f,
+    onClick: (() -> Unit)? = null
+) {
+    RectanguloDiagnostico(
+        palette, modifier = modifier, estado = estado,
+        rellenoHorizontal = 6.dp, rellenoVertical = 8.dp,
+        onClick = onClick
+    ) {
+        Text(
+            texto,
+            color = Color(palette.text),
+            fontSize = fsp(tamano),
+            fontWeight = pesoGlobal(),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+/** Tipo de hallazgo -> color de contorno conforme a su gravedad. */
+internal fun colorTipo(tipo: TipoHallazgo): Color =
+    ColoresEstadoDiagnostico.de(
+        when (tipo) {
+            TipoHallazgo.VULNERABILIDAD_CONFIRMADA,
+            TipoHallazgo.ERROR_OPERATIVO -> EstadoContorno.ERROR
+            TipoHallazgo.SOSPECHA, TipoHallazgo.ANOMALIA ->
+                EstadoContorno.AVISO
+            TipoHallazgo.INFORMATIVO -> EstadoContorno.PENDIENTE
+        }
+    )
+
 private data class OpcionFiltro(
     val etiqueta: String,
     val seleccionada: Boolean,
@@ -364,20 +434,37 @@ private fun RejillaFiltros(
     palette: ThemeManager.Palette,
     opciones: List<OpcionFiltro>
 ) {
-    filasDeTres(opciones).forEachIndexed { fila, grupo ->
-        if (fila > 0) Spacer(Modifier.height(6.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+    // Mismo diseño, contornos y tamaño que las celdas de
+    // SUBSECCIONES. El contorno lleva el color de la gravedad
+    // siempre; la seleccionada se distingue con el contorno a plena
+    // opacidad, relleno teñido y texto en ese color, y las demás
+    // con el contorno atenuado y texto apagado.
+    RejillaDiagnostico(3, opciones) { opcion, modifier ->
+        RectanguloDiagnostico(
+            palette,
+            modifier = modifier,
+            colorContornoFijo = if (opcion.seleccionada) {
+                opcion.color
+            } else {
+                opcion.color.copy(alpha = 0.45f)
+            },
+            destacado = opcion.seleccionada,
+            rellenoHorizontal = 6.dp,
+            rellenoVertical = 8.dp,
+            onClick = { opcion.alTocar() }
         ) {
-            grupo.forEach { opcion ->
-                LabChip(
-                    opcion.etiqueta, opcion.seleccionada, palette,
-                    opcion.color, modifier = Modifier.weight(1f),
-                    tamanoEtiqueta = 9f
-                ) { opcion.alTocar() }
-            }
-            repeat(3 - grupo.size) { Spacer(Modifier.weight(1f)) }
+            Text(
+                opcion.etiqueta,
+                color = if (opcion.seleccionada) {
+                    opcion.color
+                } else {
+                    Color(palette.muted)
+                },
+                fontSize = fsp(8.5f),
+                fontWeight = pesoGlobal(),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
@@ -849,22 +936,37 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    ApartadosDiagnostico.TODOS.forEach { apartado ->
-                        val resultado = resultados.firstOrNull {
-                            it.apartadoId == apartado.id
-                        }
-                        FilaApartado(
+                    // Los 24 apartados en 3 columnas × 8 filas, celdas
+                    // como las de SUBSECCIONES; el detalle del tocado
+                    // se abre a lo ancho debajo de la rejilla.
+                    RejillaDiagnostico(
+                        3, ApartadosDiagnostico.TODOS
+                    ) { apartado, modifier ->
+                        CeldaApartado(
                             apartado = apartado,
-                            resultado = resultado,
+                            resultado = resultados.firstOrNull {
+                                it.apartadoId == apartado.id
+                            },
                             palette = palette,
-                            abierto = apartadoAbierto == apartado.id,
+                            modifier = modifier,
                             onClick = {
                                 apartadoAbierto =
                                     if (apartadoAbierto == apartado.id) null
                                     else apartado.id
                             }
                         )
+                    }
+                    ApartadosDiagnostico.TODOS.firstOrNull {
+                        it.id == apartadoAbierto
+                    }?.let { apartado ->
                         Spacer(Modifier.height(8.dp))
+                        DetalleApartado(
+                            apartado,
+                            resultados.firstOrNull {
+                                it.apartadoId == apartado.id
+                            },
+                            palette
+                        )
                     }
                 }
             }
@@ -888,9 +990,11 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             estado = EstadoContorno.CORRECTO
                         )
                     } else {
-                        vulnerabilidades.take(10).forEach { evento ->
+                        RejillaDiagnostico(
+                            2, vulnerabilidades.take(10)
+                        ) { evento, modifier ->
                             TarjetaEvento(
-                                evento, palette,
+                                evento, palette, modifier = modifier,
                                 abierto = eventoAbierto == evento.id,
                                 tecnico = tecnicoAbierto == evento.id,
                                 onAbrir = {
@@ -902,7 +1006,6 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                         if (tecnicoAbierto == evento.id) null else evento.id
                                 }
                             )
-                            Spacer(Modifier.height(8.dp))
                         }
                     }
                 }
@@ -916,22 +1019,39 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                         estadoIntegridad
                     )
                 ) {
-                    listOf(
-                        "integridad-app", "integridad-archivos",
-                        "componentes", "modificaciones"
-                    ).forEach { id ->
-                        val apartado = ApartadosDiagnostico.porId(id)!!
-                        val resultado = resultados.firstOrNull { it.apartadoId == id }
-                        FilaApartado(
-                            apartado, resultado, palette,
-                            abierto = apartadoAbierto == "int-$id",
+                    // INTEGRIDAD en 2 columnas × 2 filas.
+                    RejillaDiagnostico(
+                        2,
+                        listOf(
+                            "integridad-app", "integridad-archivos",
+                            "componentes", "modificaciones"
+                        )
+                    ) { id, modifier ->
+                        CeldaApartado(
+                            ApartadosDiagnostico.porId(id)!!,
+                            resultados.firstOrNull { it.apartadoId == id },
+                            palette,
+                            modifier = modifier,
                             onClick = {
                                 apartadoAbierto =
                                     if (apartadoAbierto == "int-$id") null else "int-$id"
                             }
                         )
-                        Spacer(Modifier.height(8.dp))
                     }
+                    listOf(
+                        "integridad-app", "integridad-archivos",
+                        "componentes", "modificaciones"
+                    ).firstOrNull { apartadoAbierto == "int-$it" }
+                        ?.let { id ->
+                            Spacer(Modifier.height(8.dp))
+                            DetalleApartado(
+                                ApartadosDiagnostico.porId(id)!!,
+                                resultados.firstOrNull {
+                                    it.apartadoId == id
+                                },
+                                palette
+                            )
+                        }
                 }
             }
             // Eventos de seguridad
@@ -951,9 +1071,11 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             estado = EstadoContorno.CORRECTO
                         )
                     } else {
-                        eventosSeguridad.take(10).forEach { evento ->
+                        RejillaDiagnostico(
+                            2, eventosSeguridad.take(10)
+                        ) { evento, modifier ->
                             TarjetaEvento(
-                                evento, palette,
+                                evento, palette, modifier = modifier,
                                 abierto = eventoAbierto == "seg-${evento.id}",
                                 tecnico = tecnicoAbierto == "seg-${evento.id}",
                                 onAbrir = {
@@ -967,7 +1089,6 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                         if (tecnicoAbierto == clave) null else clave
                                 }
                             )
-                            Spacer(Modifier.height(8.dp))
                         }
                     }
                 }
@@ -1051,7 +1172,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             ) + TipoHallazgo.entries.map { tipo ->
                                 OpcionFiltro(
                                     tipo.etiqueta, filtroTipo == tipo,
-                                    ColoresEstadoDiagnostico.AVISO
+                                    colorTipo(tipo)
                                 ) {
                                     filtroTipo = tipo; pagina = 0
                                     AlmacenDiagnostico.guardarFiltrosHistorial(
@@ -1102,9 +1223,11 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             estado = EstadoContorno.CORRECTO
                         )
                     } else {
-                        paginaDatos.elementos.forEach { evento ->
+                        RejillaDiagnostico(
+                            2, paginaDatos.elementos
+                        ) { evento, modifier ->
                             TarjetaEvento(
-                                evento, palette,
+                                evento, palette, modifier = modifier,
                                 abierto = eventoAbierto == "his-${evento.id}",
                                 tecnico = tecnicoAbierto == "his-${evento.id}",
                                 onAbrir = {
@@ -1118,9 +1241,9 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                         if (tecnicoAbierto == clave) null else clave
                                 }
                             )
-                            Spacer(Modifier.height(8.dp))
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         LabAction(
                             label = "ANTERIOR",
@@ -1149,7 +1272,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                 "HISTÓRICAS, NO SON EL ESTADO ACTUAL"
                         )
                         Spacer(Modifier.height(8.dp))
-                        pruebasAnteriores.forEach { prueba ->
+                        val celdasPruebas = pruebasAnteriores.map { prueba ->
                             // Contorno del estado VIGENTE reconciliado:
                             // histórico/resuelto con el apartado actual
                             // correcto = verde, no el color antiguo.
@@ -1170,21 +1293,25 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                     "almacenamiento"
                                 else -> null
                             }
-                            TextoRectangulo(
-                                palette,
+                            Triple(
                                 "${prueba.nombre}: ${prueba.estado} · " +
                                     prueba.detalle,
-                                color = Color(palette.text), tamano = 8.5f,
-                                estado = estadoContornoPruebaAnterior(
+                                estadoContornoPruebaAnterior(
                                     prueba.estado,
                                     apartadoActual?.let { id ->
                                         resultados.firstOrNull {
                                             it.apartadoId == id
                                         }?.estado
                                     }
-                                )
+                                ),
+                                prueba.clave
                             )
-                            Spacer(Modifier.height(8.dp))
+                        }
+                        RejillaDiagnostico(2, celdasPruebas) { celda, modifier ->
+                            CeldaTextoDiagnostico(
+                                palette, celda.first, modifier,
+                                estado = celda.second
+                            )
                         }
                     }
                 }
@@ -1460,49 +1587,60 @@ private fun colorEstado(
     palette: ThemeManager.Palette
 ): Color = ColoresEstadoDiagnostico.de(estadoContornoDe(estado))
 
+/** Celda de apartado como las de SUBSECCIONES: nombre y estado. */
 @Composable
-private fun FilaApartado(
+private fun CeldaApartado(
     apartado: ApartadoDiagnostico,
     resultado: ResultadoApartado?,
     palette: ThemeManager.Palette,
-    abierto: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    RectanguloDiagnostico(
+        palette, modifier = modifier,
+        estado = estadoContornoDe(resultado?.estado),
+        rellenoHorizontal = 6.dp, rellenoVertical = 8.dp,
+        onClick = onClick
+    ) {
+        Text(
+            apartado.nombre,
+            color = Color(palette.text), fontSize = fsp(8.5f),
+            fontWeight = pesoGlobal(),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            resultado?.estado?.etiqueta ?: "SIN EJECUTAR",
+            color = Color(palette.muted), fontSize = fsp(7.5f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+/** Detalle a lo ancho del apartado tocado en la rejilla. */
+@Composable
+private fun DetalleApartado(
+    apartado: ApartadoDiagnostico,
+    resultado: ResultadoApartado?,
+    palette: ThemeManager.Palette
+) {
     val estado = estadoContornoDe(resultado?.estado)
-    Column {
-        RectanguloDiagnostico(palette, estado = estado, onClick = onClick) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    apartado.nombre,
-                    color = Color(palette.text), fontSize = fsp(9.5f),
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    resultado?.estado?.etiqueta ?: "SIN EJECUTAR",
-                    color = Color(palette.text), fontSize = fsp(8f),
-                    fontWeight = pesoGlobal()
-                )
-            }
-        }
-        if (abierto) {
-            Spacer(Modifier.height(6.dp))
-            TextoRectangulo(
-                palette, apartado.descripcion, tamano = 8.5f,
-                estado = estado
+    TextoRectangulo(
+        palette, "${apartado.nombre}: ${apartado.descripcion}",
+        tamano = 8.5f, estado = estado
+    )
+    resultado?.let {
+        Spacer(Modifier.height(6.dp))
+        RectanguloDiagnostico(palette, estado = estado) {
+            Text(
+                it.detalle, color = Color(palette.text),
+                fontSize = fsp(9f)
             )
-            resultado?.let {
-                Spacer(Modifier.height(6.dp))
-                RectanguloDiagnostico(palette, estado = estado) {
-                    Text(
-                        it.detalle, color = Color(palette.text),
-                        fontSize = fsp(9f)
-                    )
-                    Text(
-                        it.evidencia + " · ${it.duracionMs} ms",
-                        color = Color(palette.muted), fontSize = fsp(8.5f)
-                    )
-                }
-            }
+            Text(
+                it.evidencia + " · ${it.duracionMs} ms",
+                color = Color(palette.muted), fontSize = fsp(8.5f)
+            )
         }
     }
 }
@@ -1511,6 +1649,7 @@ private fun FilaApartado(
 private fun TarjetaEvento(
     evento: EventoDiagnostico,
     palette: ThemeManager.Palette,
+    modifier: Modifier = Modifier,
     abierto: Boolean,
     tecnico: Boolean,
     onAbrir: () -> Unit,
@@ -1519,7 +1658,10 @@ private fun TarjetaEvento(
     val estado = estadoContornoDeEvento(
         evento.gravedad, evento.estadoEvento
     )
-    RectanguloDiagnostico(palette, estado = estado) {
+    RectanguloDiagnostico(
+        palette, modifier = modifier, estado = estado,
+        rellenoHorizontal = 6.dp, rellenoVertical = 8.dp
+    ) {
         Text(
             evento.resumen(), color = Color(palette.text),
             fontSize = fsp(9.5f), fontWeight = pesoGlobal(),

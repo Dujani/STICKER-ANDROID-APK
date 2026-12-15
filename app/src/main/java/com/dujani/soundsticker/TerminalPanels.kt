@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -1274,14 +1276,21 @@ private fun EditorIdentidad(
             fontSize = fsp(9f)
         )
         Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().height(IntrinsicSize.Max)
+        ) {
             for (opcion in IdentidadWhatsApp.TIPOS) {
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f).fillMaxHeight()) {
                     LabChip(
                         label = opcion.uppercase(),
                         selected = tipo == opcion,
                         palette = palette,
                         color = Color(palette.accent),
+                        // Letra uniforme en todas las opciones, la
+                        // misma de CHROME/FIREFOX/EDGE/SAFARI/OPERA,
+                        // sin reducir en nombres largos.
+                        tamanoEtiqueta = UiText.FUNCTION_SP,
+                        modifier = Modifier.fillMaxHeight(),
                         onClick = { cambiarTipo(opcion) }
                     )
                 }
@@ -1301,15 +1310,25 @@ private fun EditorIdentidad(
         val opcionesIcono = listOf("" to "Automático") +
             WhatsAppIdentidad.ICONOS
         for (fila in opcionesIcono.chunked(3)) {
-            Row(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Max)
+            ) {
                 for ((valor, etiqueta) in fila) {
-                    Box(Modifier.weight(1f)) {
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
                         LabChip(
                             label = etiqueta,
                             selected = icono == valor,
                             palette = palette,
                             color = Color(palette.accent),
                             hint = valor.ifEmpty { "AUTO" },
+                            // Mismo tamaño de letra que CHROME,
+                            // FIREFOX, EDGE, SAFARI y OPERA en todas
+                            // sin excepción; los nombres largos se
+                            // ajustan en dos líneas (maxLines = 2 en
+                            // LabChip) sin reducir la letra ni
+                            // recortarse.
+                            tamanoEtiqueta = UiText.FUNCTION_SP,
+                            modifier = Modifier.fillMaxHeight(),
                             onClick = { icono = valor }
                         )
                     }
