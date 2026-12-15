@@ -43,7 +43,14 @@ data class IdentidadWhatsApp(
     /** Sistema mostrado o, en Android, nombre del dispositivo. */
     val sistema: String,
     val version: String,
-    val predeterminada: Boolean = false
+    val predeterminada: Boolean = false,
+    /**
+     * Icono elegido en PERSONALIZAR ICONO: nombre del enum
+     * DeviceProps.PlatformType de WhatsApp (CHROME, DESKTOP, IPAD,
+     * ANDROID_PHONE, VR…) o vacío = automático según el nombre.
+     * Es el platformType que viaja al vincular, en QR y en código.
+     */
+    val icono: String = ""
 ) {
     val esAndroid: Boolean get() = tipo == TIPO_ANDROID
 
@@ -92,6 +99,7 @@ data class IdentidadWhatsApp(
         .put("aplicacion", nombre)
         .put("navegador", nombre)
         .put("dispositivo", if (esAndroid) sistema else "")
+        .put("icono", icono)
         .put("anunciada", WhatsAppIdentidad.identidadAnunciada(this))
 
     companion object {
@@ -189,27 +197,13 @@ object WhatsAppIdentidad {
     private fun limpiar(valor: String): String =
         valor.replace(Regex("[\\u0000-\\u001F\\u007F]"), " ").trim()
 
-    private fun versionPorTipo(tipo: String, actual: String): String = when (tipo) {
-        IdentidadWhatsApp.TIPO_ANDROID -> ""
-        IdentidadWhatsApp.TIPO_UBUNTU ->
-            actual.ifBlank { IdentidadWhatsApp.VERSION_UBUNTU }
-        IdentidadWhatsApp.TIPO_WINDOWS ->
-            actual.ifBlank { IdentidadWhatsApp.VERSION_WINDOWS }
-        IdentidadWhatsApp.TIPO_MACOS ->
-            actual.ifBlank { IdentidadWhatsApp.VERSION_MACOS }
-        IdentidadWhatsApp.TIPO_BAILEYS ->
-            actual.ifBlank { IdentidadWhatsApp.VERSION_BAILEYS }
-        else -> actual
-    }
-
-
-
     /**
-     * Valida y normaliza una identidad antes de persistirla. Aplicación
-     * y sistema vacíos son error visible: antes se rellenaban en
-     * silencio con Chrome/Ubuntu y GUARDAR parecía aceptar lo escrito
-     * cuando guardaba otra cosa. La versión vacía sí toma la del tipo
-     * (es opcional) y en Android el nombre es siempre «Android».
+     * Valida y normaliza una identidad antes de persistirla. El
+     * navegador/agente vacío es error visible. El sistema y la
+     * versión se aplican tal como se escribieron: con texto viajan
+     * tal cual y vacíos no se envía nada, sin valor aleatorio ni
+     * predeterminado inventado. En Android el nombre es siempre
+     * «Android» y el sistema es el nombre del teléfono.
      */
     fun normalizar(identidad: IdentidadWhatsApp): Result<IdentidadWhatsApp> {
         val tipo = identidad.tipo.takeIf { it in IdentidadWhatsApp.TIPOS }
@@ -224,7 +218,8 @@ object WhatsAppIdentidad {
                 ?: limpiar(identidad.nombre)
         }
         val sistema = limpiar(identidad.sistema)
-        val version = versionPorTipo(tipo, limpiar(identidad.version))
+        val version = limpiar(identidad.version)
+        val icono = iconoValido(identidad.icono)
         // 102: exceso = error visible, nunca truncado silencioso.
         if (nombre.length > MAX_TEXTO || sistema.length > MAX_TEXTO) {
             return Result.failure(IllegalArgumentException(
@@ -243,11 +238,11 @@ object WhatsAppIdentidad {
                 else "El navegador/agente debe tener entre 1 y 40 caracteres."
             ))
         }
-        if (sistema.length !in 1..MAX_TEXTO) {
+        if (tipo == IdentidadWhatsApp.TIPO_ANDROID &&
+            sistema.length !in 1..MAX_TEXTO
+        ) {
             return Result.failure(IllegalArgumentException(
-                if (tipo == IdentidadWhatsApp.TIPO_ANDROID)
-                    "El nombre del teléfono debe tener entre 1 y 40 caracteres."
-                else "El sistema debe tener entre 1 y 40 caracteres."
+                "El nombre del teléfono debe tener entre 1 y 40 caracteres."
             ))
         }
         return Result.success(
@@ -257,7 +252,8 @@ object WhatsAppIdentidad {
                 nombre = nombre,
                 sistema = sistema,
                 version = version,
-                predeterminada = identidad.predeterminada
+                predeterminada = identidad.predeterminada,
+                icono = icono
             )
         )
     }
@@ -273,6 +269,7 @@ object WhatsAppIdentidad {
                     .put("sistema", perfil.sistema)
                     .put("version", perfil.version)
                     .put("predeterminada", perfil.predeterminada)
+                    .put("icono", perfil.icono)
             )
         }
         return JSONObject()
@@ -301,7 +298,11 @@ object WhatsAppIdentidad {
                 val nombre = item.optString("nombre")
                 val sistema = item.optString("sistema")
                 val version = item.optString("version")
-                if (nombre.isBlank() || sistema.isBlank()) continue
+                // El sistema puede ir vacío: no se envía nada.
+                if (nombre.isBlank()) continue
+                if (tipo == IdentidadWhatsApp.TIPO_ANDROID &&
+                    sistema.isBlank()
+                ) continue
                 val id = item.optString("id").ifBlank { "perfil-${UUID.randomUUID()}" }
                 perfiles.add(
                     IdentidadWhatsApp(
@@ -310,7 +311,8 @@ object WhatsAppIdentidad {
                         nombre = nombre.take(MAX_TEXTO),
                         sistema = sistema.take(MAX_TEXTO),
                         version = version.take(MAX_VERSION),
-                        predeterminada = item.optBoolean("predeterminada")
+                        predeterminada = item.optBoolean("predeterminada"),
+                        icono = iconoValido(item.optString("icono"))
                     )
                 )
             }
@@ -567,6 +569,65 @@ object WhatsAppIdentidad {
             it.equals(nombre.trim(), ignoreCase = true)
         }
 
+    /**
+     * Todos los iconos que WhatsApp admite: el enum completo
+     * DeviceProps.PlatformType, con la etiqueta que se muestra en
+     * el selector. El icono de Dispositivos vinculados lo decide
+     * este platformType; no hay iconos arbitrarios en el protocolo.
+     */
+    val ICONOS: List<Pair<String, String>> = listOf(
+        "DESKTOP" to "Computadora",
+        "ANDROID_PHONE" to "Teléfono Android",
+        "CHROME" to "Chrome",
+        "FIREFOX" to "Firefox",
+        "EDGE" to "Edge",
+        "SAFARI" to "Safari",
+        "OPERA" to "Opera",
+        "IE" to "Internet Explorer",
+        "IPAD" to "iPad",
+        "ANDROID_TABLET" to "Tableta Android",
+        "IOS_PHONE" to "iPhone",
+        "IOS_CATALYST" to "Catalyst (Mac)",
+        "CATALINA" to "Catalina (Mac)",
+        "UWP" to "UWP (Windows)",
+        "TCL_TV" to "TV TCL",
+        "WEAR_OS" to "Reloj Wear OS",
+        "AR_WRIST" to "Pulsera AR",
+        "AR_DEVICE" to "Dispositivo AR",
+        "VR" to "Realidad virtual",
+        "SMARTGLASSES" to "Gafas inteligentes",
+        "ANDROID_AMBIGUOUS" to "Android (ambiguo)",
+        "OHANA" to "Ohana",
+        "ALOHA" to "Aloha",
+        "CLOUD_API" to "API en la nube",
+        "UNKNOWN" to "Desconocido"
+    )
+
+    /** Iconos de navegador: WhatsApp antepone su nombre al texto. */
+    val ICONOS_NAVEGADOR = setOf(
+        "CHROME", "FIREFOX", "EDGE", "SAFARI", "OPERA", "IE"
+    )
+
+    fun iconoValido(icono: String): String =
+        icono.trim().uppercase().takeIf { valor ->
+            ICONOS.any { it.first == valor }
+        } ?: ""
+
+    fun etiquetaIcono(icono: String): String =
+        ICONOS.firstOrNull { it.first == iconoValido(icono) }?.second
+            ?: "Automático"
+
+    /** Nombre visible del navegador que WhatsApp antepone. */
+    private fun nombreNavegadorIcono(icono: String): String = when (icono) {
+        "CHROME" -> "Google Chrome"
+        "FIREFOX" -> "Firefox"
+        "EDGE" -> "Edge"
+        "SAFARI" -> "Safari"
+        "OPERA" -> "Opera"
+        "IE" -> "Internet Explorer"
+        else -> ""
+    }
+
     /** Sistemas genéricos de fábrica por tipo de plataforma. */
     private val SISTEMAS_GENERICOS = setOf(
         "ubuntu", "linux", "windows", "mac os", "macos", "baileys",
@@ -579,6 +640,7 @@ object WhatsAppIdentidad {
      * anuncian como Ubuntu/Linux.
      */
     fun esPersonalizada(identidad: IdentidadWhatsApp): Boolean {
+        if (iconoValido(identidad.icono).isNotEmpty()) return true
         if (identidad.esAndroid) {
             return identidad.sistema.trim().lowercase() != "android"
         }
@@ -587,69 +649,134 @@ object WhatsAppIdentidad {
     }
 
     /**
-     * Sistema (texto libre entre paréntesis) que se envía de verdad
-     * al registrar el dispositivo:
+     * Etiqueta personalizada tal como se escribió: nombre y, si el
+     * sistema lleva texto, «nombre (sistema)». Sistema vacío: solo
+     * el nombre, sin nada aleatorio. Con icono automático, un
+     * sistema genérico de fábrica sin tocar (Ubuntu…) no se añade,
+     * para que no aparezca Ubuntu/Linux; con icono elegido, el
+     * sistema escrito se aplica tal cual.
+     */
+    private fun etiquetaPersonalizada(
+        normalizada: IdentidadWhatsApp
+    ): String {
+        val sistema = normalizada.sistema.trim()
+        if (sistema.isEmpty()) return normalizada.nombre
+        if (iconoValido(normalizada.icono).isEmpty() &&
+            sistema.lowercase() in SISTEMAS_GENERICOS
+        ) {
+            return normalizada.nombre
+        }
+        return "${normalizada.nombre} ($sistema)"
+    }
+
+    /**
+     * Sistema (texto libre `os`) que se envía de verdad al
+     * registrar el dispositivo:
      *
-     * · aplicación conocida: el sistema tal cual («Mi equipo»).
-     * · nombre personalizado con sistema también personalizado: la
-     *   etiqueta completa tal como se escribió, «Sistema (Oficial)»,
-     *   para que no se pierda ninguna de las dos partes.
-     * · nombre personalizado con sistema genérico sin tocar
-     *   (Ubuntu, Windows…): solo el nombre personalizado, sin que
-     *   aparezca Ubuntu/Linux en Dispositivos vinculados.
+     * · icono de navegador elegido: la etiqueta personalizada
+     *   completa entre paréntesis, o el sistema escrito si el
+     *   nombre es un navegador conocido; sistema vacío y nombre
+     *   conocido: nada entre paréntesis.
+     * · icono de dispositivo o automático con nombre
+     *   personalizado: la etiqueta tal como se escribió, que
+     *   WhatsApp muestra sola, sin navegador delante.
+     * · automático con navegador conocido: el sistema escrito;
+     *   vacío: nada.
      */
     fun sistemaAnunciado(identidad: IdentidadWhatsApp): String {
         val normalizada = normalizar(identidad).getOrNull()
             ?: return identidad.sistema
-        if (normalizada.esAndroid) return normalizada.sistema
-        if (aplicacionConocida(normalizada.nombre) != null) {
+        if (normalizada.esAndroid &&
+            iconoValido(normalizada.icono).isEmpty()
+        ) {
             return normalizada.sistema
         }
-        return if (
-            normalizada.sistema.trim().lowercase() in SISTEMAS_GENERICOS
+        val conocida = aplicacionConocida(normalizada.nombre)
+        return if (conocida == null || normalizada.esAndroid) {
+            if (normalizada.esAndroid) {
+                normalizada.sistema
+            } else {
+                etiquetaPersonalizada(normalizada)
+            }
+        } else if (normalizada.sistema.isBlank() &&
+            iconoValido(normalizada.icono).isNotEmpty() &&
+            iconoValido(normalizada.icono) !in ICONOS_NAVEGADOR
         ) {
+            // Icono de dispositivo sin sistema escrito: se ve el
+            // nombre, sin nada inventado.
             normalizada.nombre
         } else {
-            "${normalizada.nombre} (${normalizada.sistema})"
+            normalizada.sistema.trim()
         }
     }
 
     /**
+     * Aplicación de la tupla: el icono elegido manda como
+     * platformType (el enum se busca en mayúsculas en Baileys);
+     * sin icono, el navegador conocido o Desktop para el nombre
+     * personalizado, que WhatsApp muestra como solo el texto.
+     */
+    private fun aplicacionAnunciada(
+        normalizada: IdentidadWhatsApp
+    ): String {
+        val icono = iconoValido(normalizada.icono)
+        if (icono.isNotEmpty()) {
+            return when (icono) {
+                "CHROME" -> "Chrome"
+                "FIREFOX" -> "Firefox"
+                "EDGE" -> "Edge"
+                "SAFARI" -> "Safari"
+                "OPERA" -> "Opera"
+                "IE" -> "IE"
+                "DESKTOP" -> "Desktop"
+                "ANDROID_PHONE" -> "Android"
+                else -> icono
+            }
+        }
+        if (normalizada.esAndroid) return "Android"
+        return aplicacionConocida(normalizada.nombre) ?: "Desktop"
+    }
+
+    /**
      * Tupla [sistema, aplicación, versión] que el motor envía al
-     * vincular (QR y registro con código). Aplicación conocida:
-     * esa aplicación y el sistema libre. Nombre personalizado:
-     * Desktop (platformType DESKTOP, que WhatsApp muestra como
-     * solo el texto de `os`) y la etiqueta tal como se escribió
-     * en `os`, sin «Chrome» ni ningún nombre delante. En el
-     * flujo con código, companion_hello se valida aparte con la
-     * combinación canónica; el registro conserva esta tupla.
+     * vincular (QR y registro con código). La versión viaja solo
+     * si se escribió; vacía no se envía ninguna. En el flujo con
+     * código, companion_hello se valida aparte con la combinación
+     * canónica; el registro conserva esta tupla y su icono.
      */
     fun tuplaAnunciada(identidad: IdentidadWhatsApp): List<String> {
         val normalizada = normalizar(identidad).getOrNull()
             ?: return listOf(identidad.sistema, identidad.nombre, identidad.version)
-        if (normalizada.esAndroid) {
-            return listOf(normalizada.sistema, "Android", "")
-        }
-        val aplicacion = aplicacionConocida(normalizada.nombre) ?: "Desktop"
         return listOf(
-            sistemaAnunciado(normalizada), aplicacion, normalizada.version
+            sistemaAnunciado(normalizada),
+            aplicacionAnunciada(normalizada),
+            normalizada.version
         )
     }
 
     /**
      * Identidad que WhatsApp anunciará de verdad en Dispositivos
-     * vinculados: navegador conocido como «Aplicación (sistema)»;
-     * DESKTOP y ANDROID_PHONE muestran solo el texto de `os`, así
-     * que el nombre personalizado se ve tal como se escribió,
-     * sin ningún nombre delante.
+     * vinculados: con icono de navegador antepone su nombre
+     * («Google Chrome (Prueba (1))»); con icono de dispositivo o
+     * nombre personalizado muestra solo la etiqueta escrita.
      */
     fun identidadAnunciada(identidad: IdentidadWhatsApp): String {
         if (normalizar(identidad).isFailure) return "Perfil no válido"
-        val tupla = tuplaAnunciada(identidad)
-        return if (tupla[1] == "Desktop" || tupla[1] == "Android") {
-            tupla[0]
-        } else {
-            "${tupla[1]} (${tupla[0]})"
+        val normalizada = normalizar(identidad).getOrThrow()
+        val tupla = tuplaAnunciada(normalizada)
+        val icono = iconoValido(normalizada.icono)
+        val navegador = when {
+            icono in ICONOS_NAVEGADOR -> nombreNavegadorIcono(icono)
+            icono.isNotEmpty() -> ""
+            tupla[1] == "Chrome" -> "Google Chrome"
+            tupla[1] in listOf("Firefox", "Edge", "Safari", "Opera", "IE") ->
+                tupla[1]
+            else -> ""
+        }
+        return when {
+            navegador.isEmpty() -> tupla[0]
+            tupla[0].isEmpty() -> navegador
+            else -> "$navegador (${tupla[0]})"
         }
     }
 

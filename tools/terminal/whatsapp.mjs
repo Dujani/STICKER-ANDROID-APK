@@ -1563,23 +1563,47 @@ function tipoIdentidad(datos, nombre, sistema) {
   return 'ubuntu'
 }
 
+// Todos los iconos que WhatsApp admite: enum DeviceProps.PlatformType.
+const ICONOS_IDENTIDAD = [
+  'UNKNOWN', 'CHROME', 'FIREFOX', 'IE', 'OPERA', 'SAFARI', 'EDGE',
+  'DESKTOP', 'IPAD', 'ANDROID_TABLET', 'OHANA', 'ALOHA', 'CATALINA',
+  'TCL_TV', 'IOS_PHONE', 'IOS_CATALYST', 'ANDROID_PHONE',
+  'ANDROID_AMBIGUOUS', 'WEAR_OS', 'AR_WRIST', 'AR_DEVICE', 'UWP',
+  'VR', 'CLOUD_API', 'SMARTGLASSES'
+]
+const ICONOS_NAVEGADOR = new Set([
+  'CHROME', 'FIREFOX', 'EDGE', 'SAFARI', 'OPERA', 'IE'
+])
+function iconoValido(icono) {
+  const valor = String(icono || '').trim().toUpperCase()
+  return ICONOS_IDENTIDAD.includes(valor) ? valor : ''
+}
+
 function perfilActual() {
   const datos = leerJson(PERFIL)
-  if (!datos) return { ...PERFIL_POR_DEFECTO }
+  if (!datos) return { ...PERFIL_POR_DEFECTO, icono: '' }
   // El campo navegador/agente viaja como nombre/navegador/aplicacion.
   const nombre = String(datos.nombre || datos.navegador || datos.aplicacion || '').trim()
-  const sistema = String(datos.sistema || '').trim()
+  // Sistema y versión: con texto se aplican tal cual; vacíos no se
+  // envía nada, sin valor aleatorio ni predeterminado inventado.
+  // Solo un perfil.json antiguo sin la clave conserva el defecto.
+  const sistema = String(datos.sistema ?? '').trim()
   const tipo = tipoIdentidad(datos, nombre, sistema)
+  const icono = iconoValido(datos.icono)
+  const version = String(datos.version ?? '')
   if (tipo === 'android') {
-    // Tupla de Browsers.android: [dispositivo, 'Android', ''].
     const dispositivo = String(datos.dispositivo || '').trim() || sistema || nombre
-    return { tipo, sistema: dispositivo || 'Android', nombre: 'Android', version: '' }
+    return {
+      tipo, sistema: dispositivo || 'Android', nombre: 'Android',
+      version, icono
+    }
   }
   return {
     tipo,
-    sistema: sistema || (tipo === 'baileys' ? 'Baileys' : PERFIL_POR_DEFECTO.sistema),
+    sistema,
     nombre: nombre || PERFIL_POR_DEFECTO.nombre,
-    version: String(datos.version ?? PERFIL_POR_DEFECTO.version)
+    version,
+    icono
   }
 }
 
@@ -1604,13 +1628,44 @@ const SISTEMAS_GENERICOS = new Set([
  * el sistema quedó genérico sin tocar (Ubuntu…), solo el nombre
  * personalizado, sin Ubuntu/Linux en Dispositivos vinculados.
  */
-function sistemaAnunciado(perfil) {
-  if (perfil.tipo === 'android') return perfil.sistema
-  if (aplicacionConocida(perfil.nombre)) return perfil.sistema
-  if (SISTEMAS_GENERICOS.has(String(perfil.sistema).trim().toLowerCase())) {
+function etiquetaPersonalizada(perfil) {
+  const sistema = String(perfil.sistema || '').trim()
+  if (!sistema) return perfil.nombre
+  if (!iconoValido(perfil.icono) &&
+      SISTEMAS_GENERICOS.has(sistema.toLowerCase())) {
     return perfil.nombre
   }
-  return `${perfil.nombre} (${perfil.sistema})`
+  return `${perfil.nombre} (${sistema})`
+}
+
+function sistemaAnunciado(perfil) {
+  const icono = iconoValido(perfil.icono)
+  if (perfil.tipo === 'android' && !icono) return perfil.sistema
+  if (perfil.tipo === 'android') return perfil.sistema
+  if (aplicacionConocida(perfil.nombre)) {
+    const sistema = String(perfil.sistema || '').trim()
+    if (!sistema && icono && !ICONOS_NAVEGADOR.has(icono)) {
+      return perfil.nombre
+    }
+    return sistema
+  }
+  return etiquetaPersonalizada(perfil)
+}
+
+function aplicacionAnunciada(perfil) {
+  const icono = iconoValido(perfil.icono)
+  if (icono) {
+    const canonica = {
+      CHROME: 'Chrome', FIREFOX: 'Firefox', EDGE: 'Edge',
+      SAFARI: 'Safari', OPERA: 'Opera', IE: 'IE',
+      DESKTOP: 'Desktop', ANDROID_PHONE: 'Android'
+    }[icono]
+    // El resto del enum viaja tal cual: Baileys lo busca en
+    // mayúsculas en DeviceProps.PlatformType.
+    return canonica || icono
+  }
+  if (perfil.tipo === 'android') return 'Android'
+  return aplicacionConocida(perfil.nombre) || 'Desktop'
 }
 
 function navegadorPerfil() {
@@ -1623,8 +1678,7 @@ function navegadorPerfil() {
   // etiqueta tal como se escribió— sin «Chrome» ni otro nombre delante.
   // syncFullHistory va en false al vincular, así que Desktop no deriva a
   // DARWIN/WIN_HYBRID: webSubPlatform queda WEB_BROWSER.
-  if (p.tipo === 'android') return [p.sistema, 'Android', '']
-  return [sistemaAnunciado(p), aplicacionConocida(p.nombre) || 'Desktop', p.version]
+  return [sistemaAnunciado(p), aplicacionAnunciada(p), p.version]
 }
 
 /**
@@ -1765,13 +1819,12 @@ function sistemaParaCodigo(perfil) {
 function identidadAnunciada(navegador) {
   const sistema = navegador[0]
   const aplicacion = navegador[1]
-  // DESKTOP y ANDROID_PHONE: WhatsApp muestra solo el texto de `os`.
-  if (['android', 'desktop'].includes(
-    String(aplicacion).trim().toLowerCase())) {
-    return sistema
-  }
+  // Icono de navegador: WhatsApp antepone su nombre. Icono de
+  // dispositivo o nombre personalizado: solo el texto de `os`.
   const conocida = aplicacionConocida(aplicacion)
-  return conocida ? `${conocida} (${sistema})` : sistema
+  if (!conocida || conocida === 'Desktop') return sistema
+  const visible = conocida === 'Chrome' ? 'Google Chrome' : conocida
+  return sistema ? `${visible} (${sistema})` : visible
 }
 
 function navegadorCanonico() {
@@ -1800,10 +1853,15 @@ function identidadParaCodigo() {
   const perfil = perfilActual()
   const navegador = navegadorPerfil()
   const conocida = aplicacionConocida(perfil.nombre)
-  const registro = conocida && perfil.tipo !== 'android'
+  // El icono elegido manda en el registro; sin icono solo se
+  // normaliza la capitalización del navegador conocido.
+  const registro = conocida && perfil.tipo !== 'android' &&
+      !iconoValido(perfil.icono)
     ? [navegador[0], conocida, navegador[2]]
     : navegador
+  const iconoCodigo = iconoValido(perfil.icono).toLowerCase()
   const [aplicacion, platformId] =
+    APLICACIONES_CODIGO[iconoCodigo] ||
     APLICACIONES_CODIGO[String(perfil.nombre || '').trim().toLowerCase()]
     || APLICACIONES_CODIGO.chrome
   const display = `${aplicacion} (${sistemaParaCodigo(perfil)})`
@@ -1827,14 +1885,18 @@ async function perfil() {
   const nombre = parametro('--navegador') || parametro('--nombre')
   const sistema = parametro('--sistema')
   const version = parametro('--version')
+  const iconoPedido = parametro('--icono')
   const tipoPedido = parametro('--tipo')
   const actual = perfilActual()
-  if (!nombre && !sistema && !version && !tipoPedido) {
+  if (!nombre && sistema === null && version === null &&
+      iconoPedido === null && !tipoPedido) {
     process.stdout.write('PERFIL DE DISPOSITIVO\n')
     process.stdout.write('─────────────────────\n')
     process.stdout.write(`Tipo:         ${actual.tipo}\n`)
     process.stdout.write(`Navegador:    ${actual.nombre}\n`)
     process.stdout.write(`Sistema:      ${actual.sistema}\n`)
+    process.stdout.write(`Icono:        ${actual.icono || '(automático)'} ` +
+      '(platformType que viaja al vincular)\n')
     process.stdout.write(`Versión:      ${actual.version || '(sin versión)'} ` +
       '(viaja en deviceProps al vincular; mostrarla lo decide WhatsApp)\n')
     process.stdout.write(
@@ -1850,8 +1912,19 @@ async function perfil() {
   }
   const limpio = (valor) => String(valor || '').replace(/[\r\n\t]/g, ' ').trim()
   const nuevoNombre = limpio(nombre) || actual.nombre
-  const nuevoSistema = limpio(sistema) || actual.sistema
-  const nuevaVersion = limpio(version) || actual.version
+  // Con la clave presente y vacía se limpia de verdad: no se envía
+  // nada. Sin la clave se conserva lo guardado.
+  const nuevoSistema = sistema === null ? actual.sistema : limpio(sistema)
+  const nuevaVersion = version === null ? actual.version : limpio(version)
+  const nuevoIcono = iconoPedido === null
+    ? (actual.icono || '')
+    : iconoValido(iconoPedido)
+  if (iconoPedido !== null && iconoPedido.trim() &&
+      !nuevoIcono) {
+    error(`Icono desconocido: ${iconoPedido}. Usa uno de: ` +
+      `${ICONOS_IDENTIDAD.join(', ')} (o vacío = automático).`)
+    return SALIDA_USO
+  }
   if (tipoPedido && !TIPOS_IDENTIDAD.includes(tipoPedido)) {
     error(`Tipo desconocido: ${tipoPedido}. Usa ${TIPOS_IDENTIDAD.join(', ')}.`)
     return SALIDA_USO
@@ -1861,8 +1934,15 @@ async function perfil() {
     error('El nombre debe tener entre 1 y 40 caracteres.')
     return SALIDA_USO
   }
-  if (!nuevoSistema || nuevoSistema.length > 40) {
-    error('El sistema debe tener entre 1 y 40 caracteres.')
+  if (nuevoSistema.length > 40 ||
+      (tipo === 'android' && !nuevoSistema)) {
+    error(tipo === 'android'
+      ? 'El nombre del teléfono debe tener entre 1 y 40 caracteres.'
+      : 'El sistema admite hasta 40 caracteres.')
+    return SALIDA_USO
+  }
+  if (nuevaVersion.length > 20) {
+    error('La versión admite hasta 20 caracteres.')
     return SALIDA_USO
   }
   const perfil = {
@@ -1870,15 +1950,20 @@ async function perfil() {
     nombre: tipo === 'android' ? 'Android' : nuevoNombre,
     navegador: tipo === 'android' ? 'Android' : nuevoNombre,
     aplicacion: tipo === 'android' ? 'Android' : nuevoNombre,
-    sistema: tipo === 'android' ? nuevoSistema : nuevoSistema,
-    version: tipo === 'android' ? '' : nuevaVersion,
+    sistema: nuevoSistema,
+    version: nuevaVersion,
+    icono: nuevoIcono,
     dispositivo: tipo === 'android' ? nuevoSistema : ''
   }
   guardarPerfil(perfil)
   process.stdout.write('PERFIL GUARDADO\n')
   process.stdout.write(`Tipo:         ${tipo}\n`)
   process.stdout.write(`Navegador:    ${perfil.nombre}\n`)
-  process.stdout.write(`Sistema:      ${perfil.sistema}\n`)
+  process.stdout.write(`Sistema:      ${perfil.sistema || '(sin sistema)'}\n`)
+  process.stdout.write(`Icono:        ${perfil.icono || '(automático)'}\n`)
+  process.stdout.write(`Versión:      ${perfil.version || '(sin versión)'}\n`)
+  process.stdout.write(
+    `Anunciada:    ${identidadAnunciada(navegadorPerfil())}\n`)
   process.stdout.write('Se usará en la próxima vinculación.\n')
   return SALIDA_OK
 }

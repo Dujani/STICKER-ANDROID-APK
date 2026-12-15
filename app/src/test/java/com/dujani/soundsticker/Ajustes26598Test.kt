@@ -72,7 +72,7 @@ class Ajustes26598Test {
             IdentidadWhatsApp.POR_DEFECTO.tipoVisible
         )
         assertEquals(
-            "Chrome (Ubuntu)",
+            "Google Chrome (Ubuntu)",
             WhatsAppIdentidad.identidadAnunciada(
                 IdentidadWhatsApp.POR_DEFECTO
             )

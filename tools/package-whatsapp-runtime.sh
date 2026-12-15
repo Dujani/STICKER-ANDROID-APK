@@ -177,9 +177,11 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
                 # 10.15.7 y userAgent.osVersion 0.1). Con el parche
                 # viaja la versión elegida en la identidad.
                 texto = open(ruta, encoding="utf-8").read()
+                # Versión vacía: no se envía ninguna, sin 0.1 ni
+                # 10.15.7 inventados.
                 texto = texto.replace(
                     "        osVersion: '0.1',",
-                    "        osVersion: config.browser[2] || '0.1',",
+                    "        osVersion: config.browser[2] || '',",
                 )
                 texto = texto.replace(
                     "        version: {\n"
@@ -195,8 +197,7 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
                     "                ? { primary: partes[0] || 0,"
                     " secondary: partes[1] || 0,"
                     " tertiary: partes[2] || 0 }\n"
-                    "                : { primary: 10, secondary: 15,"
-                    " tertiary: 7 };\n"
+                    "                : undefined;\n"
                     "        })()",
                 )
                 assert "config.browser[2]" in texto, "parche no aplicado"

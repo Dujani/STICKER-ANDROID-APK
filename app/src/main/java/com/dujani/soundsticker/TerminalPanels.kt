@@ -932,14 +932,17 @@ private fun PanelPerfil(
                     "delante. «Sistema (Oficial)» se ve «Sistema " +
                     "(Oficial)» y «Mi app» con sistema Ubuntu se " +
                     "ve «Mi app», sin Ubuntu/Linux.\n" +
-                    "· Sistema: texto libre; con navegador conocido " +
-                    "se refleja entre paréntesis (p. ej. Chrome (Mi " +
-                    "equipo)) y en Android se ve solo el nombre del " +
-                    "teléfono.\n" +
-                    "· Versión: viaja de verdad al vincular " +
-                    "(deviceProps); que WhatsApp la muestre junto al " +
-                    "nombre lo decide el servidor y de serie no la " +
-                    "enseña.\n" +
+                    "· Sistema: texto libre; con texto se aplica " +
+                    "tal cual y vacío no se envía nada, sin valor " +
+                    "aleatorio.\n" +
+                    "· Icono: PERSONALIZAR ICONO en el editor, con " +
+                    "los presets y todos los iconos que WhatsApp " +
+                    "admite; se aplica de verdad al vincular. Con " +
+                    "icono de navegador, WhatsApp antepone su " +
+                    "nombre (p. ej. Google Chrome (Prueba (1))).\n" +
+                    "· Versión: se aplica siempre que escribas " +
+                    "algo; vacía no se envía ninguna. Mostrarla " +
+                    "junto al nombre lo decide WhatsApp.\n" +
                     "· Con código, la solicitud se valida con la " +
                     "combinación canónica que el servidor acepta " +
                     "(sin rechazo 400) y el registro conserva tu " +
@@ -1121,10 +1124,11 @@ private fun PanelPerfil(
                         val base = IdentidadWhatsApp.POR_DEFECTO
                         editando = base.copy(
                             id = "",
-                            nombre = "Chrome",
-                            sistema = "Ubuntu",
-                            version = IdentidadWhatsApp.VERSION_UBUNTU,
-                            predeterminada = false
+                            nombre = "",
+                            sistema = "",
+                            version = "",
+                            predeterminada = false,
+                            icono = ""
                         )
                         error = null
                         confirmarBorrado = null
@@ -1212,6 +1216,8 @@ private fun EditorIdentidad(
     var nombre by remember { mutableStateOf(inicial.nombre) }
     var sistema by remember { mutableStateOf(inicial.sistema) }
     var version by remember { mutableStateOf(inicial.version) }
+    var icono by remember { mutableStateOf(inicial.icono) }
+    var mostrarIconos by remember { mutableStateOf(false) }
 
     fun cambiarTipo(nuevo: String) {
         // Solo se rellenan los campos que aún llevan el valor por
@@ -1238,29 +1244,81 @@ private fun EditorIdentidad(
         tipo = tipo,
         nombre = if (tipo == IdentidadWhatsApp.TIPO_ANDROID) "Android" else nombre,
         sistema = sistema,
-        version = version
+        version = version,
+        icono = icono
     )
 
     Spacer(Modifier.height(10.dp))
     LabSectionLabel(if (esNueva) "NUEVA IDENTIDAD" else "EDITAR IDENTIDAD", palette)
     Spacer(Modifier.height(6.dp))
+    LabAction(
+        label = "PERSONALIZAR ICONO",
+        style = LabActionStyle.OUTLINE_ACCENT,
+        palette = palette,
+        onClick = { mostrarIconos = !mostrarIconos },
+        modifier = Modifier.fillMaxWidth()
+    )
+    Spacer(Modifier.height(4.dp))
     Text(
-        "Tipo de plataforma (decide el PlatformType que recibe WhatsApp)",
+        "Icono elegido: " +
+            WhatsAppIdentidad.etiquetaIcono(icono) +
+            " · preset " + tipo.uppercase(),
         color = Color(palette.muted),
         fontSize = fsp(9f)
     )
-    Spacer(Modifier.height(4.dp))
-    Row(Modifier.fillMaxWidth()) {
-        for (opcion in IdentidadWhatsApp.TIPOS) {
-            Box(Modifier.weight(1f)) {
-                LabChip(
-                    label = opcion.uppercase(),
-                    selected = tipo == opcion,
-                    palette = palette,
-                    color = Color(palette.accent),
-                    onClick = { cambiarTipo(opcion) }
-                )
+    if (mostrarIconos) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Presets de plataforma",
+            color = Color(palette.muted),
+            fontSize = fsp(9f)
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth()) {
+            for (opcion in IdentidadWhatsApp.TIPOS) {
+                Box(Modifier.weight(1f)) {
+                    LabChip(
+                        label = opcion.uppercase(),
+                        selected = tipo == opcion,
+                        palette = palette,
+                        color = Color(palette.accent),
+                        onClick = { cambiarTipo(opcion) }
+                    )
+                }
             }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Todos los iconos que WhatsApp admite. Se aplica de " +
+                "verdad al vincular, en QR y en código. Con icono " +
+                "de navegador, WhatsApp antepone su nombre; con " +
+                "icono de dispositivo se ve solo tu etiqueta.",
+            color = Color(palette.muted),
+            fontSize = fsp(9f)
+        )
+        Spacer(Modifier.height(4.dp))
+        // Automático + enum completo, en filas de tres.
+        val opcionesIcono = listOf("" to "Automático") +
+            WhatsAppIdentidad.ICONOS
+        for (fila in opcionesIcono.chunked(3)) {
+            Row(Modifier.fillMaxWidth()) {
+                for ((valor, etiqueta) in fila) {
+                    Box(Modifier.weight(1f)) {
+                        LabChip(
+                            label = etiqueta,
+                            selected = icono == valor,
+                            palette = palette,
+                            color = Color(palette.accent),
+                            hint = valor.ifEmpty { "AUTO" },
+                            onClick = { icono = valor }
+                        )
+                    }
+                }
+                repeat(3 - fila.size) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.height(4.dp))
         }
     }
 
@@ -1306,7 +1364,7 @@ private fun EditorIdentidad(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "Sistema entre paréntesis (libre: Ubuntu, Windows, Mac OS, Mi equipo…)",
+            "Sistema entre paréntesis (con texto se aplica tal cual; vacío no se envía nada)",
             color = Color(palette.muted),
             fontSize = fsp(9f)
         )
@@ -1314,14 +1372,14 @@ private fun EditorIdentidad(
         CampoTexto(
             valor = sistema,
             onCambio = { sistema = it.take(WhatsAppIdentidad.MAX_TEXTO) },
-            pista = "Ubuntu",
+            pista = "Mi sistema",
             palette = palette,
             tipoTeclado = KeyboardType.Text,
             etiquetaPrueba = "identidad-sistema"
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "Versión anunciada (viaja al vincular; mostrarla lo decide WhatsApp)",
+            "Versión anunciada (con texto se aplica; vacía no se envía ninguna)",
             color = Color(palette.muted),
             fontSize = fsp(9f)
         )
@@ -1329,7 +1387,7 @@ private fun EditorIdentidad(
         CampoTexto(
             valor = version,
             onCambio = { version = it.take(WhatsAppIdentidad.MAX_VERSION) },
-            pista = IdentidadWhatsApp.VERSION_UBUNTU,
+            pista = "1.0",
             palette = palette,
             tipoTeclado = KeyboardType.Text,
             etiquetaPrueba = "identidad-version"
@@ -1338,7 +1396,10 @@ private fun EditorIdentidad(
 
     Spacer(Modifier.height(10.dp))
     Text(
-        "Se anunciará como: ${WhatsAppIdentidad.vistaPrevia(candidato)}",
+        "Se anunciará como: ${WhatsAppIdentidad.vistaPrevia(candidato)}" +
+            " · icono " + WhatsAppIdentidad.etiquetaIcono(icono) +
+            if (version.isBlank()) " · sin versión"
+            else " · versión " + version.trim(),
         color = Color(palette.accent),
         fontSize = fsp(11f)
     )

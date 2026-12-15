@@ -196,7 +196,7 @@ class Ajustes26595Test {
             )
         )
         assertEquals(
-            "Chrome (Ubuntu)",
+            "Google Chrome (Ubuntu)",
             WhatsAppIdentidad.identidadAnunciada(
                 identidad("chrome", "Ubuntu")
             )
@@ -240,13 +240,16 @@ class Ajustes26595Test {
             nombre = "", sistema = "Ubuntu", version = ""
         )
         assertTrue(WhatsAppIdentidad.normalizar(sinAplicacion).isFailure)
+        // 2.65.102: sistema vacío es válido y no se envía nada;
+        // versión vacía tampoco se rellena con la del tipo.
         val sinSistema = sinAplicacion.copy(nombre = "Chrome", sistema = " ")
-        assertTrue(WhatsAppIdentidad.normalizar(sinSistema).isFailure)
-        // Versión vacía: toma la del tipo (es opcional).
-        val valida = WhatsAppIdentidad.normalizar(
-            sinAplicacion.copy(nombre = "Chrome")
-        ).getOrThrow()
-        assertEquals(IdentidadWhatsApp.VERSION_UBUNTU, valida.version)
+        val valida = WhatsAppIdentidad.normalizar(sinSistema).getOrThrow()
+        assertEquals("", valida.sistema)
+        assertEquals("", valida.version)
+        assertEquals(
+            "Google Chrome",
+            WhatsAppIdentidad.identidadAnunciada(valida)
+        )
         // Android: nombre forzado y teléfono obligatorio.
         val android = WhatsAppIdentidad.normalizar(
             IdentidadWhatsApp(
@@ -255,7 +258,7 @@ class Ajustes26595Test {
             )
         ).getOrThrow()
         assertEquals("Android", android.nombre)
-        assertEquals("", android.version)
+        assertEquals("9", android.version)
         assertEquals("Mi teléfono", android.etiqueta)
     }
 }
