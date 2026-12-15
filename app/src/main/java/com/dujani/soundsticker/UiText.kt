@@ -1,6 +1,8 @@
 package com.dujani.soundsticker
 
 import android.graphics.Typeface
+import android.os.Build
+import android.graphics.text.LineBreaker
 import android.text.method.TransformationMethod
 import android.util.TypedValue
 import android.view.View
@@ -84,6 +86,13 @@ object UiText {
         val control = dentroDeControl || raiz.isClickable || raiz is Button
         if (raiz is TextView) {
             raiz.transformationMethod = transformacion
+            // Texto largo justificado sin excepción también en vistas
+            // clásicas (párrafos y descripciones).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                raiz.text.length >= 90
+            ) {
+                raiz.justificationMode = LineBreaker.JUSTIFICATION_MODE_INTER_WORD
+            }
             // Toda etiqueta dentro de un control (menú, opción, fila pulsable)
             // usa el tamaño funcional único; los títulos sueltos conservan su
             // jerarquía.

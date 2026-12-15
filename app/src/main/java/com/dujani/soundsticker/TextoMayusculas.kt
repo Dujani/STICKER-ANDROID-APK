@@ -22,12 +22,20 @@ import androidx.compose.ui.unit.TextUnit
  * cual los datos exactos (URL, nombres de paquete, rutas, comandos y
  * valores técnicos) mediante [MayusculasUi.aplicar].
  *
+ * Todo texto largo (párrafos y descripciones) va JUSTIFICADO sin
+ * excepción, aunque la pantalla pida centrado; los títulos y
+ * etiquetas cortas conservan su alineación.
+ *
  * Sustituye al `Text` de Material 3 y de MIUIX en todo el paquete:
  * las pantallas ya no importan aquellos, así ningún texto visible
  * queda en minúsculas por descuido. El dato original no se altera;
  * solo cambia su presentación. La salida de la terminal y el texto
  * que escribe el usuario en los campos no pasan por aquí.
  */
+/** Texto largo = párrafo/descripción: siempre justificado. */
+internal fun alineacionTexto(texto: String, pedida: TextAlign?): TextAlign? =
+    if (texto.trim().length >= 90) TextAlign.Justify else pedida
+
 @Composable
 fun Text(
     text: String,
@@ -58,7 +66,7 @@ fun Text(
         fontFamily = fontFamily,
         letterSpacing = letterSpacing,
         textDecoration = textDecoration,
-        textAlign = textAlign,
+        textAlign = alineacionTexto(text, textAlign),
         lineHeight = lineHeight,
         overflow = overflow,
         softWrap = softWrap,
@@ -108,7 +116,7 @@ fun Text(
         fontFamily = fontFamily,
         letterSpacing = letterSpacing,
         textDecoration = textDecoration,
-        textAlign = textAlign,
+        textAlign = alineacionTexto(text.text, textAlign),
         lineHeight = lineHeight,
         overflow = overflow,
         softWrap = softWrap,

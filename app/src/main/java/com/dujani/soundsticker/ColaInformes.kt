@@ -234,7 +234,10 @@ object ColaInformes {
     ): List<InformeEncolado> = cola.filter {
         (it.estado == EstadoInforme.PENDIENTE ||
             it.estado == EstadoInforme.FALLIDO) &&
-            it.proximoIntentoMs <= ahoraMs && it.intentos < MAX_INTENTOS
+            // Sin abandono: tras MAX_INTENTOS se sigue reintentando con
+            // la espera mayor; la cola se recupera sola cuando una ruta
+            // vuelve a funcionar y ningún informe se pierde.
+            it.proximoIntentoMs <= ahoraMs
     }.sortedWith(
         compareBy<InformeEncolado> { it.gravedad.ordinal }
             .thenBy { it.creadoMs }

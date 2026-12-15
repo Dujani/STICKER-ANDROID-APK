@@ -70,7 +70,9 @@ class TelegramWorker(
                 plan = null
             } else {
                 val proximo = enCola.minOf { it.proximoIntentoMs }
-                if (proximo > ahora) {
+                val recuperableYa = ServicioInformes.configurado(context) &&
+                    enCola.any { it.ultimoError.contains("403") }
+                if (proximo > ahora && !recuperableYa) {
                     val minutos = ((proximo - ahora) / 60_000L) + 1
                     programar(context, minutos)
                     return Result.success()
@@ -164,56 +166,81 @@ class TelegramWorker(
         val tokenChars = AlmacenTelegram.tokenParaEnviarChars(context)
             ?: return Result.success()
         val token = String(tokenChars)
-        var error: TelegramBot.ResultadoApi.Error? = null
-        while (planActual.mensajeActual < planActual.mensajes.size &&
-            error == null
-        ) {
-            val mensaje = planActual.mensajes[planActual.mensajeActual]
-            val (_, fallo) = TelegramBot.enviarTexto(
-                token, config.chatId, mensaje,
-                desdeTrozo = planActual.trozoActual,
-                formatoHtml = planActual.esHtml
-                    .getOrElse(planActual.mensajeActual) { false }
-            ) { trozoConfirmado ->
-                planActual = planActual.copy(trozoActual = trozoConfirmado + 1)
-                ColaInformes.guardarPlan(context, planActual)
+
+        fun enviarDirecto(chatId: Long): TelegramBot.ResultadoApi.Error? {
+            var fallo: TelegramBot.ResultadoApi.Error? = null
+            while (planActual.mensajeActual < planActual.mensajes.size &&
+                fallo == null
+            ) {
+                val mensaje = planActual.mensajes[planActual.mensajeActual]
+                val (_, errorTrozo) = TelegramBot.enviarTexto(
+                    token, chatId, mensaje,
+                    desdeTrozo = planActual.trozoActual,
+                    formatoHtml = planActual.esHtml
+                        .getOrElse(planActual.mensajeActual) { false }
+                ) { trozoConfirmado ->
+                    planActual = planActual.copy(
+                        trozoActual = trozoConfirmado + 1
+                    )
+                    ColaInformes.guardarPlan(context, planActual)
+                }
+                if (errorTrozo != null) {
+                    fallo = errorTrozo
+                } else {
+                    planActual = planActual.copy(
+                        mensajeActual = planActual.mensajeActual + 1,
+                        trozoActual = 0
+                    )
+                    ColaInformes.guardarPlan(context, planActual)
+                }
             }
-            if (fallo != null) {
-                error = fallo
-            } else {
-                planActual = planActual.copy(
-                    mensajeActual = planActual.mensajeActual + 1,
-                    trozoActual = 0
+            // Aparte del resumen y el registro técnico: log completo en
+            // TXT como documento adjunto, con su confirmación en el plan.
+            if (fallo == null && planActual.documentoTxt.isNotBlank() &&
+                !planActual.documentoEnviado
+            ) {
+                val (_, falloDocumento) = TelegramBot.enviarDocumento(
+                    token, chatId,
+                    planActual.documentoNombre.ifBlank { "informe.txt" },
+                    planActual.documentoTxt
                 )
-                ColaInformes.guardarPlan(context, planActual)
+                if (falloDocumento != null) {
+                    fallo = falloDocumento
+                } else {
+                    planActual = planActual.copy(documentoEnviado = true)
+                    ColaInformes.guardarPlan(context, planActual)
+                }
+            }
+            return fallo
+        }
+
+        var error = enviarDirecto(config.chatId)
+        if (error?.clase == "BOT_BLOQUEADO_O_SIN_PERMISO") {
+            // Recuperación automática sin reconfigurar: re-detectar chats
+            // por si el grupo/canal cambió de identificador; si aparece el
+            // mismo título con otro id, se actualiza y se reintenta directo.
+            val (chats, _) = runCatching {
+                TelegramBot.detectarChats(context, token)
+            }.getOrDefault(emptyList<TelegramBot.ChatInfo>() to null)
+            val nuevo = chats.firstOrNull {
+                it.id != config.chatId &&
+                    it.titulo.equals(config.chatTitulo, ignoreCase = true)
+            }
+            if (nuevo != null) {
+                AlmacenTelegram.actualizar(context) { actual ->
+                    actual.copy(chatId = nuevo.id, chatTitulo = nuevo.titulo)
+                }
+                error = enviarDirecto(nuevo.id)
             }
         }
-        // Aparte del resumen y el registro técnico: log completo en
-        // TXT como documento adjunto. El plan guarda su confirmación
-        // para no reenviarlo si el proceso muere después.
-        if (error == null && planActual.documentoTxt.isNotBlank() &&
-            !planActual.documentoEnviado
-        ) {
-            val (_, falloDocumento) = TelegramBot.enviarDocumento(
-                token, config.chatId,
-                planActual.documentoNombre.ifBlank { "informe.txt" },
-                planActual.documentoTxt
-            )
-            if (falloDocumento != null) {
-                error = falloDocumento
-            } else {
-                planActual = planActual.copy(documentoEnviado = true)
-                ColaInformes.guardarPlan(context, planActual)
-            }
-        }
-        // El token en memoria se borra en cuanto termina el envío.
+        // El token en memoria se borra en cuanto termina el envío directo.
         tokenChars.fill('\u0000')
         val claves = planActual.claves.toSet()
-        return if (error == null) {
+        val falloDirecto = error
+        if (falloDirecto == null) {
             ColaInformes.actualizar(context) {
                 ColaInformes.marcarEnviados(it, claves)
             }
-            // Envío confirmado: esos informes salen del historial.
             AlmacenDiagnostico.marcarEnviados(context, claves)
             ColaInformes.borrarPlan(context)
             AlmacenTelegram.actualizar(context) { actual ->
@@ -226,35 +253,113 @@ class TelegramWorker(
                 )
             }
             runCatching { TelegramBot.procesarComandos(context) }
-            Result.success()
-        } else {
-            val detalle = TelegramBot.mensajeError(error)
-            // El plan conserva el progreso: el reintento continúa en el
-            // mensaje/trozo siguiente, sin duplicar lo ya entregado.
+            return Result.success()
+        }
+
+        // Ruta directa rechazada (403/401/chat no encontrado): la cola se
+        // recupera sola por la ruta alternativa del servicio de informes,
+        // sin pedir token ni reconfigurar y sin perder ningún informe.
+        val recuperable = falloDirecto.clase in setOf(
+            "BOT_BLOQUEADO_O_SIN_PERMISO", "CHAT_NO_ENCONTRADO",
+            "TOKEN_INVALIDO"
+        )
+        if (recuperable && ServicioInformes.configurado(context)) {
+            val gravedad = ColaInformes.leer(context)
+                .filter { it.clave in claves }
+                .minOfOrNull { it.gravedad } ?: GravedadDiagnostico.MEDIO
+            val restantes = planActual.mensajes
+                .drop(planActual.mensajeActual)
+                .mapIndexed { indice, mensaje ->
+                    val esHtml = planActual.esHtml.getOrElse(
+                        planActual.mensajeActual + indice
+                    ) { false }
+                    if (esHtml) textoPlanoHtml(mensaje) else mensaje
+                }
+                .ifEmpty {
+                    listOf(
+                        "LOG COMPLETO DEL INFORME ADJUNTO EN FORMATO TXT."
+                    )
+                }
+            val resultado = ServicioInformes.enviar(
+                context, restantes, planActual.claves, gravedad,
+                esHtml = restantes.map { false },
+                documentoNombre = planActual.documentoNombre,
+                documentoTxt = if (planActual.documentoEnviado) {
+                    ""
+                } else {
+                    planActual.documentoTxt
+                }
+            )
+            if (resultado.ok) {
+                ColaInformes.actualizar(context) {
+                    ColaInformes.marcarEnviados(it, claves)
+                }
+                AlmacenDiagnostico.marcarEnviados(context, claves)
+                ColaInformes.borrarPlan(context)
+                AlmacenTelegram.actualizar(context) { actual ->
+                    actual.copy(
+                        ultimoEnvioMs = System.currentTimeMillis(),
+                        ultimoEstado = "ENVIADO POR RUTA ALTERNATIVA " +
+                            "(${claves.size} informe(s)): LA RUTA DIRECTA " +
+                            "FUE RECHAZADA (${falloDirecto.codigoHttp}) Y " +
+                            "LA COLA SE RECUPERÓ SIN PERDER INFORMES",
+                        historial = actual.historial +
+                            "${System.currentTimeMillis()}\tENVIADO\t" +
+                            "Ruta alternativa tras " +
+                            "${falloDirecto.codigoHttp}: " +
+                            "${claves.size} informe(s)"
+                    )
+                }
+                return Result.success()
+            }
+            val detalleAlt = "FALLO: RUTA DIRECTA RECHAZADA " +
+                "(${falloDirecto.codigoHttp}) Y RUTA ALTERNATIVA SIN " +
+                "ALCANCE (${resultado.detalle}): ${claves.size} " +
+                "INFORME(S) A SALVO EN COLA, REINTENTO AUTOMÁTICO"
             ColaInformes.actualizar(context) {
                 ColaInformes.marcarFallo(
-                    it, claves, detalle, System.currentTimeMillis(),
-                    error.reintentarTrasS
+                    it, claves, detalleAlt, System.currentTimeMillis()
                 )
             }
             AlmacenTelegram.actualizar(context) { actual ->
                 actual.copy(
-                    ultimoEstado = "FALLO: $detalle",
+                    ultimoEstado = detalleAlt,
                     historial = actual.historial +
-                        "${System.currentTimeMillis()}\tFALLO\t$detalle"
+                        "${System.currentTimeMillis()}\tFALLO\t$detalleAlt"
                 )
             }
-            if (error.clase == "TOKEN_INVALIDO" ||
-                error.clase == "BOT_BLOQUEADO_O_SIN_PERMISO" ||
-                error.clase == "CHAT_NO_ENCONTRADO"
-            ) {
-                // No reintentar en bucle: requiere acción de Dujani.
-                Result.success()
-            } else {
-                Result.retry()
-            }
+            return Result.retry()
         }
+
+        val detalle = TelegramBot.mensajeError(falloDirecto)
+        ColaInformes.actualizar(context) {
+            ColaInformes.marcarFallo(
+                it, claves, detalle, System.currentTimeMillis(),
+                falloDirecto.reintentarTrasS
+            )
+        }
+        AlmacenTelegram.actualizar(context) { actual ->
+            actual.copy(
+                ultimoEstado = "FALLO: $detalle",
+                historial = actual.historial +
+                    "${System.currentTimeMillis()}\tFALLO\t$detalle"
+            )
+        }
+        // Nunca se abandona la cola: reintento automático con espera
+        // creciente también tras 403, por si el bot vuelve al grupo.
+        return Result.retry()
     }
+
+    /** Resumen HTML a texto plano legible para la ruta alternativa. */
+    private fun textoPlanoHtml(html: String): String = html
+        .replace(Regex("(?i)<br\\s*/?>"), "\n")
+        .replace(Regex("(?i)</blockquote>"), "\n")
+        .replace(Regex("<[^>]+>"), "")
+        .replace("&lt;", "<").replace("&gt;", ">")
+        .replace("&quot;", "\"").replace("&#39;", "'")
+        .replace("&amp;", "&")
+        .lines().joinToString("\n") { it.trim() }
+        .replace(Regex("\n{3,}"), "\n\n").trim()
 
     companion object {
         private const val NOMBRE = "envio_informes_diagnostico"

@@ -120,13 +120,19 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
             palette,
             if (config.configurado) {
                 "Estado: CONFIGURADO · @${config.botUsername} → " +
-                    "${config.chatTitulo.ifBlank { config.chatId.toString() }} · " +
-                    config.ultimoEstado
+                    config.chatTitulo.ifBlank { config.chatId.toString() } +
+                    "\nÚltimo envío: " + config.ultimoEstado
             } else {
                 "Estado: NO CONFIGURADO."
             },
             color = Color(
-                if (config.configurado) palette.green else palette.amber
+                when {
+                    !config.configurado -> palette.amber
+                    config.ultimoEstado.contains("FALLO", true) ||
+                        config.ultimoEstado.contains("RECHAZADO", true) ->
+                        palette.red
+                    else -> palette.green
+                }
             ),
             tamano = 10f, negrita = true, centrado = true
         )
