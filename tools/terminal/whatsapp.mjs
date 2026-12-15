@@ -4584,6 +4584,21 @@ async function enviarSeleccion() {
     }
   }
 
+  // En vivo en la terminal: cada sticker con su movimiento y su audio
+  // integrado ya validado, antes de conectar y enviar.
+  process.stdout.write(`CREACIÓN VERIFICADA · ${items.length} sticker(s)\n`)
+  items.forEach((item, i) => {
+    const movimiento = esWebpAnimado(item.webpBuffer) ? 'animado' : 'estático'
+    const webpMs = item.validacion?.webpMs
+    const audioMs = item.validacion?.audioMs
+    const detalle = item.audioBuffer
+      ? `audio integrado correcto${audioMs != null ? ` · audio ${audioMs} ms` : ''}` +
+        `${webpMs != null ? ` · sticker ${webpMs} ms` : ''}`
+      : 'sin audio'
+    process.stdout.write(`  [${i + 1}/${items.length}] ${item.nombre} · ` +
+      `movimiento ${movimiento} · ${detalle}\n`)
+  })
+
   // Cupo y tiempo totales ANTES de conectar: si la selección completa no
   // cabe hoy, no se envía a medias. Separado = 2 mensajes por par con audio.
   const mensajesPorDestino = items.reduce(

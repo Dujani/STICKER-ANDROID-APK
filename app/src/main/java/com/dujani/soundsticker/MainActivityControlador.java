@@ -5447,10 +5447,16 @@ public abstract class MainActivityControlador extends ComponentActivity {
         iniciarEnvioSoundSticker(pack, sound, media, false);
     }
 
-    private void iniciarEnvioSoundSticker(final StickerPackBuilder.Pack pack,
+    private void iniciarEnvioSoundSticker(final StickerPackBuilder.Pack packVista,
                                           final SoundStickerWriter.SoundSticker sound,
                                           final File media,
                                           final boolean contactosYaPedidos) {
+        // REENVIAR ÚLTIMO abre el mismo menú con vista de 1 sticker, pero
+        // el envío por Baileys lee el pack completo real creado (50 si se
+        // crearon 50), igual que STICKER CON AUDIO al crear.
+        final StickerPackBuilder.Pack pack = StickerPackBuilder.packCompleto(
+                packVista, packVista == null ? null
+                        : StickerPackBuilder.load(this, packVista.id));
         if (pack == null || pack.stickers == null || pack.stickers.isEmpty()) {
             uiToast( "No hay stickers para enviar", Toast.LENGTH_LONG).show();
             return;

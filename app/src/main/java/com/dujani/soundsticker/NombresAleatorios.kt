@@ -5,10 +5,8 @@ import kotlin.random.Random
 /**
  * Nombres aleatorios agradables para stickers sin nombre personalizado.
  *
- * La lógica es pura para poder probarla: solo se rellenan los campos vacíos
- * o los que ya contenían un nombre aleatorio anterior (para poder regenerar
- * pulsando de nuevo). Un nombre escrito por la persona, o el «Nombre para
- * todos», nunca se sobrescribe.
+ * La lógica es pura para poder probarla: cada pulsación de NOMBRE
+ * ALEATORIO genera un nombre nuevo y distinto para cada sticker.
  */
 object NombresAleatorios {
 
@@ -53,31 +51,23 @@ object NombresAleatorios {
     }
 
     /**
-     * Aplica nombres aleatorios a [actuales].
+     * Aplica nombres aleatorios a [actuales]: pulsar NOMBRE ALEATORIO
+     * genera nombres nuevos, distintos entre sí y distintos de los que
+     * ya había, para **cada** sticker. Antes solo rellenaba vacíos y si
+     * los campos ya traían un nombre (p. ej. el mismo en todos) no
+     * hacía nada y parecía que el botón no funcionaba.
      *
-     * @param anteriores nombres aleatorios puestos en la pulsación anterior,
-     * por índice; esos campos sí se regeneran. Si la persona editó uno, ya
-     * no coincide con el anterior y se respeta como personalizado.
-     * @param comun «Nombre para todos»: si está escrito, no se toca nada.
      * @return lista nueva y mapa índice→nombre aleatorio aplicado.
      */
     fun aplicar(actuales: List<String>, anteriores: Map<Int, String>,
                 comun: String, random: Random = Random.Default):
             Pair<List<String>, Map<Int, String>> {
-        if (comun.trim().isNotEmpty()) return actuales to anteriores
-        val objetivos = actuales.indices.filter { i ->
-            val actual = actuales[i].trim()
-            actual.isEmpty() || actual == anteriores[i]?.trim()
-        }
-        if (objetivos.isEmpty()) return actuales to anteriores
-        val evitar = actuales.filterIndexed { i, _ -> i !in objetivos }
-        val nuevos = generar(objetivos.size, evitar, random)
-        val resultado = actuales.toMutableList()
-        val aplicados = anteriores.toMutableMap()
-        objetivos.forEachIndexed { posicion, indice ->
-            resultado[indice] = nuevos[posicion]
-            aplicados[indice] = nuevos[posicion]
-        }
-        return resultado to aplicados
+        if (actuales.isEmpty()) return actuales to anteriores
+        val evitar = actuales + anteriores.values + listOf(comun)
+        val nuevos = generar(actuales.size, evitar, random)
+        val aplicados = nuevos.mapIndexed { indice, nombre ->
+            indice to nombre
+        }.toMap()
+        return nuevos to aplicados
     }
 }

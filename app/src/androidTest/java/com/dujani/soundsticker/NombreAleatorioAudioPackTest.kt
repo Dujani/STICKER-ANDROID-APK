@@ -27,38 +27,25 @@ class NombreAleatorioAudioPackTest {
     private val context = instrumentation.targetContext
 
     @Test
-    fun nombreAleatorioRellenaSoloVaciosYRespetaPersonalizados() {
-        val actuales = listOf("", "Mi nombre", "", "Otro nombre", "")
+    fun nombreAleatorioGeneraParaCadaSticker() {
+        // Pulsar NOMBRE ALEATORIO genera un nombre nuevo y distinto para
+        // cada sticker, aunque los campos ya traigan nombre.
+        val actuales = listOf("Alba libre", "Mi nombre", "", "Otro nombre", "")
         val (resultado, aplicados) = NombresAleatorios.aplicar(
-            actuales, emptyMap(), "", Random(42)
+            actuales, emptyMap(), "Para todos", Random(42)
         )
-        assertEquals("Mi nombre", resultado[1])
-        assertEquals("Otro nombre", resultado[3])
         assertTrue(resultado.all { it.isNotBlank() })
         assertEquals("nombres distintos", resultado.size, resultado.toSet().size)
-        assertEquals(setOf(0, 2, 4), aplicados.keys)
+        assertTrue(resultado.none { it in actuales })
+        assertEquals(setOf(0, 1, 2, 3, 4), aplicados.keys)
 
-        // Segunda pulsación: regenera los aleatorios, no los personalizados.
+        // Segunda pulsación: regenera todos de nuevo.
         val (regenerados, _) = NombresAleatorios.aplicar(
             resultado, aplicados, "", Random(7)
         )
-        assertEquals("Mi nombre", regenerados[1])
-        assertEquals("Otro nombre", regenerados[3])
         assertTrue(regenerados.all { it.isNotBlank() })
         assertEquals(regenerados.size, regenerados.toSet().size)
-
-        // Si la persona edita un aleatorio, pasa a ser personalizado.
-        val editados = regenerados.toMutableList().also { it[0] = "Editado por mí" }
-        val (trasEditar, _) = NombresAleatorios.aplicar(
-            editados, aplicados, "", Random(9)
-        )
-        assertEquals("Editado por mí", trasEditar[0])
-
-        // Con «Nombre para todos» no se sobrescribe nada.
-        val (conComun, _) = NombresAleatorios.aplicar(
-            actuales, emptyMap(), "Para todos", Random(1)
-        )
-        assertEquals(actuales, conComun)
+        assertTrue(regenerados.none { it in resultado })
     }
 
     /** Tono dominante (Goertzel, canal 0) entre los candidatos del medio. */

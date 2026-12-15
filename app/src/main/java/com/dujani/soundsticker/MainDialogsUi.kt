@@ -666,7 +666,13 @@ object DestinosCompose {
                         modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
                     )
                     BotonEnvio(
-                        "CONFIRMAR Y ENVIAR " + totalMensajes + " MENSAJE(S)",
+                        "CONFIRMAR Y ENVIAR " +
+                            totalStickers.coerceAtLeast(1) +
+                            if (totalStickers.coerceAtLeast(1) == 1) {
+                                " STICKER"
+                            } else {
+                                " STICKERS"
+                            },
                         estiloAccionPrincipal(
                             context, "CONFIRMAR Y ENVIAR", true,
                             palette.green, palette.green, palette

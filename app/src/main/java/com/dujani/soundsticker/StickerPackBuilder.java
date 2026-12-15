@@ -107,6 +107,20 @@ public final class StickerPackBuilder {
      * así que la bandeja usa el pack completo original, igual que el
      * menú de creación. El resto de opciones opera sobre el último.
      */
+    /**
+     * Pack completo real para enviar por Baileys: la vista individual de
+     * REENVIAR ÚLTIMO solo trae 1 sticker, pero el envío debe leer los
+     * stickers reales del pack creado (p. ej. 50), igual que el menú de
+     * creación. Sin mínimo de bandeja: vale también para packs de 1 o 2.
+     */
+    public static Pack packCompleto(Pack vista, Pack completo) {
+        if (vista != null && vista.vistaIndividual && completo != null
+                && completo.stickers != null && !completo.stickers.isEmpty()) {
+            return completo;
+        }
+        return vista;
+    }
+
     public static Pack packParaBandeja(Pack vista, Pack completo) {
         if (vista != null && vista.vistaIndividual && completo != null
                 && completo.stickers != null

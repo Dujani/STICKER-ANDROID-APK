@@ -86,6 +86,18 @@ object TerminalScriptManager {
                         "No se pudo publicar el guion de la terminal."
                     )
                 }
+            } catch (_: IOException) {
+                // Android puede prohibir enlaces duros en el
+                // almacenamiento de la app (FileSystemException
+                // «definitivo -> parcial: Operation not permitted»):
+                // era el error de compatibilidad al enviar. El nombre
+                // definitivo es único y este método es sincronizado,
+                // así que renombrar no sobrescribe ningún guion.
+                if (definitivo.exists() || !parcial.renameTo(definitivo)) {
+                    throw IOException(
+                        "No se pudo publicar el guion de la terminal."
+                    )
+                }
             }
         } finally {
             if (parcial.exists()) parcial.delete()
