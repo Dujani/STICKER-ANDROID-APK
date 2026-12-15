@@ -365,12 +365,21 @@ public final class AnimatedWebpEncoder {
 
             int inIndex;
             while ((inIndex = encoder.dequeueInputBuffer(10_000)) < 0) {
+                if (System.currentTimeMillis() > limiteMs
+                        || Thread.currentThread().isInterrupted()) {
+                    throw new IllegalStateException(
+                            "Codificador VP8 sin búfer libre en plazo");
+                }
                 drainEncoder(encoder, frames, encInfo);
             }
             encoder.queueInputBuffer(inIndex, 0, 0, segmentDurationUs,
                     MediaCodec.BUFFER_FLAG_END_OF_STREAM);
             while (!drainEncooderUntilEos(encoder, frames, encInfo)) {
-                // seguir drenando
+                if (System.currentTimeMillis() > limiteMs
+                        || Thread.currentThread().isInterrupted()) {
+                    throw new IllegalStateException(
+                            "Codificador VP8 sin EOS en plazo");
+                }
             }
 
             if (frames.isEmpty()) {

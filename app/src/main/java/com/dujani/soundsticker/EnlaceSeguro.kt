@@ -79,6 +79,28 @@ object DireccionesPublicas {
             a == 0x00 && c == 0x64 && u(b, 2) == 0xFF &&
                 u(b, 3) == 0x9B -> false // 64:ff9b::/96 NAT64 (incrusta IPv4)
             a == 0x20 && c == 0x02 -> false // 2002::/16 6to4 (incrusta IPv4)
+            // IPv4 incrustada (::ffff:a.b.c.d): manda la IPv4 interna.
+            b.take(10).all { it.toInt() == 0 } &&
+                u(b, 10) == 0xFF && u(b, 11) == 0xFF ->
+                esPublicaIpv4(b.copyOfRange(12, 16))
+            a == 0x01 && b.drop(1).take(7).all { it.toInt() == 0 } ->
+                false // 100::/64 descarte
+            a == 0x20 && c == 0x01 && u(b, 2) == 0x00 &&
+                u(b, 3) == 0x02 -> false // 2001:2::/48 benchmarking
+            a == 0x20 && c == 0x01 && u(b, 2) == 0x00 &&
+                (u(b, 3) and 0xF0) == 0x10 ->
+                false // 2001:10::/28 ORCHID (obsoleto)
+            a == 0x20 && c == 0x01 && u(b, 2) == 0x00 &&
+                (u(b, 3) and 0xF0) == 0x20 ->
+                false // 2001:20::/28 ORCHIDv2
+            a == 0x3F && (c and 0xF0) == 0xF0 ->
+                false // 3fff::/20 documentación
+            a == 0x5F && c == 0x00 -> false // 5f00::/16 SRv6
+            a == 0xFE && (c and 0xC0) == 0xC0 ->
+                false // fec0::/10 local de sitio (obsoleto)
+            a == 0x00 && c == 0x64 && u(b, 2) == 0xFF &&
+                u(b, 3) == 0x9B && u(b, 4) == 0x00 && u(b, 5) == 0x01 ->
+                false // 64:ff9b:1::/48 NAT64 local
             else -> true
         }
     }
@@ -113,6 +135,17 @@ class ConexionHttpsFijada(url: URL) : HttpURLConnection(url) {
     private var entrada: BufferedInputStream? = null
     private var cuerpo: InputStream? = null
     private val cabeceras = LinkedHashMap<String, MutableList<String>>()
+    // Plazo absoluto de toda la operación (conexión + cabeceras +
+    // cuerpo): un servidor que gotea bytes no retiene para siempre.
+    private var plazoAbsolutoMs: Long = 0
+
+    private fun restanteMs(): Int {
+        val restante = plazoAbsolutoMs - System.currentTimeMillis()
+        if (restante <= 0) {
+            throw IOException("El enlace superó el plazo total de descarga")
+        }
+        return restante.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
 
     init {
         connectTimeout = 20_000
@@ -122,6 +155,7 @@ class ConexionHttpsFijada(url: URL) : HttpURLConnection(url) {
 
     override fun connect() {
         if (connected) return
+        plazoAbsolutoMs = System.currentTimeMillis() + 180_000L
         var actual = url
         for (salto in 0..3) {
             val destino = abrirUnaVez(actual)
@@ -144,7 +178,7 @@ class ConexionHttpsFijada(url: URL) : HttpURLConnection(url) {
             responseMessage = destino.mensaje
             cabeceras.clear()
             cabeceras.putAll(destino.cabeceras)
-            cuerpo = cuerpoDe(destino)
+            cuerpo = EntradaConPlazo(cuerpoDe(destino))
             connected = true
             return
         }
@@ -202,15 +236,17 @@ class ConexionHttpsFijada(url: URL) : HttpURLConnection(url) {
         try {
             plano.connect(
                 InetSocketAddress(direccion, puerto),
-                connectTimeout.coerceAtLeast(1_000)
+                minOf(connectTimeout, restanteMs()).coerceAtLeast(1_000)
             )
-            plano.soTimeout = readTimeout.coerceAtLeast(1_000)
+            plano.soTimeout =
+                minOf(readTimeout, restanteMs()).coerceAtLeast(1_000)
             val fabrica = SSLSocketFactory.getDefault() as SSLSocketFactory
             val tls = fabrica.createSocket(
                 plano, host, puerto, true
             ) as SSLSocket
             try {
-                tls.soTimeout = readTimeout.coerceAtLeast(1_000)
+                tls.soTimeout =
+                    minOf(readTimeout, restanteMs()).coerceAtLeast(1_000)
                 tls.enabledProtocols = tls.supportedProtocols.filter {
                     it == "TLSv1.2" || it == "TLSv1.3"
                 }.toTypedArray().ifEmpty { tls.enabledProtocols }
@@ -266,8 +302,19 @@ class ConexionHttpsFijada(url: URL) : HttpURLConnection(url) {
                     )
                 val mensaje = partes.getOrNull(2) ?: ""
                 val cabeceras = LinkedHashMap<String, MutableList<String>>()
+                var totalCabeceras = 0
+                var bytesCabeceras = 0
                 while (true) {
+                    // Límites totales de cabeceras, no solo por línea.
+                    if (++totalCabeceras > 100) {
+                        throw IOException("Demasiadas cabeceras de respuesta")
+                    }
+                    restanteMs()
                     val linea = leerLinea(entrada) ?: break
+                    bytesCabeceras += linea.length
+                    if (bytesCabeceras > 65_536) {
+                        throw IOException("Cabeceras de respuesta demasiado grandes")
+                    }
                     if (linea.isEmpty()) break
                     val separador = linea.indexOf(':')
                     if (separador <= 0) continue
@@ -361,6 +408,23 @@ class ConexionHttpsFijada(url: URL) : HttpURLConnection(url) {
     }
 
     override fun usingProxy(): Boolean = false
+
+    /** Cuerpo con plazo absoluto: el goteo no retiene la descarga. */
+    private inner class EntradaConPlazo(
+        entrada: InputStream
+    ) : FilterInputStream(entrada) {
+        override fun read(): Int {
+            restanteMs()
+            return super.read()
+        }
+
+        override fun read(
+            buffer: ByteArray, offset: Int, length: Int
+        ): Int {
+            restanteMs()
+            return super.read(buffer, offset, length)
+        }
+    }
 
     /** Cuerpo con Content-Length: nunca lee más de lo declarado. */
     private class EntradaLimitada(

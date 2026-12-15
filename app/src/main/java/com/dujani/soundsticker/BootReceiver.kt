@@ -21,9 +21,7 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_USER_UNLOCKED,
-            Intent.ACTION_SHUTDOWN,
-            "android.intent.action.QUICKBOOT_POWERON",
-            "android.intent.action.QUICKBOOT_POWEROFF"
+            Intent.ACTION_SHUTDOWN
         )
 
         const val ACCION_PRUEBA = "com.dujani.soundsticker.PRUEBA_ARRANQUE"
@@ -138,9 +136,7 @@ class BootReceiver : BroadcastReceiver() {
             ArranqueJob.programarInmediato(context)
             return
         }
-        if (intent.action == Intent.ACTION_SHUTDOWN ||
-            intent.action == "android.intent.action.QUICKBOOT_POWEROFF"
-        ) {
+        if (intent.action == Intent.ACTION_SHUTDOWN) {
             ArranqueJob.programarInmediato(context)
             WhatsAppFondoManager.registrarArranque(
                 context,

@@ -226,6 +226,12 @@ class WhatsAppFondoService : Service() {
     private var ultimoTexto = ""
     private var ultimoEstadoPublicado = ""
     private var receptorApagado: BroadcastReceiver? = null
+    // Generación de arranque: cada iniciar/detener la incrementa; un
+    // hilo de arranque de una generación vieja no lanza proceso ni
+    // publica estados tras una detención posterior.
+    private val generacion = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var ultimoStartId = 0
+    private val candadoCicloVida = Any()
 
     override fun onCreate() {
         super.onCreate()
@@ -238,8 +244,7 @@ class WhatsAppFondoService : Service() {
         receptorApagado = object : BroadcastReceiver() {
             override fun onReceive(contexto: Context?, intencion: Intent?) {
                 val accion = intencion?.action ?: return
-                val apagado = accion == Intent.ACTION_SHUTDOWN ||
-                    accion == "android.intent.action.QUICKBOOT_POWEROFF"
+                val apagado = accion == Intent.ACTION_SHUTDOWN
                 val prueba = BuildConfig.DEBUG &&
                     accion == "com.dujani.soundsticker.PRUEBA_APAGADO"
                 if (!apagado && !prueba) return
@@ -258,7 +263,6 @@ class WhatsAppFondoService : Service() {
                 receptorApagado,
                 IntentFilter().apply {
                     addAction(Intent.ACTION_SHUTDOWN)
-                    addAction("android.intent.action.QUICKBOOT_POWEROFF")
                     if (BuildConfig.DEBUG) {
                         addAction("com.dujani.soundsticker.PRUEBA_APAGADO")
                     }
@@ -272,6 +276,7 @@ class WhatsAppFondoService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ultimoStartId = startId
         WhatsAppFondoStore.iniciar(this)
         if (intent?.action == ACCION_DETENER) {
             // Si esta orden llegara desde startForegroundService, Android
@@ -300,6 +305,7 @@ class WhatsAppFondoService : Service() {
         }
 
         detenido = false
+        generacion.incrementAndGet()
         // Si no sobrevive ningún motor, la conexión anterior ya no es válida.
         // Se evita mostrar «pausado» o «conectado» de la sesión que acaba de
         // terminar mientras el nuevo proceso arranca.
@@ -338,6 +344,22 @@ class WhatsAppFondoService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    /**
+     * Android 15+ avisa cuando el servicio en primer plano agota su
+     * tiempo: parada ordenada (proceso y notificación fuera) con
+     * estado honesto, en vez de que el sistema lo mate sin más.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        publicar(
+            EstadoSegundoPlano.RECUPERANDO,
+            "Android agotó el tiempo del servicio en primer plano; " +
+                "se detiene de forma ordenada y se recuperará al " +
+                "abrir la app o con el trabajo de arranque."
+        )
+        detenerTodo(publicarEstado = false)
+        super.onTimeout(startId, fgsType)
+    }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Cerrar la tarea reciente no debe cortar la sesión vinculada.
@@ -381,16 +403,18 @@ class WhatsAppFondoService : Service() {
         }
         if (!arrancando.compareAndSet(false, true)) return
 
+        val gen = generacion.get()
         hilo = Thread({
             try {
-                arrancarNodo()
+                arrancarNodo(gen)
             } finally {
                 arrancando.set(false)
             }
         }, "whatsapp-fondo-arranque").also { it.start() }
     }
 
-    private fun arrancarNodo() {
+    private fun arrancarNodo(gen: Int) {
+        fun vigente(): Boolean = !detenido && gen == generacion.get()
         val spec = try {
             TerminalEnvironment.prepare(applicationContext)
         } catch (t: Throwable) {
@@ -398,7 +422,7 @@ class WhatsAppFondoService : Service() {
             reintentar()
             return
         }
-        if (detenido) return
+        if (!vigente()) return
         if (!WhatsAppFondo.deseado(this)) {
             handler.post { detenerTodo() }
             return
@@ -448,8 +472,17 @@ class WhatsAppFondoService : Service() {
                     "Lanzando el proceso de WhatsApp (Baileys)…"
                 )
             }
+            if (!vigente()) return
             val iniciado = constructor.start()
-            proceso = iniciado
+            synchronized(candadoCicloVida) {
+                if (!vigente()) {
+                    // Detención durante el lanzamiento: no queda
+                    // proceso huérfano de una generación vieja.
+                    runCatching { iniciado.destroy() }
+                    return
+                }
+                proceso = iniciado
+            }
             inicioProceso = System.currentTimeMillis()
             // reintentos NO se resetea al arrancar: solo si el proceso
             // vive lo bastante (ver tras waitFor).
@@ -461,7 +494,10 @@ class WhatsAppFondoService : Service() {
                 )
             }
             val codigo = iniciado.waitFor()
-            proceso = null
+            synchronized(candadoCicloVida) {
+                if (proceso === iniciado) proceso = null
+            }
+            if (!vigente()) return
             if (System.currentTimeMillis() - inicioProceso > 60_000L) {
                 reintentos = 0
             }
@@ -569,6 +605,7 @@ class WhatsAppFondoService : Service() {
 
     private fun detenerTodo(publicarEstado: Boolean = true) {
         detenido = true
+        val genParada = generacion.incrementAndGet()
         handler.removeCallbacksAndMessages(null)
         Thread({
             matarProceso()
@@ -583,12 +620,17 @@ class WhatsAppFondoService : Service() {
                 publicar(EstadoSegundoPlano.DETENIDO, "Servicio y proceso terminados.")
             }
             handler.post {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                runCatching {
-                    getSystemService(NotificationManager::class.java)
-                        ?.cancel(ID)
+                // Solo se para si nadie volvió a iniciar el servicio
+                // mientras se mataba el proceso (stopSelf con el
+                // startId de esta generación de parada).
+                if (genParada == generacion.get() && detenido) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    runCatching {
+                        getSystemService(NotificationManager::class.java)
+                            ?.cancel(ID)
+                    }
+                    stopSelf(ultimoStartId)
                 }
-                stopSelf()
             }
         }, "whatsapp-fondo-parada").start()
     }
@@ -651,16 +693,6 @@ class WhatsAppFondoService : Service() {
                 return
             } catch (t: Throwable) {
                 Log.w(TAG, "remoteMessaging no disponible: ${t.message}")
-            }
-            try {
-                startForeground(
-                    ID,
-                    notificacion,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                )
-                return
-            } catch (t: Throwable) {
-                Log.w(TAG, "dataSync no disponible: ${t.message}")
             }
         } else {
             startForeground(ID, notificacion)
@@ -742,9 +774,42 @@ class WhatsAppFondoService : Service() {
                 )
             }
 
+            // Watchdog de latido: proceso vivo pero sin latido
+            // reciente y estado «conectado/iniciando» = motor
+            // colgado; se mata (identidad ya verificada por pid())
+            // y el reintento con backoff lo relanza.
+            if (vivo) {
+                val latido = latidoConexionMs()
+                val estadoMotor = WhatsAppFondoManager
+                    .leerConexion(this@WhatsAppFondoService)
+                if (latido > 0 &&
+                    System.currentTimeMillis() - latido > 180_000L &&
+                    estadoMotor in setOf("conectado", "iniciando")
+                ) {
+                    publicar(
+                        EstadoSegundoPlano.RECUPERANDO,
+                        "Motor sin latido desde hace más de 3 min; " +
+                            "se reinicia."
+                    )
+                    Thread({
+                        matarProceso()
+                        handler.post { asegurarProceso(forzar = true) }
+                    }, "whatsapp-fondo-watchdog").start()
+                    handler.postDelayed(this, 5000)
+                    return
+                }
+            }
             if (!vivo) asegurarProceso()
             handler.postDelayed(this, 5000)
         }
+    }
+
+    private fun latidoConexionMs(): Long {
+        val archivo = File(WhatsAppFondo.almacen(this), "conexion.json")
+        if (!archivo.isFile) return 0L
+        val datos = runCatching { JSONObject(archivo.readText()) }
+            .getOrNull() ?: return 0L
+        return datos.optLong("latido", datos.optLong("tiempo", 0L))
     }
 
     private fun leerEstado(): String {

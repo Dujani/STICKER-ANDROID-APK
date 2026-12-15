@@ -164,12 +164,8 @@ public final class MediaImporter {
                         + " (máximo 64 megapíxeles)");
             }
             BitmapFactory.Options opciones = new BitmapFactory.Options();
-            int muestra = 1;
-            while (limites.outWidth / (muestra * 2) >= 512
-                    && limites.outHeight / (muestra * 2) >= 512) {
-                muestra *= 2;
-            }
-            opciones.inSampleSize = muestra;
+            opciones.inSampleSize = muestraPara(
+                    limites.outWidth, limites.outHeight);
             Bitmap bitmap = BitmapFactory.decodeFile(
                     temp.getAbsolutePath(), opciones);
             if (bitmap == null) throw new IOException("La imagen no se pudo decodificar");
@@ -181,6 +177,24 @@ public final class MediaImporter {
         } finally {
             temp.delete();
         }
+    }
+
+    /**
+     * Muestreo por el lado mayor (A8): una imagen extrema
+     * (p. ej. 65536×1024) no se decodifica casi entera solo porque
+     * el lado menor permitía poca muestra. Tras muestrear, el lado
+     * mayor queda ≤2048 y los píxeles ≤8 MP; el sticker final es
+     * 512×512, así que sobra resolución.
+     */
+    static int muestraPara(int ancho, int alto) {
+        int muestra = 1;
+        while (Math.max(ancho, alto) / (muestra * 2) >= 1024
+                || (long) (ancho / (muestra * 2))
+                        * (alto / (muestra * 2)) > 8L * 1024 * 1024) {
+            muestra *= 2;
+            if (muestra > 1024) break;
+        }
+        return muestra;
     }
 
     public static MediaItem importVideo(Context context, Uri uri, String name)

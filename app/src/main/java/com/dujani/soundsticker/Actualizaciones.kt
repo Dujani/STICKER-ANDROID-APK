@@ -39,7 +39,7 @@ object Actualizaciones {
 
     /** Repositorio público de releases. No se usan tokens ni credenciales. */
     const val REPOSITORIO = "Dujani/STICKER-ANDROID-APK"
-    private const val API = "https://api.github.com/repos/$REPOSITORIO/releases?per_page=30"
+    private const val API = "https://api.github.com/repos/$REPOSITORIO/releases?per_page=100"
     private const val MIN_ESPACIO_EXTRA = 32L * 1024 * 1024
     private const val MAX_BYTES = 250L * 1024 * 1024
 
@@ -91,11 +91,24 @@ object Actualizaciones {
     /** Busca la última versión estable más nueva. null = no hay actualización. */
     suspend fun comprobar(context: Context): Result<Info?> = withContext(Dispatchers.IO) {
         val resultado = runCatching {
-            analizarReleases(
-                leerUrl(API),
-                versionInstalada(context),
-                Build.SUPPORTED_ABIS.map { it.lowercase() }
-            )
+            // Paginación: se siguen los enlaces «next» de GitHub
+            // (máx. 3 páginas) y se analiza el conjunto; un release
+            // válido no queda fuera por estar en la segunda página.
+            val paginas = mutableListOf<String>()
+            var siguiente: String? = API
+            var vueltas = 0
+            while (siguiente != null && vueltas < 3) {
+                val (cuerpo, enlaceSiguiente) = leerPagina(siguiente)
+                paginas += cuerpo
+                siguiente = enlaceSiguiente
+                vueltas++
+            }
+            val abis = Build.SUPPORTED_ABIS.map { it.lowercase() }
+            paginas.firstNotNullOfOrNull { pagina ->
+                analizarReleases(
+                    pagina, versionInstalada(context), abis
+                )
+            }
         }
         // Informe automático: versión subida detectada (con notas) o
         // comprobación fallida, con anti-duplicados.
@@ -135,12 +148,15 @@ object Actualizaciones {
                     etiqueta = etiqueta,
                     notas = release.optString("body").trim(),
                     publicada = release.optString("published_at").trim(),
-                    apkNombre = apk.optString("name"),
+                    apkNombre = nombreAssetSeguro(apk.optString("name")),
                     apkUrl = apk.optString("browser_download_url"),
                     tamano = apk.optLong("size"),
                     sha256 = digestSha256(apk.optString("digest"))
                 )
-            }.filter { it.sha256.isNotBlank() && it.tamano in 1..MAX_BYTES }
+            }.filter {
+                it.sha256.isNotBlank() && it.tamano in 1..MAX_BYTES &&
+                    urlDescargaValida(it.apkUrl, esRedireccion = false)
+            }
             if (candidatos.isEmpty()) continue
             val info = candidatos.first()
                 .copy(alternativas = candidatos.drop(1))
@@ -263,7 +279,7 @@ object Actualizaciones {
         runCatching {
             limpiarApksTemporales(context)
             val dir = File(context.cacheDir, "actualizaciones").apply { mkdirs() }
-            val destino = File(dir, info.apkNombre.ifBlank { "actualizacion.apk" })
+            val destino = File(dir, nombreAssetSeguro(info.apkNombre))
             val parcial = File(dir, destino.name + ".part")
             val libre = StatFs(dir.path).availableBytes
             if (libre < info.tamano + MIN_ESPACIO_EXTRA) {
@@ -272,11 +288,44 @@ object Actualizaciones {
                         formatoBytes(info.tamano + MIN_ESPACIO_EXTRA - libre)
                 )
             }
-            val conexion = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20_000
-                readTimeout = 60_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "SoundStickerStudio/${BuildConfig.VERSION_NAME}")
+            if (!urlDescargaValida(info.apkUrl, esRedireccion = false)) {
+                throw IllegalStateException(
+                    "URL de descarga no permitida; no se descargó nada."
+                )
+            }
+            // Redirecciones a mano: cada salto debe seguir en HTTPS
+            // hacia GitHub o su CDN de assets.
+            var urlActual = info.apkUrl
+            var conexion: HttpURLConnection
+            var saltos = 0
+            while (true) {
+                conexion = (URL(urlActual).openConnection()
+                    as HttpURLConnection).apply {
+                    connectTimeout = 20_000
+                    readTimeout = 60_000
+                    instanceFollowRedirects = false
+                    setRequestProperty(
+                        "User-Agent",
+                        "SoundStickerStudio/${BuildConfig.VERSION_NAME}"
+                    )
+                }
+                val codigoSalto = conexion.responseCode
+                if (codigoSalto in setOf(301, 302, 303, 307, 308)) {
+                    val destinoSalto = conexion.getHeaderField("Location")
+                    conexion.disconnect()
+                    if (destinoSalto.isNullOrBlank() || ++saltos > 5 ||
+                        !urlDescargaValida(
+                            destinoSalto, esRedireccion = true
+                        )
+                    ) {
+                        throw IllegalStateException(
+                            "Redirección de descarga no permitida."
+                        )
+                    }
+                    urlActual = destinoSalto
+                    continue
+                }
+                break
             }
             conexionActiva = conexion
             try {
@@ -454,6 +503,16 @@ object Actualizaciones {
     /** Abre el instalador del sistema; los datos se conservan. */
     fun instalar(context: Context, archivo: File): Result<Unit> {
         val resultado = runCatching {
+            // Reverificación justo antes de instalar: paquete, firma
+            // idéntica, no depurable y versionCode mayor, aunque el
+            // archivo hubiera cambiado tras la descarga.
+            val versionArchivo = versionDeArchivoApk(context, archivo)
+                ?.joinToString(".")
+                ?: throw IllegalStateException(
+                    "El archivo no es un APK válido; no se instala."
+                )
+            verificarPaquete(context, archivo, versionArchivo)
+            verificarArquitectura(archivo)
             if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
                 context.startActivity(
                     Intent(
@@ -505,7 +564,17 @@ object Actualizaciones {
     @Volatile private var etagReleases: String? = null
     @Volatile private var cuerpoReleases: String? = null
 
-    private fun leerUrl(url: String): String {
+    private fun leerUrl(url: String): String = leerPagina(url).first
+
+    /** Lee una página y devuelve cuerpo + URL «next» si la hay. */
+    private fun leerPagina(url: String): Pair<String, String?> {
+        // Solo la API oficial del repositorio propio.
+        val destino = URL(url)
+        require(destino.protocol == "https" &&
+            destino.host == "api.github.com" &&
+            destino.path.startsWith("/repos/$REPOSITORIO/releases")) {
+            "URL de comprobación no permitida"
+        }
         val conexion = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 20_000
@@ -520,12 +589,16 @@ object Actualizaciones {
         }
         try {
             if (conexion.responseCode == 304) {
-                synchronized(bloqueoEtag) { cuerpoReleases }?.let { return it }
+                synchronized(bloqueoEtag) { cuerpoReleases }?.let {
+                    return it to enlaceSiguiente(
+                        conexion.getHeaderField("Link")
+                    )
+                }
                 // 304 sin cuerpo guardado: se olvida el ETag y se pide
                 // de nuevo sin condición, en vez de fallar como error.
                 synchronized(bloqueoEtag) { etagReleases = null }
                 conexion.disconnect()
-                return leerUrl(url)
+                return leerPagina(url)
             }
             if (conexion.responseCode == 403 || conexion.responseCode == 429) {
                 throw IllegalStateException(
@@ -555,9 +628,71 @@ object Actualizaciones {
                 etagReleases = conexion.getHeaderField("ETag")
                 cuerpoReleases = cuerpo
             }
-            return cuerpo
+            return cuerpo to enlaceSiguiente(
+                conexion.getHeaderField("Link")
+            )
         } finally {
             conexion.disconnect()
+        }
+    }
+
+    /** Extrae la URL rel="next" de la cabecera Link (lógica pura). */
+    fun enlaceSiguiente(link: String?): String? {
+        if (link.isNullOrBlank()) return null
+        for (parte in link.split(',')) {
+            val trozos = parte.split(';').map { it.trim() }
+            if (trozos.size < 2) continue
+            if (trozos.any { it == "rel=\"next\"" }) {
+                val url = trozos[0].trim().removeSurrounding("<", ">")
+                // Solo paginación de la API oficial del repo propio.
+                val destino = runCatching { URL(url) }.getOrNull()
+                if (destino != null && destino.protocol == "https" &&
+                    destino.host == "api.github.com" &&
+                    destino.path.startsWith(
+                        "/repos/$REPOSITORIO/releases"
+                    )
+                ) return url
+                return null
+            }
+        }
+        return null
+    }
+
+    /**
+     * Nombre de asset seguro (lógica pura): solo basename con
+     * caracteres inofensivos y extensión .apk; cualquier ruta del
+     * nombre publicado se descarta.
+     */
+    fun nombreAssetSeguro(nombre: String): String {
+        val base = nombre.replace('\\', '/').substringAfterLast('/')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('.')
+        return if (base.lowercase().endsWith(".apk") &&
+            base.length in 5..120
+        ) base else "actualizacion.apk"
+    }
+
+    /**
+     * URL de descarga permitida (lógica pura): HTTPS al release del
+     * repositorio propio en GitHub, o a los CDN de assets de GitHub
+     * tras redirección.
+     */
+    fun urlDescargaValida(url: String, esRedireccion: Boolean): Boolean {
+        val destino = runCatching { URL(url) }.getOrNull() ?: return false
+        if (destino.protocol != "https" || destino.userInfo != null) {
+            return false
+        }
+        return if (!esRedireccion) {
+            destino.host == "github.com" &&
+                destino.path.startsWith(
+                    "/$REPOSITORIO/releases/download/"
+                )
+        } else {
+            destino.host in setOf(
+                "github.com",
+                "objects.githubusercontent.com",
+                "release-assets.githubusercontent.com"
+            )
         }
     }
 
@@ -684,8 +819,10 @@ object Actualizaciones {
         // («2.65.64-beta1» → 2.65.64.1) contaba como versión válida.
         val limpio = valor.trim()
         if (!limpio.matches(Regex("[vV]?\\d+(\\.\\d+){1,3}"))) return null
-        return limpio.removePrefix("v").removePrefix("V")
-            .split('.').map { it.toInt() }
+        val partes = limpio.removePrefix("v").removePrefix("V")
+            .split('.')
+        if (partes.any { it.length > 6 }) return null
+        return partes.map { it.toIntOrNull() ?: return null }
     }
 
     private fun comparar(a: List<Int>, b: List<Int>): Int {

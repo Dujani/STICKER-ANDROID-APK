@@ -44,10 +44,19 @@ public final class FrameExtractor {
             if (duration <= 0) duration = 1000;
             List<Frame> frames = new ArrayList<>();
             Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+            long plazo = System.currentTimeMillis()
+                    + Math.min(120_000L, 10_000L + count * 5_000L);
             for (int i = 0; i < count; i++) {
+                if (Thread.currentThread().isInterrupted()
+                        || System.currentTimeMillis() > plazo) {
+                    for (Frame f : frames) f.bitmap.recycle();
+                    throw new IOException(
+                            "Extracción de fotogramas cancelada o "
+                                    + "fuera de plazo");
+                }
                 long timeMs = (long) ((i + 0.5) * duration / count);
-                Bitmap source = retriever.getFrameAtTime(timeMs * 1000L,
-                        MediaMetadataRetriever.OPTION_CLOSEST);
+                Bitmap source = fotogramaEscalado(
+                        retriever, timeMs * 1000L, size);
                 if (source == null) continue;
                 CropSettings crop = crops == null ? null : crops.get(timeMs);
                 Bitmap square = square(source, size, paint, crop);
@@ -136,9 +145,8 @@ public final class FrameExtractor {
                             new MediaMetadataRetriever();
                     try {
                         retriever.setDataSource(context, uri);
-                        Bitmap source = retriever.getFrameAtTime(
-                                timeMs * 1000L,
-                                MediaMetadataRetriever.OPTION_CLOSEST);
+                        Bitmap source = fotogramaEscalado(
+                                retriever, timeMs * 1000L, size);
                         if (source == null) return null;
                         Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG
                                 | Paint.ANTI_ALIAS_FLAG);
@@ -156,17 +164,31 @@ public final class FrameExtractor {
                     }
                 }));
             }
+            long plazo = System.currentTimeMillis()
+                    + Math.min(180_000L, 15_000L + total * 5_000L);
             for (java.util.concurrent.Future<?> futuro : futuros) {
                 try {
-                    futuro.get();
+                    long restante = plazo - System.currentTimeMillis();
+                    if (restante <= 0
+                            || Thread.currentThread().isInterrupted()) {
+                        throw new java.util.concurrent.TimeoutException();
+                    }
+                    futuro.get(restante,
+                            java.util.concurrent.TimeUnit.MILLISECONDS);
                 } catch (Exception e) {
+                    for (java.util.concurrent.Future<?> f : futuros) {
+                        f.cancel(true);
+                    }
+                    for (Frame f : porIndice) {
+                        if (f != null) f.bitmap.recycle();
+                    }
                     Throwable causa = e.getCause() == null ? e : e.getCause();
                     throw new IOException("No se pudieron extraer fotogramas: "
                             + causa.getMessage(), causa);
                 }
             }
         } finally {
-            pool.shutdown();
+            pool.shutdownNow();
         }
         List<Frame> frames = new ArrayList<>();
         for (Frame frame : porIndice) {
@@ -184,8 +206,8 @@ public final class FrameExtractor {
         MediaMetadataRetriever retriever = new MediaMetadataRetriever();
         try {
             retriever.setDataSource(context, uri);
-            Bitmap source = retriever.getFrameAtTime(timeMs * 1000L,
-                    MediaMetadataRetriever.OPTION_CLOSEST);
+            Bitmap source = fotogramaEscalado(
+                    retriever, timeMs * 1000L, size);
             if (source == null) throw new IOException("Fotograma no disponible");
             Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
             Bitmap square = square(source, size, paint, crop);
@@ -207,8 +229,8 @@ public final class FrameExtractor {
         MediaMetadataRetriever retriever = new MediaMetadataRetriever();
         try {
             retriever.setDataSource(context, uri);
-            Bitmap source = retriever.getFrameAtTime(timeMs * 1000L,
-                    MediaMetadataRetriever.OPTION_CLOSEST);
+            Bitmap source = fotogramaEscalado(
+                    retriever, timeMs * 1000L, maxSize);
             if (source == null) throw new IOException("Fotograma no disponible");
             int max = Math.max(source.getWidth(), source.getHeight());
             if (max <= maxSize) return source;
@@ -240,6 +262,62 @@ public final class FrameExtractor {
                 retriever.release();
             } catch (Exception ignored) {
             }
+        }
+    }
+
+    /**
+     * Fotograma ya escalado por el decodificador (A14): un vídeo
+     * 4K/8K no se materializa a resolución completa para acabar en
+     * un cuadrado de 512. El lado menor queda en torno a
+     * {@code size} y el mayor se acota a 2048.
+     */
+    private static Bitmap fotogramaEscalado(
+            MediaMetadataRetriever retriever, long tiempoUs, int size) {
+        try {
+            int ancho = enteroMeta(retriever,
+                    MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+            int alto = enteroMeta(retriever,
+                    MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+            int rotacion = enteroMeta(retriever,
+                    MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+            if (rotacion == 90 || rotacion == 270) {
+                int tmp = ancho;
+                ancho = alto;
+                alto = tmp;
+            }
+            if (ancho > 0 && alto > 0) {
+                int menor = Math.min(ancho, alto);
+                int mayor = Math.max(ancho, alto);
+                double escala = Math.min(1.0,
+                        Math.min((double) Math.max(size, 512) / menor,
+                                2048.0 / mayor));
+                if (escala < 1.0) {
+                    int destinoAncho = Math.max(1,
+                            (int) Math.round(ancho * escala));
+                    int destinoAlto = Math.max(1,
+                            (int) Math.round(alto * escala));
+                    Bitmap escalado = retriever.getScaledFrameAtTime(
+                            tiempoUs,
+                            MediaMetadataRetriever.OPTION_CLOSEST,
+                            destinoAncho, destinoAlto);
+                    if (escalado != null) return escalado;
+                }
+            }
+        } catch (RuntimeException ignorado) {
+            // Se cae al fotograma completo de abajo.
+        }
+        return retriever.getFrameAtTime(tiempoUs,
+                MediaMetadataRetriever.OPTION_CLOSEST);
+    }
+
+    private static int enteroMeta(
+            MediaMetadataRetriever retriever, int clave) {
+        String valor = retriever.extractMetadata(clave);
+        if (valor == null) return 0;
+        try {
+            return Integer.parseInt(valor);
+        } catch (NumberFormatException e) {
+            return 0;
         }
     }
 

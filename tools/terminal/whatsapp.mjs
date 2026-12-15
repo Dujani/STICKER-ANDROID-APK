@@ -76,6 +76,7 @@ const SALIDA_CANCELADA = 5
 // la app pueda distinguir «sin sesión» y «sesión cerrada» de un fallo temporal.
 const SALIDA_SIN_SESION = 6
 const SALIDA_SESION_CERRADA = 7
+const SALIDA_RED = 8
 
 function error(texto) {
   process.stderr.write(`ERROR: ${texto}\n`)
@@ -369,8 +370,31 @@ function estadoConexion() {
  * Estado de la conexión en segundo plano. Se escribe de forma atómica para
  * que la CLI y la notificación de Android nunca lean un JSON a medias.
  */
+let ultimaEscrituraConexion = 0
+let conexionPendiente = null
+let temporizadorConexion = null
+
 function escribirConexion(estado, extra = {}) {
+  // Escritura agrupada: ráfagas de mensajes/acuses no reescriben el
+  // archivo cada vez; los cambios de estado se escriben al momento
+  // y el resto como mucho cada 2 s (con el último dato guardado).
   const previo = estadoConexion() || {}
+  const ahora = Date.now()
+  if (previo.estado === estado && ahora - ultimaEscrituraConexion < 2000) {
+    conexionPendiente = [estado, extra]
+    if (!temporizadorConexion) {
+      temporizadorConexion = setTimeout(() => {
+        temporizadorConexion = null
+        const pendiente = conexionPendiente
+        conexionPendiente = null
+        if (pendiente) escribirConexion(pendiente[0], pendiente[1])
+      }, 2000 - (ahora - ultimaEscrituraConexion))
+      temporizadorConexion.unref?.()
+    }
+    return
+  }
+  conexionPendiente = null
+  ultimaEscrituraConexion = ahora
   const datos = {
     ...previo,
     ...extra,
@@ -4815,12 +4839,17 @@ async function fondo() {
   }
 
   const limpiarCredenciales = () => {
-    // Antes de borrar nada se guarda una copia verificable. La sesión solo
-    // llega aquí cuando el teléfono la cerró o WhatsApp rechazó el vínculo.
+    // Respaldo COMPLETO y verificado antes de borrar nada. Si el
+    // respaldo falla, NO se borra la auth: se deja constancia y la
+    // limpieza se reintentará; perder la sesión sin copia es peor.
     try {
-      respaldarAuth(AUTH, RESPALDOS, { completo: false })
-    } catch (_) {
-      /* el respaldo es best-effort; no impide continuar */
+      respaldarAuth(AUTH, RESPALDOS, { completo: true })
+    } catch (e) {
+      escribirConexion('error-respaldo', {
+        detalle: 'No se borró la sesión: el respaldo completo falló (' +
+          e.message + ')'
+      })
+      return false
     }
     try {
       fs.rmSync(AUTH, { recursive: true, force: true })
@@ -4830,6 +4859,7 @@ async function fondo() {
     }
     borrarCodigo()
     guardarEstado('sin-sesion')
+    return true
   }
 
   const terminar = async () => {
@@ -4864,7 +4894,7 @@ async function fondo() {
         pausando = false
       }
     }
-  }, 400)
+  }, 1000)
 
   // Latido real del proceso: permite a «estado» distinguir una conexión
   // viva de un archivo viejo sin inventar un estado.
@@ -4892,14 +4922,14 @@ async function fondo() {
       // cuando la propiedad está libre.
       soltarPropiedad()
       escribirConexion('pausado')
-      await dormir(500)
+      await dormir(1500)
       continue
     }
 
     const ocupado = tomarPropiedad('fondo')
     if (ocupado) {
       escribirConexion('esperando-sesion', { propietario: ocupado.pid })
-      await dormir(500)
+      await dormir(1500)
       continue
     }
 
@@ -4993,7 +5023,20 @@ async function fondo() {
       }
 
       intento += 1
-      const espera = Math.min(60000, 1000 * 2 ** Math.min(intento, 6))
+      if (intento > 30) {
+        // Tope: 30 reconexiones seguidas sin abrir; se sale con
+        // error y el servicio de Android decide (backoff/ERROR).
+        escribirConexion('reconectando', {
+          error: 'demasiadas reconexiones seguidas',
+          reintento: intento
+        })
+        clearInterval(reloj)
+        clearInterval(latido)
+        return SALIDA_RED
+      }
+      // Backoff exponencial con jitter (±25 %) y tope de 60 s.
+      const base = Math.min(60000, 1000 * 2 ** Math.min(intento, 6))
+      const espera = Math.round(base * (0.75 + Math.random() * 0.5))
       escribirConexion('reconectando', {
         reintento: intento,
         esperaS: Math.round(espera / 1000)
@@ -5002,7 +5045,20 @@ async function fondo() {
     } catch (e) {
       await cerrarSocket()
       intento += 1
-      const espera = Math.min(60000, 1000 * 2 ** Math.min(intento, 6))
+      if (intento > 30) {
+        // Tope: 30 reconexiones seguidas sin abrir; se sale con
+        // error y el servicio de Android decide (backoff/ERROR).
+        escribirConexion('reconectando', {
+          error: 'demasiadas reconexiones seguidas',
+          reintento: intento
+        })
+        clearInterval(reloj)
+        clearInterval(latido)
+        return SALIDA_RED
+      }
+      // Backoff exponencial con jitter (±25 %) y tope de 60 s.
+      const base = Math.min(60000, 1000 * 2 ** Math.min(intento, 6))
+      const espera = Math.round(base * (0.75 + Math.random() * 0.5))
       escribirConexion('reconectando', {
         error: e.message,
         reintento: intento,

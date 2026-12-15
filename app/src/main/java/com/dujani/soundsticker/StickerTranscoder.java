@@ -510,7 +510,14 @@ public final class StickerTranscoder {
             int frame = 0;
             byte[] bytes = new byte[frameSamples * 2];
 
+            long plazoPcm = System.currentTimeMillis() + 120_000L;
             while (true) {
+                if (System.currentTimeMillis() > plazoPcm
+                        || Thread.currentThread().isInterrupted()) {
+                    throw new IOException(
+                            "Codificación AAC cancelada o fuera de "
+                                    + "plazo (120 s)");
+                }
                 if (frame < totalFrames) {
                     int inIndex = encoder.dequeueInputBuffer(TIMEOUT_US);
                     if (inIndex >= 0) {
@@ -704,7 +711,14 @@ public final class StickerTranscoder {
                 }
             }
 
+            long plazoVideo = System.currentTimeMillis() + 180_000L;
             while (!outputDone) {
+                if (System.currentTimeMillis() > plazoVideo
+                        || Thread.currentThread().isInterrupted()) {
+                    throw new IOException(
+                            "Transcodificación de vídeo cancelada o "
+                                    + "fuera de plazo (180 s)");
+                }
                 if (!inputDone) {
                     int inIndex = inIndexPendiente >= 0 ? inIndexPendiente
                             : decoder.dequeueInputBuffer(TIMEOUT_US);
