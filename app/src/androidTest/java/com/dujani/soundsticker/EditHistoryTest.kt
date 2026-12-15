@@ -28,7 +28,8 @@ class EditHistoryTest {
         return EditHistory.State(
             Uri.parse("content://video/1"), 10_000, 1_000, 6_000,
             CropSettings(cropX, 0.5f, 1f), track, crops, listOf(1_000L, 2_000L),
-            listOf(duration), duration, modeVideo
+            listOf(duration), duration, modeVideo,
+            0, 1_000L, listOf(0), false
         )
     }
 

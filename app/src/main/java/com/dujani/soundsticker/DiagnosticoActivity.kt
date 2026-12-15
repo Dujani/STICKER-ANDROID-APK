@@ -55,12 +55,18 @@ import java.util.concurrent.TimeUnit
  *
  * Cada fila sale de una comprobación ejecutada ahora: la auditoría de WhatsApp
  * (credenciales, claves Signal, Bad MAC, propiedad del socket y recibos), el
- * estado de Shizuku, el motor Node/FFmpeg, las salidas de proceso que expone
+ * el motor Node/FFmpeg, las salidas de proceso que expone
  * Android y los sensores del equipo. Los resultados se guardan en DataStore.
  */
 class DiagnosticoActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleManager.wrap(newBase))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Ventana de actualización compartida también en esta pantalla.
+        VigilanteActualizacionGlobal.alReanudar(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -217,13 +223,6 @@ private fun PanelDiagnostico(onBack: () -> Unit) {
                             "panel no las marca como correctas sin esa evidencia.",
                         color = Color(palette.text),
                         fontSize = fsp(9.5f)
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Shizuku con UID 2000 no puede leer /data/data de WhatsApp; " +
-                            "el panel informa el permiso real y no intenta eludirlo.",
-                        color = Color(palette.muted),
-                        fontSize = fsp(8.5f),
                     )
                 }
             }
@@ -444,35 +443,6 @@ private fun recopilarPruebas(context: Context): List<DiagnosticoStore.Prueba> {
                 "ffmpeg=${versionFfmpeg ?: "sin respuesta"}",
             hora,
             if (motorOk) "" else "Reinstala la app o vuelve a abrir la terminal para reextraer node.zip."
-        )
-    )
-
-    // Shizuku: solo se informa lo que el binder y el permiso permiten.
-    val shizukuDisponible = runCatching { ShizukuEngine.disponible() }.getOrDefault(false)
-    val permiso = runCatching { ShizukuEngine.permisoConcedido() }.getOrDefault(false)
-    val uid = runCatching { rikka.shizuku.Shizuku.getUid() }.getOrDefault(-1)
-    val shizukuEstado = when {
-        !ShizukuEngine.instalado(context) -> DiagnosticoStore.Estado.BLOQUEADO
-        !shizukuDisponible -> DiagnosticoStore.Estado.PENDIENTE
-        permiso -> DiagnosticoStore.Estado.CORRECTO
-        else -> DiagnosticoStore.Estado.PENDIENTE
-    }
-    lista.add(
-        prueba(
-            "shizuku", "Shizuku", shizukuEstado,
-            when (shizukuEstado) {
-                DiagnosticoStore.Estado.CORRECTO ->
-                    "PERMISO_CONCEDIDO: operaciones de solo lectura autorizadas."
-                DiagnosticoStore.Estado.PENDIENTE ->
-                    "PERMISO_DENEGADO o servicio detenido: no se ejecutan comandos."
-                else -> "OPERACIÓN_NO_COMPATIBLE: Shizuku no está instalado."
-            },
-            "servicio=${if (shizukuDisponible) "activo" else "detenido"} · " +
-                "permiso=${if (permiso) "concedido" else "denegado"} · UID=$uid" +
-                if (uid == 2000) " (ADB, sin acceso a /data/data de WhatsApp)" else "",
-            hora,
-            "Con UID 2000 no se puede leer el almacén privado de WhatsApp; " +
-                "no se intenta eludir el aislamiento de Android."
         )
     )
 
@@ -737,34 +707,90 @@ private fun describirSalida(razon: Int): String = when (razon) {
 }
 
 private fun pruebaMediciones(context: Context, hora: String): DiagnosticoStore.Prueba {
-    val temperaturas = File("/sys/class/thermal").listFiles()
+    // Temperatura correcta, sin falsa advertencia: el máximo de TODAS las
+    // zonas térmicas (SoC/GPU/módem) llega a 75 °C bajo carga normal y no
+    // significa sobrecalentamiento. La medida que manda es el estado
+    // térmico oficial de Android (PowerManager.getCurrentThermalStatus,
+    // que ya pondera piel/SoC/batería) junto a la temperatura de batería;
+    // las zonas se informan solo como evidencia, nunca como alarma solas.
+    val zonas = File("/sys/class/thermal").listFiles()
         ?.filter { it.name.startsWith("thermal_zone") }
         ?.mapNotNull { zona ->
-            runCatching { File(zona, "temp").readText().trim().toIntOrNull() }.getOrNull()
+            val tipo = runCatching { File(zona, "type").readText().trim() }
+                .getOrDefault(zona.name)
+            val temp = runCatching { File(zona, "temp").readText().trim().toIntOrNull() }
+                .getOrNull()
+            if (temp != null && temp in 1_000..120_000) tipo to temp / 1000.0 else null
         }
-        ?.filter { it in 1_000..120_000 }
         ?: emptyList()
-    val maxima = temperaturas.maxOrNull()
+    val zonaMaxima = zonas.maxByOrNull { it.second }
+    val bateria = runCatching {
+        val intent = context.registerReceiver(
+            null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED)
+        )
+        val decimas = intent?.getIntExtra(
+            android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE
+        ) ?: Int.MIN_VALUE
+        if (decimas == Int.MIN_VALUE) null else decimas / 10.0
+    }.getOrNull()
+    val estadoTermico = runCatching {
+        val pm = context.getSystemService(Context.POWER_SERVICE)
+            as android.os.PowerManager
+        if (Build.VERSION.SDK_INT >= 29) pm.currentThermalStatus else null
+    }.getOrNull()
+    val nombreTermico = when (estadoTermico) {
+        null -> "no disponible"
+        android.os.PowerManager.THERMAL_STATUS_NONE -> "sin restricción"
+        android.os.PowerManager.THERMAL_STATUS_LIGHT -> "leve"
+        android.os.PowerManager.THERMAL_STATUS_MODERATE -> "moderado"
+        android.os.PowerManager.THERMAL_STATUS_SEVERE -> "grave"
+        android.os.PowerManager.THERMAL_STATUS_CRITICAL -> "crítico"
+        android.os.PowerManager.THERMAL_STATUS_EMERGENCY -> "emergencia"
+        android.os.PowerManager.THERMAL_STATUS_SHUTDOWN -> "apagado térmico"
+        else -> "código $estadoTermico"
+    }
     val carga = runCatching { File("/proc/loadavg").readText().trim() }.getOrDefault("no disponible")
     val memoria = ActivityManager.MemoryInfo()
     val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
     am.getMemoryInfo(memoria)
     val almacen = StatFs(context.filesDir.absolutePath)
     val libreGb = almacen.availableBytes / 1024.0 / 1024.0 / 1024.0
-    val temperaturaC = maxima?.let { it / 1000.0 }
+    val termicoGrave = (estadoTermico ?: 0) >=
+        android.os.PowerManager.THERMAL_STATUS_MODERATE
+    val bateriaCaliente = (bateria ?: 0.0) >= 45.0
     val estado = when {
-        temperaturaC == null -> DiagnosticoStore.Estado.NO_VERIFICABLE
-        temperaturaC >= 45.0 -> DiagnosticoStore.Estado.ADVERTENCIA
+        estadoTermico == null && bateria == null ->
+            DiagnosticoStore.Estado.NO_VERIFICABLE
+        termicoGrave || bateriaCaliente ->
+            DiagnosticoStore.Estado.ADVERTENCIA
         libreGb < 0.5 -> DiagnosticoStore.Estado.ADVERTENCIA
+        memoria.lowMemory -> DiagnosticoStore.Estado.ADVERTENCIA
         else -> DiagnosticoStore.Estado.CORRECTO
     }
     return prueba(
         "mediciones", "Temperatura, memoria y almacenamiento", estado,
-        if (estado == DiagnosticoStore.Estado.CORRECTO)
-            "El equipo está en rango para medir rendimiento."
-        else "Las condiciones pueden alterar los tiempos; repite la medición en frío.",
-        "temp máx=${temperaturaC?.let { String.format(Locale.US, "%.1f", it) } ?: "N/D"} °C · " +
-            "carga=$carga · RAM libre=${memoria.availMem / 1048576} MB · " +
+        when {
+            estado == DiagnosticoStore.Estado.CORRECTO ->
+                "Estado térmico $nombreTermico: el equipo está en rango para " +
+                    "medir rendimiento. Una zona interna alta bajo carga no " +
+                    "es sobrecalentamiento si Android no restringe."
+            termicoGrave || bateriaCaliente ->
+                "Android está restringiendo por calor (estado $nombreTermico" +
+                    (bateria?.let { ", batería ${String.format(Locale.US, "%.1f", it)} °C" } ?: "") +
+                    "); los tiempos pueden alterarse. Deja enfriar el equipo."
+            estado == DiagnosticoStore.Estado.NO_VERIFICABLE ->
+                "Android no entregó estado térmico ni temperatura de batería."
+            else ->
+                "Las condiciones pueden alterar los tiempos; revisa memoria " +
+                    "y almacenamiento libre."
+        },
+        "estado térmico=$nombreTermico · batería=" +
+            (bateria?.let { String.format(Locale.US, "%.1f °C", it) } ?: "N/D") +
+            " · zona máx=" +
+            (zonaMaxima?.let {
+                "${it.first} ${String.format(Locale.US, "%.1f °C", it.second)}"
+            } ?: "N/D") +
+            " · carga=$carga · RAM libre=${memoria.availMem / 1048576} MB · " +
             "almacenamiento libre=${String.format(Locale.US, "%.1f", libreGb)} GB",
         hora,
         "Cierra apps pesadas y deja enfriar el equipo antes de comparar tiempos."

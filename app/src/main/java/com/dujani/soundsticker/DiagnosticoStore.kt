@@ -12,7 +12,7 @@ import org.json.JSONObject
  * Persistencia de las pruebas del panel de diagnóstico.
  *
  * No guarda estados simulados: cada fila es el resultado de una comprobación
- * real (CLI de WhatsApp, Shizuku, motor Node/FFmpeg, sensores del dispositivo)
+ * real (CLI de WhatsApp, motor Node/FFmpeg, sensores del dispositivo)
  * con su hora y su evidencia. Si una prueba no se puede ejecutar, se guarda
  * como NO_VERIFICABLE o BLOQUEADO_EXTERNAMENTE, nunca como CORRECTO.
  */

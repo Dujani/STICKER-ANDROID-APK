@@ -12,9 +12,12 @@ android {
         applicationId = "com.dujani.soundsticker"
         minSdk = 31
         targetSdk = 36
-        versionCode = 203
-        versionName = "2.65.64"
+        versionCode = 204
+        versionName = "2.65.65"
         testInstrumentationRunner = "com.dujani.soundsticker.SoundStickerTestRunner"
+        // Timeout por prueba instrumentada (residual 138): un cuelgue
+        // falla esa prueba a los 120 s en vez de colgar toda la suite.
+        testInstrumentationRunnerArguments["timeout_msec"] = "120000"
     }
 
     buildFeatures {
@@ -93,12 +96,6 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.datastore:datastore-preferences:1.1.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
-
-    // Shizuku: privilegio ADB/root sin pedir root a la app. La API y el
-    // proveedor entregan el binder; el puente de la terminal está en
-    // ShizukuBridgeProvider.
-    implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
 
     implementation(platform("androidx.compose:compose-bom:2026.03.01"))
     implementation("androidx.compose.ui:ui")

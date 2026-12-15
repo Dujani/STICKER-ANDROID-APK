@@ -1,6 +1,7 @@
 package com.dujani.soundsticker
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -224,8 +225,14 @@ fun ThinSwitch(
         color
     }
     val forma = RoundedCornerShape(50)
+    val animaciones = AnimacionesUi.activasCompose()
     val desplazamiento by animateDpAsState(
         targetValue = if (checked) 30.dp else 2.dp,
+        animationSpec = if (animaciones) {
+            androidx.compose.animation.core.tween(180)
+        } else {
+            snap()
+        },
         label = "interruptorFino"
     )
     Box(

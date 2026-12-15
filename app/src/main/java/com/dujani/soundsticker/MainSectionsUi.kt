@@ -1747,6 +1747,17 @@ object SeccionesPrincipalesCompose {
                 espaciadoEm = 0.14f,
                 modifier = Modifier.padding(top = 12.dp)
             )
+            // Límite real del protocolo (residual 95): el AudioMessage
+            // declara `seconds` como entero; no hay campo fraccionario.
+            // Se declara el entero más cercano y la duración exacta
+            // viaja en el Ogg. Con 5/10/20/30 s coinciden exactamente.
+            TextoPrincipal(
+                "WhatsApp declara la duración en segundos enteros; " +
+                    "el audio exacto viaja en el Ogg.",
+                palette.muted,
+                tamanoBase = 7.5f,
+                modifier = Modifier.padding(top = 2.dp)
+            )
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth()) {
                 estado.opciones.forEachIndexed { indice, opcion ->

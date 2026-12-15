@@ -1,6 +1,7 @@
 package com.dujani.soundsticker
 
 import android.content.Context
+import androidx.core.content.edit
 import android.content.Intent
 import android.content.pm.PackageManager
 
@@ -99,9 +100,9 @@ object WhatsAppAudioApiDetector {
         val ahora = disponible(context)
         val antes = prefs.getBoolean(CLAVE_DISPONIBLE, false)
         val avisado = prefs.getBoolean(CLAVE_AVISADO, false)
-        prefs.edit().putBoolean(CLAVE_DISPONIBLE, ahora).apply()
+        prefs.edit { putBoolean(CLAVE_DISPONIBLE, ahora) }
         if (ahora && !antes && !avisado) {
-            prefs.edit().putBoolean(CLAVE_AVISADO, true).apply()
+            prefs.edit { putBoolean(CLAVE_AVISADO, true) }
             return true
         }
         return false

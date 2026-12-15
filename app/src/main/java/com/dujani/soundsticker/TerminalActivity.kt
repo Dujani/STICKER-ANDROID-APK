@@ -1,6 +1,7 @@
 package com.dujani.soundsticker
 
 import android.content.ClipData
+import androidx.core.content.edit
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
@@ -89,9 +90,18 @@ class TerminalActivity : ComponentActivity() {
         super.attachBaseContext(LocaleManager.wrap(newBase))
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Ventana de actualización compartida también en esta pantalla.
+        VigilanteActualizacionGlobal.alReanudar(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppearanceStore.iniciar(this)
+        // Órdenes «segundo-plano» por archivo: vía sin Binder cuando
+        // «am broadcast» es rechazado por el servicio activity.
+        OrdenesTerminalFondo.iniciar(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val comando = intent.getStringExtra(EXTRA_COMANDO)
         val resultado = intent.getStringExtra(EXTRA_RESULTADO)
@@ -226,7 +236,7 @@ private fun TerminalScreen(
             it.isLetterOrDigit() || it in " _-."
         }.trim().take(24).ifBlank { "sticker" }
         promptNombre = nombre
-        prefs.edit().putString("prompt_nombre", nombre).apply()
+        prefs.edit { putString("prompt_nombre", nombre) }
         // Se aplica ya a las sesiones interactivas OCIOSAS (no a la
         // automática ni a una ocupada ejecutando algo: interrumpirla con
         // Ctrl+C destruiría su trabajo) y las nuevas nacen con él desde
@@ -241,7 +251,7 @@ private fun TerminalScreen(
     }
     fun cambiarLetras(delta: Int) {
         letrasSp = (letrasSp + delta).coerceIn(MIN_LETRAS_SP, MAX_LETRAS_SP)
-        prefs.edit().putInt("font_sp", letrasSp).apply()
+        prefs.edit { putInt("font_sp", letrasSp) }
     }
 
     LaunchedEffect(letrasSp, apariencia.typography) {

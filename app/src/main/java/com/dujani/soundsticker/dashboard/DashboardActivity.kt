@@ -94,6 +94,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dujani.soundsticker.Actualizaciones
+import com.dujani.soundsticker.AyudaModoActualizacionCompose
+import com.dujani.soundsticker.VigilanteActualizacionGlobal
 import com.dujani.soundsticker.AnimacionesUi
 import com.dujani.soundsticker.AppearanceStore
 import com.dujani.soundsticker.AppTypographyScope
@@ -148,10 +150,9 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
     /** Fuerza releer el esquema al volver a primer plano o girar. */
     private var relectura by mutableIntStateOf(0)
 
-    // Detección automática también desde Información: antes solo existía
-    // en MainActivity y al reabrir la app sobre esta pantalla nunca se
-    // comprobaba ni aparecía el aviso.
-    private var versionDialogoAutomaticoMostrada: String? = null
+    // Detección automática también desde Información: la hace el
+    // vigilante global, con la misma ventana que la principal y una
+    // sola vez por versión y apertura.
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -764,7 +765,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
             )
             TextoDashboard(
                 "Credenciales y claves Signal · Bad MAC · propiedad del " +
-                    "socket · recibos reales · Shizuku · motor Node/FFmpeg. " +
+                    "socket · recibos reales · motor Node/FFmpeg. " +
                     "Toca para ejecutar las pruebas.",
                 8f, ComposeColor(scheme.muted),
                 modifier = Modifier.padding(top = 4.dp)
@@ -1004,9 +1005,15 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
             pulsada -> 12.dp
             else -> 4.dp
         }
+        val animacionesTarjeta =
+            com.dujani.soundsticker.AnimacionesUi.activasCompose()
         val elevacion by animateDpAsState(
             targetValue = elevacionObjetivo,
-            animationSpec = tween(if (pulsada) 120 else 220),
+            animationSpec = if (animacionesTarjeta) {
+                tween(if (pulsada) 120 else 220)
+            } else {
+                androidx.compose.animation.core.snap()
+            },
             label = "elevacion-tarjeta"
         )
         var modificador = modifier
@@ -1014,8 +1021,10 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
             val progreso = remember(entrada.clave) {
                 Animatable(if (entrada.activa) 0f else 1f)
             }
-            LaunchedEffect(entrada.clave, entrada.activa) {
-                if (entrada.activa) {
+            LaunchedEffect(
+                entrada.clave, entrada.activa, animacionesTarjeta
+            ) {
+                if (entrada.activa && animacionesTarjeta) {
                     progreso.snapTo(0f)
                     delay(entrada.retrasoMs)
                     progreso.animateTo(
@@ -1210,15 +1219,11 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
 
     // ------------------------------------------------- diálogo actualización
 
+    /** Solo para «sin actualización» y errores: si hay actualización
+     * real se muestra la ventana compartida de la principal. */
     private data class DialogoActualizacion(
         val titulo: String,
-        val cuerpo: String,
-        val info: Actualizaciones.Info?,
-        val estado: String? = null,
-        val progresoVisible: Boolean = false,
-        val progreso: Int = 0,
-        val descargarTexto: String = "Descargar e instalar",
-        val descargarHabilitado: Boolean = true
+        val cuerpo: String
     )
 
     private data class Metrica(
@@ -1237,7 +1242,14 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
         val activa: Boolean
     )
 
-    /** Diálogo con el mismo lenguaje visual del apartado Información. */
+    /**
+     * Diálogo informativo de Información («sin actualización» o error).
+     * Cuando SÍ hay actualización no se usa este diálogo: se muestra
+     * la ventana única compartida con la principal
+     * ([AyudaModoActualizacionCompose.ContenidoDialogoActualizacion]),
+     * con su icono animado, metadatos, notas, progreso 0–100 y
+     * botones DESCARGAR E INSTALAR / AHORA NO.
+     */
     @Composable
     private fun DialogoDeActualizacion(
         scheme: DashboardTheme.Scheme,
@@ -1245,11 +1257,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
     ) {
         val context = LocalContext.current
         Dialog(
-            onDismissRequest = {
-                // Cerrar cancela la descarga real (78).
-                Actualizaciones.cancelarDescarga()
-                dialogo = null
-            },
+            onDismissRequest = { dialogo = null },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             val forma = RoundedCornerShape(scheme.cornerDp(16f).dp)
@@ -1280,39 +1288,6 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                         modifier = Modifier.padding(top = 10.dp)
                     )
                 }
-                actual.estado?.let { textoEstado ->
-                    TextoDashboard(
-                        textoEstado, 9f, ComposeColor(scheme.muted),
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                }
-                if (actual.progresoVisible) {
-                    AndroidView(
-                        factory = { contexto ->
-                            ProgressBar(
-                                contexto, null,
-                                android.R.attr.progressBarStyleHorizontal
-                            ).apply {
-                                max = 100
-                                progress = actual.progreso
-                                AppearanceStore.escalar(this)
-                            }
-                        },
-                        update = { barra -> barra.progress = actual.progreso },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .height(3.dp)
-                    )
-                    TextoDashboard(
-                        actual.progreso.toString() + " %", 12f,
-                        ComposeColor(scheme.accent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        align = TextAlign.Center
-                    )
-                }
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -1321,41 +1296,6 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                         androidx.compose.foundation.layout.Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (actual.info != null) {
-                        val formaBoton =
-                            RoundedCornerShape(scheme.cornerDp(12f).dp)
-                        Box(
-                            Modifier
-                                .heightIn(
-                                    min = StyleConfigStore
-                                        .controlHeightBaseDp(context, 46).dp
-                                )
-                                .shadow(2.dp, formaBoton, clip = false)
-                                .clip(formaBoton)
-                                .background(ComposeColor(scheme.accent))
-                                .semantics { role = Role.Button }
-                                .clickable(
-                                    interactionSource =
-                                        remember { MutableInteractionSource() },
-                                    indication = null,
-                                    enabled = actual.descargarHabilitado
-                                ) { iniciarDescarga(actual.info) }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            TextoDashboard(
-                                actual.descargarTexto, 14f,
-                                if (DashboardTheme.luminance(scheme.accent) >
-                                    0.55f
-                                ) {
-                                    ComposeColor.Black
-                                } else {
-                                    ComposeColor.White
-                                },
-                                align = TextAlign.Center
-                            )
-                        }
-                    }
                     Box(
                         Modifier
                             .heightIn(
@@ -1367,16 +1307,12 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                                 interactionSource =
                                     remember { MutableInteractionSource() },
                                 indication = null
-                            ) {
-                                Actualizaciones.cancelarDescarga()
-                                dialogo = null
-                            }
+                            ) { dialogo = null }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         TextoDashboard(
-                            if (actual.info == null) "Cerrar" else "Ahora no",
-                            11f, ComposeColor(scheme.muted),
+                            "Cerrar", 11f, ComposeColor(scheme.muted),
                             align = TextAlign.Center
                         )
                     }
@@ -1391,10 +1327,23 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
 
     private fun mostrarDialogoActualizacion(
         titulo: String,
-        cuerpo: String,
-        info: Actualizaciones.Info?
+        cuerpo: String
     ) {
-        dialogo = DialogoActualizacion(titulo, cuerpo, info)
+        dialogo = DialogoActualizacion(titulo, cuerpo)
+    }
+
+    /** Actualización real: la ventana única compartida, tal cual. */
+    private fun mostrarActualizacionDisponible(info: Actualizaciones.Info) {
+        VigilanteActualizacionGlobal.registrarInfo(info)
+        fijarEstadoActualizacion(
+            "Actualización disponible: v" + info.version
+        )
+        if (AyudaModoActualizacionCompose.mostrarActualizacionInfo(
+                this, info
+            )
+        ) {
+            VigilanteActualizacionGlobal.marcarMostrada(info.version)
+        }
     }
 
     private fun comprobarActualizacionManual() {
@@ -1414,25 +1363,10 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                                 .versionCodeInstalado(this) + ")."
                         fijarEstadoActualizacion(mensaje)
                         mostrarDialogoActualizacion(
-                            "Sin actualizaciones", mensaje, null
+                            "Sin actualizaciones", mensaje
                         )
                     } else {
-                        fijarEstadoActualizacion(
-                            "Actualización disponible: v" + info.version
-                        )
-                        mostrarDialogoActualizacion(
-                            "Actualización disponible · v" + info.version,
-                            "Tamaño: " + Actualizaciones
-                                .formatoBytes(info.tamano) +
-                                "\nPublicada: " + Actualizaciones
-                                    .fechaLegible(info.publicada) +
-                                if (info.notas.isEmpty()) {
-                                    ""
-                                } else {
-                                    "\n\n" + info.notas
-                                },
-                            info
-                        )
+                        mostrarActualizacionDisponible(info)
                     }
                 }
             } catch (e: Exception) {
@@ -1444,129 +1378,11 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                         "\nRevisa tu conexión a Internet e inténtalo de nuevo."
                     fijarEstadoActualizacion(mensaje)
                     mostrarDialogoActualizacion(
-                        "Error de conexión", mensaje, null
+                        "Error de conexión", mensaje
                     )
                 }
             }
         }, "comprobar-actualizacion-manual").start()
-    }
-
-    private fun iniciarDescarga(info: Actualizaciones.Info) {
-        if (Actualizaciones.hayDescargaEnCurso()) return
-        dialogo = dialogo?.copy(
-            descargarHabilitado = false,
-            descargarTexto = "Descargando…",
-            progresoVisible = true,
-            progreso = 0,
-            estado = "Descargando " + Actualizaciones.nombreVisible(info) + " (" +
-                Actualizaciones.formatoBytes(info.tamano) + ")…"
-        )
-        fijarEstadoActualizacion(
-            "Descargando actualización v" + info.version + "…"
-        )
-        Thread({
-            try {
-                val apk: File = Actualizaciones.descargarBloqueante(
-                    this, info
-                ) { descargados, total ->
-                    val porcentaje = Actualizaciones.porcentajeDescarga(
-                        descargados, total
-                    )
-                    runOnUiThread {
-                        dialogo = dialogo?.copy(progreso = porcentaje)
-                    }
-                }
-                runOnUiThread {
-                    dialogo = dialogo?.copy(
-                        progreso = 100,
-                        estado = "Verificado · abriendo el instalador " +
-                            "del sistema. Acepta la actualización: " +
-                            "tus datos se conservan."
-                    )
-                    fijarEstadoActualizacion(
-                        "Actualización v" + info.version +
-                            " descargada y verificada."
-                    )
-                    try {
-                        Actualizaciones.instalarBloqueante(this, apk)
-                    } catch (e: Exception) {
-                        dialogo = dialogo?.copy(
-                            estado = "No se instaló: " + e.message
-                        )
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    dialogo = dialogo?.copy(
-                        estado = "No se instaló: " + e.message,
-                        descargarHabilitado = true,
-                        descargarTexto = "Reintentar descarga"
-                    )
-                    fijarEstadoActualizacion(
-                        "Error al descargar la actualización: " + e.message
-                    )
-                }
-            }
-        }, "descargar-actualizacion").start()
-    }
-
-    /**
-     * Detección automática al volver a primer plano sobre Información:
-     * solo avisa con el diálogo si hay una versión nueva; no descarga ni
-     * instala nada sin aceptación. Sin actualización o con error de red
-     * no interrumpe (el botón manual sigue informando de todo).
-     */
-    private fun comprobarActualizacionAutomatica() {
-        val ahora = System.currentTimeMillis()
-        if (comprobandoAutomatica || comprobandoActualizacion) return
-        if (ahora - ultimaComprobacionAutomatica < 15_000L) return
-        comprobandoAutomatica = true
-        ultimaComprobacionAutomatica = ahora
-        Thread({
-            try {
-                val info = Actualizaciones.comprobarBloqueante(this)
-                if (info != null) {
-                    val descartada = getSharedPreferences(
-                        "sound_sticker", MODE_PRIVATE
-                    ).getString("actualizacion_descartada", "")
-                    if (info.version != descartada) {
-                        runOnUiThread {
-                            if (isFinishing || isDestroyed) {
-                                return@runOnUiThread
-                            }
-                            if (info.version ==
-                                versionDialogoAutomaticoMostrada
-                            ) {
-                                return@runOnUiThread
-                            }
-                            fijarEstadoActualizacion(
-                                "Actualización disponible: v" + info.version
-                            )
-                            mostrarDialogoActualizacion(
-                                "Actualización disponible · v" + info.version,
-                                "Tamaño: " + Actualizaciones
-                                    .formatoBytes(info.tamano) +
-                                    "\nPublicada: " + Actualizaciones
-                                        .fechaLegible(info.publicada) +
-                                    if (info.notas.isEmpty()) {
-                                        ""
-                                    } else {
-                                        "\n\n" + info.notas
-                                    },
-                                info
-                            )
-                            versionDialogoAutomaticoMostrada = info.version
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                // Espera creciente (80): no reintentar en cada regreso.
-                ultimaComprobacionAutomatica =
-                    System.currentTimeMillis() + 5 * 60_000L
-            } finally {
-                comprobandoAutomatica = false
-            }
-        }, "comprobar-actualizacion-automatica").start()
     }
 
     // ------------------------------------------------------------ ciclo vida
@@ -1582,14 +1398,11 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
         AppearanceStore.iniciar(this)
         relectura++
         viewModel?.refresh(this)
-        comprobarActualizacionAutomatica()
+        VigilanteActualizacionGlobal.alReanudar(this)
     }
 
     override fun onPause() {
         unregisterPackageReceiver()
-        // En la siguiente apertura el aviso vuelve a mostrarse si la
-        // actualización sigue pendiente.
-        versionDialogoAutomaticoMostrada = null
         super.onPause()
     }
 
@@ -1644,12 +1457,6 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
     }
 
     companion object {
-        @Volatile
-        private var ultimaComprobacionAutomatica: Long = 0
-
-        @Volatile
-        private var comprobandoAutomatica: Boolean = false
-
         /** DecelerateInterpolator clásico (factor 1): 1 - (1 - t)². */
         private val Desacelerado = Easing { t -> 1f - (1f - t) * (1f - t) }
     }

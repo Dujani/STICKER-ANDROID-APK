@@ -92,6 +92,15 @@ class GlobalBackgroundView(
         alcance?.cancel()
         alcance = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { nuevo ->
             nuevo.launch {
+                // El ajuste «animaciones» también gobierna esta vista:
+                // al apagarlo se deja de repintar; al encenderlo, sigue.
+                launch {
+                    AppearanceStore.estado.collect {
+                        reducido = !animacionesActivas(context)
+                        invalidate()
+                        if (!reducido && visible) programarRepintado()
+                    }
+                }
                 BackgroundStore.estado.collect { ajustesNuevos ->
                     val efectoAnterior = efectivo
                     val densidadAnterior = ajustes.density

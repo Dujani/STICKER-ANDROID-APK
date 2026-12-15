@@ -77,8 +77,15 @@ public final class VideoTrimmer {
                     else audioPts = nextPts(audioEx, audioBuffer);
                     continue;
                 }
-                info.set(0, size, Math.max(0, pts - firstPts),
-                        useVideo ? videoEx.getSampleFlags() : audioEx.getSampleFlags());
+                // Las banderas del extractor no son las del muxer: se
+                // traduce solo el fotograma clave (lint WrongConstant).
+                int banderasExtractor = useVideo
+                        ? videoEx.getSampleFlags()
+                        : audioEx.getSampleFlags();
+                int banderasMuxer = (banderasExtractor
+                        & MediaExtractor.SAMPLE_FLAG_SYNC) != 0
+                        ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                info.set(0, size, Math.max(0, pts - firstPts), banderasMuxer);
                 muxer.writeSampleData(useVideo ? muxVideo : muxAudio,
                         useVideo ? videoBuffer : audioBuffer, info);
                 written++;

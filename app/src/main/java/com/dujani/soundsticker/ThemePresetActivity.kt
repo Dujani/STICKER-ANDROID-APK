@@ -66,6 +66,8 @@ class ThemePresetActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Ventana de actualización compartida también en esta pantalla.
+        VigilanteActualizacionGlobal.alReanudar(this)
         refreshTick += 1
         // Las barras del sistema también siguen el estilo activo.
         StyleConfigStore.aplicarBarrasDeEstilo(this)
@@ -976,7 +978,8 @@ private fun ThemePresetScreen(
                     Spacer(Modifier.height(4.dp))
                     TemaHelp(
                         "Fechas personalizadas (MM-DD). Si se rellenan, dentro de " +
-                            "ese rango se usa el efecto elegido; fuera, el calendario.",
+                            "ese rango se usa el efecto del rango elegido abajo; " +
+                            "fuera, el calendario.",
                         palette
                     )
                     Spacer(Modifier.height(4.dp))
@@ -985,10 +988,7 @@ private fun ThemePresetScreen(
                             ajustes.customStart,
                             { texto ->
                                 onAjustes {
-                                    it.copy(
-                                        customStart = texto.take(5),
-                                        customEffect = it.effect
-                                    )
+                                    it.copy(customStart = texto.take(5))
                                 }
                             },
                             "INICIO MM-DD",
@@ -1000,10 +1000,7 @@ private fun ThemePresetScreen(
                             ajustes.customEnd,
                             { texto ->
                                 onAjustes {
-                                    it.copy(
-                                        customEnd = texto.take(5),
-                                        customEffect = it.effect
-                                    )
+                                    it.copy(customEnd = texto.take(5))
                                 }
                             },
                             "FIN MM-DD",
@@ -1011,6 +1008,28 @@ private fun ThemePresetScreen(
                             KeyboardType.Text,
                             Modifier.weight(1f)
                         )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    // Selector propio del efecto del rango personalizado
+                    // (residual 128): antes era el efecto activo al editar
+                    // una fecha y cambiarlo exigía reeditarla.
+                    TemaTileTitle(
+                        "EFECTO DEL RANGO PERSONALIZADO",
+                        palette, Color(palette.amber)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val efectoRango = ajustes.customEffect
+                        .ifBlank { ajustes.effect }
+                    TemaGrid2(BackgroundCatalog.themes.size) { indice ->
+                        val tema = BackgroundCatalog.themes[indice]
+                        TemaOption(
+                            tema.label,
+                            efectoRango == tema.id,
+                            palette,
+                            Color(palette.amber)
+                        ) {
+                            onAjustes { it.copy(customEffect = tema.id) }
+                        }
                     }
                 }
             }

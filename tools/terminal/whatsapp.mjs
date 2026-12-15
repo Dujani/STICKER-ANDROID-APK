@@ -376,7 +376,7 @@ function escribirConexion(estado, extra = {}) {
     ...extra,
     estado,
     tiempo: Date.now(),
-    pid: process.pid
+    pid: extra.pid ?? process.pid
   }
   if (!('mensajes' in extra)) datos.mensajes = Number(previo.mensajes || 0)
   try {
@@ -385,6 +385,64 @@ function escribirConexion(estado, extra = {}) {
     fs.renameSync(temporal, CONEXION)
   } catch (_) {
     /* el estado es informativo */
+  }
+}
+
+/**
+ * Reconcilia un `conexion.json` obsoleto.
+ *
+ * Si el proceso de fondo murió sin poder escribir (SIGKILL, OOM, Android lo
+ * retiró), el archivo quedaba en «conectado» para siempre y el diagnóstico
+ * mostraba una ADVERTENCIA eterna con un latido cada vez más viejo. Aquí el
+ * estado se contrasta con la realidad observable: sin proceso de fondo vivo
+ * (ni por daemon.pid ni en /proc) y con el latido caducado, el estado real
+ * es «detenido» y se escribe así, conservando el último latido y los
+ * mensajes descifrados como evidencia histórica. No se toca ninguna
+ * credencial ni se declara conectado nada que no lo esté.
+ */
+function reconciliarConexion() {
+  const conexion = estadoConexion()
+  if (!conexion) return { conexion, reconciliado: false, edadLatido: null }
+  const latido = Number(conexion.latido || conexion.tiempo || 0)
+  const edadLatido = latido > 0
+    ? Math.max(0, Math.round((Date.now() - latido) / 1000))
+    : null
+  const activos = ['conectado', 'iniciando', 'reconectando', 'esperando-sesion']
+  if (!activos.includes(conexion.estado)) {
+    return { conexion, reconciliado: false, edadLatido }
+  }
+  if (pidFondo()) return { conexion, reconciliado: false, edadLatido }
+  // Un fondo recién arrancado puede aún no haber escrito daemon.pid: solo
+  // se reconcilia cuando el latido ya caducó (el latido es cada 15 s).
+  if (edadLatido !== null && edadLatido < 45) {
+    return { conexion, reconciliado: false, edadLatido }
+  }
+  let fondoVivo = false
+  try {
+    fondoVivo = procesosWhatsApp().procesos.some((proc) => proc.rol === 'fondo')
+  } catch (_) {
+    fondoVivo = false
+  }
+  if (fondoVivo) return { conexion, reconciliado: false, edadLatido }
+  escribirConexion('detenido', {
+    pid: 0,
+    latido: latido || 0,
+    reconciliado: true,
+    motivo: 'proceso_fondo_ausente',
+    estadoAnterior: conexion.estado
+  })
+  return { conexion: estadoConexion(), reconciliado: true, edadLatido }
+}
+
+/** ¿El usuario dejó el segundo plano deseado? (segundo_plano.txt de la app) */
+function fondoDeseado() {
+  try {
+    const texto = fs.readFileSync(path.join(WA, 'segundo_plano.txt'), 'utf8')
+    const linea = texto.split('\n').find((l) => l.startsWith('deseado='))
+    if (!linea) return null
+    return linea.slice('deseado='.length).trim() === 'sí'
+  } catch (_) {
+    return null
   }
 }
 
@@ -405,16 +463,36 @@ function escribirResultado(datos) {
   }
 }
 
-/** La CLI pide una pausa breve para usar una conexión propia. */
-function pausaSolicitada() {
+/** Pausa pedida por ESTE proceso: solo quien pausó puede reanudar. */
+let pausaPropia = null
+
+function leerPausa() {
   const peticion = leerJson(PAUSA)
+  if (!peticion || !Number.isInteger(Number(peticion.pid))) return null
+  return { ...peticion, pid: Number(peticion.pid) }
+}
+
+/**
+ * La CLI pide una pausa breve para usar una conexión propia.
+ *
+ * La petición lleva propietario (pid) y token: mientras el propietario siga
+ * vivo la pausa no caduca por tiempo (una operación larga no debe ver cómo
+ * el fondo reconecta a mitad y abre un segundo socket con la misma sesión)
+ * y ningún otro comando puede levantarla al terminar.
+ */
+function pausaSolicitada() {
+  const peticion = leerPausa()
   if (!peticion) return false
-  const edad = Date.now() - Number(peticion.tiempo || 0)
-  if (!Number.isFinite(edad) || edad > 120000) {
+  if (peticion.pid === process.pid) return true
+  if (!pidVivo(peticion.pid) || !esProcesoWhatsApp(peticion.pid)) {
     try {
-      fs.rmSync(PAUSA, { force: true })
+      const actual = leerPausa()
+      if (actual && actual.pid === peticion.pid &&
+          actual.token === peticion.token) {
+        fs.rmSync(PAUSA, { force: true })
+      }
     } catch (_) {
-      /* petición caducada */
+      /* petición sin dueño ya retirada */
     }
     return false
   }
@@ -430,6 +508,16 @@ function pausaSolicitada() {
  * Si no suelta la sesión, la operación falla en vez de arriesgar las claves.
  */
 async function pausarFondo() {
+  if (pausaPropia) return true
+  // Otra operación ya pausó el fondo: no se sobrescribe su petición ni se
+  // comparte la sesión; se falla como ocupada.
+  const pausaAjena = leerPausa()
+  if (pausaAjena && pausaAjena.pid !== process.pid && pausaSolicitada()) {
+    throw new ErrorConexion(
+      `Otra operación (pid ${pausaAjena.pid}) está usando la sesión de WhatsApp.`,
+      'ocupada'
+    )
+  }
   if (!pidFondo()) {
     const dueno = leerPropietario()
     if (dueno && !dueno.propio) {
@@ -440,9 +528,26 @@ async function pausarFondo() {
     }
     return false
   }
+  const token = crypto.randomBytes(8).toString('hex')
   try {
-    fs.writeFileSync(PAUSA, JSON.stringify({ pid: process.pid, tiempo: Date.now() }))
-  } catch (_) {
+    // Creación exclusiva: si otro proceso ganó la carrera, no se pisa.
+    const descriptor = fs.openSync(PAUSA, 'wx', 0o600)
+    try {
+      fs.writeSync(descriptor,
+        JSON.stringify({ pid: process.pid, token, tiempo: Date.now() }))
+      fs.fsyncSync(descriptor)
+    } finally {
+      fs.closeSync(descriptor)
+    }
+    pausaPropia = { pid: process.pid, token }
+  } catch (e) {
+    if (e.code === 'EEXIST') {
+      const ajena = leerPausa()
+      throw new ErrorConexion(
+        `Otra operación${ajena ? ` (pid ${ajena.pid})` : ''} está usando la sesión de WhatsApp.`,
+        'ocupada'
+      )
+    }
     return false
   }
   const limite = Date.now() + 12000
@@ -459,13 +564,21 @@ async function pausarFondo() {
   )
 }
 
-/** Se ejecuta al salir del proceso: el fondo vuelve a conectar. */
+/** Se ejecuta al salir del proceso: el fondo vuelve a conectar. Solo
+ *  levanta la pausa quien la pidió (mismo pid y token); un comando que no
+ *  pausó nunca reanuda el fondo durante el envío de otro. */
 function reanudarFondo() {
+  if (!pausaPropia) return
   try {
-    fs.rmSync(PAUSA, { force: true })
+    const actual = leerPausa()
+    if (actual && actual.pid === pausaPropia.pid &&
+        actual.token === pausaPropia.token) {
+      fs.rmSync(PAUSA, { force: true })
+    }
   } catch (_) {
-    /* no había pausa */
+    /* no había pausa propia */
   }
+  pausaPropia = null
 }
 
 /**
@@ -660,14 +773,45 @@ function codigoPendiente() {
 }
 
 function bloquear() {
-  try {
-    const pid = Number(fs.readFileSync(BLOQUEO, 'utf8').trim())
-    if (pid > 0 && pidVivo(pid) && esProcesoWhatsApp(pid)) return pid
-  } catch (_) {
-    /* sin bloqueo */
+  // Creación exclusiva atómica (wx): dos procesos no pueden pasar a la vez
+  // comprobando el PID y escribiendo después. Si existe, solo se retira
+  // cuando su dueño ya no vive o no es este motor, y se reintenta una vez.
+  for (let intento = 0; intento < 2; intento += 1) {
+    try {
+      const descriptor = fs.openSync(BLOQUEO, 'wx', 0o600)
+      try {
+        fs.writeSync(descriptor, String(process.pid))
+        fs.fsyncSync(descriptor)
+      } finally {
+        fs.closeSync(descriptor)
+      }
+      return 0
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e
+      let pid = 0
+      try {
+        pid = Number(fs.readFileSync(BLOQUEO, 'utf8').trim())
+      } catch (_) {
+        /* bloqueo ilegible: se trata como ocupado */
+      }
+      if (pid === process.pid) return 0
+      if (pid > 0 && pidVivo(pid) && esProcesoWhatsApp(pid)) return pid
+      if (pid > 0 && pidVivo(pid) && !cmdlineDe(pid)) return pid
+      // Dueño caducado o ajeno: retirar solo si sigue siendo el mismo.
+      try {
+        if (Number(fs.readFileSync(BLOQUEO, 'utf8').trim()) === pid) {
+          fs.unlinkSync(BLOQUEO)
+        }
+      } catch (_) {
+        return pid > 0 ? pid : process.pid
+      }
+    }
   }
-  fs.writeFileSync(BLOQUEO, String(process.pid))
-  return 0
+  try {
+    return Number(fs.readFileSync(BLOQUEO, 'utf8').trim()) || process.pid
+  } catch (_) {
+    return process.pid
+  }
 }
 
 function desbloquear() {
@@ -699,7 +843,24 @@ function leerRitmo() {
 }
 
 function fechaHoy() {
-  return new Date().toISOString().slice(0, 10)
+  // Fecha LOCAL del teléfono, no UTC: el cupo diario se reinicia a
+  // medianoche local, no a las 18:00/19:00 de México.
+  const ahora = new Date()
+  const mes = String(ahora.getMonth() + 1).padStart(2, '0')
+  const dia = String(ahora.getDate()).padStart(2, '0')
+  return `${ahora.getFullYear()}-${mes}-${dia}`
+}
+
+function cupoDiario() {
+  const maximo = Number(process.env.STICKER_WA_MAX_DIARIO || 200)
+  const ritmo = leerRitmo()
+  const cuenta = ritmo.fecha === fechaHoy() ? Number(ritmo.cuenta || 0) : 0
+  return { maximo, cuenta }
+}
+
+/** Ritmo mínimo entre mensajes (ms), para estimar el tiempo total. */
+function esperaMinimaMs() {
+  return Math.max(1000, Number(process.env.STICKER_WA_ESPERA_MS || 3000))
 }
 
 /**
@@ -707,12 +868,17 @@ function fechaHoy() {
  * para no convertir una cuenta nueva en una fuente de mensajes masivos.
  * Se puede ajustar con STICKER_WA_MAX_DIARIO (0 desactiva el límite).
  */
-function comprobarCupo() {
-  const maximo = Number(process.env.STICKER_WA_MAX_DIARIO || 200)
-  const ritmo = leerRitmo()
-  const cuenta = ritmo.fecha === fechaHoy() ? Number(ritmo.cuenta || 0) : 0
-  if (Number.isFinite(maximo) && maximo > 0 && cuenta >= maximo) {
-    throw new Error(`límite diario de ${maximo} envíos alcanzado; inténtalo mañana`)
+function comprobarCupo(cantidad = 1) {
+  // Con `cantidad` se comprueba el TOTAL antes de enviar el primero: una
+  // selección que no cabe en el cupo de hoy no se envía a medias. En modo
+  // separado cada par consume dos mensajes y así se cuenta.
+  const { maximo, cuenta } = cupoDiario()
+  const necesarios = Math.max(1, Number(cantidad) || 1)
+  if (Number.isFinite(maximo) && maximo > 0 && cuenta + necesarios > maximo) {
+    throw new Error(
+      `límite diario de ${maximo} envíos: hoy van ${cuenta} y esta ` +
+      `operación necesita ${necesarios}; no se envió nada, inténtalo mañana ` +
+      'o reduce destinatarios/stickers')
   }
   return cuenta
 }
@@ -723,7 +889,7 @@ function comprobarCupo() {
  * puede ajustar con STICKER_WA_ESPERA_MS (nunca por debajo de 1 s).
  */
 async function esperarTurno() {
-  const minimo = Math.max(1000, Number(process.env.STICKER_WA_ESPERA_MS || 3000))
+  const minimo = esperaMinimaMs()
   const ritmo = leerRitmo()
   const ultimo = Number(ritmo.ultimo || 0)
   const espera = Math.max(0, ultimo + minimo - Date.now())
@@ -744,12 +910,42 @@ function registrarEnvio() {
   }
 }
 
+/** Aceptación desconocida: pudo enviarse; jamás se reintenta solo. */
+function esIncierto(e) {
+  return !!(e && (e.incierto || e.posibleEnvio))
+}
+
+function textoIncierto(e, que = 'el mensaje') {
+  return `Estado incierto: ${que} pudo haber sido aceptado por WhatsApp ` +
+    `(${e.message}). No se reintentó para no duplicarlo; comprueba el chat ` +
+    'antes de volver a enviar.'
+}
+
+/** Fallo que debe detener toda la selección/lote, no seguir con el resto. */
+function esFatalEnvio(e) {
+  if (esIncierto(e)) return true
+  if (e && (e.tipo === 'sesion-cerrada' || e.tipo === 'ocupada')) return true
+  const texto = String(e && e.message ? e.message : e || '')
+  if (/límite diario|sesión fue cerrada|sin sesión vinculada|logged ?out/i.test(texto)) {
+    return true
+  }
+  return esConexionCaida(e)
+}
+
 async function enviarConRitmo(sock, jid, contenido, opciones) {
   comprobarCupo()
   await esperarTurno()
-  const resultado = await sock.sendMessage(jid, contenido, opciones)
-  registrarEnvio()
-  return resultado
+  try {
+    const resultado = await sock.sendMessage(jid, contenido, opciones)
+    registrarEnvio()
+    return resultado
+  } catch (e) {
+    // sendMessage sube y transmite: si falla, la aceptación es desconocida.
+    registrarEnvio()
+    e.incierto = true
+    e.posibleEnvio = true
+    throw e
+  }
 }
 
 async function enviarSoundStickerSeguro(sock, jid, opciones) {
@@ -793,6 +989,8 @@ async function enviarSoundStickerSeguro(sock, jid, opciones) {
       ...base,
       stickerMessageId: resultado.messageId,
       duracionAudio: resultado.audioSeconds,
+    duracionExactaMs: resultado.duracionExactaMs ?? null,
+      duracionExactaMs: resultado.duracionExactaMs ?? null,
       estadoOperacion: 'aceptado',
       estados: ['validado', 'enviando', 'aceptado'],
       mensajesEnviados: 1,
@@ -805,16 +1003,18 @@ async function enviarSoundStickerSeguro(sock, jid, opciones) {
     resultado.operacionBase = base
     return resultado
   } catch (e) {
+    const incierto = esIncierto(e)
     registrarOperacion({
       ...base,
-      estadoOperacion: 'error',
-      estados: ['validado', 'enviando', 'error'],
+      estadoOperacion: incierto ? 'incierto' : 'error',
+      estados: ['validado', 'enviando', incierto ? 'incierto' : 'error'],
       mensajesEnviados: 0,
       entrega: 'no_confirmada',
       lectura: 'no_disponible',
       reproduccion: 'pendiente_verificacion',
       ok: false,
-      error: e.message
+      incierto,
+      error: incierto ? textoIncierto(e, 'el sticker con audio') : e.message
     })
     e.operacionId = operacionId
     throw e
@@ -829,6 +1029,7 @@ function cerrarOperacionNativa(resultado, recibo) {
     ...resultado.operacionBase,
     stickerMessageId: resultado.messageId,
     duracionAudio: resultado.audioSeconds,
+    duracionExactaMs: resultado.duracionExactaMs ?? null,
     estado: recibo.estado,
     estadoCodigo: recibo.codigo,
     estadoOperacion,
@@ -853,6 +1054,8 @@ async function enviarSoundStickerConReintento(sock, jid, opciones) {
   try {
     return { sock, resultado: await enviarSoundStickerSeguro(sock, jid, opciones) }
   } catch (e) {
+    // Si la aceptación es incierta, reintentar duplicaría el sticker.
+    if (esIncierto(e)) throw e
     if (!esConexionCaida(e)) throw e
     try {
       sock.end(undefined)
@@ -923,6 +1126,7 @@ const FASES_ENVIO = {
   tiempo_agotado: 'TIEMPO_DE_ESPERA_AGOTADO',
   reproduccion_no_verificada: 'REPRODUCCIÓN_NO_VERIFICADA',
   reproduccion_verificada: 'REPRODUCCIÓN_VERIFICADA',
+  incierto: 'ENVIO_INCIERTO_NO_REINTENTAR',
   error: 'ERROR'
 }
 
@@ -965,6 +1169,11 @@ async function enviarParSeparado(sock, jid, opciones = {}) {
   const audioBuffer = opciones.audioBuffer
   if (!webpOriginal?.length) throw new Error('Falta el WebP del sticker')
   if (!audioBuffer?.length) throw new Error('Falta el audio Ogg/Opus')
+  // Par completo válido o nada: nunca un sticker mudo/desparejado.
+  const par = validarParBuffers(webpOriginal, audioBuffer)
+  if (!par.ok) {
+    throw new Error(`Par WebP+Ogg inválido, no se envía: ${par.motivo}`)
+  }
   // El nombre visible se escribe antes de quitar el sonido: así el modo
   // separado también conserva el nombre propio de cada sticker.
   const conNombre = opciones.packName
@@ -1021,6 +1230,8 @@ async function enviarParSeparado(sock, jid, opciones = {}) {
     try {
       return await enviarConRitmo(socket, jid, contenido, opcionesEnvio)
     } catch (e) {
+      // Aceptación incierta: no se reenvía el mismo mensaje.
+      if (esIncierto(e)) throw e
       if (!reconectar || !esConexionCaida(e)) throw e
       try {
         socket.end(undefined)
@@ -1035,28 +1246,34 @@ async function enviarParSeparado(sock, jid, opciones = {}) {
   try {
     const sticker = await enviarConReintento({
       sticker: webp,
-      isAnimated: true,
+      isAnimated: esWebpAnimado(webp),
       mimetype: 'image/webp'
     })
     stickerId = sticker?.key?.id || null
     const jidSticker = sticker?.key?.remoteJid || jid
     if (!stickerId) throw new Error('WhatsApp no devolvió messageId del sticker')
-    if (!mismoJid(jid, jidSticker)) {
-      throw new Error(`WhatsApp envió el sticker a ${jidSticker} en lugar de ${jid}`)
+    if (!jidEquivalente(jid, jidSticker)) {
+      // Ya se envió (hay messageId): un JID/LID distinto no convierte el
+      // envío en error ni justifica reenviar; se avisa y se sigue.
+      aviso(`WhatsApp registró el sticker con JID ${jidSticker} ` +
+        `(destino elegido ${jid}); se conserva como enviado.`)
     }
 
     const audio = await enviarConReintento({
       audio: audioBuffer,
       mimetype: 'audio/ogg; codecs=opus',
       ptt: true,
+      // `seconds` es entero en el protocolo: entero más cercano a la
+      // duración exacta del Ogg (ver sound-sticker.mjs, residual 95).
       seconds: Math.max(1, Math.round(oggDurationSeconds(audioBuffer) || 1)),
       waveform: buildWaveform(audioBuffer)
     }, { quoted: sticker })
     audioId = audio?.key?.id || null
     const jidAudio = audio?.key?.remoteJid || jid
     if (!audioId) throw new Error('WhatsApp no devolvió messageId del audio')
-    if (!mismoJid(jid, jidAudio)) {
-      throw new Error(`WhatsApp envió el audio a ${jidAudio} en lugar de ${jid}`)
+    if (!jidEquivalente(jid, jidAudio)) {
+      aviso(`WhatsApp registró el audio con JID ${jidAudio} ` +
+        `(destino elegido ${jid}); se conserva como enviado.`)
     }
 
     const recibos = await esperarRecibos(socket, [stickerId, audioId], esperarMs)
@@ -1113,14 +1330,15 @@ async function enviarParSeparado(sock, jid, opciones = {}) {
       sock: socket
     }
   } catch (e) {
+    const incierto = esIncierto(e) || Boolean(stickerId)
     registrarOperacion({
       ...baseOperacion,
       stickerMessageId: stickerId,
       audioMessageId: audioId,
       estadoSticker,
       estadoAudio,
-      estadoOperacion: 'error',
-      estados: ['validado', 'enviando', 'error'],
+      estadoOperacion: incierto ? 'incierto' : 'error',
+      estados: ['validado', 'enviando', incierto ? 'incierto' : 'error'],
       mensajesEnviados: stickerId ? 1 : 0,
       entrega: 'no_confirmada',
       lectura: 'no_disponible',
@@ -1128,10 +1346,14 @@ async function enviarParSeparado(sock, jid, opciones = {}) {
       iniciado: comenzado,
       terminado: Date.now(),
       ok: false,
-      error: e.message
+      incierto,
+      error: incierto
+        ? textoIncierto(e, stickerId ? 'el audio' : 'el sticker')
+        : e.message
     })
     e.operacionId = operacionId
     if (stickerId) e.stickerMessageId = stickerId
+    if (incierto) e.incierto = true
     e.sock = socket
     throw e
   }
@@ -1166,6 +1388,10 @@ process.on('unhandledRejection', (e) => {
     tipo: 'promesa_rechazada',
     detalle: e && e.message ? e.message : String(e)
   })
+  // 96: no seguir vivo con el bloqueo colgado; salir con error para
+  // que el llamador vea el fallo (el handler de 'exit' desbloquea).
+  error(e && e.message ? e.message : String(e))
+  process.exit(SALIDA_OPERACION)
 })
 
 function dormir(ms) {
@@ -1539,6 +1765,10 @@ async function conectarConSesion(limiteMs = 60000, alCrear = null, opcionesExtra
   const version = await versionCliente()
   let ultimo = null
   let auth = null
+  // limiteMs es el presupuesto TOTAL de conexión, no por intento: tres
+  // intentos de 90 s superarían cualquier timeout del llamador y dejarían
+  // el proceso huérfano reteniendo la sesión.
+  const finConexion = Date.now() + Math.max(1000, limiteMs)
   try {
     for (let intento = 1; intento <= 3; intento += 1) {
       auth = await crearAuthAtomica(AUTH, {
@@ -1560,7 +1790,8 @@ async function conectarConSesion(limiteMs = 60000, alCrear = null, opcionesExtra
       })
       try {
         if (typeof alCrear === 'function') alCrear(sock)
-        return await esperarConexion(sock, limiteMs)
+        return await esperarConexion(
+          sock, Math.max(1000, finConexion - Date.now()))
       } catch (e) {
         ultimo = e
         SOCKETS.delete(sock)
@@ -1645,7 +1876,7 @@ async function estado() {
   process.stdout.write('Confirmada:   solo visible en el teléfono → Dispositivos vinculados\n')
 
   const pid = pidFondo()
-  const conexion = estadoConexion()
+  const { conexion, reconciliado } = reconciliarConexion()
   if (pid) {
     process.stdout.write(`Fondo:        ACTIVO (pid ${pid})\n`)
     process.stdout.write(`Conexión:     ${describirConexion(conexion)}\n`)
@@ -1654,6 +1885,15 @@ async function estado() {
       const segundos = Math.max(0, Math.round((Date.now() - latido) / 1000))
       process.stdout.write(`Latido:       hace ${segundos} s\n`)
     }
+  } else if (reconciliado) {
+    process.stdout.write('Fondo:        DETENIDO\n')
+    process.stdout.write(
+      'Conexión:     DETENIDO (el estado anterior era obsoleto: el proceso ' +
+      'de fondo ya no existía y se ha reconciliado)\n'
+    )
+    process.stdout.write(
+      'Para mantenerlo activo: panel WHATSAPP → ACTIVAR SEGUNDO PLANO.\n'
+    )
   } else if (conexion && conexion.estado && conexion.estado !== 'detenido') {
     const hace = Math.max(0, Math.round((Date.now() - Number(conexion.tiempo || 0)) / 1000))
     process.stdout.write('Fondo:        DETENIDO\n')
@@ -2098,8 +2338,13 @@ function limpiar() {
   // 2. Código de vinculación pendiente o caducado.
   borrar(CODIGO, 'Código de vinculación pendiente')
 
-  // 3. Petición de pausa que quedó sin dueño.
-  borrar(PAUSA, 'Petición de pausa sin dueño')
+  // 3. Petición de pausa que quedó sin dueño. Con dueño vivo se conserva:
+  // borrarla reanudaría el fondo durante el envío de otra operación.
+  if (pausaSolicitada()) {
+    process.stdout.write('Pausa del fondo: con propietario vivo, se conserva.\n')
+  } else {
+    borrar(PAUSA, 'Petición de pausa sin dueño')
+  }
 
   // 4. Credenciales a medio escribir, canceladas o no confirmadas.
   const c = credenciales()
@@ -2254,6 +2499,18 @@ function esJidGrupo(jid) {
 }
 
 /**
+ * Lista blanca de destinos: solo chats individuales, LID y grupos.
+ * Broadcast, status, newsletter y cualquier otro sufijo se rechazan antes
+ * de conectar; nunca se envía a una lista de difusión por accidente.
+ */
+function esJidPermitido(jid) {
+  const valor = String(jid || '').trim()
+  if (!/^[0-9A-Za-z._:-]+@(s\.whatsapp\.net|lid|g\.us)$/.test(valor)) return false
+  const local = valor.split('@')[0].split(':')[0]
+  return !!local && !/^(0|status|broadcast)$/i.test(local)
+}
+
+/**
  * Lista TODOS los destinos posibles: contactos individuales, conversaciones
  * existentes, el chat propio y los grupos. Nunca se limita al número propio.
  *
@@ -2264,6 +2521,18 @@ function esJidGrupo(jid) {
  */
 async function destinos() {
   const numerosRuta = parametro('--numeros')
+  // Presupuesto total coherente con el timeout de la app (115 s): conectar,
+  // sincronizar, validar contactos y leer grupos comparten 100 s; antes la
+  // suma (90+15+60+grupos) lo superaba y Node quedaba huérfano.
+  const limiteTotal = Date.now() + 100000
+  const restanteMs = () => Math.max(0, limiteTotal - Date.now())
+  try {
+    comprobarCupo(pares.length * (modo === 'separado' ? 2 : 1))
+  } catch (e) {
+    escribirResultado({ ok: false, error: e.message })
+    error(e.message)
+    return SALIDA_OPERACION
+  }
   if (!credenciales().vinculado) {
     const mensaje = 'No hay una sesión de WhatsApp vinculada.'
     escribirResultado({ ok: false, error: mensaje })
@@ -2308,7 +2577,7 @@ async function destinos() {
   let sock
   try {
     sock = await conectarConSesion(
-      90000,
+      Math.min(45000, Math.max(5000, restanteMs() - 20000)),
       (s) => {
         s.ev.on('contacts.upsert', (lista) => {
           for (const c of lista || []) agregarContacto(c)
@@ -2349,10 +2618,10 @@ async function destinos() {
     // Se fuerza una resincronización inicial para no depender de que el
     // historial se haya descargado antes.
     if (typeof sock.resyncAppState === 'function') {
-      await sock.resyncAppState(
+      await conLimite(sock.resyncAppState(
         ['critical_unblock_low', 'regular_high', 'regular_low', 'critical_block', 'regular'],
         true
-      )
+      ), Math.min(15000, Math.max(1000, restanteMs() - 30000)))
       alRecibir()
     }
   } catch (e) {
@@ -2360,7 +2629,7 @@ async function destinos() {
   }
   const inicio = Date.now()
   const minimo = cache.contactos.length > 0 ? 2000 : 4000
-  const maximo = 15000
+  const maximo = Math.min(15000, Math.max(minimo, restanteMs() - 30000))
   while (Date.now() - inicio < maximo) {
     await dormir(400)
     const transcurrido = Date.now() - inicio
@@ -2370,6 +2639,7 @@ async function destinos() {
   // Contactos del teléfono (agenda) validados contra WhatsApp. La app los
   // lee con permiso de contactos y aquí solo se usan los que existen.
   const validados = []
+  let contactosIncompletos = null
   if (numerosRuta) {
     try {
       const crudo = JSON.parse(fs.readFileSync(numerosRuta, 'utf8'))
@@ -2380,16 +2650,30 @@ async function destinos() {
         }))
         .filter((c) => c.numero.length >= 8 && c.numero.length <= 15)
       const porNumero = new Map()
-      const porCola = new Map()
       for (const c of contactosTelefono) {
+        // Coincidencia EXACTA con código de país: comparar por los últimos
+        // 10 dígitos asignaba el nombre de un contacto a otro número de
+        // otro país con la misma cola. La única equivalencia admitida es
+        // la documentada de móvil: México 52↔521 y Argentina 54↔549, que
+        // conservan el país completo.
         if (!porNumero.has(c.numero)) porNumero.set(c.numero, c.nombre)
-        // WhatsApp añade el «1» de móvil en México (52 1 …) y la agenda puede
-        // guardar 52 …; se compara también por los últimos 10 dígitos.
-        const cola = c.numero.slice(-10)
-        if (cola.length === 10 && !porCola.has(cola)) porCola.set(cola, c.nombre)
+        if (/^52\d{10}$/.test(c.numero)) {
+          const conUno = '521' + c.numero.slice(2)
+          if (!porNumero.has(conUno)) porNumero.set(conUno, c.nombre)
+        }
+        if (/^54\d{10}$/.test(c.numero) && !c.numero.startsWith('549')) {
+          const conNueve = '549' + c.numero.slice(2)
+          if (!porNumero.has(conNueve)) porNumero.set(conNueve, c.nombre)
+        }
       }
-      const numeros = [...porNumero.keys()].slice(0, 2000)
-      const limite = Date.now() + 60000
+      const todosLosNumeros = [...new Set(contactosTelefono.map((c) => c.numero))]
+      const numeros = todosLosNumeros.slice(0, 2000)
+      if (todosLosNumeros.length > numeros.length) {
+        contactosIncompletos = `La agenda tiene ${todosLosNumeros.length} ` +
+          `números y solo se validaron los primeros ${numeros.length}; ` +
+          'el resto no aparece en el selector.'
+      }
+      const limite = Math.min(Date.now() + 60000, limiteTotal - 10000)
       for (let i = 0; i < numeros.length && Date.now() < limite; i += 80) {
         const lote = numeros.slice(i, i + 80)
         try {
@@ -2399,10 +2683,7 @@ async function destinos() {
             const digitos = String(item.jid).split('@')[0].split(':')[0]
             validados.push({
               jid: item.jid,
-              nombre:
-                porNumero.get(digitos) ||
-                porCola.get(digitos.slice(-10)) ||
-                '+' + digitos,
+              nombre: porNumero.get(digitos) || '+' + digitos,
               telefono: digitos
             })
           }
@@ -2410,10 +2691,9 @@ async function destinos() {
           depurar('onWhatsApp', e)
         }
       }
-      if (numeros.length > validados.length) {
-        aviso(`Se validaron ${validados.length} de ${numeros.length} contactos ` +
-          'en el tiempo disponible; el resto se puede buscar por número.')
-      }
+      // No todo número de la agenda tiene WhatsApp: eso no es incompletitud.
+      // Sí lo es quedarse sin tiempo a mitad de la validación.
+      if (contactosIncompletos) aviso(contactosIncompletos)
     } catch (e) {
       aviso(`No se pudieron validar los contactos del teléfono: ${e.message}`)
     }
@@ -2421,9 +2701,11 @@ async function destinos() {
 
   let gruposLista
   try {
-    const todos = await sock.groupFetchAllParticipating()
+    const todos = await conLimite(
+      sock.groupFetchAllParticipating(), Math.max(1000, restanteMs()))
+    if (!todos) throw new Error('tiempo agotado leyendo los grupos')
     gruposLista = Object.values(todos)
-      .filter((g) => g && g.id)
+      .filter((g) => g && esJidGrupo(g.id))
       .map((g) => ({ jid: g.id, nombre: g.subject || g.id, tipo: 'grupo' }))
       .sort((a, b) => a.nombre.localeCompare(b.nombre))
   } catch (e) {
@@ -2468,7 +2750,9 @@ async function destinos() {
     individuales,
     grupos: gruposLista,
     total: individuales.length + gruposLista.length,
-    cache: { actualizado: Date.now(), contactos: contactos.size, chats: chats.size }
+    cache: { actualizado: Date.now(), contactos: contactos.size, chats: chats.size },
+    // Incompletitud visible para la app, no solo en el registro.
+    contactosIncompletos
   }
   guardarCacheDestinos(contactos, chats)
   escribirResultado(datos)
@@ -2515,7 +2799,7 @@ async function grupos() {
 }
 
 function jidDeChat(destino) {
-  if (destino.includes('@')) return destino
+  if (destino.includes('@')) return esJidPermitido(destino.trim()) ? destino.trim() : null
   const digitos = destino.replace(/[^0-9]/g, '')
   if (digitos.length < 8 || digitos.length > 15) return null
   return `${digitos}@s.whatsapp.net`
@@ -2682,6 +2966,26 @@ function mismoJid(a, b) {
   return limpio(a) === limpio(b)
 }
 
+/**
+ * Equivalencia JID ↔ LID según la caché de destinos (id/phoneNumber/lid del
+ * mismo contacto). Un LID equivalente ya entregado no debe marcarse error.
+ */
+function jidEquivalente(a, b) {
+  if (mismoJid(a, b)) return true
+  if (!a || !b) return false
+  try {
+    const cache = cacheDestinos()
+    for (const c of [...cache.contactos, ...cache.chats]) {
+      const ids = [c.id, c.phoneNumber, c.lid].filter(Boolean)
+      if (ids.some((id) => mismoJid(id, a)) &&
+          ids.some((id) => mismoJid(id, b))) return true
+    }
+  } catch (_) {
+    /* sin caché: solo igualdad directa */
+  }
+  return false
+}
+
 /** Nombre y tipo del destinatario, desde la app o desde la caché local. */
 function describirDestino(jid, nombre, tipo) {
   const cache = cacheDestinos()
@@ -2707,7 +3011,7 @@ async function resolverJid(sock, chat, grupo, jid) {
     // JID elegido desde la app (grupo o contacto). No se pide ni se muestra
     // ningún número: el identificador ya viene resuelto por WhatsApp.
     const limpio = String(jid).trim()
-    if (!/^[0-9A-Za-z._:-]+@(s\.whatsapp\.net|g\.us|lid|broadcast)$/.test(limpio)) {
+    if (!esJidPermitido(limpio)) {
       error('El identificador de destino no es un JID de WhatsApp válido.')
       return { jid: null, codigo: SALIDA_USO }
     }
@@ -2819,6 +3123,41 @@ async function enviar() {
     process.stdout.write(`       Ruta recibida: ${audio}\n`)
     return SALIDA_ARCHIVO
   }
+  // MIME y par completo se validan ANTES de pausar el fondo y conectar:
+  // un par inválido no debe tocar la red ni acabar mudo, y el informe usa
+  // la validación real de este audio (antes se referenciaba una variable
+  // de otro comando y el envío «fallaba» después de haberse enviado).
+  let mime
+  try {
+    mime = mimeReal(archivo)
+    if (audio) {
+      const mimeAudio = mimeReal(audio)
+      if (mimeAudio !== MIME_OGG) {
+        throw new Error(`El audio del sound sticker debe ser OGG/Opus; se recibió ${mimeAudio}.`)
+      }
+    }
+  } catch (e) {
+    error(e.message)
+    return SALIDA_ARCHIVO
+  }
+  const contenido = fs.readFileSync(archivo)
+  const audioBuffer = audio ? fs.readFileSync(audio) : null
+  let validacionAudio = null
+  if (audio && mime === MIME_WEBP) {
+    const par = validarParBuffers(contenido, audioBuffer)
+    if (!par.ok) {
+      const mensaje = `Par WebP+Ogg inválido, no se envía: ${par.motivo}`
+      escribirResultado({ ok: false, error: mensaje, audioIntegrado: false })
+      error(mensaje)
+      return SALIDA_ARCHIVO
+    }
+    validacionAudio = {
+      ...validateOggOpus(audioBuffer), webpMs: par.webpMs, audioMs: par.audioMs
+    }
+  } else if (audio) {
+    error('El audio integrado solo acompaña a un sticker WebP.')
+    return SALIDA_USO
+  }
   if (!credenciales().vinculado) {
     const mensaje = 'No hay una sesión de WhatsApp vinculada.'
     escribirResultado({ ok: false, error: mensaje })
@@ -2847,23 +3186,6 @@ async function enviar() {
     return destino.codigo
   }
   const jid = destino.jid
-
-  // El MIME se deduce del contenido real, no solo de la extensión. Si el
-  // archivo fue renombrado, resolve() lo rechaza antes de enviarlo como BIN.
-  let mime
-  try {
-    mime = mimeReal(archivo)
-    if (audio) {
-      const mimeAudio = mimeReal(audio)
-      if (mimeAudio !== MIME_OGG) {
-        throw new Error(`El audio del sound sticker debe ser OGG/Opus; se recibió ${mimeAudio}.`)
-      }
-    }
-  } catch (e) {
-    error(e.message)
-    return SALIDA_ARCHIVO
-  }
-  const contenido = fs.readFileSync(archivo)
   const mensaje = {}
   if (mime === MIME_WEBP) {
     mensaje.sticker = contenido
@@ -2888,16 +3210,15 @@ async function enviar() {
       // Un solo mensaje nativo: WebP animado + Ogg/Opus (campo 134).
       const resultado = await enviarSoundStickerSeguro(sock, jid, {
         webpBuffer: contenido,
-        audioBuffer: fs.readFileSync(audio),
-        isAnimated: true,
+        audioBuffer,
+        isAnimated: esWebpAnimado(contenido),
         emojis: ['🔊'],
         baileys: BAILEYS,
         debugDump: process.env.STICKER_DEBUG_MSG || null
       })
-      if (!mismoJid(jid, resultado.jidUsado)) {
-        throw new Error(
-          `WhatsApp envió a ${resultado.jidUsado || 'otro JID'} en lugar de ${jid}`
-        )
+      if (!jidEquivalente(jid, resultado.jidUsado)) {
+        aviso(`WhatsApp registró el mensaje con JID ${resultado.jidUsado} ` +
+          `(destino elegido ${jid}); ya está enviado y no se repite.`)
       }
       const recibo = await esperarRecibo(sock, resultado.messageId, 8000)
       const estadoOperacion = cerrarOperacionNativa(resultado, recibo)
@@ -2957,7 +3278,7 @@ async function enviar() {
     if (audio && mime === MIME_WEBP) {
       const separado = await enviarParSeparado(sock, jid, {
         webpBuffer: contenido,
-        audioBuffer: fs.readFileSync(audio),
+        audioBuffer,
         esperarMs: 8000,
         reconectar: () => conectarConSesion()
       })
@@ -3003,10 +3324,9 @@ async function enviar() {
     const enviado = await enviarConRitmo(sock, jid, mensaje)
     const messageId = enviado?.key?.id || null
     const jidUsado = enviado?.key?.remoteJid || jid
-    if (!mismoJid(jid, jidUsado)) {
-      throw new Error(
-        `WhatsApp envió a ${jidUsado} en lugar de ${jid}; no se confirma el envío.`
-      )
+    if (messageId && !jidEquivalente(jid, jidUsado)) {
+      aviso(`WhatsApp registró el mensaje con JID ${jidUsado} ` +
+        `(destino elegido ${jid}); ya está enviado y no se repite.`)
     }
     const recibo = messageId
       ? await esperarRecibo(sock, messageId, 3000)
@@ -3035,6 +3355,16 @@ async function enviar() {
     })
     return messageId ? SALIDA_OK : SALIDA_OPERACION
   } catch (e) {
+    if (esIncierto(e)) {
+      const mensaje = textoIncierto(e)
+      escribirResultado({
+        ok: false, incierto: true, error: mensaje,
+        operacionId: e.operacionId || null,
+        stickerMessageId: e.stickerMessageId || null
+      })
+      error(mensaje)
+      return SALIDA_OPERACION
+    }
     error(`WhatsApp rechazó el envío: ${e.message}`)
     return SALIDA_OPERACION
   }
@@ -3090,7 +3420,20 @@ async function enviarAudio() {
   // OpusHead/OpusTags, CRC, granule y EOS. Un fallo aquí se reporta como
   // sticker sin audio válido; nunca se declara integrado por crearlo.
   const audioBuffer = fs.readFileSync(ogg)
-  const validacionAudio = validateOggOpus(audioBuffer)
+  const webpBuffer = fs.readFileSync(webp)
+  const parCompleto = validarParBuffers(webpBuffer, audioBuffer)
+  if (!parCompleto.ok) {
+    const mensaje = `Par WebP+Ogg inválido, no se envía: ${parCompleto.motivo}`
+    escribirResultado({
+      ok: false, error: mensaje, jid: jidDestino || null, audioIntegrado: false
+    })
+    error(mensaje)
+    return SALIDA_ARCHIVO
+  }
+  const validacionAudio = {
+    ...validateOggOpus(audioBuffer),
+    webpMs: parCompleto.webpMs, audioMs: parCompleto.audioMs
+  }
   if (!validacionAudio.ok) {
     const mensaje = `Audio Ogg/Opus no válido (${validacionAudio.motivo}); el sticker no se envía.`
     escribirResultado({
@@ -3139,9 +3482,9 @@ async function enviarAudio() {
   try {
     if (modo === 'nativo') {
       const enviado = await enviarSoundStickerConReintento(sock, destino.jid, {
-        webpBuffer: fs.readFileSync(webp),
+        webpBuffer,
         audioBuffer,
-        isAnimated: true,
+        isAnimated: esWebpAnimado(contenido),
         emojis: ['🔊'],
         baileys: BAILEYS,
         debugDump: process.env.STICKER_DEBUG_MSG || null
@@ -3151,11 +3494,9 @@ async function enviarAudio() {
       const recibo = await esperarRecibo(sock, resultado.messageId, esperarMs)
       const estadoOperacion = cerrarOperacionNativa(resultado, recibo)
       const destinatario = describirDestino(destino.jid, nombreDestino, tipoDestino)
-      if (!mismoJid(destino.jid, resultado.jidUsado)) {
-        throw new Error(
-          `WhatsApp envió a ${resultado.jidUsado || 'un JID distinto'} en lugar de ` +
-          `${destino.jid}; no se confirma el envío.`
-        )
+      if (!jidEquivalente(destino.jid, resultado.jidUsado)) {
+        aviso(`WhatsApp registró el mensaje con JID ${resultado.jidUsado} ` +
+          `(destino elegido ${destino.jid}); ya está enviado y no se repite.`)
       }
       const etapas = {
         generado: true,
@@ -3181,7 +3522,7 @@ async function enviarAudio() {
       process.stdout.write(`Tipo: ${destinatario.tipo}\n`)
       process.stdout.write(`WebP: ${resultado.webpBytes} bytes · ${resultado.width}×${resultado.height}\n`)
       process.stdout.write(`Audio: ${resultado.audioBytes} bytes · dentro del mismo mensaje\n`)
-      process.stdout.write(`AudioMessage: ${resultado.audioSeconds}s · waveform ${resultado.waveformBytes} barras\n`)
+      process.stdout.write(`AudioMessage: ${resultado.audioSeconds}s declarados (seconds entero de WhatsApp) · duración exacta ${((resultado.duracionExactaMs ?? resultado.audioSeconds * 1000) / 1000).toFixed(3)}s en el Ogg · waveform ${resultado.waveformBytes} barras\n`)
       process.stdout.write(`Estado: ${textoRecibo(recibo.estado)}\n`)
       process.stdout.write('Formato: audioStickerMessage (campo 134), sin ZIP.\n')
       process.stdout.write('Aviso: la reproducción depende del despliegue de Meta en el receptor.\n')
@@ -3217,8 +3558,8 @@ async function enviarAudio() {
     }
 
     const separado = await enviarParSeparado(sock, destino.jid, {
-      webpBuffer: fs.readFileSync(webp),
-      audioBuffer: fs.readFileSync(ogg),
+      webpBuffer,
+      audioBuffer,
       esperarMs,
       reconectar: () => conectarConSesion()
     })
@@ -3264,18 +3605,23 @@ async function enviarAudio() {
     return SALIDA_OK
   } catch (e) {
     const destinatario = describirDestino(destino.jid, nombreDestino, tipoDestino)
+    const incierto = esIncierto(e)
+    const mensaje = incierto
+      ? textoIncierto(e, 'el sticker con audio')
+      : e.message
     escribirResultado({
       ok: false,
+      incierto,
       modo,
       separado: modo === 'separado',
       operacionId: e.operacionId || null,
       stickerMessageId: e.stickerMessageId || null,
-      error: e.message,
+      error: mensaje,
       jid: destinatario.jid
     })
-    error(modo === 'nativo'
+    error(incierto ? mensaje : (modo === 'nativo'
       ? `WhatsApp rechazó el sound sticker: ${e.message}`
-      : `WhatsApp rechazó el sticker o el audio: ${e.message}`)
+      : `WhatsApp rechazó el sticker o el audio: ${e.message}`))
     return SALIDA_OPERACION
   }
 }
@@ -3360,6 +3706,88 @@ function leerParesValidados(dir) {
   return items
 }
 
+/** Orden numérico natural: sticker_2 antes que sticker_10. */
+function ordenNumerico(a, b) {
+  const numero = (n) => {
+    const m = String(n).match(/(\d+)(?!.*\d)/)
+    return m ? Number(m[1]) : Number.MAX_SAFE_INTEGER
+  }
+  return numero(a) - numero(b) || String(a).localeCompare(String(b))
+}
+
+function esWebpReal(buffer) {
+  return buffer.length >= 12 &&
+    buffer.toString('ascii', 0, 4) === 'RIFF' &&
+    buffer.toString('ascii', 8, 12) === 'WEBP'
+}
+
+/**
+ * Lista explícita de pares [{webp, ogg}] en el orden dado: es la vía de la
+ * app, que sabe exactamente qué stickers eligió. Nada se descubre escaneando
+ * la carpeta (eso duplicaba sound_sticker_* junto a sticker_*).
+ */
+function leerParesLista(ruta) {
+  const lista = JSON.parse(fs.readFileSync(ruta, 'utf8'))
+  if (!Array.isArray(lista) || lista.length === 0) {
+    throw new Error('La lista de pares está vacía.')
+  }
+  const vistos = new Set()
+  const items = []
+  for (const entrada of lista) {
+    const webp = String(entrada?.webp || '')
+    const ogg = String(entrada?.ogg || '')
+    if (!webp || !ogg) throw new Error('La lista de pares tiene una entrada incompleta.')
+    if (vistos.has(webp)) throw new Error(`Par repetido en la lista: ${path.basename(webp)}`)
+    vistos.add(webp)
+    if (!fs.existsSync(webp) || !fs.existsSync(ogg)) {
+      throw new Error(`Falta un archivo del par ${path.basename(webp)}; no se envía nada.`)
+    }
+    const webpBuffer = fs.readFileSync(webp)
+    const audioBuffer = fs.readFileSync(ogg)
+    const par = validarParBuffers(webpBuffer, audioBuffer)
+    if (!par.ok) {
+      throw new Error(`El sticker ${path.basename(webp)} no tiene audio íntegro: ` +
+        `${par.motivo}; no se enviará ningún sticker sin audio.`)
+    }
+    items.push({
+      nombre: path.basename(webp, '.webp'),
+      webp, ogg, webpBuffer, audioBuffer,
+      validacion: { ...validateOggOpus(audioBuffer), webpMs: par.webpMs, audioMs: par.audioMs }
+    })
+  }
+  return items
+}
+
+/** Lista explícita de WebP sin audio, en el orden dado y sin duplicados. */
+function leerWebpsLista(ruta) {
+  const lista = JSON.parse(fs.readFileSync(ruta, 'utf8'))
+  if (!Array.isArray(lista) || lista.length === 0) {
+    throw new Error('La lista de WebP está vacía.')
+  }
+  const vistos = new Set()
+  const items = []
+  for (const entrada of lista) {
+    const archivo = String(entrada?.webp || entrada || '')
+    if (!archivo) throw new Error('La lista de WebP tiene una entrada vacía.')
+    if (vistos.has(archivo)) {
+      throw new Error(`WebP repetido en la lista: ${path.basename(archivo)}`)
+    }
+    vistos.add(archivo)
+    if (!fs.existsSync(archivo) || !fs.statSync(archivo).isFile()) {
+      throw new Error(`No existe el WebP ${path.basename(archivo)}; no se envía nada.`)
+    }
+    const webpBuffer = fs.readFileSync(archivo)
+    if (!esWebpReal(webpBuffer)) {
+      throw new Error(`${path.basename(archivo)} no es un WebP real; no se envía nada.`)
+    }
+    items.push({
+      nombre: path.basename(archivo, '.webp'),
+      webpBuffer, audioBuffer: null, validacion: null
+    })
+  }
+  return items
+}
+
 /**
  * Envía la MISMA selección de stickers a varios contactos y grupos en una
  * sola operación: conecta una vez, lee los archivos una vez y recorre los
@@ -3373,7 +3801,9 @@ function leerParesValidados(dir) {
 async function enviarSeleccion() {
   const destinosRuta = parametro('--destinos')
   const paresDir = parametro('--pares')
+  const paresLista = parametro('--pares-lista')
   const webpRuta = parametro('--webp')
+  const webpLista = parametro('--webp-lista')
   const oggRuta = parametro('--ogg')
   const modo = (parametro('--modo') || 'nativo').toLowerCase()
   const esperarMs = Number(parametro('--esperar-entrega') || 8000)
@@ -3399,8 +3829,9 @@ async function enviarSeleccion() {
     error('--modo debe ser "nativo" (audio integrado vía Baileys) o "separado" (sticker + nota de voz, vía Baileys).')
     return SALIDA_USO
   }
-  if (!!paresDir === !!webpRuta) {
-    error('Indica --pares <carpeta> o --webp <archivo|carpeta>, no ambos.')
+  const fuentes = [paresDir, paresLista, webpRuta, webpLista].filter(Boolean)
+  if (fuentes.length !== 1) {
+    error('Indica una sola fuente: --pares-lista, --pares, --webp-lista o --webp.')
     return SALIDA_USO
   }
   let lista
@@ -3419,6 +3850,11 @@ async function enviarSeleccion() {
   for (const d of lista) {
     const jid = String(d?.jid || '').trim()
     if (!jid || vistos.has(jid)) continue
+    if (!esJidPermitido(jid)) {
+      error(`Destinatario no permitido (solo chats, LID y grupos): ${jid}. ` +
+        'No se envió nada.')
+      return SALIDA_USO
+    }
     vistos.add(jid)
     destinos.push({
       jid,
@@ -3434,7 +3870,21 @@ async function enviarSeleccion() {
   // Un solo paquete de archivos para todos los destinatarios: se leen una vez
   // y se reutilizan los mismos buffers, sin recodificar ni cambiar el audio.
   const items = []
-  if (paresDir) {
+  if (paresLista || webpLista) {
+    try {
+      items.push(...(paresLista
+        ? leerParesLista(paresLista)
+        : leerWebpsLista(webpLista)))
+    } catch (e) {
+      error(e.message)
+      return SALIDA_ARCHIVO
+    }
+    if (nombresRuta && nombres.length !== items.length) {
+      error(`Hay ${nombres.length} nombres para ${items.length} stickers; ` +
+        'no se enviará con nombres cruzados.')
+      return SALIDA_ARCHIVO
+    }
+  } else if (paresDir) {
     if (!fs.existsSync(paresDir) || !fs.statSync(paresDir).isDirectory()) {
       error(`No existe la carpeta de pares: ${paresDir}`)
       return SALIDA_ARCHIVO
@@ -3452,13 +3902,30 @@ async function enviarSeleccion() {
     }
   } else {
     const esDir = fs.existsSync(webpRuta) && fs.statSync(webpRuta).isDirectory()
+    // Carpeta sin audio: orden numérico (1, 2, …, 10), sin la portada y
+    // nunca mezclando pares con audio (sound_sticker_* con su .ogg), que
+    // antes se duplicaban y salían mudos junto a los sticker_*.
     const archivos = esDir
-      ? fs.readdirSync(webpRuta).filter((n) => n.toLowerCase().endsWith('.webp'))
-        .sort().map((n) => path.join(webpRuta, n))
+      ? fs.readdirSync(webpRuta)
+        .filter((n) => n.toLowerCase().endsWith('.webp') &&
+          n.toLowerCase() !== 'tray.webp')
+        .sort(ordenNumerico).map((n) => path.join(webpRuta, n))
       : [webpRuta]
     for (const archivo of archivos) {
-      if (!fs.existsSync(archivo) || !fs.statSync(archivo).isFile()) continue
+      if (!fs.existsSync(archivo) || !fs.statSync(archivo).isFile()) {
+        error(`No existe el WebP indicado: ${archivo}`)
+        return SALIDA_ARCHIVO
+      }
+      if (esDir && fs.existsSync(archivo.replace(/\.webp$/i, '.ogg'))) {
+        error(`${path.basename(archivo)} tiene audio asociado; usa --pares ` +
+          'para enviarlo con sonido, no se enviará mudo.')
+        return SALIDA_ARCHIVO
+      }
       const webpBuffer = fs.readFileSync(archivo)
+      if (!esWebpReal(webpBuffer)) {
+        error(`${path.basename(archivo)} no es un WebP real; no se envía nada.`)
+        return SALIDA_ARCHIVO
+      }
       let audioBuffer = null
       let validacion = null
       if (!esDir && oggRuta) {
@@ -3467,8 +3934,14 @@ async function enviarSeleccion() {
           return SALIDA_ARCHIVO
         }
         audioBuffer = fs.readFileSync(oggRuta)
-        validacion = validateOggOpus(audioBuffer)
-        if (!validacion.ok) audioBuffer = null
+        const par = validarParBuffers(webpBuffer, audioBuffer)
+        if (!par.ok) {
+          error(`Par WebP+Ogg inválido, no se envía mudo: ${par.motivo}`)
+          return SALIDA_ARCHIVO
+        }
+        validacion = {
+          ...validateOggOpus(audioBuffer), webpMs: par.webpMs, audioMs: par.audioMs
+        }
       }
       items.push({
         nombre: path.basename(archivo, '.webp'),
@@ -3481,8 +3954,29 @@ async function enviarSeleccion() {
       error('No hay WebP para enviar en la ruta indicada.')
       return SALIDA_ARCHIVO
     }
+    if (nombresRuta && nombres.length !== items.length) {
+      error(`Hay ${nombres.length} nombres para ${items.length} stickers; ` +
+        'no se enviará con nombres cruzados.')
+      return SALIDA_ARCHIVO
+    }
   }
 
+  // Cupo y tiempo totales ANTES de conectar: si la selección completa no
+  // cabe hoy, no se envía a medias. Separado = 2 mensajes por par con audio.
+  const mensajesPorDestino = items.reduce(
+    (a, item) => a + (modo === 'separado' && item.audioBuffer ? 2 : 1), 0)
+  const totalMensajes = mensajesPorDestino * destinos.length
+  try {
+    comprobarCupo(totalMensajes)
+  } catch (e) {
+    escribirResultado({ ok: false, error: e.message })
+    error(e.message)
+    return SALIDA_OPERACION
+  }
+  process.stdout.write(`Total: ${totalMensajes} mensaje(s) a ` +
+    `${destinos.length} destinatario(s); ritmo mínimo ` +
+    `${Math.round(esperaMinimaMs() / 1000)} s entre mensajes ` +
+    `(≈${Math.ceil(totalMensajes * esperaMinimaMs() / 60000)} min).\n`)
   if (!credenciales().vinculado) {
     const mensaje = 'No hay una sesión de WhatsApp vinculada.'
     escribirResultado({ ok: false, error: mensaje })
@@ -3505,6 +3999,9 @@ async function enviarSeleccion() {
   const resultados = []
   let totalOk = 0
   let totalFallos = 0
+  // Fallo fatal (sesión caída/cerrada, cupo, aceptación incierta): se detiene
+  // toda la selección; seguir con el resto solo multiplica errores/duplicados.
+  let abortar = null
   process.stdout.write(`SELECCIÓN MÚLTIPLE · ${destinos.length} destinatario(s) · ` +
     `${items.length} sticker(s) por destinatario · modo ${modo === 'nativo' ? 'BAILEYS (audio integrado)' : 'BAILEYS (separado)'}\n`)
   process.stdout.write('──────────────────────────────────────────────\n')
@@ -3523,6 +4020,16 @@ async function enviarSeleccion() {
     process.stdout.write(`DESTINATARIO ${d + 1}/${destinos.length} · ` +
       `${destino.nombre} (${destino.jid})\n`)
     for (let i = 0; i < items.length; i += 1) {
+      if (abortar) {
+        detalle.fallidos += 1
+        detalle.mensajes.push({
+          archivo: items[i].nombre,
+          nombre: nombres[i] || null,
+          error: `No intentado: la selección se detuvo (${abortar})`,
+          audioIntegrado: !!items[i].audioBuffer
+        })
+        continue
+      }
       const item = items[i]
       const etiqueta = `  [${i + 1}/${items.length}] ${item.nombre}`
       const nombreVisible = nombres[i] || null
@@ -3532,7 +4039,7 @@ async function enviarSeleccion() {
             const enviado = await enviarSoundStickerConReintento(sock, destino.jid, {
               webpBuffer: item.webpBuffer,
               audioBuffer: item.audioBuffer,
-              isAnimated: true,
+              isAnimated: esWebpAnimado(item.webpBuffer),
               emojis: ['🔊'],
               packName: nombreVisible || undefined,
               publisher: 'Laboratorio de stickers',
@@ -3611,23 +4118,41 @@ async function enviarSeleccion() {
           process.stdout.write(`${etiqueta} → STICKER ENVIADO ${messageId}\n`)
         }
       } catch (e) {
+        // El socket vigente viaja en el error (reconexión del modo
+        // separado): sin esto se seguía con el socket muerto.
+        if (e.sock) sock = e.sock
+        const incierto = esIncierto(e)
+        const mensaje = incierto
+          ? textoIncierto(e, 'el sticker')
+          : e.message
         detalle.fallidos += 1
         detalle.mensajes.push({
           archivo: item.nombre,
           nombre: nombreVisible,
-          error: e.message,
+          error: mensaje,
+          incierto,
+          stickerMessageId: e.stickerMessageId || null,
           audioIntegrado: !!item.audioBuffer,
           etapas: {
             generado: true,
             audioValidado: !!item.audioBuffer && !!item.validacion?.ok,
-            integrado: false, enviado: false, recibido: false,
+            integrado: false, enviado: incierto, recibido: false,
             reproducido: 'no'
           }
         })
-        process.stdout.write(`${etiqueta} → ERROR: ${e.message}\n`)
+        process.stdout.write(`${etiqueta} → ${incierto ? 'INCIERTO' : 'ERROR'}: ${mensaje}\n`)
+        if (esFatalEnvio(e)) {
+          abortar = mensaje
+          process.stdout.write('  Selección detenida por fallo fatal; ' +
+            'el resto no se intenta.\n')
+        }
       }
     }
-    detalle.ok = detalle.fallidos === 0 && detalle.enviados > 0
+    // Éxito solo con ID completo por mensaje (y ambos IDs en separado).
+    detalle.ok = detalle.fallidos === 0 && detalle.enviados > 0 &&
+      detalle.mensajes.length === detalle.enviados &&
+      detalle.mensajes.every((m) => !m.error && m.messageId &&
+        (modo !== 'separado' || !m.stickerMessageId || m.audioMessageId))
     if (detalle.ok) totalOk += 1
     else totalFallos += 1
     resultados.push(detalle)
@@ -3639,7 +4164,7 @@ async function enviarSeleccion() {
   process.stdout.write(`DESTINATARIOS: ${destinos.length} · correctos: ${totalOk} · ` +
     `con fallos: ${totalFallos}\n`)
   escribirResultado({
-    ok: totalFallos === 0,
+    ok: totalFallos === 0 && resultados.every((d) => d.ok),
     destinos: resultados,
     totalDestinos: destinos.length,
     correctos: totalOk,
@@ -3651,7 +4176,8 @@ async function enviarSeleccion() {
     audioIntegrado: modo === 'nativo' && items.some((i) => !!i.audioBuffer),
     reproduccion: 'pendiente_verificacion'
   })
-  return totalFallos === 0 ? SALIDA_OK : SALIDA_OPERACION
+  return totalFallos === 0 && resultados.every((d) => d.ok)
+    ? SALIDA_OK : SALIDA_OPERACION
 }
 
 async function enviarLote() {
@@ -3722,11 +4248,22 @@ async function enviarLote() {
 
   let enviados = 0
   let fallidos = 0
+  let abortarLote = null
   const mensajes = []
   process.stdout.write(`LOTE DE SONIDO (${pares.length}) · MODO ${modo.toUpperCase()}\n`)
   process.stdout.write('──────────────────────────────\n')
   for (let i = 0; i < pares.length; i += 1) {
     const par = pares[i]
+    if (abortarLote) {
+      fallidos += 1
+      mensajes.push({
+        archivo: path.basename(par.webp),
+        modo,
+        error: `No intentado: el lote se detuvo (${abortarLote})`,
+        audioIntegrado: false
+      })
+      continue
+    }
     const etiqueta = `[${i + 1}/${pares.length}] ${path.basename(par.webp)}`
     const audioBuffer = fs.readFileSync(par.ogg)
     const validacionAudio = validateOggOpus(audioBuffer)
@@ -3754,7 +4291,7 @@ async function enviarLote() {
         const enviado = await enviarSoundStickerConReintento(sock, destino.jid, {
           webpBuffer: fs.readFileSync(par.webp),
           audioBuffer,
-          isAnimated: true,
+          isAnimated: esWebpAnimado(fs.readFileSync(par.webp)),
           emojis: ['🔊'],
           packName: nombreVisible || undefined,
           publisher: 'Laboratorio de stickers',
@@ -3763,10 +4300,9 @@ async function enviarLote() {
         })
         sock = enviado.sock
         const resultado = enviado.resultado
-        if (!mismoJid(destino.jid, resultado.jidUsado)) {
-          throw new Error(
-            `WhatsApp envió a ${resultado.jidUsado || 'otro JID'} en lugar de ${destino.jid}`
-          )
+        if (!jidEquivalente(destino.jid, resultado.jidUsado)) {
+          aviso(`WhatsApp registró el mensaje con JID ${resultado.jidUsado} ` +
+            `(destino elegido ${destino.jid}); ya está enviado y no se repite.`)
         }
         const recibo = await esperarRecibo(sock, resultado.messageId, esperarMs)
         const estadoOperacion = cerrarOperacionNativa(resultado, recibo)
@@ -3828,28 +4364,38 @@ async function enviarLote() {
       }
     } catch (e) {
       if (e.sock) sock = e.sock
+      const incierto = esIncierto(e)
+      const mensaje = incierto ? textoIncierto(e, 'el sticker') : e.message
       fallidos += 1
       mensajes.push({
         archivo: path.basename(par.webp),
         modo,
-        error: e.message,
+        error: mensaje,
+        incierto,
         operacionId: e.operacionId || null,
         stickerMessageId: e.stickerMessageId || null
       })
-      process.stdout.write(`${etiqueta} → ERROR: ${e.message}\n`)
+      process.stdout.write(`${etiqueta} → ${incierto ? 'INCIERTO' : 'ERROR'}: ${mensaje}\n`)
+      if (esFatalEnvio(e)) {
+        abortarLote = mensaje
+        process.stdout.write('Lote detenido por fallo fatal; el resto no se intenta.\n')
+      }
     }
   }
 
   process.stdout.write('──────────────────────────────\n')
   process.stdout.write(`Enviados: ${enviados} · Fallidos: ${fallidos}\n`)
   const destinatario = describirDestino(destino.jid, nombreDestino, tipoDestino)
+  const idsCompletos = mensajes.length === enviados + fallidos &&
+    mensajes.every((m) => m.error || (m.messageId &&
+      (modo !== 'separado' || (m.stickerMessageId && m.audioMessageId))))
   escribirResultado({
-    ok: fallidos === 0,
+    ok: fallidos === 0 && idsCompletos,
     jid: destinatario.jid,
     jidUsado: destinatario.jid,
     destinoNombre: destinatario.nombre,
     destinoTipo: destinatario.tipo,
-    estado: fallidos === 0
+    estado: fallidos === 0 && idsCompletos
       ? (mensajes.every((m) => m.estado === 'leido')
         ? 'leido'
         : mensajes.every((m) => m.estado === 'entregado' || m.estado === 'leido')
@@ -3864,8 +4410,10 @@ async function enviarLote() {
     fallidos,
     mensajes
   })
-  if (fallidos > 0) {
-    error('Algunos stickers del lote no se pudieron enviar.')
+  if (fallidos > 0 || !idsCompletos) {
+    error(fallidos > 0
+      ? 'Algunos stickers del lote no se pudieron enviar.'
+      : 'WhatsApp no devolvió el ID de todos los mensajes; no se declara éxito.')
     return SALIDA_OPERACION
   }
   return SALIDA_OK
@@ -4508,8 +5056,10 @@ function procesosWhatsApp() {
 function construirAuditoria() {
   const c = credenciales()
   const auth = auditarCredenciales(AUTH)
-  const conexion = estadoConexion()
+  const reconciliacion = reconciliarConexion()
+  const conexion = reconciliacion.conexion
   const pid = pidFondo()
+  const deseado = fondoDeseado()
   let dueno = null
   try {
     // Solo lectura: la auditoría nunca retira la propiedad de otro proceso.
@@ -4566,6 +5116,26 @@ function construirAuditoria() {
   const pendientesAcuse = conIdentificador.filter(
     (op) => !['entregado', 'leido', 'error'].includes(op.estadoOperacion)
   )
+  // Reconciliación de pendientes (amarillos eternos): una operación sin
+  // acuse de hace días ya no es una advertencia actual — el acuse, si
+  // llega, se registrará igual, pero mientras tanto es historia, no un
+  // fallo vigente. Solo los pendientes recientes (72 h) cuentan como
+  // advertencia; los antiguos se informan como caducados sin acuse, sin
+  // declararlos entregados. Sin fecha legible se trata como reciente:
+  // ante la duda no se esconde nada.
+  const LIMITE_PENDIENTE_MS = 72 * 60 * 60 * 1000
+  const edadOperacion = (op) => {
+    const fecha = Date.parse(op.fecha || '')
+    return Number.isFinite(fecha) ? Date.now() - fecha : null
+  }
+  const pendientesRecientes = pendientesAcuse.filter((op) => {
+    const edad = edadOperacion(op)
+    return edad === null || edad <= LIMITE_PENDIENTE_MS
+  })
+  const pendientesCaducadas = pendientesAcuse.filter((op) => {
+    const edad = edadOperacion(op)
+    return edad !== null && edad > LIMITE_PENDIENTE_MS
+  })
 
   const indicadores = {}
 
@@ -4581,17 +5151,26 @@ function construirAuditoria() {
       `El proceso de fondo sigue vivo (pid ${pid}) pero el estado es «${conexion?.estado || 'desconocido'}».`,
       edadLatido === null ? 'sin latido registrado' : `último latido hace ${edadLatido} s`
     )
-  } else if (conexion?.estado === 'conectado') {
+  } else if (deseado === true) {
+    // El usuario lo dejó activado y el proceso no existe: eso sí es un
+    // fallo actual (la recuperación debe relanzarlo), no historia.
     indicadores.SOCKET_CONECTADO = indicador(
       'ADVERTENCIA',
-      'conexion.json dice «conectado» pero el proceso de fondo ya no existe.',
-      edadLatido === null ? 'archivo sin latido' : `último latido hace ${edadLatido} s`
+      'El segundo plano está activado por el usuario pero el proceso de ' +
+      'fondo no existe ahora. La app debe recuperarlo; si no lo hace, ' +
+      'reactívalo desde el panel WHATSAPP.',
+      reconciliacion.reconciliado
+        ? `estado obsoleto reconciliado a «detenido» · último latido hace ${reconciliacion.edadLatido} s`
+        : `conexion.json: estado=${conexion?.estado || 'desconocido'}`
     )
   } else {
     indicadores.SOCKET_CONECTADO = indicador(
       'PENDIENTE',
       'El servicio de fondo está detenido; no hay socket que verificar.',
-      'conexion.json sin conexión activa'
+      reconciliacion.reconciliado
+        ? 'conexion.json decía «conectado» sin proceso: reconciliado a ' +
+          `«detenido» (último latido hace ${reconciliacion.edadLatido} s)`
+        : 'conexion.json sin conexión activa'
     )
   }
 
@@ -4650,11 +5229,21 @@ function construirAuditoria() {
           `0 en los últimos 10 min · ${detalleBadMac}`
         : `${detalleBadMac} son históricos (sin hora); cripto.log: 0 eventos desde que se activó`
     )
-  } else if (mensajesRecibidos > 0) {
+  } else if (mensajesRecibidos > 0 && deseado === true && !pid) {
     indicadores.DESCIFRADO_FUNCIONAL = indicador(
       'ADVERTENCIA',
       `El último arranque del fondo descifró ${mensajesRecibidos} mensaje(s) sin Bad MAC ` +
-      'con hora, pero el socket está detenido ahora. No se confirma el descifrado actual.',
+      'con hora, pero el fondo debería estar activo y no lo está: el ' +
+      'descifrado actual no puede confirmarse hasta que se recupere.',
+      `${detalleBadMac} · cripto.log: 0 con hora · conexion.json: estado=` +
+      `${conexion?.estado || 'desconocido'}`
+    )
+  } else if (mensajesRecibidos > 0) {
+    indicadores.DESCIFRADO_FUNCIONAL = indicador(
+      'PENDIENTE',
+      `El último arranque del fondo descifró ${mensajesRecibidos} mensaje(s) sin Bad MAC ` +
+      'con hora. El fondo está detenido, así que no hay descifrado actual ' +
+      'que verificar; al activarlo se comprobará con mensajes nuevos.',
       `${detalleBadMac} · cripto.log: 0 con hora · conexion.json: estado=` +
       `${conexion?.estado || 'desconocido'}`
     )
@@ -4682,19 +5271,26 @@ function construirAuditoria() {
     )
   }
 
-  if (entregadas.length > 0 && pendientesAcuse.length === 0) {
+  if (entregadas.length > 0 && pendientesRecientes.length === 0) {
     indicadores.RECIBOS_FUNCIONALES = indicador(
       'CORRECTO',
-      `${entregadas.length} operación(es) tienen código de entrega ≥ 3 y no quedan envíos sin acuse.`,
-      `${leidas.length} con lectura · ${conIdentificador.length} con identificador`
+      `${entregadas.length} operación(es) tienen código de entrega ≥ 3 y no quedan ` +
+      'envíos recientes sin acuse.' +
+      (pendientesCaducadas.length > 0
+        ? ` ${pendientesCaducadas.length} operación(es) antiguas (>72 h) quedaron sin ` +
+          'acuse: se conservan como historia, no se declaran entregadas.'
+        : ''),
+      `${leidas.length} con lectura · ${conIdentificador.length} con identificador · ` +
+      `${pendientesCaducadas.length} caducadas sin acuse`
     )
   } else if (entregadas.length > 0) {
     indicadores.RECIBOS_FUNCIONALES = indicador(
       'ADVERTENCIA',
       `Los recibos funcionaron en ${entregadas.length} envío(s) anteriores, pero ` +
-      `${pendientesAcuse.length} operación(es) siguen sin acuse. 0/N no es entrega.`,
+      `${pendientesRecientes.length} operación(es) recientes siguen sin acuse. 0/N no es entrega.`,
       `${leidas.length} con lectura · ${conIdentificador.length} con identificador · ` +
-      `${entregadasSinCodigo.length} entregadas solo por registro anterior`
+      `${entregadasSinCodigo.length} entregadas solo por registro anterior · ` +
+      `${pendientesCaducadas.length} caducadas sin acuse`
     )
   } else if (aceptadas.length > 0) {
     indicadores.RECIBOS_FUNCIONALES = indicador(
@@ -4733,19 +5329,23 @@ function construirAuditoria() {
         )
         : indicador('PENDIENTE', 'No hay envíos registrados para verificar.', 'operaciones.jsonl')
 
-  if (entregadas.length > 0 && pendientesAcuse.length === 0) {
+  if (entregadas.length > 0 && pendientesRecientes.length === 0) {
     indicadores.RECEPCIÓN_CONFIRMADA = indicador(
       'CORRECTO',
-      `${entregadas.length} mensaje(s) de envíos anteriores llegaron al dispositivo del receptor (acuse ≥ 3).`,
+      `${entregadas.length} mensaje(s) de envíos anteriores llegaron al dispositivo del receptor (acuse ≥ 3).` +
+      (pendientesCaducadas.length > 0
+        ? ` ${pendientesCaducadas.length} operación(es) antiguas no tuvieron acuse y ` +
+          'no se declaran recibidas.'
+        : ''),
       'La entrega no demuestra que el audio se haya reproducido.'
     )
   } else if (entregadas.length > 0) {
     indicadores.RECEPCIÓN_CONFIRMADA = indicador(
       'ADVERTENCIA',
       `Hubo ${entregadas.length} entrega(s) en envíos anteriores, pero ` +
-      `${pendientesAcuse.length} operación(es) actuales no tienen acuse de recepción.`,
+      `${pendientesRecientes.length} operación(es) recientes no tienen acuse de recepción.`,
       'La entrega no demuestra que el audio se haya reproducido; ' +
-      'las operaciones sin acuse siguen PENDIENTE_DE_RECIBO.'
+      'las operaciones recientes sin acuse siguen PENDIENTE_DE_RECIBO.'
     )
   } else {
     indicadores.RECEPCIÓN_CONFIRMADA = indicador(
@@ -4842,6 +5442,8 @@ function construirAuditoria() {
       conexion,
       pidFondo: pid,
       latidoHaceSegundos: edadLatido,
+      conexionReconciliada: reconciliacion.reconciliado,
+      fondoDeseado: deseado,
       propietarioSocket: dueno,
       procesos: procesos
     },
@@ -4854,7 +5456,8 @@ function construirAuditoria() {
       entregadasSinCodigo: entregadasSinCodigo.length,
       leidas: leidas.length,
       errores: errores.length,
-      pendientesDeAcuse: pendientesAcuse.length,
+      pendientesDeAcuse: pendientesRecientes.length,
+      pendientesCaducadasSinAcuse: pendientesCaducadas.length,
       detallePendientes: pendientesAcuse.slice(-20).map((op) => ({
         operacionId: op.operacionId,
         jid: op.jid,

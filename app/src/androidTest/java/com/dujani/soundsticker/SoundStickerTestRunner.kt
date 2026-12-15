@@ -6,11 +6,23 @@ import androidx.test.runner.AndroidJUnitRunner
 /**
  * Runner de las pruebas instrumentadas.
  *
- * El fondo animado global mantiene un bucle de fotogramas infinito, igual que
- * un vídeo en reproducción. Compose lo considera «ocupado» y `waitForIdle`
- * termina agotando el tiempo de espera. El runner activa un interruptor en el
- * mismo proceso (el de la app bajo prueba) para dibujar un fotograma fijo
- * mientras dura la suite.
+ * Causa del cuelgue en el flujo de acceso (residual 138): no era solo el
+ * fondo animado global. Al abrir la app convivían varias animaciones
+ * infinitas que el interruptor del runner NO detenía —el icono
+ * ecualizador (`postInvalidateOnAnimation` en bucle), los bordes
+ * animados (`ValueAnimator` infinito), el fondo del laboratorio y el
+ * gradiente de Temas (`rememberInfiniteTransition`)—, así que Compose
+ * nunca alcanzaba el estado inactivo y `waitForIdle` agotaba el tiempo
+ * o la suite quedaba colgada. Desde la Fase 1 todas esas
+ * micro-animaciones se gobiernan por `AnimacionesUi.activas()`, que
+ * incluye este interruptor: con él activo se dibuja un fotograma fijo
+ * y la suite puede llegar a idle. Además cada prueba tiene un timeout
+ * (`timeout_msec` en build.gradle.kts) para que un cuelgue futuro
+ * falle esa prueba en vez de colgar la suite entera.
+ *
+ * NO EJECUTADA en esta entrega: no hay emulador separado demostrado y
+ * el adb alcanzable es el teléfono de Dujani, prohibido para pruebas.
+ * Solo se compila (assembleAndroidTest).
  *
  * No cambia ajustes del sistema ni afecta a la app instalada.
  */

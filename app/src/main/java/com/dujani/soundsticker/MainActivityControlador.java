@@ -2686,12 +2686,14 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                 prefs.getString(PREF_UPDATE_DISMISSED, ""))) {
                     // Banner obsoleto fuera (80): ya no hay actualización
                     // pendiente o fue descartada.
+                    VigilanteActualizacionGlobal.INSTANCE.registrarInfo(null);
                     runOnUiThread(() -> {
                         actualizacionInfo = null;
                         actualizarBannerActualizacion();
                     });
                     return;
                 }
+                VigilanteActualizacionGlobal.INSTANCE.registrarInfo(info);
                 runOnUiThread(() -> {
                     actualizacionInfo = info;
                     actualizarBannerActualizacion();
@@ -2699,6 +2701,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     // únicamente si el usuario acepta en el diálogo.
                     if (!info.getVersion().equals(
                             versionDialogoActualizacionMostrada)
+                            && !VigilanteActualizacionGlobal.INSTANCE
+                                    .yaMostrada(info.getVersion())
                             && !isFinishing() && !isDestroyed()
                             && showUpdateDialog(info)) {
                         // Solo se marca como mostrado si el diálogo quedó
@@ -2732,57 +2736,14 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     /** Detalle: notas completas, metadatos y descarga verificada. */
     private boolean showUpdateDialog(final Actualizaciones.Info info) {
-        // Fase 4: lo pinta Compose; detectar y avisar no descarga ni
-        // instala nada: solo si el usuario acepta empieza la descarga,
-        // con progreso 0-100 y verificación SHA-256 antes de instalar.
-        final File[] apkDescargado = new File[1];
-        return AyudaModoActualizacionCompose.mostrarActualizacion(this,
-                info.getVersion(),
-                "Publicada: " + Actualizaciones.INSTANCE.fechaLegible(info.getPublicada())
-                        + "\nTamaño: " + Actualizaciones.INSTANCE.formatoBytes(info.getTamano())
-                        + "\nAPK: " + Actualizaciones.INSTANCE.nombreVisible(info),
-                info.getNotas().isEmpty()
-                        ? "El release no publicó notas." : info.getNotas(),
-                "Descargando " + Actualizaciones.INSTANCE.nombreVisible(info) + " ("
-                        + Actualizaciones.INSTANCE.formatoBytes(info.getTamano()) + ")…",
-                control -> new Thread(() -> {
-                    try {
-                        File apk = Actualizaciones.INSTANCE.descargarBloqueante(
-                                this, info, (descargados, total) -> {
-                                    int porcentaje = Actualizaciones.INSTANCE
-                                            .porcentajeDescarga(descargados, total);
-                                    runOnUiThread(() -> control.progreso(porcentaje));
-                                });
-                        apkDescargado[0] = apk;
-                        runOnUiThread(() -> {
-                            control.exito();
-                            try {
-                                Actualizaciones.INSTANCE.instalarBloqueante(this, apk);
-                            } catch (Exception e) {
-                                control.errorInstalacion(
-                                        "NO SE INSTALÓ: " + e.getMessage());
-                            }
-                        });
-                    } catch (Exception e) {
-                        runOnUiThread(() ->
-                                control.error("NO SE INSTALÓ: " + e.getMessage()));
-                    }
-                }, "descargar-actualizacion").start(),
-                () -> {
-                    try {
-                        Actualizaciones.INSTANCE.instalarBloqueante(
-                                this, apkDescargado[0]);
-                        return null;
-                    } catch (Exception e) {
-                        return "NO SE INSTALÓ: " + e.getMessage();
-                    }
-                },
-                () -> Actualizaciones.INSTANCE.cancelarDescarga(),
-                () -> {
-                    // «AHORA NO» se recuerda para esta versión (80): no
-                    // reaparece al volver; el banner también se limpia.
-                    prefs.edit().putString(PREF_UPDATE_DISMISSED,
-                            info.getVersion()).apply();
+        // Fase 1: ventana única compartida con Información y el resto
+        // de pantallas (mismo composable, mismos textos y progreso
+        // 0-100); detectar y avisar no descarga ni instala nada.
+        VigilanteActualizacionGlobal.INSTANCE.registrarInfo(info);
+        boolean mostrado = AyudaModoActualizacionCompose
+                .mostrarActualizacionInfo(this, info, () -> {
+                    // «AHORA NO» ya se recordó para esta versión (80);
+                    // aquí solo se limpia el banner principal.
                     if (actualizacionInfo != null
                             && actualizacionInfo.getVersion()
                                     .equals(info.getVersion())) {
@@ -2790,6 +2751,11 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         actualizarBannerActualizacion();
                     }
                 });
+        if (mostrado) {
+            VigilanteActualizacionGlobal.INSTANCE
+                    .marcarMostrada(info.getVersion());
+        }
+        return mostrado;
     }
 
     /** Asistente del primer arranque: una elección explícita, sin adivinar. */

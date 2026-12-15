@@ -92,6 +92,8 @@ class DebugActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Ventana de actualización compartida también en esta pantalla.
+        VigilanteActualizacionGlobal.alReanudar(this)
         // Las barras siguen el estilo activo; el informe se refresca en el
         // observador de ciclo de vida de la pantalla, como antes en onResume.
         StyleConfigStore.aplicarBarrasDeEstilo(this)

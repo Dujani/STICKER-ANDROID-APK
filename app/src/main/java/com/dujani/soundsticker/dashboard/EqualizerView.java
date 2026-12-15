@@ -67,7 +67,8 @@ public final class EqualizerView extends View {
         paletaNeon = paletaDelTema(scheme);
         // Solo «reducir movimiento» pausa: areAnimatorsEnabled() se pone a
         // falso con ahorro de batería y congelaba el icono sin reanudar.
-        animationsEnabled = DashboardTheme.animationsEnabled(context);
+        animationsEnabled = DashboardTheme.animationsEnabled(context)
+                && com.dujani.soundsticker.AnimacionesUi.INSTANCE.activas();
         barPaint.setStyle(Paint.Style.FILL);
         glowPaint.setStyle(Paint.Style.FILL);
         dotPaint.setStyle(Paint.Style.FILL);
@@ -256,10 +257,22 @@ public final class EqualizerView extends View {
         if (animationsEnabled && running) postInvalidateOnAnimation();
     }
 
+    /** Ajuste «animaciones» de la app, aplicado en vivo (residual 134). */
+    public void setAnimationsEnabled(boolean enabled) {
+        boolean nuevo = enabled
+                && DashboardTheme.animationsEnabled(getContext());
+        if (nuevo == animationsEnabled) return;
+        animationsEnabled = nuevo;
+        if (neon && animationsEnabled) iniciarNeon();
+        invalidate();
+        if (animationsEnabled && running) postInvalidateOnAnimation();
+    }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        animationsEnabled = DashboardTheme.animationsEnabled(getContext());
+        animationsEnabled = DashboardTheme.animationsEnabled(getContext())
+                && com.dujani.soundsticker.AnimacionesUi.INSTANCE.activas();
         running = true;
         start = SystemClock.uptimeMillis();
         if (neon) iniciarNeon();

@@ -11,7 +11,6 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
-import java.net.InetAddress
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.zip.ZipEntry
@@ -52,8 +51,11 @@ object PackImporter {
 
     /**
      * Solo HTTPS hacia un host público: un enlace no puede descargar de la
-     * red local (localhost, LAN, link-local) ni en claro. Se resuelve el
-     * host y se rechaza si alguna dirección es privada/reservada.
+     * red local (localhost, LAN, link-local) ni en claro, ni llevar
+     * credenciales incrustadas. La resolución, el bloqueo de direcciones
+     * privadas y la fijación de la IP ocurren en [ConexionHttpsFijada],
+     * que conecta a la IP validada con SNI y verificación de certificado
+     * contra el host original (anti DNS-rebinding, residual 33).
      */
     @JvmStatic
     @Throws(IOException::class)
@@ -67,61 +69,32 @@ object PackImporter {
         if (!"https".equals(destino.protocol, true)) {
             throw IOException("Solo se descargan enlaces HTTPS")
         }
+        if (!destino.userInfo.isNullOrEmpty()) {
+            throw IOException("El enlace lleva credenciales y se bloqueó")
+        }
         val host = destino.host?.trim()?.lowercase()
         if (host.isNullOrEmpty() || host == "localhost" ||
             host.endsWith(".local") || host.endsWith(".localhost")
         ) {
             throw IOException("El enlace apunta a un destino local y se bloqueó")
         }
-        val direcciones = try {
-            InetAddress.getAllByName(host)
-        } catch (e: Exception) {
-            throw IOException("No se pudo resolver el host del enlace: $host")
-        }
-        if (direcciones.isEmpty() || direcciones.any {
-                it.isLoopbackAddress || it.isSiteLocalAddress ||
-                    it.isLinkLocalAddress || it.isMulticastAddress ||
-                    it.isAnyLocalAddress
-            }
-        ) {
-            throw IOException(
-                "El enlace apunta a una dirección privada y se bloqueó")
-        }
         return destino
     }
 
     /**
-     * Abre la conexión siguiendo redirecciones a mano (máx. 3), validando
-     * HTTPS/host público en cada salto: una redirección no puede llevar la
-     * descarga a la red local.
+     * Abre la conexión HTTPS con la IP fijada tras validarla como
+     * pública; cada redirección (máx. 3) repite validación, resolución,
+     * fijación de IP, SNI y verificación de certificado en el nuevo
+     * destino. Ver [ConexionHttpsFijada].
      */
     @JvmStatic
     @Throws(IOException::class)
     fun abrirConexionPublica(url: String?): HttpURLConnection {
-        var actual = validarUrlPublica(url)
-        for (salto in 0..3) {
-            val connection = actual.openConnection() as HttpURLConnection
-            connection.connectTimeout = 20_000
-            connection.readTimeout = 60_000
-            connection.instanceFollowRedirects = false
-            connection.setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36"
-            )
-            connection.setRequestProperty("Accept-Encoding", "identity")
-            val code = connection.responseCode
-            if (code in 301..308) {
-                val location = connection.getHeaderField("Location")
-                connection.disconnect()
-                if (location.isNullOrEmpty() || salto == 3) {
-                    throw IOException("El enlace redirige demasiadas veces")
-                }
-                actual = validarUrlPublica(URL(actual, location).toString())
-                continue
-            }
-            return connection
-        }
-        throw IOException("El enlace redirige demasiadas veces")
+        val conexion = ConexionHttpsFijada(validarUrlPublica(url))
+        conexion.connectTimeout = 20_000
+        conexion.readTimeout = 60_000
+        conexion.connect()
+        return conexion
     }
 
     private fun importFromUrlOnce(

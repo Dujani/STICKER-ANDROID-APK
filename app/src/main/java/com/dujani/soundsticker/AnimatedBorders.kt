@@ -57,7 +57,9 @@ object AnimatedBorders {
     fun iniciar() {
         visibles++
         if (visibles > 1) return
-        if (!ValueAnimator.areAnimatorsEnabled()) {
+        if (!ValueAnimator.areAnimatorsEnabled() ||
+            !AnimacionesUi.activas()
+        ) {
             invalidarTodos()
             return
         }
@@ -67,6 +69,14 @@ object AnimatedBorders {
             repeatCount = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
             addUpdateListener { animacion ->
+                if (!AnimacionesUi.activas()) {
+                    // Apagadas en Apariencia con el animador vivo: se
+                    // detiene y los bordes quedan en su color base.
+                    animador?.cancel()
+                    animador = null
+                    invalidarTodos()
+                    return@addUpdateListener
+                }
                 val ahora = SystemClock.uptimeMillis()
                 // 30 fps es suficiente para un cambio de tono lento y evita
                 // redibujar la interfaz en cada fotograma de 120 Hz.
@@ -92,7 +102,9 @@ object AnimatedBorders {
      * y brillo controlados para no romper la estética oscura.
      */
     fun colorPara(base: Int, semillaBorde: Float): Int {
-        if (!ValueAnimator.areAnimatorsEnabled()) return base
+        if (!ValueAnimator.areAnimatorsEnabled() ||
+            !AnimacionesUi.activas()
+        ) return base
         val hsv = FloatArray(3)
         Color.colorToHSV(base, hsv)
         val tono = (hsv[0] + fase * 0.55f + semillaBorde) % 360f

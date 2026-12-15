@@ -177,6 +177,7 @@ fun IconoLaboratorioAnimado(
         contentAlignment = Alignment.Center
     ) {
         key(firmaPaletaIcono(palette)) {
+            val animacionesIcono = AnimacionesUi.activasCompose()
             AndroidView(
                 factory = { contexto ->
                     com.dujani.soundsticker.dashboard.EqualizerView(
@@ -185,6 +186,9 @@ fun IconoLaboratorioAnimado(
                         contentDescription =
                             "Icono de ecualizador StickerTech"
                     }
+                },
+                update = { vista ->
+                    vista.setAnimationsEnabled(animacionesIcono)
                 },
                 modifier = Modifier
                     .fillMaxSize()

@@ -1,6 +1,7 @@
 package com.dujani.soundsticker
 
 import android.app.Activity
+import androidx.core.content.edit
 import android.app.Dialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1108,6 +1109,203 @@ object AyudaModoActualizacionCompose {
         fun abrir(): String?
     }
 
+    /**
+     * ÚNICO composable de la ventana «actualización disponible» (Fase 1):
+     * icono animado de cabecera, «ACTUALIZACIÓN v…», metadatos
+     * PUBLICADA/TAMAÑO/APK, notas, estado, progreso 0–100 y botones
+     * DESCARGAR E INSTALAR / AHORA NO con su «×». Lo usan la pantalla
+     * principal, Información (Dashboard) y el vigilante global en el
+     * resto de pantallas: no hay una segunda ventana con otro diseño.
+     * Nada se descarga ni se instala sin aceptación; cerrar o AHORA NO
+     * durante la descarga la cancela de verdad.
+     */
+    @Composable
+    fun ContenidoDialogoActualizacion(
+        version: String,
+        meta: String,
+        notas: String,
+        textoDescargando: String,
+        alDescargar: AlDescargar,
+        alAbrirInstalador: AlAbrirInstalador,
+        alCancelarDescarga: Runnable,
+        alAhoraNo: Runnable,
+        atras: () -> Unit,
+        cerrar: () -> Unit,
+        alCambiarDescargando: (Boolean) -> Unit = {}
+    ) {
+        val palette = rememberLabPalette()
+        val context = LocalContext.current
+        var estado by remember {
+            mutableStateOf(
+                "Se comprobarán arquitectura, espacio, SHA-256, paquete y firma. " +
+                    "La actualización conserva todos tus datos."
+            )
+        }
+        var colorEstado by remember { mutableStateOf("muted") }
+        var porcentaje by remember { mutableStateOf(-1) }
+        var etiquetaDescargar by remember {
+            mutableStateOf("DESCARGAR E INSTALAR")
+        }
+        var descargando by remember { mutableStateOf(false) }
+        var listo by remember { mutableStateOf(false) }
+        val altoPantalla = LocalConfiguration.current.screenHeightDp
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = (altoPantalla * 0.88f).dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            PanelEnvio(
+                palette,
+                variantePrincipal = true,
+                rellenoHorizontal = 20,
+                rellenoVertical = 18
+            ) {
+                Cabecera(
+                    null, 16f, "contraste",
+                    "ACTUALIZACIÓN v" + version, 13f, true, atras
+                )
+                TextoEnvio(
+                    meta,
+                    palette.muted,
+                    tamanoBase = 9f,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)
+                )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(220.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    TextoEnvio(
+                        notas,
+                        palette.text,
+                        tamanoBase = AppearanceStore.descripcionesSp(),
+                        descripcion = true
+                    )
+                }
+                TextoEnvio(
+                    estado,
+                    when (colorEstado) {
+                        "accent" -> palette.accent
+                        "green" -> palette.green
+                        "red" -> palette.red
+                        else -> palette.muted
+                    },
+                    tamanoBase = 9f,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                )
+                if (porcentaje >= 0) {
+                    Spacer(Modifier.height(8.dp))
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { porcentaje / 100f },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color(palette.accent),
+                        trackColor = Color(palette.stroke)
+                    )
+                    TextoEnvio(
+                        porcentaje.toString() + " %",
+                        palette.accent,
+                        tamanoBase = 12f,
+                        centrado = true,
+                        modifier = Modifier.padding(
+                            top = 4.dp, bottom = 2.dp
+                        )
+                    )
+                }
+                BotonEnvio(
+                    etiquetaDescargar,
+                    estiloAccionPrincipal(
+                        context, etiquetaDescargar, true,
+                        palette.accent, palette.accent, palette
+                    ),
+                    margenSuperiorDp = 6,
+                    habilitado = !descargando,
+                    rellenoHorizontal = 14,
+                    rellenoVertical = 10,
+                    espaciadoLetras = true,
+                    onClick = {
+                        if (listo) {
+                            val fallo = alAbrirInstalador.abrir()
+                            if (fallo != null) {
+                                colorEstado = "red"
+                                estado = fallo
+                            }
+                        } else {
+                            descargando = true
+                            alCambiarDescargando(true)
+                            etiquetaDescargar = "DESCARGANDO…"
+                            colorEstado = "accent"
+                            estado = textoDescargando
+                            porcentaje = 0
+                            alDescargar.descargar(
+                                object : ControlDescarga {
+                                    override fun progreso(p: Int) {
+                                        porcentaje = p
+                                    }
+
+                                    override fun exito() {
+                                        alCambiarDescargando(false)
+                                        porcentaje = 100
+                                        colorEstado = "green"
+                                        estado =
+                                            "VERIFICADO · abriendo el instalador del sistema.\n" +
+                                                "Acepta la actualización: tus datos se conservan."
+                                        etiquetaDescargar =
+                                            "ABRIR INSTALADOR"
+                                        descargando = false
+                                        listo = true
+                                    }
+
+                                    override fun error(
+                                        mensaje: String
+                                    ) {
+                                        alCambiarDescargando(false)
+                                        colorEstado = "red"
+                                        estado = mensaje
+                                        etiquetaDescargar =
+                                            "REINTENTAR DESCARGA"
+                                        descargando = false
+                                    }
+
+                                    override fun errorInstalacion(
+                                        mensaje: String
+                                    ) {
+                                        colorEstado = "red"
+                                        estado = mensaje
+                                    }
+                                }
+                            )
+                        }
+                    }
+                )
+                BotonEnvio(
+                    "AHORA NO",
+                    estiloAccionPrincipal(
+                        context, "AHORA NO", false,
+                        palette.text, palette.text, palette
+                    ),
+                    margenSuperiorDp = 6,
+                    habilitado = true,
+                    rellenoHorizontal = 14,
+                    rellenoVertical = 10,
+                    espaciadoLetras = true,
+                    onClick = {
+                        if (descargando) alCancelarDescarga.run()
+                        alAhoraNo.run()
+                        cerrar()
+                    }
+                )
+            }
+        }
+    }
+
+    /** Metadatos visibles, idénticos en todas las pantallas. */
+    fun metaDe(info: Actualizaciones.Info): String =
+        "Publicada: " + Actualizaciones.fechaLegible(info.publicada) +
+            "\nTamaño: " + Actualizaciones.formatoBytes(info.tamano) +
+            "\nAPK: " + Actualizaciones.nombreVisible(info)
+
     @JvmStatic
     fun mostrarActualizacion(
         activity: Activity,
@@ -1118,7 +1316,8 @@ object AyudaModoActualizacionCompose {
         alDescargar: AlDescargar,
         alAbrirInstalador: AlAbrirInstalador,
         alCancelarDescarga: Runnable = Runnable { },
-        alAhoraNo: Runnable = Runnable { }
+        alAhoraNo: Runnable = Runnable { },
+        alCerrarDialogo: Runnable = Runnable { }
     ): Boolean {
         // Cerrar el diálogo (Atrás, fuera, AHORA NO) cancela la descarga
         // real (78); AHORA NO además se recuerda para esta versión (80).
@@ -1127,176 +1326,108 @@ object AyudaModoActualizacionCompose {
             activity,
             alCerrar = {
                 if (descargandoRef.get()) alCancelarDescarga.run()
+                alCerrarDialogo.run()
             }
         ) { atras, cerrar ->
-            val palette = rememberLabPalette()
-            val context = LocalContext.current
-            var estado by remember {
-                mutableStateOf(
-                    "Se comprobarán arquitectura, espacio, SHA-256, paquete y firma. " +
-                        "La actualización conserva todos tus datos."
-                )
-            }
-            var colorEstado by remember { mutableStateOf("muted") }
-            var porcentaje by remember { mutableStateOf(-1) }
-            var etiquetaDescargar by remember {
-                mutableStateOf("DESCARGAR E INSTALAR")
-            }
-            var descargando by remember { mutableStateOf(false) }
-            var listo by remember { mutableStateOf(false) }
-            val altoPantalla = LocalConfiguration.current.screenHeightDp
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = (altoPantalla * 0.88f).dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                PanelEnvio(
-                    palette,
-                    variantePrincipal = true,
-                    rellenoHorizontal = 20,
-                    rellenoVertical = 18
-                ) {
-                    Cabecera(
-                        null, 16f, "contraste",
-                        "ACTUALIZACIÓN v" + version, 13f, true, atras
-                    )
-                    TextoEnvio(
-                        meta,
-                        palette.muted,
-                        tamanoBase = 9f,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)
-                    )
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(220.dp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        TextoEnvio(
-                            notas,
-                            palette.text,
-                            tamanoBase = AppearanceStore.descripcionesSp(),
-                            descripcion = true
-                        )
-                    }
-                    TextoEnvio(
-                        estado,
-                        when (colorEstado) {
-                            "accent" -> palette.accent
-                            "green" -> palette.green
-                            "red" -> palette.red
-                            else -> palette.muted
-                        },
-                        tamanoBase = 9f,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                    )
-                    if (porcentaje >= 0) {
-                        Spacer(Modifier.height(8.dp))
-                        androidx.compose.material3.LinearProgressIndicator(
-                            progress = { porcentaje / 100f },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = Color(palette.accent),
-                            trackColor = Color(palette.stroke)
-                        )
-                        TextoEnvio(
-                            porcentaje.toString() + " %",
-                            palette.accent,
-                            tamanoBase = 12f,
-                            centrado = true,
-                            modifier = Modifier.padding(
-                                top = 4.dp, bottom = 2.dp
-                            )
-                        )
-                    }
-                    BotonEnvio(
-                        etiquetaDescargar,
-                        estiloAccionPrincipal(
-                            context, etiquetaDescargar, true,
-                            palette.accent, palette.accent, palette
-                        ),
-                        margenSuperiorDp = 6,
-                        habilitado = !descargando,
-                        rellenoHorizontal = 14,
-                        rellenoVertical = 10,
-                        espaciadoLetras = true,
-                        onClick = {
-                            if (listo) {
-                                val fallo = alAbrirInstalador.abrir()
-                                if (fallo != null) {
-                                    colorEstado = "red"
-                                    estado = fallo
-                                }
-                            } else {
-                                descargando = true
-                                descargandoRef.set(true)
-                                etiquetaDescargar = "DESCARGANDO…"
-                                colorEstado = "accent"
-                                estado = textoDescargando
-                                porcentaje = 0
-                                alDescargar.descargar(
-                                    object : ControlDescarga {
-                                        override fun progreso(p: Int) {
-                                            porcentaje = p
-                                        }
-
-                                        override fun exito() {
-                                            descargandoRef.set(false)
-                                            porcentaje = 100
-                                            colorEstado = "green"
-                                            estado =
-                                                "VERIFICADO · abriendo el instalador del sistema.\n" +
-                                                    "Acepta la actualización: tus datos se conservan."
-                                            etiquetaDescargar =
-                                                "ABRIR INSTALADOR"
-                                            descargando = false
-                                            listo = true
-                                        }
-
-                                        override fun error(
-                                            mensaje: String
-                                        ) {
-                                            descargandoRef.set(false)
-                                            colorEstado = "red"
-                                            estado = mensaje
-                                            etiquetaDescargar =
-                                                "REINTENTAR DESCARGA"
-                                            descargando = false
-                                        }
-
-                                        override fun errorInstalacion(
-                                            mensaje: String
-                                        ) {
-                                            colorEstado = "red"
-                                            estado = mensaje
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    )
-                    BotonEnvio(
-                        "AHORA NO",
-                        estiloAccionPrincipal(
-                            context, "AHORA NO", false,
-                            palette.text, palette.text, palette
-                        ),
-                        margenSuperiorDp = 6,
-                        habilitado = true,
-                        rellenoHorizontal = 14,
-                        rellenoVertical = 10,
-                        espaciadoLetras = true,
-                        onClick = {
-                            if (descargando) alCancelarDescarga.run()
-                            alAhoraNo.run()
-                            cerrar()
-                        }
-                    )
-                }
-            }
+            ContenidoDialogoActualizacion(
+                version, meta, notas, textoDescargando,
+                alDescargar, alAbrirInstalador,
+                alCancelarDescarga, alAhoraNo, atras, cerrar
+            ) { descargandoRef.set(it) }
         }
         return dialog != null && dialog.isShowing
     }
+
+    /**
+     * Muestra la ventana compartida para una actualización real, con la
+     * descarga verificada y el progreso 0–100 en el propio diálogo.
+     * Una sola ventana de actualización a la vez en toda la app: si ya
+     * hay una visible no se duplica. AHORA NO se recuerda por versión.
+     */
+    @JvmStatic
+    fun mostrarActualizacionInfo(
+        activity: Activity,
+        info: Actualizaciones.Info,
+        alAhoraNoExtra: Runnable = Runnable { }
+    ): Boolean {
+        if (!VigilanteActualizacionGlobal.intentarMarcarDialogoVisible()) {
+            return false
+        }
+        val apkDescargado = arrayOfNulls<java.io.File>(1)
+        val mostrado = mostrarActualizacion(
+            activity,
+            info.version,
+            metaDe(info),
+            info.notas.ifEmpty { "El release no publicó notas." },
+            "Descargando " + Actualizaciones.nombreVisible(info) + " (" +
+                Actualizaciones.formatoBytes(info.tamano) + ")…",
+            { control ->
+                Thread({
+                    try {
+                        val apk = Actualizaciones.descargarBloqueante(
+                            activity, info
+                        ) { descargados, total ->
+                            val porcentaje =
+                                Actualizaciones.porcentajeDescarga(
+                                    descargados, total
+                                )
+                            activity.runOnUiThread {
+                                control.progreso(porcentaje)
+                            }
+                        }
+                        apkDescargado[0] = apk
+                        activity.runOnUiThread {
+                            control.exito()
+                            try {
+                                Actualizaciones.instalarBloqueante(
+                                    activity, apk
+                                )
+                            } catch (e: Exception) {
+                                control.errorInstalacion(
+                                    "NO SE INSTALÓ: " + e.message
+                                )
+                            }
+                        }
+                    } catch (e: Exception) {
+                        activity.runOnUiThread {
+                            control.error("NO SE INSTALÓ: " + e.message)
+                        }
+                    }
+                }, "descargar-actualizacion").start()
+            },
+            {
+                try {
+                    val apk = apkDescargado[0]
+                        ?: throw IllegalStateException(
+                            "El APK descargado ya no está disponible."
+                        )
+                    Actualizaciones.instalarBloqueante(activity, apk)
+                    null
+                } catch (e: Exception) {
+                    "NO SE INSTALÓ: " + e.message
+                }
+            },
+            Runnable { Actualizaciones.cancelarDescarga() },
+            Runnable {
+                activity.getSharedPreferences(
+                    VigilanteActualizacionGlobal.PREFS, Activity.MODE_PRIVATE
+                ).edit {
+                    putString(
+                        VigilanteActualizacionGlobal.PREF_DESCARTADA,
+                        info.version
+                    )
+                }
+                VigilanteActualizacionGlobal.marcarDescartada(info.version)
+                alAhoraNoExtra.run()
+            },
+            Runnable { VigilanteActualizacionGlobal.dialogoCerrado() }
+        )
+        if (!mostrado) {
+            VigilanteActualizacionGlobal.dialogoCerrado()
+        }
+        return mostrado
+    }
+
 }
 
 

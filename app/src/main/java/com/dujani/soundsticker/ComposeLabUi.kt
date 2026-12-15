@@ -38,15 +38,20 @@ fun LabTheme(palette: ThemeManager.Palette, content: @Composable () -> Unit) {
 fun LabBackground(palette: ThemeManager.Palette, styleOverride: Int? = null) {
     val context = LocalContext.current
     val style = styleOverride ?: ThemeManager.getBackgroundStyle(context)
-    val transition = rememberInfiniteTransition(label = "lab-background")
-    val progress by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 14000, easing = LinearEasing)
-        ),
-        label = "lab-progress"
-    )
+    val progress = if (AnimacionesUi.activasCompose()) {
+        val transition = rememberInfiniteTransition(label = "lab-background")
+        val fase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 14000, easing = LinearEasing)
+            ),
+            label = "lab-progress"
+        )
+        fase
+    } else {
+        0f
+    }
     Canvas(modifier = Modifier.fillMaxSize()) {
         drawRect(
             brush = Brush.verticalGradient(

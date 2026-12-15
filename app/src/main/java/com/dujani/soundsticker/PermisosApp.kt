@@ -1,12 +1,12 @@
 package com.dujani.soundsticker
 
 import android.Manifest
+import androidx.core.net.toUri
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
@@ -52,7 +52,7 @@ object PermisosApp {
             context.startActivity(
                 Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:${context.packageName}")
+                    "package:${context.packageName}".toUri()
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
@@ -125,7 +125,7 @@ object PermisosApp {
             context.startActivity(
                 Intent(
                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:${context.packageName}")
+                    "package:${context.packageName}".toUri()
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         } catch (_: Throwable) {
@@ -153,7 +153,7 @@ object PermisosApp {
 
     /** Abre la pantalla del sistema para conceder acceso a todos los archivos. */
     fun abrirTodosArchivos(context: Context) {
-        val paquete = Uri.parse("package:${context.packageName}")
+        val paquete = "package:${context.packageName}".toUri()
         val intento = Intent(
             Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
             paquete
@@ -176,7 +176,7 @@ object PermisosApp {
 
     /** Pide excluir la app de la optimización de batería. */
     fun pedirBateria(context: Context) {
-        val paquete = Uri.parse("package:${context.packageName}")
+        val paquete = "package:${context.packageName}".toUri()
         val directo = Intent(
             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
             paquete

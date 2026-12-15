@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +57,9 @@ fun TypographyCard(palette: ThemeManager.Palette) {
     var categoria by remember { mutableStateOf<String?>(null) }
     var soloFavoritos by remember { mutableStateOf(false) }
     var mensaje by remember { mutableStateOf<String?>(null) }
+    val textoDescargaOk = stringResource(R.string.typography_download_ok)
+    val plantillaDescargaError =
+        stringResource(R.string.typography_download_error)
     var recarga by remember { mutableIntStateOf(0) }
     val fuentes by AppearanceStore.fuentes.collectAsStateWithLifecycle()
 
@@ -492,12 +496,9 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             ) { ok, motivo ->
                                 recarga += 1
                                 mensaje = if (ok) {
-                                    context.getString(R.string.typography_download_ok)
+                                    textoDescargaOk
                                 } else {
-                                    context.getString(
-                                        R.string.typography_download_error,
-                                        motivo
-                                    )
+                                    plantillaDescargaError.format(motivo)
                                 }
                             }
                         },

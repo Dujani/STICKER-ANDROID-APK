@@ -1367,9 +1367,6 @@ internal fun PanelPermisos(
     val autoarranque = remember(version) { PermisosApp.autoarranqueRecibido(context) }
     val contactos = remember(version) { PermisosApp.contactos(context) }
     val instalar = remember(version) { PermisosApp.instalar(context) }
-    val shizuku = remember(version) {
-        ShizukuEngine.instalado(context) && ShizukuEngine.permisoConcedido()
-    }
     val faltantes = remember(version) { PermisosApp.faltantesRuntime(context) }
 
     LaunchedEffect(Unit) {
@@ -1412,7 +1409,6 @@ internal fun PanelPermisos(
             estado("Autoarranque del sistema", autoarranque)
             estado("Contactos (destinatarios)", contactos)
             estado("Instalar actualizaciones", instalar)
-            estado("Shizuku", shizuku)
 
             Spacer(Modifier.height(12.dp))
             LabAction(
@@ -1477,27 +1473,6 @@ internal fun PanelPermisos(
                 palette = palette,
                 enabled = !instalar,
                 onClick = { PermisosApp.abrirInstalar(context) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(6.dp))
-            LabAction(
-                label = if (shizuku) {
-                    "SHIZUKU CONCEDIDO"
-                } else {
-                    "ABRIR SHIZUKU (PERMISO)"
-                },
-                style = LabActionStyle.OUTLINE_AMBER,
-                palette = palette,
-                enabled = !shizuku,
-                onClick = {
-                    runCatching {
-                        context.startActivity(
-                            android.content.Intent(
-                                context, ShizukuActivity::class.java
-                            )
-                        )
-                    }
-                },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(8.dp))

@@ -12,6 +12,8 @@ import androidx.media3.common.Player;
 import androidx.media3.exoplayer.SeekParameters;
 import androidx.media3.common.VideoSize;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.common.util.UnstableApi;
+import androidx.annotation.OptIn;
 
 /**
  * Reproductor nativo basado en ExoPlayer/Media3.
@@ -45,6 +47,7 @@ public class NativeVideoPlayer extends FrameLayout {
     /** Rotación que el decodificador no aplicó (23): 0/90/180/270. */
     private int rotacionSinAplicar;
 
+    @OptIn(markerClass = UnstableApi.class)
     public NativeVideoPlayer(Context context) {
         super(context);
         surfaceView = new SurfaceView(context);

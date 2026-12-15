@@ -74,6 +74,12 @@ class FileCenterActivity : ComponentActivity() {
 
     internal val fileCenterViewModel: FileCenterViewModel by viewModels()
 
+    override fun onResume() {
+        super.onResume()
+        // Ventana de actualización compartida también en esta pantalla.
+        VigilanteActualizacionGlobal.alReanudar(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppearanceStore.iniciar(this)

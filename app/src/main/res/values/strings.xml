@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">LABORATORIO</string>
+    <string name="app_name" translatable="false">LABORATORIO</string>
     <string name="finder_title">BUSCADOR .ZIP / .STK</string>
     <string name="finder_subtitle">SAF · MEDIASTORE · IMPORTADOR EXISTENTE</string>
     <string name="finder_card_search">BUSCAR PAQUETES</string>

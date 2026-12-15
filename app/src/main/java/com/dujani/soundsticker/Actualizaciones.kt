@@ -1,9 +1,9 @@
 package com.dujani.soundsticker
 
 import android.content.Context
+import androidx.core.net.toUri
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.StatFs
 import android.provider.Settings
@@ -440,7 +440,7 @@ object Actualizaciones {
             context.startActivity(
                 Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:${context.packageName}")
+                    "package:${context.packageName}".toUri()
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
             throw IllegalStateException(

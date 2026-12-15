@@ -497,17 +497,6 @@ WHATSAPP
   sticker whatsapp respaldo [--completo]    Copia de seguridad con SHA-256;
                                             no borra ni mueve el original.
 
-SHIZUKU (DIAGNÓSTICO)
-  sticker shizuku estado                    Detecta servicio, privilegio y permiso.
-  sticker shizuku pedir                     Abre el diálogo de permiso de Shizuku.
-  sticker shizuku panel                     Abre la pantalla de diagnóstico.
-  sticker shizuku props [filtro]            Propiedades del sistema y A/B.
-  sticker shizuku logcat [lineas]           Logcat real de WhatsApp.
-  sticker shizuku prefs                     Ajustes y metadatos (preferencias
-                                            internas solo con root).
-  sticker shizuku diagnostico               Guarda el informe completo.
-  sticker shizuku shell <comando>           Comando de solo lectura con el UID
-                                            de Shizuku (lista blanca).
   sticker whatsapp cerrar                   Cierra y elimina solo esta sesión.
 
 TEXTOS
@@ -520,7 +509,7 @@ TEXTOS
 
 ENTORNO
   sticker diagnostico                       Estado real de dependencias y rutas.
-  sticker ayuda [audio|video|enviar|whatsapp|texto|diagnostico|shizuku]
+  sticker ayuda [audio|video|enviar|whatsapp|texto|diagnostico]
 
 PARÁMETROS
   --duracion <s>     Duración objetivo en segundos (1–30). 20/30 s es
@@ -675,48 +664,6 @@ Muestra, sin valores simulados:
 FIN
 }
 
-ayuda_shizuku() {
-    cat <<'FIN'
-sticker shizuku — diagnóstico con privilegio ADB/root
-
-  sticker shizuku estado
-      Detecta si Shizuku está instalado, si el servicio está activo, qué
-      privilegio tiene (UID 0 root o UID 2000 ADB) y si esta app tiene permiso.
-
-  sticker shizuku pedir
-      Abre la pantalla de permiso de Shizuku. El diálogo lo muestra Shizuku;
-      la app no puede concederse el permiso a sí misma.
-
-  sticker shizuku panel
-      Abre la pantalla de diagnóstico con botones para leer props, logcat,
-      ajustes y preferencias.
-
-  sticker shizuku props [filtro]
-      Lee propiedades del sistema y A/B con getprop. Sin filtro muestra
-      producto, build, arranque, vendor, sistema, APEX y ranura A/B.
-
-  sticker shizuku logcat [lineas]
-      Lee el logcat real de WhatsApp (por defecto 500 líneas).
-
-  sticker shizuku prefs
-      Lee ajustes globales/seguros/del sistema y metadatos de WhatsApp.
-      Las preferencias internas /data/data solo se leen si Shizuku corre
-      como root; con ADB se indica claramente que no es posible.
-
-  sticker shizuku shell <comando>
-      Ejecuta un comando de SOLO LECTURA con el UID de Shizuku. Lista blanca:
-      getprop, logcat, dumpsys, settings list/get, pm list/path, appops get,
-      ps, top, df, du, ls, cat /proc, cat /sys, wm size, wm density, ip addr,
-      ifconfig, uptime, date, id, whoami, uname.
-
-  sticker shizuku diagnostico
-      Guarda en registros/diagnostico-shizuku.txt el estado, props, logcat,
-      ajustes, WhatsApp, batería, térmica y almacenamiento.
-
-Si Shizuku está detenido, ábrelo y pulsa Iniciar; o ejecuta una vez:
-  adb shell /data/local/tmp/shizuku
-FIN
-}
 
 ayuda_whatsapp() {
     cat <<'FIN'
@@ -2916,34 +2863,120 @@ sp_token() {
     printf '%s' "$NUEVO"
 }
 
+SP_ORDEN_ARCHIVO="$SP_DIR/orden_terminal.txt"
+
+# Vía alternativa sin Binder: la orden se deja en un archivo del almacén
+# privado y la app (terminal/servicio vivos) la recoge, la valida con el
+# mismo token y escribe el estado con el nonce. Nació porque en Android 16
+# «am broadcast» desde el UID de la app puede morir con
+# «cmd: Failure calling service activity: Failed transaction (2147483646)»
+# aunque los extras sean diminutos: el servicio activity rechaza la
+# transacción y el comando quedaba en «No se pudo contactar».
+sp_enviar_archivo() {
+    ORDEN="$1"
+    TOKEN="$(sp_token)"
+    mkdir -p "$SP_DIR" 2>/dev/null || return 1
+    TMP_ORDEN="$SP_ORDEN_ARCHIVO.tmp.$$"
+    {
+        printf 'accion=%s\n' "$ORDEN"
+        printf 'orden_id=%s\n' "$SP_ORDEN_ID"
+        printf 'token=%s\n' "$TOKEN"
+        printf 'tiempo=%s\n' "$(date +%s 2>/dev/null)"
+    } > "$TMP_ORDEN" 2>/dev/null || return 1
+    chmod 600 "$TMP_ORDEN" 2>/dev/null
+    mv "$TMP_ORDEN" "$SP_ORDEN_ARCHIVO" 2>/dev/null || return 1
+    SP_VIA="archivo"
+    return 0
+}
+
+# Diagnóstico local y honesto cuando la app no responde a la orden: se lee
+# solo estado observable (segundo_plano.txt, conexion.json, daemon.pid),
+# nunca credenciales. Dice exactamente qué se sabe y qué no.
+sp_diagnostico_local() {
+    printf 'DIAGNÓSTICO DEL SEGUNDO PLANO (local)\n'
+    printf 'La aplicación no respondió a la orden; esto es lo observable\n'
+    printf 'desde la terminal, sin inventar estados:\n\n'
+    sp_leer
+    PID_FONDO=""
+    [ -f "$SP_DIR/daemon.pid" ] && PID_FONDO="$(sed -n '1p' "$SP_DIR/daemon.pid" 2>/dev/null)"
+    case "$PID_FONDO" in
+        ''|*[!0-9]*)
+            printf 'Proceso de fondo: sin PID registrado (detenido)\n'
+            PID_FONDO=""
+            ;;
+        *)
+            if [ -d "/proc/$PID_FONDO" ]; then
+                printf 'Proceso de fondo: vivo (PID %s)\n' "$PID_FONDO"
+            else
+                printf 'Proceso de fondo: el PID %s ya no existe (detenido)\n' "$PID_FONDO"
+                PID_FONDO=""
+            fi
+            ;;
+    esac
+    if [ -f "$SP_DIR/conexion.json" ]; then
+        CON_ESTADO="$(sed -n 's/.*"estado"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SP_DIR/conexion.json" | head -n 1)"
+        CON_LATIDO="$(sed -n 's/.*"latido"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$SP_DIR/conexion.json" | head -n 1)"
+        CON_MENSAJES="$(sed -n 's/.*"mensajes"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$SP_DIR/conexion.json" | head -n 1)"
+        printf 'Conexión registrada: %s\n' "${CON_ESTADO:-sin datos}"
+        if [ -n "$CON_LATIDO" ] && [ "$CON_LATIDO" -gt 0 ] 2>/dev/null; then
+            AHORA_MS=$(( $(date +%s) * 1000 ))
+            EDAD_S=$(( (AHORA_MS - CON_LATIDO) / 1000 ))
+            [ "$EDAD_S" -lt 0 ] && EDAD_S=0
+            printf 'Último latido: hace %s s\n' "$EDAD_S"
+            if [ -z "$PID_FONDO" ] && [ "$CON_ESTADO" = "conectado" ]; then
+                printf 'Aviso: decía «conectado» sin proceso; es un estado obsoleto\n'
+                printf 'y la auditoría lo reconcilia a «detenido» al ejecutarse.\n'
+            fi
+        fi
+        [ -n "$CON_MENSAJES" ] && printf 'Mensajes descifrados en el último arranque: %s\n' "$CON_MENSAJES"
+    else
+        printf 'Conexión registrada: sin datos (conexion.json no existe)\n'
+    fi
+    printf '\nPara recuperar: abre la app y usa el panel WHATSAPP →\n'
+    printf 'ACTIVAR SEGUNDO PLANO, o repite «sticker whatsapp segundo-plano activar».\n'
+    return 0
+}
+
 sp_enviar() {
     ORDEN="$1"
     # Nonce de orden (88): el estado válido es el que lleve este id.
     SP_ORDEN_ID="$(cat /proc/sys/kernel/random/uuid 2>/dev/null)"
     [ -n "$SP_ORDEN_ID" ] || SP_ORDEN_ID="$(date +%s)$$"
     TOKEN="$(sp_token)"
-    if ! command -v am >/dev/null 2>&1; then
-        error "El comando «am» de Android no está disponible."
-        return $SALIDA_DEPENDENCIA
+    SP_VIA=""
+    if command -v am >/dev/null 2>&1; then
+        # La terminal corre con el UID de la app. Sin --user explícito, «am»
+        # intenta usar el usuario actual (-2) y exige INTERACT_ACROSS_USERS.
+        USUARIO=$(( $(id -u) / 100000 ))
+        if command -v timeout >/dev/null 2>&1; then
+            SALIDA_AM="$(timeout 8 am broadcast --user "$USUARIO" -n "$SP_RECEPTOR" \
+                -a com.dujani.soundsticker.WHATSAPP_FONDO_CONTROL \
+                --es accion "$ORDEN" --es token "$TOKEN" --es orden_id "$SP_ORDEN_ID" 2>&1)"
+        else
+            SALIDA_AM="$(am broadcast --user "$USUARIO" -n "$SP_RECEPTOR" \
+                -a com.dujani.soundsticker.WHATSAPP_FONDO_CONTROL \
+                --es accion "$ORDEN" --es token "$TOKEN" --es orden_id "$SP_ORDEN_ID" 2>&1)"
+        fi
+        case "$SALIDA_AM" in
+            *"Broadcast completed"*|*"Broadcast queued"*|*result=0*)
+                SP_VIA="broadcast"
+                return 0
+                ;;
+        esac
+        # «Failed transaction (2147483646)» y similares: el servicio
+        # activity rechazó la transacción Binder. No es un error final:
+        # se cae a la orden por archivo, que no usa Binder.
+        printf 'Aviso: «am broadcast» no contactó con la app (%s).\n' \
+            "$(printf '%s' "$SALIDA_AM" | head -n 1)" >&2
+        printf 'Se usa la vía alternativa por archivo.\n' >&2
     fi
-    # La terminal corre con el UID de la app. Sin --user explícito, «am»
-    # intenta usar el usuario actual (-2) y exige INTERACT_ACROSS_USERS.
-    USUARIO=$(( $(id -u) / 100000 ))
-    SALIDA_AM="$(am broadcast --user "$USUARIO" -n "$SP_RECEPTOR" \
-        -a com.dujani.soundsticker.WHATSAPP_FONDO_CONTROL \
-        --es accion "$ORDEN" --es token "$TOKEN" --es orden_id "$SP_ORDEN_ID" 2>&1)"
-    EST=$?
-    case "$SALIDA_AM" in
-        *"Broadcast completed"*|*"Broadcast queued"*|*result=0*)
-            return 0
-            ;;
-    esac
-    printf '%s\n' "$SALIDA_AM" >&2
-    if [ $EST -ne 0 ]; then
-        error "No se pudo contactar con la aplicación."
-        return $SALIDA_OPERACION
+    if sp_enviar_archivo "$ORDEN"; then
+        return 0
     fi
-    return 0
+    error "No se pudo contactar con la aplicación ni dejar la orden por archivo."
+    printf '       Abre la app una vez y repite el comando; si sigue,\n' >&2
+    printf '       revisa que el almacén privado sea escribible.\n' >&2
+    return $SALIDA_OPERACION
 }
 
 sp_leer() {
@@ -3082,16 +3115,17 @@ whatsapp_segundo_plano() {
             ;;
         estado)
             if ! sp_esperar_orden; then
-                error "La aplicación no respondió a esta orden en 10 s; no se muestra un estado viejo."
-                return $SALIDA_OPERACION
+                printf 'La aplicación no respondió en 10 s; estado observable local:\n\n' >&2
+                sp_diagnostico_local
+                return $SALIDA_OK
             fi
             sp_leer
             return $SALIDA_OK
             ;;
         diagnostico)
             if ! sp_esperar_orden; then
-                error "La aplicación no respondió a esta orden en 10 s; no se muestra un diagnóstico viejo."
-                return $SALIDA_OPERACION
+                sp_diagnostico_local
+                return $SALIDA_OK
             fi
             if [ -f "$SP_DIAGNOSTICO" ]; then
                 cat "$SP_DIAGNOSTICO"
@@ -3103,75 +3137,6 @@ whatsapp_segundo_plano() {
             ;;
     esac
     return $SALIDA_OK
-}
-
-# ---------------------------------------------------------------------------
-# Shizuku (diagnóstico con privilegio ADB/root)
-# ---------------------------------------------------------------------------
-
-SHIZUKU_URI="content://com.dujani.soundsticker.shizuku.bridge"
-
-shizuku_puente() {
-    local METODO ARG ARCHIVO I LIMITE NONCE
-    METODO="$1"
-    ARG="${2:-}"
-    # Nonce por orden (88): se espera el archivo exacto de esta llamada.
-    NONCE="$(cat /proc/sys/kernel/random/uuid 2>/dev/null)"
-    [ -n "$NONCE" ] || NONCE="$(date +%s)$$"
-    ARCHIVO="$REGISTROS/shizuku-$METODO-$NONCE.txt"
-    rm -f "$ARCHIVO" 2>/dev/null
-    if ! command -v am >/dev/null 2>&1; then
-        error "No está disponible el comando «am» de Android."
-        return 1
-    fi
-    # La terminal corre con el UID de la app y no puede usar `content` para
-    # proveedores externos (ACCESS_CONTENT_PROVIDERS_EXTERNALLY). El receptor
-    # propio, no exportado, recibe el trabajo y escribe el archivo de salida.
-    if [ -n "$ARG" ]; then
-        am broadcast --user 0 -f 0x20 \
-            -a com.dujani.soundsticker.SHIZUKU_BRIDGE \
-            -n com.dujani.soundsticker/.ShizukuBridgeReceiver \
-            --es metodo "$METODO" --es arg "$ARG" --es nonce "$NONCE" >/dev/null 2>&1
-    else
-        am broadcast --user 0 -f 0x20 \
-            -a com.dujani.soundsticker.SHIZUKU_BRIDGE \
-            -n com.dujani.soundsticker/.ShizukuBridgeReceiver \
-            --es metodo "$METODO" --es nonce "$NONCE" >/dev/null 2>&1
-    fi
-    I=0
-    LIMITE=120
-    while [ ! -f "$ARCHIVO" ] && [ "$I" -lt "$LIMITE" ]; do
-        sleep 1
-        I=$((I + 1))
-    done
-    if [ ! -f "$ARCHIVO" ]; then
-        error "El puente Shizuku no respondió en ${LIMITE}s."
-        printf '       Abre la app y comprueba que Shizuku esté iniciado.\n' >&2
-        return 1
-    fi
-    cat "$ARCHIVO"
-}
-
-shizuku_abrir_panel() {
-    local SOLICITAR
-    SOLICITAR="${1:-false}"
-    # `am start` no puede abrir la actividad desde el UID de la app (el
-    # comando se identifica como com.android.shell y Android lo rechaza).
-    # El puente corre dentro de la app y la abre con su propio UID.
-    shizuku_puente panel "$SOLICITAR"
-}
-
-shizuku_diagnostico() {
-    local DESTINO SALIDA EST
-    DESTINO="$REGISTROS/diagnostico-shizuku.txt"
-    SALIDA="$(shizuku_puente diagnostico)"
-    EST=$?
-    printf '%s\n' "$SALIDA"
-    if [ $EST -eq 0 ]; then
-        printf '%s\n' "$SALIDA" > "$DESTINO" 2>/dev/null
-        printf '\nGuardado en: %s\n' "$DESTINO"
-    fi
-    return $EST
 }
 
 # ---------------------------------------------------------------------------
@@ -3195,10 +3160,9 @@ case "$COMANDO" in
             whatsapp) ayuda_whatsapp ;;
             texto) ayuda_texto ;;
             diagnostico) ayuda_diagnostico ;;
-            shizuku) ayuda_shizuku ;;
             *)
                 error "No hay ayuda para «$1»."
-                printf '       Temas: audio, video, enviar, whatsapp, texto, diagnostico, shizuku.\n' >&2
+                printf '       Temas: audio, video, enviar, whatsapp, texto, diagnostico.\n' >&2
                 exit $SALIDA_USO
                 ;;
         esac
@@ -3573,45 +3537,6 @@ case "$COMANDO" in
             *)
                 error "El subcomando no existe: $COMANDO $SUB"
                 printf '       Ejecuta «sticker ayuda %s».\n' "$COMANDO" >&2
-                exit $SALIDA_USO
-                ;;
-        esac
-        ;;
-    shizuku)
-        SUB="$1"
-        [ $# -gt 0 ] && shift
-        case "$SUB" in
-            estado) sin_argumentos "$@"; shizuku_puente estado; exit $? ;;
-            pedir) sin_argumentos "$@"; shizuku_abrir_panel true; exit $? ;;
-            panel) sin_argumentos "$@"; shizuku_abrir_panel false; exit $? ;;
-            props)
-                if [ $# -gt 1 ]; then
-                    error "Argumento no reconocido: $2"; exit $SALIDA_USO
-                fi
-                shizuku_puente props "$1"; exit $? ;;
-            logcat)
-                if [ $# -gt 1 ]; then
-                    error "Argumento no reconocido: $2"; exit $SALIDA_USO
-                fi
-                case "${1:-500}" in
-                    ''|*[!0-9]*) error "Líneas no válidas: $1"; exit $SALIDA_USO ;;
-                esac
-                shizuku_puente logcat "${1:-500}"; exit $? ;;
-            prefs) sin_argumentos "$@"; shizuku_puente prefs; exit $? ;;
-            diagnostico) sin_argumentos "$@"; shizuku_diagnostico; exit $? ;;
-            shell)
-                if [ $# -eq 0 ]; then
-                    error "Falta el comando de solo lectura."
-                    printf '       Ejemplo: sticker shizuku shell \"getprop ro.product.model\"\n' >&2
-                    exit $SALIDA_USO
-                fi
-                shizuku_puente shell "$*"
-                exit $?
-                ;;
-            ayuda|'') ayuda_shizuku; exit $SALIDA_USO ;;
-            *)
-                error "El subcomando no existe: shizuku $SUB"
-                ayuda_shizuku >&2
                 exit $SALIDA_USO
                 ;;
         esac

@@ -457,6 +457,10 @@ export function validarParBuffers(webpBuffer, audioBuffer) {
   if (webp.length > WEBP_MAX_BYTES) return fallo(`el WebP supera ${WEBP_MAX_BYTES} bytes (${webp.length})`)
   const webpMs = webpDurationMs(webp)
   if (webpMs <= 0) return fallo('el WebP no es animado o no declara duración')
+  const dimensiones = webpDimensions(webp)
+  if (!dimensiones || dimensiones.width !== 512 || dimensiones.height !== 512) {
+    return fallo(`el WebP no es 512×512 (${dimensiones ? dimensiones.width + '×' + dimensiones.height : 'sin VP8X'})`)
+  }
   const ogg = validateOggOpus(audio)
   if (!ogg.ok) return fallo(`Ogg/Opus rechazado: ${ogg.motivo}`)
   const audioMs = Math.round(ogg.durationSeconds * 1000)
@@ -850,6 +854,24 @@ export function installSoundStickerCodec(proto) {
  * Sube el WebP y el Ogg por separado, pero los publica como UN solo mensaje
  * con el campo 134. No genera ni acepta ZIP.
  */
+
+/** true si el WebP es animado de verdad (VP8X/ANIM/ANMF), no por defecto. */
+function esWebpAnimado(buffer) {
+  const data = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer || [])
+  if (data.length < 12 || data.toString('ascii', 0, 4) !== 'RIFF' ||
+      data.toString('ascii', 8, 12) !== 'WEBP') return false
+  let offset = 12
+  while (offset + 8 <= data.length) {
+    const id = data.toString('ascii', offset, offset + 4)
+    const size = data.readUInt32LE(offset + 4)
+    if (offset + 8 + size > data.length) break
+    if (id === 'ANIM' || id === 'ANMF') return true
+    if (id === 'VP8X' && size >= 4 && (data[offset + 8] & 0x02)) return true
+    offset += 8 + size + (size & 1)
+  }
+  return false
+}
+
 export async function sendSoundSticker(sock, jid, options = {}) {
   if (!sock || typeof sock.relayMessage !== 'function' || typeof sock.waUploadToServer !== 'function') {
     throw new Error('Se necesita un socket Baileys conectado (relayMessage y waUploadToServer)')
@@ -882,6 +904,13 @@ export async function sendSoundSticker(sock, jid, options = {}) {
   if (!oggValidado.ok) {
     throw new Error(`Ogg/Opus inválido para WhatsApp: ${oggValidado.motivo}`)
   }
+  // El par completo se valida aquí dentro, no solo en el llamador: tamaño,
+  // 512×512, hash EXIF declarado y duración audio = duración sticker. Un
+  // par inválido nunca se degrada a sticker mudo.
+  const par = validarParBuffers(webpBuffer, audioBuffer)
+  if (!par.ok) {
+    throw new Error(`Par WebP+Ogg inválido, no se envía: ${par.motivo}`)
+  }
 
   const userJid = sock.authState?.creds?.me?.id || sock.user?.id
   if (!userJid) throw new Error('El socket no tiene una sesión autenticada')
@@ -903,9 +932,18 @@ export async function sendSoundSticker(sock, jid, options = {}) {
   // sound sticker (FMessageStickerProtobuf). Sin waveform el mensaje puede
   // mostrarse como sticker mudo aunque el Ogg esté bien subido.
   const duracion = oggValidado.durationSeconds || oggDurationSeconds(audioBuffer)
-  const audioSeconds = options.audioSeconds != null
-    ? options.audioSeconds
-    : Math.max(1, Math.round(duracion || 1))
+  // Límite del protocolo (residual 95): `seconds` es un uint32 ENTERO
+  // en el AudioMessage; no existe campo fraccionario que rellenar y no
+  // se inventa ninguno. La mejor representación posible es el entero
+  // más cercano a la duración exacta (error máximo de 0,5 s solo en
+  // audios no enteros; las duraciones de la app 5/10/20/30 s son
+  // exactas y coinciden). La duración exacta viaja en el propio Ogg
+  // (granule Opus) y se devuelve aparte en milisegundos
+  // (`duracionExactaMs`) para la interfaz y el registro.
+  const duracionExactaMs = Math.round((duracion || 0) * 1000)
+  const audioSeconds = Math.max(1, Math.round(
+    options.audioSeconds != null ? options.audioSeconds : (duracion || 1)
+  ))
   const waveform = options.waveform || buildWaveform(audioBuffer)
 
   const dimensiones = webpDimensions(webpBuffer) || { width: 512, height: 512 }
@@ -913,7 +951,7 @@ export async function sendSoundSticker(sock, jid, options = {}) {
     sticker: webpConSonido,
     width: options.width || dimensiones.width,
     height: options.height || dimensiones.height,
-    isAnimated: options.isAnimated !== false,
+    isAnimated: options.isAnimated != null ? Boolean(options.isAnimated) : esWebpAnimado(webpBuffer),
     mimetype: 'image/webp',
     ...(options.mentions?.length ? { mentions: options.mentions } : {})
   }
@@ -1043,11 +1081,21 @@ export async function sendSoundSticker(sock, jid, options = {}) {
     }
   }
 
-  await sock.relayMessage(jid, fullMsg.message, {
-    messageId: fullMsg.key.id,
-    useCachedGroupMetadata: options.useCachedGroupMetadata,
-    statusJidList: options.statusJidList
-  })
+  try {
+    await sock.relayMessage(jid, fullMsg.message, {
+      messageId: fullMsg.key.id,
+      useCachedGroupMetadata: options.useCachedGroupMetadata,
+      statusJidList: options.statusJidList
+    })
+  } catch (e) {
+    // A partir de relayMessage la aceptación es desconocida: WhatsApp pudo
+    // aceptar el mensaje aunque el socket cayera. Se marca «incierto» para
+    // que nadie lo reintente automáticamente y lo duplique.
+    e.incierto = true
+    e.posibleEnvio = true
+    e.messageIdPosible = fullMsg.key.id
+    throw e
+  }
 
   const jidUsado = fullMsg.key.remoteJid || jid
   return {
@@ -1057,12 +1105,14 @@ export async function sendSoundSticker(sock, jid, options = {}) {
     message: fullMsg,
     jidUsado,
     hasAudio: true,
-    isAnimated: Boolean(options.isAnimated !== false),
+    isAnimated: stickerContent.isAnimated,
     width: stickerContent.width,
     height: stickerContent.height,
     webpBytes: webpBuffer.length,
     audioBytes: audioBuffer.length,
     audioSeconds,
+    duracionExactaMs,
+    duracionExactaSegundos: duracion,
     waveformBytes: waveform.length,
     emojis
   }

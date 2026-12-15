@@ -35,7 +35,6 @@
     <queries>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
-        <package android:name="moe.shizuku.privileged.api" />
         <!-- Necesario para comprobar si WhatsApp responde al Intent de packs. -->
         <intent>
             <action android:name="com.whatsapp.intent.action.ENABLE_STICKER_PACK" />
@@ -279,15 +278,6 @@
             android:label="Centro de Archivos"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
-        <!-- Diagnóstico con Shizuku. Se abre desde la terminal con
-             «sticker shizuku panel»; el diálogo de permiso lo muestra Shizuku.
-             No se exporta: solo la propia app (mismo UID) puede abrirla. -->
-        <activity
-            android:name=".ShizukuActivity"
-            android:exported="false"
-            android:label="Shizuku"
-            android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <!-- Gancho de prueba: no exportado; ninguna otra app puede
              ordenarle nada y en la build publicada ni siquiera responde. -->
@@ -307,46 +297,5 @@
             android:exported="true"
             android:readPermission="com.whatsapp.sticker.READ" />
 
-        <!-- Proveedor oficial de Shizuku: entrega el binder al proceso de la
-             app. Debe ir antes del puente para que el binder esté listo. -->
-        <provider
-            android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="${applicationId}.shizuku"
-            android:multiprocess="false"
-            android:enabled="true"
-            android:exported="true"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
-
-        <!-- Puente interno: no exportado. Antes aceptaba órdenes del
-             shell (UID 2000); la terminal usa ShizukuBridgeReceiver, que
-             tampoco está exportado. -->
-        <provider
-            android:name=".ShizukuBridgeProvider"
-            android:authorities="${applicationId}.shizuku.bridge"
-            android:enabled="true"
-            android:exported="false" />
-
-        <!-- Puente para la terminal, que corre con el UID de la app. No se
-             exporta: solo el propio proceso puede enviarle el broadcast. -->
-        <receiver
-            android:name=".ShizukuBridgeReceiver"
-            android:enabled="true"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.dujani.soundsticker.SHIZUKU_BRIDGE" />
-            </intent-filter>
-        </receiver>
-
-        <!-- Archivos generados (ZIP, .STK, WebP, MP4, OGG) para compartir
-             con permiso temporal de lectura en Android 11+ / 16. -->
-        <provider
-            android:name=".SharedFileProvider"
-            android:authorities="com.dujani.soundsticker.files"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
     </application>
 </manifest>

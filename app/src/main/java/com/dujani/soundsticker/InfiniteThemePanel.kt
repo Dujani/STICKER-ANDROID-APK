@@ -489,16 +489,23 @@ private fun PrevisualizacionCombinacion(
     val p = c.palette()
     // Gradiente animado real: la velocidad configurada (`speedMs`) controla
     // el ciclo; no es un ajuste decorativo.
-    val transicion = rememberInfiniteTransition(label = "lab-gradient")
-    val fase by transicion.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(speedMs.coerceIn(120, 4000), easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "fase"
-    )
+    val fase = if (AnimacionesUi.activasCompose()) {
+        val transicion = rememberInfiniteTransition(label = "lab-gradient")
+        val animada by transicion.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    speedMs.coerceIn(120, 4000), easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "fase"
+        )
+        animada
+    } else {
+        0f
+    }
     Column(
         Modifier
             .fillMaxWidth()

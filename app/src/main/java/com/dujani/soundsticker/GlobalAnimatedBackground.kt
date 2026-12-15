@@ -52,6 +52,21 @@ object GlobalBackgroundClock {
 object AnimacionesUi {
     @Volatile
     var reducirForzado: Boolean = false
+
+    /**
+     * Ajuste «animaciones» de Apariencia (residual 134): gobierna el
+     * fondo y también las micro-animaciones de la interfaz
+     * (interruptores, gradientes, tarjetas, bordes, icono ecualizador).
+     */
+    fun activas(): Boolean =
+        AppearanceStore.actual().animations && !reducirForzado
+
+    @Composable
+    fun activasCompose(): Boolean {
+        val apariencia by AppearanceStore.estado
+            .collectAsStateWithLifecycle()
+        return apariencia.animations && !reducirForzado
+    }
 }
 
 /**
@@ -66,6 +81,8 @@ internal fun animacionesActivas(context: android.content.Context): Boolean {
         1f
     )
     if (AnimacionesUi.reducirForzado) return false
+    // El ajuste «animaciones» de la app también pausa el fondo Views.
+    if (!AppearanceStore.actual().animations) return false
     // Solo «reducir movimiento» elegido por el usuario (escala 0) pausa el
     // fondo. No se usa ValueAnimator.areAnimatorsEnabled(): el sistema lo
     // pone a false con ahorro de bateria u otros estados transitorios y el
@@ -189,7 +206,9 @@ fun GlobalAnimatedBackground(
 
     Crossfade(
         targetState = efectivo,
-        animationSpec = tween(durationMillis = 700),
+        animationSpec = tween(
+            durationMillis = if (reducido || !apariencia.animations) 0 else 700
+        ),
         label = "fondo-global-transicion"
     ) { efectoVisible ->
         val escena = remember(efectoVisible, ajustesEfectivos.density) {

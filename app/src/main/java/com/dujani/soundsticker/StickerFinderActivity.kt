@@ -1,6 +1,7 @@
 package com.dujani.soundsticker
 
 import android.content.ActivityNotFoundException
+import androidx.core.net.toUri
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -72,6 +73,12 @@ class StickerFinderActivity : ComponentActivity() {
         super.attachBaseContext(LocaleManager.wrap(newBase))
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Ventana de actualización compartida también en esta pantalla.
+        VigilanteActualizacionGlobal.alReanudar(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppearanceStore.iniciar(this)
@@ -91,6 +98,8 @@ private fun StickerFinderScreen(
     vm: StickerFinderViewModel = viewModel()
 ) {
     val context = LocalContext.current
+    val textoPackGone = stringResource(R.string.finder_pack_gone)
+    val textoSinWhatsApp = stringResource(R.string.finder_no_whatsapp)
     val state by vm.state.collectAsStateWithLifecycle()
     val palette = rememberLabPalette()
 
@@ -388,7 +397,7 @@ private fun StickerFinderScreen(
                 if (pack == null) {
                     Toast.makeText(
                         context,
-                        context.getString(R.string.finder_pack_gone),
+                        textoPackGone,
                         Toast.LENGTH_LONG
                     ).show()
                 } else {
@@ -399,7 +408,7 @@ private fun StickerFinderScreen(
                     } catch (_: ActivityNotFoundException) {
                         Toast.makeText(
                             context,
-                            context.getString(R.string.finder_no_whatsapp),
+                            textoSinWhatsApp,
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -586,7 +595,7 @@ private fun openAllFilesSettings(
 ) {
     val perApp = Intent(
         Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-        Uri.parse("package:${context.packageName}")
+        "package:${context.packageName}".toUri()
     )
     try {
         launcher.launch(perApp)

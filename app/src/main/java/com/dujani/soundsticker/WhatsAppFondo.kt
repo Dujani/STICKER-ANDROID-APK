@@ -147,6 +147,7 @@ object WhatsAppFondo {
         WhatsAppFondoStore.guardarAsync(context) {
             it.copy(
                 deseado = false,
+                eleccionExpresa = true,
                 recuperacion = false,
                 ultimoEstado = EstadoSegundoPlano.DETENIENDO.name,
                 ultimaComprobacion = System.currentTimeMillis()
@@ -230,6 +231,7 @@ class WhatsAppFondoService : Service() {
         super.onCreate()
         activa = true
         WhatsAppFondoStore.iniciar(this)
+        OrdenesTerminalFondo.iniciar(this)
         crearCanal()
         // El trabajo inmediato queda pendiente antes de apagar y el sistema
         // lo ejecuta al arrancar, sin depender de BOOT_COMPLETED.
@@ -285,6 +287,7 @@ class WhatsAppFondoService : Service() {
                     this@WhatsAppFondoService,
                     actual.copy(
                         deseado = false,
+                        eleccionExpresa = true,
                         recuperacion = false,
                         ultimoEstado = EstadoSegundoPlano.DETENIENDO.name,
                         ultimoError = "",

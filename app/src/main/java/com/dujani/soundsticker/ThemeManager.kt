@@ -1,6 +1,7 @@
 package com.dujani.soundsticker
 
 import android.content.Context
+import androidx.core.content.edit
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.os.Build
@@ -147,7 +148,7 @@ object ThemeManager {
 
     @JvmStatic
     fun setMode(context: Context, mode: Int) {
-        prefs(context).edit().putInt("theme_mode", mode).apply()
+        prefs(context).edit { putInt("theme_mode", mode) }
         notificarCambio()
     }
 
@@ -157,7 +158,7 @@ object ThemeManager {
 
     @JvmStatic
     fun setCustom(context: Context, key: String, color: Int) {
-        prefs(context).edit().putInt("custom_$key", color).apply()
+        prefs(context).edit { putInt("custom_$key", color) }
         notificarCambio()
     }
 
@@ -251,26 +252,26 @@ object ThemeManager {
 
     @JvmStatic
     fun setGlobalOptionMode(context: Context, mode: Int) {
-        prefs(context).edit().putInt("opt_global_mode", mode).apply()
+        prefs(context).edit { putInt("opt_global_mode", mode) }
         notificarCambio()
     }
 
     @JvmStatic
     fun setOptionMode(context: Context, key: String, mode: Int) {
-        prefs(context).edit().putInt("opt_${key}_mode", mode).apply()
+        prefs(context).edit { putInt("opt_${key}_mode", mode) }
         notificarCambio()
     }
 
     @JvmStatic
     fun setOptionColor(context: Context, key: String, field: Int, color: Int) {
         val name = if (field == COLOR_1) "c1" else if (field == COLOR_2) "c2" else "stroke"
-        prefs(context).edit().putInt("opt_${key}_$name", color).apply()
+        prefs(context).edit { putInt("opt_${key}_$name", color) }
         notificarCambio()
     }
 
     @JvmStatic
     fun setOptionOutline(context: Context, key: String, outline: Boolean) {
-        prefs(context).edit().putBoolean("opt_${key}_outline", outline).apply()
+        prefs(context).edit { putBoolean("opt_${key}_outline", outline) }
         notificarCambio()
     }
 
@@ -296,7 +297,7 @@ object ThemeManager {
     @JvmStatic
     fun setCornerPercent(context: Context, percent: Int) {
         val limpio = Math.max(1, Math.min(100, percent))
-        prefs(context).edit().putInt("corner_percent", limpio).apply()
+        prefs(context).edit { putInt("corner_percent", limpio) }
         StyleConfigStore.mirror(context, "corner", limpio)
         notificarCambio()
     }
@@ -324,7 +325,7 @@ object ThemeManager {
 
     @JvmStatic
     fun setCardOpacity(context: Context, opacity: Int) {
-        prefs(context).edit().putInt("card_opacity", opacity).apply()
+        prefs(context).edit { putInt("card_opacity", opacity) }
         StyleConfigStore.mirror(context, "opacity", opacity)
         notificarCambio()
     }
@@ -335,7 +336,7 @@ object ThemeManager {
 
     @JvmStatic
     fun setGlassBlur(context: Context, blur: Int) {
-        prefs(context).edit().putInt("glass_blur", blur).apply()
+        prefs(context).edit { putInt("glass_blur", blur) }
         StyleConfigStore.mirror(context, "blur", blur)
         notificarCambio()
     }
@@ -346,7 +347,7 @@ object ThemeManager {
 
     @JvmStatic
     fun setBottomStyle(context: Context, style: Int) {
-        prefs(context).edit().putInt("bottom_style", style).apply()
+        prefs(context).edit { putInt("bottom_style", style) }
         StyleConfigStore.mirror(context, "bottom", style)
         notificarCambio()
     }

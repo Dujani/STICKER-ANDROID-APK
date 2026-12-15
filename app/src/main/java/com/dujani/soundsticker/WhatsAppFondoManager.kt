@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -56,6 +57,14 @@ data class InspeccionFondo(
 
 data class AjustesFondo(
     val deseado: Boolean = false,
+    /**
+     * Marca de elección expresa del usuario (residual 40): solo vale
+     * true si activar/detener lo pidió el usuario ya con esta marca.
+     * Un `deseado=true` heredado de versiones anteriores, sin marca,
+     * no se distingue de un espejo escrito por la propia app y se
+     * migra a desactivado por defecto.
+     */
+    val eleccionExpresa: Boolean = false,
     val recuperacion: Boolean = true,
     val ultimoEstado: String = EstadoSegundoPlano.DETENIDO.name,
     val ultimoError: String = "",
@@ -67,6 +76,7 @@ private val Context.waFondoDataStore by preferencesDataStore(name = "whatsapp_fo
 
 private object ClavesWaFondo {
     val DESEADO = booleanPreferencesKey("deseado")
+    val ELECCION_EXPRESA = booleanPreferencesKey("eleccion_expresa")
     val RECUPERACION = booleanPreferencesKey("recuperacion")
     val ULTIMO_ESTADO = stringPreferencesKey("ultimo_estado")
     val ULTIMO_ERROR = stringPreferencesKey("ultimo_error")
@@ -78,6 +88,7 @@ object WhatsAppFondoStore {
 
     private const val ESPEJO = "whatsapp_fondo"
     private const val CLAVE_ESPEJO = "habilitado"
+    private const val CLAVE_ESPEJO_EXPRESA = "eleccion_expresa"
     private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val candado = Mutex()
     private val iniciado = AtomicBoolean(false)
@@ -97,7 +108,7 @@ object WhatsAppFondoStore {
             candado.withLock {
                 if (cache == null) {
                     cache = leer(context)
-                    espejo(context, cache!!.deseado)
+                    espejo(context, cache!!)
                 }
             }
         }
@@ -106,24 +117,32 @@ object WhatsAppFondoStore {
     suspend fun preparar(context: Context): AjustesFondo = candado.withLock {
         if (cache == null) {
             cache = leer(context)
-            espejo(context, cache!!.deseado)
+            espejo(context, cache!!)
         }
         cache!!
     }
 
     fun actual(): AjustesFondo? = cache
 
-    /** Sin elección expresa del usuario, el fondo nace apagado. */
-    fun deseado(context: Context): Boolean =
-        cache?.deseado ?: context.getSharedPreferences(ESPEJO, Context.MODE_PRIVATE)
-            .getBoolean(CLAVE_ESPEJO, false)
+    /**
+     * Sin elección expresa registrada, el fondo está desactivado,
+     * aunque un espejo de una versión anterior diga `true` (migración
+     * del residual 40: ese valor no prueba una elección del usuario).
+     */
+    fun deseado(context: Context): Boolean {
+        cache?.let { return it.deseado && it.eleccionExpresa }
+        val espejoPrefs =
+            context.getSharedPreferences(ESPEJO, Context.MODE_PRIVATE)
+        return espejoPrefs.getBoolean(CLAVE_ESPEJO_EXPRESA, false) &&
+            espejoPrefs.getBoolean(CLAVE_ESPEJO, false)
+    }
 
     fun recuperacion(context: Context): Boolean = cache?.recuperacion ?: true
 
     suspend fun guardar(context: Context, ajustes: AjustesFondo) {
         val miRevision = synchronized(candadoCache) {
             cache = ajustes
-            espejo(context, ajustes.deseado)
+            espejo(context, ajustes)
             ++revision
         }
         persistir(context, ajustes, miRevision)
@@ -138,6 +157,8 @@ object WhatsAppFondoStore {
             if (miRevision < revisionPersistida) return@withLock
             context.waFondoDataStore.edit { prefs ->
                 prefs[ClavesWaFondo.DESEADO] = ajustes.deseado
+                prefs[ClavesWaFondo.ELECCION_EXPRESA] =
+                    ajustes.eleccionExpresa
                 prefs[ClavesWaFondo.RECUPERACION] = ajustes.recuperacion
                 prefs[ClavesWaFondo.ULTIMO_ESTADO] = ajustes.ultimoEstado
                 prefs[ClavesWaFondo.ULTIMO_ERROR] = ajustes.ultimoError
@@ -154,11 +175,14 @@ object WhatsAppFondoStore {
         val (nuevo, miRevision) = synchronized(candadoCache) {
             val base = cache ?: AjustesFondo(
                 deseado = deseado(context),
+                eleccionExpresa = context.getSharedPreferences(
+                    ESPEJO, Context.MODE_PRIVATE
+                ).getBoolean(CLAVE_ESPEJO_EXPRESA, false),
                 recuperacion = recuperacion(context)
             )
             val transformado = transformar(base)
             cache = transformado
-            espejo(context, transformado.deseado)
+            espejo(context, transformado)
             transformado to ++revision
         }
         alcance.launch { persistir(context, nuevo, miRevision) }
@@ -167,9 +191,16 @@ object WhatsAppFondoStore {
     private suspend fun leer(context: Context): AjustesFondo {
         val prefs = context.waFondoDataStore.data.first()
         val espejoPrefs = context.getSharedPreferences(ESPEJO, Context.MODE_PRIVATE)
+        // Migración (residual 40): sin marca de elección expresa, un
+        // `deseado=true` heredado se trata como no elegido y el fondo
+        // queda desactivado hasta que el usuario lo active de nuevo.
+        val expresa = prefs[ClavesWaFondo.ELECCION_EXPRESA]
+            ?: espejoPrefs.getBoolean(CLAVE_ESPEJO_EXPRESA, false)
+        val deseadoGuardado = prefs[ClavesWaFondo.DESEADO]
+            ?: espejoPrefs.getBoolean(CLAVE_ESPEJO, false)
         return AjustesFondo(
-            deseado = prefs[ClavesWaFondo.DESEADO]
-                ?: espejoPrefs.getBoolean(CLAVE_ESPEJO, false),
+            deseado = deseadoGuardado && expresa,
+            eleccionExpresa = expresa,
             recuperacion = prefs[ClavesWaFondo.RECUPERACION] ?: true,
             ultimoEstado = prefs[ClavesWaFondo.ULTIMO_ESTADO]
                 ?: EstadoSegundoPlano.DETENIDO.name,
@@ -179,9 +210,11 @@ object WhatsAppFondoStore {
         )
     }
 
-    private fun espejo(context: Context, deseado: Boolean) {
-        context.getSharedPreferences(ESPEJO, Context.MODE_PRIVATE)
-            .edit().putBoolean(CLAVE_ESPEJO, deseado).apply()
+    private fun espejo(context: Context, ajustes: AjustesFondo) {
+        context.getSharedPreferences(ESPEJO, Context.MODE_PRIVATE).edit {
+            putBoolean(CLAVE_ESPEJO, ajustes.deseado && ajustes.eleccionExpresa)
+            putBoolean(CLAVE_ESPEJO_EXPRESA, ajustes.eleccionExpresa)
+        }
     }
 }
 
@@ -392,6 +425,7 @@ object WhatsAppFondoManager {
                 context,
                 (WhatsAppFondoStore.preparar(context)).copy(
                     deseado = true,
+                    eleccionExpresa = true,
                     recuperacion = true,
                     ultimoEstado = EstadoSegundoPlano.PENDIENTE_PERMISOS.name,
                     ultimoError = mensaje,
@@ -411,6 +445,7 @@ object WhatsAppFondoManager {
             context,
             (WhatsAppFondoStore.preparar(context)).copy(
                 deseado = true,
+                    eleccionExpresa = true,
                 recuperacion = true,
                 ultimoEstado = EstadoSegundoPlano.INICIANDO.name,
                 ultimoError = "",
@@ -458,6 +493,7 @@ object WhatsAppFondoManager {
             context,
             (WhatsAppFondoStore.preparar(context)).copy(
                 deseado = false,
+                    eleccionExpresa = true,
                 recuperacion = false,
                 ultimoEstado = EstadoSegundoPlano.DETENIENDO.name,
                 ultimoError = "",
@@ -519,6 +555,7 @@ object WhatsAppFondoManager {
             context,
             (WhatsAppFondoStore.preparar(context)).copy(
                 deseado = false,
+                    eleccionExpresa = true,
                 recuperacion = false,
                 ultimoEstado = estado.name,
                 ultimoError = if (confirmado) "" else mensaje,
@@ -653,12 +690,47 @@ object WhatsAppFondoManager {
         val datos = runCatching { JSONObject(archivo.readText()) }.getOrNull() ?: return ""
         val estado = datos.optString("estado")
         val latido = datos.optLong("latido", 0L)
-        val reciente = if (latido > 0L) {
-            System.currentTimeMillis() - latido < 90_000L
+        val edad = if (latido > 0L) {
+            System.currentTimeMillis() - latido
         } else {
-            System.currentTimeMillis() - archivo.lastModified() < 90_000L
+            System.currentTimeMillis() - archivo.lastModified()
         }
-        return if (estado == "conectado" && !reciente) "conectado-sin-latido" else estado
+        // Reconciliación del estado obsoleto: si el proceso de fondo murió
+        // sin poder escribir (SIGKILL/OOM), conexion.json quedaba en
+        // «conectado» para siempre y el diagnóstico mostraba una
+        // advertencia eterna. Sin PID vivo y con el latido caducado (el
+        // latido es cada 15 s; 45 s da margen a un arranque), el estado
+        // real es «detenido» y se escribe así, conservando el último
+        // latido y los mensajes como evidencia histórica.
+        val activos = setOf(
+            "conectado", "iniciando", "reconectando", "esperando-sesion"
+        )
+        if (estado in activos && edad >= 45_000L &&
+            WhatsAppFondo.pid(context) == null
+        ) {
+            runCatching {
+                val reconciliado = JSONObject(datos.toString()).apply {
+                    put("estado", "detenido")
+                    put("pid", 0)
+                    put("reconciliado", true)
+                    put("motivo", "proceso_fondo_ausente")
+                    put("estadoAnterior", estado)
+                    put("tiempo", System.currentTimeMillis())
+                }
+                val temporal = File(archivo.parentFile, "conexion.json.tmp")
+                temporal.writeText(reconciliado.toString())
+                if (!temporal.renameTo(archivo)) {
+                    archivo.writeText(reconciliado.toString())
+                    temporal.delete()
+                }
+            }
+            return "detenido"
+        }
+        return if (estado == "conectado" && edad >= 90_000L) {
+            "conectado-sin-latido"
+        } else {
+            estado
+        }
     }
 
     /**
