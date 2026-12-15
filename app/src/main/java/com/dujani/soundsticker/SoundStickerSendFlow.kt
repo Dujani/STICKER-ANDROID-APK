@@ -503,11 +503,6 @@ object SoundStickerSendFlow {
         appendLine("#!/system/bin/sh")
         appendLine("sticker() { /system/bin/sh \"\$STICKER_HOME/bin/sticker.sh\" \"\$@\"; }")
         appendLine("printf 'Preparando sticker…\\n'")
-        appendLine("printf 'Comprobando conexión con WhatsApp…\\n'")
-        appendLine("printf 'Procesando audio y movimiento…\\n'")
-        appendLine("printf 'Preparando contenido para compartir…\\n'")
-        appendLine("printf 'VALIDANDO_MENSAJE · estructura WebP + Ogg…\\n'")
-        appendLine("printf 'ENVIANDO · Esperando confirmación de envío…\\n'")
         appendLine(
             "sticker whatsapp enviar-audio --jid ${citar(jid)} " +
                 "--webp ${citar(webp.absolutePath)} --ogg ${citar(ogg.absolutePath)} " +
@@ -544,11 +539,6 @@ object SoundStickerSendFlow {
         appendLine("#!/system/bin/sh")
         appendLine("sticker() { /system/bin/sh \"\$STICKER_HOME/bin/sticker.sh\" \"\$@\"; }")
         appendLine("printf 'Preparando sticker…\\n'")
-        appendLine("printf 'Comprobando conexión con WhatsApp…\\n'")
-        appendLine("printf 'Procesando audio y movimiento…\\n'")
-        appendLine("printf 'Preparando contenido para compartir…\\n'")
-        appendLine("printf 'VALIDANDO_MENSAJE · estructura WebP + Ogg…\\n'")
-        appendLine("printf 'ENVIANDO · Esperando confirmación de envío…\\n'")
         appendLine(
             "sticker whatsapp enviar-audio --video ${citar(video.absolutePath)} " +
                 "--duracion $segundos --jid ${citar(jid)} " +
@@ -588,8 +578,6 @@ object SoundStickerSendFlow {
         appendLine("#!/system/bin/sh")
         appendLine("sticker() { /system/bin/sh \"\$STICKER_HOME/bin/sticker.sh\" \"\$@\"; }")
         appendLine("printf 'Preparando pack de $cantidad stickers…\\n'")
-        appendLine("printf 'Comprobando conexión con WhatsApp…\\n'")
-        appendLine("printf 'Procesando audio y movimiento…\\n'")
         appendLine(
             "sticker audio lote --video ${citar(video.absolutePath)} " +
                 "--duracion $segundos --cantidad $cantidad " +
@@ -600,9 +588,6 @@ object SoundStickerSendFlow {
         appendLine("  printf 'Error de compatibilidad o envío.\\n'")
         appendLine("  exit \$EST")
         appendLine("fi")
-        appendLine("printf 'Preparando contenido para compartir…\\n'")
-        appendLine("printf 'VALIDANDO_MENSAJE · estructura del lote…\\n'")
-        appendLine("printf 'ENVIANDO · Esperando confirmación de envío…\\n'")
         appendLine(
             "sticker whatsapp enviar-lote --destino ${citar(carpetaPares.absolutePath)} " +
                 "--jid ${citar(jid)} --modo ${citar(modoValido(modo))} " +
@@ -743,7 +728,6 @@ object SoundStickerSendFlow {
         appendLine("  exit \$EST")
         appendLine("fi")
         appendLine("printf 'Enviando a la selección…\\n'")
-        appendLine("printf 'Comprobando conexión con WhatsApp…\\n'")
         appendLine(
             "sticker whatsapp enviar-seleccion " +
                 "--destinos ${citar(destinos.absolutePath)} " +
@@ -771,7 +755,6 @@ object SoundStickerSendFlow {
         appendLine("#!/system/bin/sh")
         appendLine("sticker() { /system/bin/sh \"\$STICKER_HOME/bin/sticker.sh\" \"\$@\"; }")
         appendLine("printf 'Preparando envío a la selección…\n'")
-        appendLine("printf 'Comprobando conexión con WhatsApp…\n'")
         appendLine(
             "sticker whatsapp enviar-seleccion " +
                 "--destinos ${citar(destinos.absolutePath)} $media " +

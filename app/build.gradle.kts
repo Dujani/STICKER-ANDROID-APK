@@ -12,8 +12,8 @@ android {
         applicationId = "com.dujani.soundsticker"
         minSdk = 31
         targetSdk = 36
-        versionCode = 202
-        versionName = "2.65.63"
+        versionCode = 203
+        versionName = "2.65.64"
         testInstrumentationRunner = "com.dujani.soundsticker.SoundStickerTestRunner"
     }
 
@@ -55,10 +55,16 @@ android {
     }
 
     lint {
-        // lint en Termux muere con For input string: "37.0" (falla 137 de
-        // la auditoría, pendiente en su tanda); sin esto assembleRelease
-        // no puede publicar. El resto de lint sigue disponible en debug.
+        // Falla 137 localizada: el lint de AGP 8.10 escanea las
+        // plataformas del SDK y muere con For input string: "37.0"
+        // porque android-37.0 declara ApiLevel=37.0. La red de
+        // seguridad es tools/lint-termux.sh, que ejecuta lintDebug
+        // con una vista del SDK solo con android-36 y la línea base
+        // app/lint-baseline.xml (errores previos documentados; un
+        // error nuevo sí rompe). assembleRelease no lo ejecuta para
+        // poder publicar desde Termux sin ese rodeo.
         checkReleaseBuilds = false
+        baseline = file("lint-baseline.xml")
     }
 
     packaging {
@@ -107,6 +113,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.03.01"))
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

@@ -35,14 +35,30 @@ public final class DashboardViewModel {
         if (context == null) return;
         if (!loading.compareAndSet(false, true)) return;
         final Context app = context.getApplicationContext();
-        executor.execute(() -> {
-            final DashboardState state = DashboardRepository.collect(app);
-            main.post(() -> {
-                loading.set(false);
-                Listener target = listener;
-                if (target != null) target.onState(state);
+        try {
+            executor.execute(() -> {
+                DashboardState state;
+                try {
+                    state = DashboardRepository.collect(app);
+                } catch (Throwable t) {
+                    // 132: un fallo no deja `loading` pegado para siempre.
+                    state = DashboardState.error(
+                            "No se pudo leer la información: "
+                                    + (t.getMessage() == null
+                                            ? t.getClass().getSimpleName()
+                                            : t.getMessage()));
+                }
+                final DashboardState resultado = state;
+                main.post(() -> {
+                    loading.set(false);
+                    Listener target = listener;
+                    if (target != null) target.onState(resultado);
+                });
             });
-        });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // Executor cerrado (pantalla cerrada): liberar y no fallar.
+            loading.set(false);
+        }
     }
 
     public void close() {

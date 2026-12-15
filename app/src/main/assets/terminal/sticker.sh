@@ -461,19 +461,23 @@ WHATSAPP
       --chat <número> [--duracion <s>] [--modo separado|nativo]
   sticker whatsapp enviar-audio --webp <archivo> --ogg <archivo> \
       --chat <número> | --grupo <nombre> | --jid <JID> [--modo ...]
-                                            separado (predeterminado): sticker
+                                            nativo (predeterminado): UN mensaje
+                                            audioStickerMessage (campo 134) con
+                                            el audio integrado; la reproducción
+                                            la decide el cliente receptor.
+                                            separado (alternativa): sticker
                                             animado + nota de voz Ogg/Opus que
                                             cita al sticker. Son DOS mensajes,
-                                            garantizados y sin ZIP.
-                                            nativo (experimental): UN mensaje
-                                            audioStickerMessage (campo 134);
-                                            depende del despliegue de Meta.
+                                            sin ZIP.
   sticker whatsapp enviar-lote --destino <dir> --chat <número> [--modo ...]
   sticker whatsapp enviar-lote --destino <dir> --grupo <nombre> [--modo ...]
   sticker whatsapp enviar-lote --destino <dir> --jid <JID> [--modo ...]
                       [--nombres "Nombre 1|Nombre 2|..."]
                                             Un nombre visible por sticker, en
                                             el mismo orden que los pares.
+      Envía cada par sticker_NN.webp + sticker_NN.ogg del directorio en el
+      modo elegido, en orden numérico. En modo separado cada par produce un
+      sticker y una nota de voz citándolo.
   sticker whatsapp enviar-seleccion --destinos <archivo.json>
                       (--pares <dir> | --webp <archivo|dir> [--ogg <archivo>])
                       [--nombres-archivo <archivo.json>] [--modo ...]
@@ -504,9 +508,7 @@ SHIZUKU (DIAGNÓSTICO)
   sticker shizuku diagnostico               Guarda el informe completo.
   sticker shizuku shell <comando>           Comando de solo lectura con el UID
                                             de Shizuku (lista blanca).
-                                            Envía cada par WebP + OGG del
-                                            directorio en el modo elegido.
-  sticker whatsapp cerrar                   Cierra solo esta sesión.
+  sticker whatsapp cerrar                   Cierra y elimina solo esta sesión.
 
 TEXTOS
   sticker texto extraer <archivo> [--formato texto|json] [--destino <archivo>]
@@ -518,7 +520,7 @@ TEXTOS
 
 ENTORNO
   sticker diagnostico                       Estado real de dependencias y rutas.
-  sticker ayuda [audio|video|enviar|whatsapp|texto|diagnostico]
+  sticker ayuda [audio|video|enviar|whatsapp|texto|diagnostico|shizuku]
 
 PARÁMETROS
   --duracion <s>     Duración objetivo en segundos (1–30). 20/30 s es
@@ -580,14 +582,16 @@ sticker audio — operaciones de audio
   sticker audio crear <archivo> --duracion <s>
   sticker audio crear --video <v> --audio <a> --duracion <s>
       Genera el par sound sticker:
-        · <nombre>.webp  animación cuadrada (512×512). Objetivo 500 KB; el
-                         sound sticker admite hasta 950 KB. 1–10 s
-                         garantizado; 20/30 s se generan completos a 15 fps
-                         bajando la calidad, experimental.
-        · <nombre>.ogg   Opus 48 kHz mono
-      El audio se alinea con la duración real de la animación: se rellena con
-      silencio si es más corto y se recorta si es más largo. 20/30 s se envían
-      completos (sin truncar a 10 s) pero deben probarse en el receptor.
+        · <nombre>.webp  animación cuadrada (512×512), máximo 499 KB
+                         (510976 bytes). Duraciones exactas de 5, 10, 20
+                         o 30 s; 20/30 s se generan completos bajando la
+                         calidad si hace falta.
+        · <nombre>.ogg   Opus 48 kHz mono, con la misma duración exacta
+                         que el WebP.
+      Nunca se inventa silencio: si el audio de origen no cubre un tramo,
+      se informa del tramo sin cobertura en vez de rellenarlo. 20/30 s se
+      envían completos (sin truncar a 10 s) pero deben probarse en el
+      receptor.
 
   sticker audio lote --video <v> [--audio-dir <carpeta>] --duracion <s>
       [--cantidad <n>]
@@ -629,7 +633,7 @@ sticker video — operaciones de vídeo
                            [--resolucion 512x512]
                            [--calidad rapido|equilibrado|maxima|compatibilidad]
       Motor: FFmpeg. Genera WebP animado para WhatsApp (512×512, FPS y
-      calidad adaptativos) respetando el límite de 500 KB y 1–30 s.
+      calidad adaptativos) respetando el límite de 499 KB y 1–30 s.
 
   --sobrescribir  Sustituye el destino si ya existe.
   --forzar        Permite continuar tras una advertencia de compatibilidad.
@@ -838,9 +842,6 @@ sticker whatsapp — sesión de WhatsApp (Baileys)
                                             Bad MAC, socket y recibos.
   sticker whatsapp respaldo [--completo]    Copia de seguridad con SHA-256;
                                             no borra ni mueve el original.
-      Envía cada par sticker_NN.webp + sticker_NN.ogg del directorio en el
-      modo elegido, en orden. En modo separado cada par produce un sticker y
-      una nota de voz citándolo.
 
   --jid <JID>      Identificador real de WhatsApp (contacto o grupo) tal y
                    como lo devuelve «destinos». Evita pedir números.

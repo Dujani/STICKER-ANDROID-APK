@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1033,10 +1036,17 @@ fun LabDialog(
         ) {
             // El diálogo es una ventana propia con fondo transparente: la
             // animación global de la pantalla continúa detrás, atenuada.
+            // 130: tocar fuera cierra.
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.30f))
+                    .clickable(
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                        indication = null
+                    ) { onDismiss() }
             )
             val context = LocalContext.current
             val shape = RoundedCornerShape(
@@ -1046,6 +1056,15 @@ fun LabDialog(
             Column(
                 Modifier
                     .fillMaxWidth()
+                    // 130: altura máxima con scroll interno; el
+                    // contenido largo ya no se recorta.
+                    .heightIn(max = 640.dp)
+                    .clickable(
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                        indication = null
+                    ) { }
                     .clip(shape)
                     .background(Color(StyleConfigStore.surfaceColor(context, palette)))
                     .then(
@@ -1076,7 +1095,13 @@ fun LabDialog(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                content()
+                Column(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    content()
+                }
             }
         }
     }

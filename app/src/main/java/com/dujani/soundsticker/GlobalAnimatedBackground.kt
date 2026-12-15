@@ -95,6 +95,8 @@ fun GlobalAnimatedBackground(
         BackgroundStore.preparar(context)
     }
     val ajustes by BackgroundStore.estado.collectAsStateWithLifecycle()
+    // 134: el ajuste `animations` de Apariencia gobierna el fondo.
+    val apariencia by AppearanceStore.estado.collectAsStateWithLifecycle()
 
     // «Reducir movimiento» puede cambiar mientras la app está abierta; se
     // observa el ajuste para pausar o reanudar el fondo sin reiniciar.
@@ -161,8 +163,10 @@ fun GlobalAnimatedBackground(
     val velocidadActual by rememberUpdatedState(ajustes.speed)
     val renderizador = remember { BackgroundRenderer() }
 
-    LaunchedEffect(visible, reducido) {
-        if (visible <= 0f || reducido) return@LaunchedEffect
+    LaunchedEffect(visible, reducido, apariencia.animations) {
+        if (visible <= 0f || reducido || !apariencia.animations) {
+            return@LaunchedEffect
+        }
         var anterior = withFrameNanos { it }
         var acumulado = 0f
         while (isActive) {
@@ -209,7 +213,11 @@ fun GlobalAnimatedBackground(
         Canvas(modifier = modificadorFondo) {
             // El tiempo se lee aqui, en fase de dibujo: solo se
             // redibuja el Canvas, sin recomponer la pantalla.
-            val tiempoActual = if (reducido) 8f else tiempo
+            val tiempoActual = if (reducido || !apariencia.animations) {
+                8f
+            } else {
+                tiempo
+            }
             drawIntoCanvas { lienzo ->
                 renderizador.dibujar(
                     lienzo.nativeCanvas,

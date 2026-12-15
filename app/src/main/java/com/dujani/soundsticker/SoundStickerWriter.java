@@ -565,7 +565,7 @@ public final class SoundStickerWriter {
     private static byte[] readAll(File file) throws IOException {
         if (file.length() > 2 * 1024 * 1024) throw new IOException("WebP demasiado grande");
         try (InputStream in = new FileInputStream(file)) {
-            return in.readAllBytes();
+            return LecturaLimitada.leerHasta(in, 2 * 1024 * 1024);
         }
     }
 

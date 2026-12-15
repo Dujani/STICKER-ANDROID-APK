@@ -198,9 +198,20 @@ object WhatsAppIdentidad {
     fun normalizar(identidad: IdentidadWhatsApp): Result<IdentidadWhatsApp> {
         val tipo = identidad.tipo.takeIf { it in IdentidadWhatsApp.TIPOS }
             ?: IdentidadWhatsApp.TIPO_UBUNTU
-        val nombre = nombrePorTipo(tipo, limpiar(identidad.nombre)).take(MAX_TEXTO)
-        val sistema = sistemaPorTipo(tipo, limpiar(identidad.sistema)).take(MAX_TEXTO)
-        val version = versionPorTipo(tipo, limpiar(identidad.version)).take(MAX_VERSION)
+        val nombre = nombrePorTipo(tipo, limpiar(identidad.nombre))
+        val sistema = sistemaPorTipo(tipo, limpiar(identidad.sistema))
+        val version = versionPorTipo(tipo, limpiar(identidad.version))
+        // 102: exceso = error visible, nunca truncado silencioso.
+        if (nombre.length > MAX_TEXTO || sistema.length > MAX_TEXTO) {
+            return Result.failure(IllegalArgumentException(
+                "El nombre y el sistema admiten hasta $MAX_TEXTO caracteres."
+            ))
+        }
+        if (version.length > MAX_VERSION) {
+            return Result.failure(IllegalArgumentException(
+                "La versión admite hasta $MAX_VERSION caracteres."
+            ))
+        }
         if (nombre.length !in 1..MAX_TEXTO) {
             return Result.failure(IllegalArgumentException(
                 if (tipo == IdentidadWhatsApp.TIPO_ANDROID)
@@ -403,7 +414,7 @@ object WhatsAppIdentidad {
             ?: return Result.failure(IllegalArgumentException("El perfil ya no existe."))
         val copia = original.copy(
             id = "perfil-${UUID.randomUUID()}",
-            nombre = "${original.nombre} (copia)".take(MAX_TEXTO),
+            nombre = original.nombre.take(MAX_TEXTO - 8) + " (copia)",
             predeterminada = false
         )
         return guardar(context, copia)

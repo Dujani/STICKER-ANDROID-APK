@@ -37,12 +37,19 @@ public final class EditHistory {
         public final List<Integer> motionDurations;
         public final int motionSegmentSeconds;
         public final boolean stickerModeVideo;
+        /** Estado visible (22): fotograma elegido y selección. */
+        public final int selectedFrameIndex;
+        public final long selectedFrameMs;
+        public final List<Integer> selectedFrameIndices;
+        public final boolean deleteFrameMode;
 
         public State(Uri video, long sourceDurationMs, long fragmentStartMs,
                      long fragmentEndMs, CropSettings videoCrop, MotionTrack videoTrack,
                      Map<Long, CropSettings> frameCrops, List<Long> frameTimes,
                      List<Integer> motionDurations, int motionSegmentSeconds,
-                     boolean stickerModeVideo) {
+                     boolean stickerModeVideo, int selectedFrameIndex,
+                     long selectedFrameMs, List<Integer> selectedFrameIndices,
+                     boolean deleteFrameMode) {
             this.video = video;
             this.sourceDurationMs = sourceDurationMs;
             this.fragmentStartMs = fragmentStartMs;
@@ -63,6 +70,11 @@ public final class EditHistory {
                     ? new ArrayList<>() : new ArrayList<>(motionDurations);
             this.motionSegmentSeconds = motionSegmentSeconds;
             this.stickerModeVideo = stickerModeVideo;
+            this.selectedFrameIndex = selectedFrameIndex;
+            this.selectedFrameMs = selectedFrameMs;
+            this.selectedFrameIndices = selectedFrameIndices == null
+                    ? new ArrayList<>() : new ArrayList<>(selectedFrameIndices);
+            this.deleteFrameMode = deleteFrameMode;
         }
 
         public boolean sameAs(State other) {
@@ -72,7 +84,13 @@ public final class EditHistory {
                     || fragmentStartMs != other.fragmentStartMs
                     || fragmentEndMs != other.fragmentEndMs
                     || motionSegmentSeconds != other.motionSegmentSeconds
-                    || stickerModeVideo != other.stickerModeVideo) return false;
+                    || stickerModeVideo != other.stickerModeVideo
+                    || selectedFrameIndex != other.selectedFrameIndex
+                    || selectedFrameMs != other.selectedFrameMs
+                    || deleteFrameMode != other.deleteFrameMode) return false;
+            if (!selectedFrameIndices.equals(other.selectedFrameIndices)) {
+                return false;
+            }
             if (!sameCrop(videoCrop, other.videoCrop)) return false;
             if (!sameTrack(videoTrack, other.videoTrack)) return false;
             if (!frameTimes.equals(other.frameTimes)) return false;

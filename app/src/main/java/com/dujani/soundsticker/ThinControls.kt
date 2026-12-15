@@ -22,7 +22,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
 /**
@@ -52,6 +58,7 @@ fun ThinSlider(
     color: Color = Color.Unspecified,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    descripcion: String? = null,
     onFinished: (() -> Unit)? = null,
     onChange: (Float) -> Unit
 ) {
@@ -74,6 +81,39 @@ fun ThinSlider(
         modifier
             .fillMaxWidth()
             .height(40.dp)
+            // 135: semántica de deslizador ajustable para accesibilidad
+            // (valor, rango, pasos y acción de fijar progreso).
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = value.coerceIn(range.start, range.endInclusive),
+                    range = range,
+                    steps = steps
+                )
+                stateDescription = descripcion
+                    ?: "${value.toInt()} de ${range.endInclusive.toInt()}"
+                if (enabled) {
+                    setProgress { destino ->
+                        val paso = if (steps > 0) {
+                            (range.endInclusive - range.start) / (steps + 1)
+                        } else {
+                            0f
+                        }
+                        var nuevo = destino.coerceIn(
+                            range.start, range.endInclusive
+                        )
+                        if (paso > 0f) {
+                            nuevo = range.start + kotlin.math.round(
+                                (nuevo - range.start) / paso
+                            ) * paso
+                        }
+                        onChange(
+                            nuevo.coerceIn(range.start, range.endInclusive)
+                        )
+                        onFinished?.invoke()
+                        true
+                    }
+                }
+            }
             .then(
                 if (enabled) {
                     Modifier
@@ -174,6 +214,7 @@ fun ThinSwitch(
     palette: ThemeManager.Palette,
     color: Color = Color.Unspecified,
     modifier: Modifier = Modifier,
+    descripcion: String? = null,
     onChange: ((Boolean) -> Unit)? = null
 ) {
     val paletaViva = rememberLabPalette()
@@ -193,11 +234,22 @@ fun ThinSwitch(
             .height(40.dp)
             .then(
                 if (onChange != null) {
-                    Modifier.clickable(role = Role.Switch) { onChange(!checked) }
+                    // 135: toggleable publica estado conmutable y rol.
+                    Modifier.toggleable(
+                        value = checked,
+                        role = Role.Switch,
+                        onValueChange = { onChange(it) }
+                    )
                 } else {
-                    Modifier
+                    Modifier.semantics {
+                        stateDescription =
+                            if (checked) "Activado" else "Desactivado"
+                    }
                 }
-            ),
+            )
+            .semantics {
+                if (descripcion != null) stateDescription = descripcion
+            },
         contentAlignment = Alignment.Center
     ) {
         Box(

@@ -250,7 +250,7 @@ public final class PackUploader {
     private static String readAll(InputStream in) throws IOException {
         // Respuesta limitada: una URL no necesita más de 4 KB.
         try (InputStream stream = in) {
-            byte[] datos = stream.readNBytes(4097);
+            byte[] datos = LecturaLimitada.leerHasta(stream, 4097);
             if (datos.length > 4096) {
                 throw new IOException("Respuesta del alojamiento demasiado grande");
             }

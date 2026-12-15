@@ -184,8 +184,11 @@ public final class WebpOptimizer {
         ajustes.objetivoKb = prefs.getInt("objetivoKb", 499);
         ajustes.calidadMinima = prefs.getFloat("calidadMinima",
                 (float) CALIDAD_MINIMA_POR_DEFECTO);
-        if (ajustes.objetivoKb < 100) ajustes.objetivoKb = 499;
-        if (ajustes.calidadMinima < 0.5 || ajustes.calidadMinima > 0.99) {
+        if (ajustes.objetivoKb < 100 || ajustes.objetivoKb > 499) {
+            ajustes.objetivoKb = 499;
+        }
+        if (!Double.isFinite(ajustes.calidadMinima)
+                || ajustes.calidadMinima < 0.5 || ajustes.calidadMinima > 0.99) {
             ajustes.calidadMinima = CALIDAD_MINIMA_POR_DEFECTO;
         }
         return ajustes;

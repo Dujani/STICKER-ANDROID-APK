@@ -85,15 +85,29 @@ object FileNaming {
             var number = Math.max(0, prefs.getInt(category.counterKey, 0))
             val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             var file: File
-            do {
+            // 104: la reserva crea el archivo (createNewFile es
+            // atómico); otro proceso/hilo ya no puede quedarse el
+            // mismo nombre entre la comprobación y la escritura.
+            while (true) {
                 number++
                 file = File(
                     dir,
                     category.prefix + date + "-WA" +
                         String.format(Locale.US, "%04d", number) + category.extension
                 )
-            } while (file.exists() && number < 999999)
-            prefs.edit().putInt(category.counterKey, number).commit()
+                if (file.createNewFile()) break
+                if (number >= 999999) {
+                    throw IllegalStateException(
+                        "No quedan nombres libres para exportar"
+                    )
+                }
+            }
+            if (!prefs.edit().putInt(category.counterKey, number).commit()) {
+                file.delete()
+                throw IllegalStateException(
+                    "No se pudo guardar el contador de exportación"
+                )
+            }
             return Reservation(file, category, number).withContext(context)
         }
     }

@@ -51,7 +51,8 @@ object WhatsAppPaises {
                 }
             }
         }.getOrDefault(emptyList())
-        cache = lista
+        // Un fallo de lectura no se cachea: la próxima llamada reintenta.
+        if (lista.isNotEmpty()) cache = lista
         return lista
     }
 
@@ -60,10 +61,19 @@ object WhatsAppPaises {
         return leer(context).firstOrNull { it.iso == buscado }
     }
 
-    fun porCodigo(context: Context, codigo: String): Pais? {
+    /** Todos los países con ese prefijo (+1, +7, +44… son compartidos). */
+    fun porCodigoTodos(context: Context, codigo: String): List<Pais> {
         val buscado = codigo.filter { it.isDigit() }
-        return leer(context).firstOrNull { it.codigo == buscado }
+        return leer(context).filter { it.codigo == buscado }
     }
+
+    /**
+     * País de un prefijo solo si es inequívoco; si el prefijo lo
+     * comparten varios países devuelve null en vez de afirmar el
+     * primero de la lista.
+     */
+    fun porCodigo(context: Context, codigo: String): Pais? =
+        porCodigoTodos(context, codigo).singleOrNull()
 
     /**
      * País probable a partir de la red móvil, la SIM o el idioma del sistema.

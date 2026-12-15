@@ -76,7 +76,8 @@ public final class WhatsAppCapabilities {
                 list.add(new Target(packages[i], label,
                         info.versionName == null ? "N/D" : info.versionName,
                         code, enabled, importOk));
-                anyImport |= importOk;
+                // Un WhatsApp deshabilitado no es «compatible».
+                anyImport |= importOk && enabled;
             } catch (PackageManager.NameNotFoundException ignored) {
             } catch (RuntimeException ignored) {
             }

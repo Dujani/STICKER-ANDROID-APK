@@ -218,7 +218,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
             apariencia, estiloActual, cambioTema, relectura
         ) { DashboardTheme.scheme(context) }
         val animationsEnabled = DashboardTheme.animationsEnabled(context) &&
-            !AnimacionesUi.reducirForzado
+            apariencia.animations && !AnimacionesUi.reducirForzado
         val desenfoque = remember(estiloActual, cambioTema, relectura) {
             StyleConfigStore.blurDp(context)
         }
@@ -611,7 +611,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                 duracionMs = 380, desplazamientoDp = 14f,
                 activa = animationsEnabled
             ),
-            onClick = {}
+            onClick = null
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 InsigniaWhatsApp(scheme)
@@ -702,7 +702,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                 duracionMs = 420, desplazamientoDp = 18f,
                 activa = animationsEnabled
             ),
-            onClick = {}
+            onClick = null
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconoEtiqueta(scheme, metrica.symbol, metrica.accent)

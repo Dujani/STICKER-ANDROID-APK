@@ -146,7 +146,7 @@ object SeccionesPrincipalesCompose {
         var inicioEtiqueta by mutableStateOf("INICIO")
         var finalEtiqueta by mutableStateOf("FINAL")
         var inicioProgreso by mutableStateOf(0)
-        var finProgreso by mutableStateOf(1000)
+        var finProgreso by mutableStateOf(10000)
         var inicioFraccion by mutableStateOf(0f)
         var finFraccion by mutableStateOf(1f)
         var seleccionVisible by mutableStateOf(false)
@@ -167,7 +167,7 @@ object SeccionesPrincipalesCompose {
             inicioEtiqueta = "INICIO"
             finalEtiqueta = "FINAL"
             inicioProgreso = 0
-            finProgreso = 1000
+            finProgreso = 10000
             inicioFraccion = 0f
             finFraccion = 1f
             seleccionVisible = false
@@ -1064,7 +1064,7 @@ object SeccionesPrincipalesCompose {
     /**
      * Tarjeta FOTOGRAMAS completa: pista, miniaturas, chips
      * FOTOGRAMA/VÍDEO, fragmento (línea de tiempo, INICIO/FIN con
-     * deslizadores finos 0–1000 e información), barra de selección,
+     * deslizadores finos 0–10000 (60 ms por paso en 10 min) e información), barra de selección,
      * CENTRAR FOTOGRAMA / VÍDEO, CREAR VÍDEO MP4 512x512 y REENVIAR
      * ÚLTIMO STICKER, en el mismo orden y con los mismos márgenes,
      * colores y acciones que la tarjeta clásica.
@@ -1164,9 +1164,9 @@ object SeccionesPrincipalesCompose {
                 }
                 ThinSlider(
                     value = estado.inicioProgreso.toFloat(),
-                    range = 0f..1000f,
+                    range = 0f..10000f,
                     palette = palette,
-                    steps = 999,
+                    steps = 9999,
                     color = Color(palette.red),
                     onFinished = {
                         arrastrandoInicio = false
@@ -1189,9 +1189,9 @@ object SeccionesPrincipalesCompose {
                 var arrastrandoFin by remember { mutableStateOf(false) }
                 ThinSlider(
                     value = estado.finProgreso.toFloat(),
-                    range = 0f..1000f,
+                    range = 0f..10000f,
                     palette = palette,
-                    steps = 999,
+                    steps = 9999,
                     color = Color(palette.red),
                     onFinished = {
                         arrastrandoFin = false
@@ -1951,7 +1951,7 @@ object SeccionesPrincipalesCompose {
                 Spacer(Modifier.height(20.dp))
                 EncabezadoSeccion(
                     "ENTREGA",
-                    "Revisa, reenvía y envía el último sticker."
+                    "Revisa el fragmento elegido, su encuadre y si se repite."
                 )
                 Spacer(Modifier.height(10.dp))
                 TarjetaEntrega(
@@ -1962,8 +1962,8 @@ object SeccionesPrincipalesCompose {
                 Spacer(Modifier.height(20.dp))
                 EncabezadoSeccion(
                     "FOTOGRAMAS",
-                    "Extrae 8 imágenes del vídeo y elige la que quieres " +
-                        "como sticker."
+                    "Extrae entre 8 y 120 imágenes del vídeo y elige " +
+                        "la que quieres como sticker."
                 )
                 Spacer(Modifier.height(10.dp))
                 TarjetaFotogramas(
@@ -1981,7 +1981,8 @@ object SeccionesPrincipalesCompose {
                 Spacer(Modifier.height(20.dp))
                 EncabezadoSeccion(
                     "PREPARAR PACKS",
-                    "Genera packs para compartir sin instalarlos."
+                    "Crea stickers de 5, 10, 20 o 30 s con su audio y " +
+                        "optimiza su tamaño."
                 )
                 Spacer(Modifier.height(10.dp))
                 TarjetaPreparar(

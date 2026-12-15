@@ -42,6 +42,8 @@ public class NativeVideoPlayer extends FrameLayout {
     private long pendingSeekMs = -1;
     private int videoWidth;
     private int videoHeight;
+    /** Rotación que el decodificador no aplicó (23): 0/90/180/270. */
+    private int rotacionSinAplicar;
 
     public NativeVideoPlayer(Context context) {
         super(context);
@@ -78,8 +80,18 @@ public class NativeVideoPlayer extends FrameLayout {
         player.addListener(new Player.Listener() {
             @Override
             public void onVideoSizeChanged(VideoSize size) {
-                videoWidth = size.width;
-                videoHeight = size.height;
+                rotacionSinAplicar = ((size.unappliedRotationDegrees % 360)
+                        + 360) % 360;
+                // Con 90/270 el tamaño visible es el intercambiado: la
+                // caja de ENTREGA debe ser vertical, no apaisada.
+                if (rotacionSinAplicar == 90 || rotacionSinAplicar == 270) {
+                    videoWidth = size.height;
+                    videoHeight = size.width;
+                } else {
+                    videoWidth = size.width;
+                    videoHeight = size.height;
+                }
+                aplicarRotacionSuperficie();
                 notifyPreparedIfPossible();
             }
 
@@ -111,6 +123,32 @@ public class NativeVideoPlayer extends FrameLayout {
                 if (listener != null) listener.onError(error.getErrorCodeName());
             }
         });
+    }
+
+    /**
+     * Gira la superficie cuando el decodificador no aplicó la rotación
+     * del contenedor (vídeos verticales con rotación 90°): sin esto se
+     * veían girados y con la proporción cambiada en ENTREGA.
+     */
+    private void aplicarRotacionSuperficie() {
+        surfaceView.setRotation(rotacionSinAplicar);
+        requestLayout();
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top,
+                            int right, int bottom) {
+        int ancho = right - left;
+        int alto = bottom - top;
+        if (rotacionSinAplicar == 90 || rotacionSinAplicar == 270) {
+            // La superficie se mide intercambiada y se centra; al
+            // girarla 90° ocupa exactamente la caja visible.
+            int x = (ancho - alto) / 2;
+            int y = (alto - ancho) / 2;
+            surfaceView.layout(x, y, x + alto, y + ancho);
+        } else {
+            surfaceView.layout(0, 0, ancho, alto);
+        }
     }
 
     private void attachSurface(SurfaceHolder holder) {
@@ -149,6 +187,8 @@ public class NativeVideoPlayer extends FrameLayout {
         pendingSeekMs = -1;
         videoWidth = 0;
         videoHeight = 0;
+        rotacionSinAplicar = 0;
+        aplicarRotacionSuperficie();
         if (uri == null) {
             player.stop();
             player.clearMediaItems();

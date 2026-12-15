@@ -467,6 +467,9 @@ object Actualizaciones {
     // (If-None-Match) siempre pregunta al servidor, así que un release
     // recién subido se detecta al instante; si nada cambió, GitHub responde
     // 304 y esa respuesta no consume el límite de 60 consultas/hora.
+    // ETag y cuerpo son una pareja: se leen/escriben bajo el mismo
+    // bloqueo para que dos comprobaciones simultáneas no los crucen.
+    private val bloqueoEtag = Any()
     @Volatile private var etagReleases: String? = null
     @Volatile private var cuerpoReleases: String? = null
 
@@ -478,12 +481,19 @@ object Actualizaciones {
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
             setRequestProperty("User-Agent", "SoundStickerStudio/${BuildConfig.VERSION_NAME}")
             setRequestProperty("Cache-Control", "no-cache")
-            etagReleases?.let { setRequestProperty("If-None-Match", it) }
+            synchronized(bloqueoEtag) { etagReleases }?.let {
+                setRequestProperty("If-None-Match", it)
+            }
             useCaches = false
         }
         try {
             if (conexion.responseCode == 304) {
-                cuerpoReleases?.let { return it }
+                synchronized(bloqueoEtag) { cuerpoReleases }?.let { return it }
+                // 304 sin cuerpo guardado: se olvida el ETag y se pide
+                // de nuevo sin condición, en vez de fallar como error.
+                synchronized(bloqueoEtag) { etagReleases = null }
+                conexion.disconnect()
+                return leerUrl(url)
             }
             if (conexion.responseCode == 403 || conexion.responseCode == 429) {
                 throw IllegalStateException(
@@ -494,9 +504,25 @@ object Actualizaciones {
             if (conexion.responseCode != 200) {
                 throw IllegalStateException("GitHub respondió ${conexion.responseCode}")
             }
-            val cuerpo = conexion.inputStream.bufferedReader().use { it.readText() }
-            etagReleases = conexion.getHeaderField("ETag")
-            cuerpoReleases = cuerpo
+            val cuerpo = conexion.inputStream.use { entrada ->
+                val salida = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val leidos = entrada.read(buffer)
+                    if (leidos < 0) break
+                    salida.write(buffer, 0, leidos)
+                    if (salida.size() > 8 * 1024 * 1024) {
+                        throw IllegalStateException(
+                            "La respuesta de GitHub es demasiado grande"
+                        )
+                    }
+                }
+                salida.toString(Charsets.UTF_8.name())
+            }
+            synchronized(bloqueoEtag) {
+                etagReleases = conexion.getHeaderField("ETag")
+                cuerpoReleases = cuerpo
+            }
             return cuerpo
         } finally {
             conexion.disconnect()
@@ -532,8 +558,15 @@ object Actualizaciones {
     private fun abiCompatibleNombre(nombre: String, abis: List<String>): Boolean {
         val n = nombre.lowercase()
         val soportadas = abis.map { it.lowercase() }
-        val marcas = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
-        val declaradas = marcas.filter { n.contains(it) }
+        // Marcas también sin sufijo («arm64» a secas): antes un APK
+        // «…-arm64.apk» pasaba como universal en un equipo x86.
+        val marcas = listOf(
+            "arm64-v8a" to "arm64-v8a", "arm64" to "arm64-v8a",
+            "armeabi-v7a" to "armeabi-v7a", "armeabi" to "armeabi-v7a",
+            "x86_64" to "x86_64", "x86" to "x86"
+        )
+        val declaradas = marcas.filter { n.contains(it.first) }
+            .map { it.second }.distinct()
         if (declaradas.isEmpty()) return true
         return declaradas.any { it in soportadas }
     }
@@ -615,10 +648,12 @@ object Actualizaciones {
     }
 
     private fun versionNumerica(valor: String): List<Int>? {
-        val limpio = valor.trim().removePrefix("v").removePrefix("V")
-        val numeros = Regex("(\\d+)").findAll(limpio).map { it.value.toInt() }.toList()
-        if (numeros.isEmpty()) return null
-        return numeros.take(4)
+        // Estricta: v2.65.64 y nada más. Antes cualquier dígito suelto
+        // («2.65.64-beta1» → 2.65.64.1) contaba como versión válida.
+        val limpio = valor.trim()
+        if (!limpio.matches(Regex("[vV]?\\d+(\\.\\d+){1,3}"))) return null
+        return limpio.removePrefix("v").removePrefix("V")
+            .split('.').map { it.toInt() }
     }
 
     private fun comparar(a: List<Int>, b: List<Int>): Int {

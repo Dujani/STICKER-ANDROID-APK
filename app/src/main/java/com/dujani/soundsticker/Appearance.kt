@@ -566,7 +566,7 @@ object AppearanceStore {
         val factor = factorContorno()
         if (factor <= 0.001f || grosorContorno() <= 0) return 0
         val alfa = ((android.graphics.Color.alpha(base) *
-            (0.25f + 0.75f * factor)).toInt()).coerceIn(0, 255)
+            factor).toInt()).coerceIn(0, 255)
         return (base and 0x00FFFFFF) or (alfa shl 24)
     }
 
@@ -1031,7 +1031,22 @@ object AppearanceStore {
                     incompatible = codigoCss in 400..499
                 )
             }
-            val css = conexionCss.inputStream.bufferedReader().use { it.readText() }
+            val css = conexionCss.inputStream.use { entrada ->
+                val salida = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val leidos = entrada.read(buffer)
+                    if (leidos < 0) break
+                    salida.write(buffer, 0, leidos)
+                    if (salida.size() > 256 * 1024) {
+                        return ResultadoDescarga(
+                            false, "La respuesta de Google Fonts es "
+                                    + "demasiado grande", incompatible = true
+                        )
+                    }
+                }
+                salida.toString(Charsets.UTF_8.name())
+            }
             val coincidencia = Regex("url\\((https://[^)]+\\.ttf)\\)").find(css)
                 ?: return ResultadoDescarga(
                     false,
@@ -1039,6 +1054,15 @@ object AppearanceStore {
                     incompatible = true
                 )
             val ttf = URL(coincidencia.groupValues[1])
+            if (ttf.protocol != "https" ||
+                ttf.host != "fonts.gstatic.com"
+            ) {
+                return ResultadoDescarga(
+                    false,
+                    "Google Fonts devolvió un origen no esperado",
+                    incompatible = true
+                )
+            }
             conexionTtf = (ttf.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
                 readTimeout = 30_000
@@ -1059,6 +1083,13 @@ object AppearanceStore {
                 destino.name + "." + System.nanoTime() + ".tmp"
             )
             val total = conexionTtf.contentLengthLong
+            val maxFuente = 32L * 1024 * 1024
+            if (total > maxFuente) {
+                return ResultadoDescarga(
+                    false, "La fuente supera el tamaño máximo (32 MB)",
+                    incompatible = true
+                )
+            }
             var recibidos = 0L
             var ultimoInformado = -1f
             conexionTtf.inputStream.use { entrada ->
@@ -1067,8 +1098,13 @@ object AppearanceStore {
                     while (true) {
                         val leidos = entrada.read(buffer)
                         if (leidos < 0) break
-                        salida.write(buffer, 0, leidos)
                         recibidos += leidos
+                        if (recibidos > maxFuente) {
+                            throw java.io.IOException(
+                                "La fuente supera el tamaño máximo (32 MB)"
+                            )
+                        }
+                        salida.write(buffer, 0, leidos)
                         if (total > 0L) {
                             val progreso = (recibidos.toFloat() / total).coerceIn(0f, 1f)
                             if (progreso >= 1f || progreso - ultimoInformado >= 0.01f) {
@@ -1116,9 +1152,9 @@ object AppearanceStore {
             }
             // Un temporal fallido nunca queda como archivo válido ni ocupa
             // espacio: el destino solo aparece tras la verificación completa.
-            if (temporal != null && temporal.exists() && temporal != destino &&
-                (!destino.exists() || destino.length() == 0L)
-            ) {
+            // Tras renombrar ya no existe; si queda, es un fallo y se
+            // borra siempre (antes quedaba si ya había una fuente).
+            if (temporal != null && temporal.exists() && temporal != destino) {
                 temporal.delete()
             }
         }
@@ -1599,7 +1635,7 @@ fun labBorder(
     val ancho = grosor.dp
     return androidx.compose.ui.Modifier.border(
         ancho,
-        color.copy(alpha = (color.alpha * (0.25f + 0.75f * factor)).coerceIn(0f, 1f)),
+        color.copy(alpha = (color.alpha * factor).coerceIn(0f, 1f)),
         shape
     )
 }

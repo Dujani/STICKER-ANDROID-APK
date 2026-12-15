@@ -349,9 +349,20 @@ public final class TrashManager {
         File parent = target.getParentFile();
         for (int i = 1; i < 10000; i++) {
             File candidate = new File(parent, base + " (restaurado " + i + ")" + ext);
-            if (!candidate.exists()) return candidate;
+            // Reserva atómica: el nombre queda creado y nadie lo pisa
+            // entre la comprobación y la copia (que lo trunca).
+            try {
+                if (candidate.createNewFile()) return candidate;
+            } catch (IOException ignored) {
+            }
         }
-        return new File(parent, base + " (restaurado " + System.currentTimeMillis() + ")" + ext);
+        File candidate = new File(parent,
+                base + " (restaurado " + System.nanoTime() + ")" + ext);
+        try {
+            candidate.createNewFile();
+        } catch (IOException ignored) {
+        }
+        return candidate;
     }
 
     private static String relativePath(Context context, File file) throws IOException {
@@ -368,7 +379,7 @@ public final class TrashManager {
         if (!index.isFile()) return entries;
         try (InputStream in = new FileInputStream(index)) {
             // (el escaneo de list() recupera lo que un índice corrupto oculte)
-            byte[] data = in.readNBytes(4 * 1024 * 1024);
+            byte[] data = LecturaLimitada.leerHasta(in, 4 * 1024 * 1024);
             JSONArray array = new JSONArray(new String(data,
                     java.nio.charset.StandardCharsets.UTF_8));
             for (int i = 0; i < array.length(); i++) {

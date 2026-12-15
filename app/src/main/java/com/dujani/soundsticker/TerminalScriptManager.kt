@@ -68,8 +68,23 @@ object TerminalScriptManager {
             }
             parcial.setReadable(true, true)
             parcial.setExecutable(true, true)
-            if (!parcial.renameTo(definitivo)) {
-                throw IOException("No se pudo publicar el guion de la terminal.")
+            // Publicación sin sobrescribir: createLink falla si el
+            // nombre ya existe (renameTo lo pisaría en silencio).
+            try {
+                java.nio.file.Files.createLink(
+                    definitivo.toPath(), parcial.toPath()
+                )
+                parcial.delete()
+            } catch (_: java.nio.file.FileAlreadyExistsException) {
+                throw IOException(
+                    "Ya existe un guion con ese nombre; inténtalo de nuevo."
+                )
+            } catch (_: UnsupportedOperationException) {
+                if (definitivo.exists() || !parcial.renameTo(definitivo)) {
+                    throw IOException(
+                        "No se pudo publicar el guion de la terminal."
+                    )
+                }
             }
         } finally {
             if (parcial.exists()) parcial.delete()

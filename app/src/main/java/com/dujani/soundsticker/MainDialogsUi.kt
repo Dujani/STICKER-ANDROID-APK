@@ -366,7 +366,7 @@ object DestinosCompose {
         avisoContactos: String? = null,
         totalStickers: Int = 1,
         conAudio: Boolean = false,
-        alCambiarModo: java.util.function.Consumer<Boolean>,
+        alCambiarModo: java.util.function.Function<Boolean, Boolean>,
         alSinSeleccion: Runnable,
         alEnviar: AlEnviar,
         alCompartir: Runnable
@@ -426,8 +426,13 @@ object DestinosCompose {
                     androidx.compose.material3.Checkbox(
                         checked = modoNativo,
                         onCheckedChange = { marcado ->
-                            modoNativo = marcado
-                            alCambiarModo.accept(marcado)
+                            // 92: solo se queda marcado si se guardó;
+                            // si commit() falla, la casilla revierte y
+                            // el aviso lo dice (antes revertía en
+                            // silencio al reabrir).
+                            if (alCambiarModo.apply(marcado)) {
+                                modoNativo = marcado
+                            }
                         },
                         colors = androidx.compose.material3
                             .CheckboxDefaults.colors(

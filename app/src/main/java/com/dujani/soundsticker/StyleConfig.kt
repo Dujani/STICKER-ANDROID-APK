@@ -636,14 +636,17 @@ object StyleConfigStore {
     // --------------------------------------------------------------- efectos
 
     /**
-     * Color de la barra de navegación para la actividad. `AUTO` deja el fondo
-     * del tema; `SÓLIDA` usa el color de fondo; `ACENTO` lo tiñe.
+     * Color de la barra de navegación para la actividad. `AUTO` sigue la
+     * superficie de las tarjetas; `SÓLIDA` usa el color de fondo;
+     * `ACENTO` lo tiñe.
      */
     fun navBarColor(context: Context, palette: ThemeManager.Palette): Int =
         when (actual(context).navBar) {
             StyleVisuals.NAV_SOLID -> palette.bg
             StyleVisuals.NAV_ACCENT -> labBlendInt(palette.accent, palette.bg, 0.72f)
-            else -> palette.bg
+            // AUTOMÁTICA sigue la superficie de las tarjetas; antes
+            // devolvía el mismo fondo que SÓLIDA y no se distinguían.
+            else -> palette.card
         }
 
     /** Radio real de botones/controles según el estilo activo. */

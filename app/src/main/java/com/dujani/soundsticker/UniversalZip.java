@@ -940,7 +940,7 @@ public final class UniversalZip {
 
     private static String readEntry(ZipFile zip, ZipEntry entry) throws IOException {
         try (InputStream in = zip.getInputStream(entry)) {
-            byte[] data = in.readNBytes(1024 * 1024 + 1);
+            byte[] data = LecturaLimitada.leerHasta(in, 1024 * 1024 + 1);
             if (data.length > 1024 * 1024) throw new IOException("manifest.json demasiado grande");
             return new String(data, StandardCharsets.UTF_8);
         }

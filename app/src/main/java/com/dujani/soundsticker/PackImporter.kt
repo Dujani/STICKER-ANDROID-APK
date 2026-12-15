@@ -440,7 +440,7 @@ object PackImporter {
     @Throws(IOException::class)
     private fun readEntry(zip: ZipFile, entry: ZipEntry): String {
         zip.getInputStream(entry).use { input ->
-            val data = input.readNBytes(MAX_MANIFEST_BYTES + 1)
+            val data = LecturaLimitada.leerHasta(input, MAX_MANIFEST_BYTES + 1)
             if (data.size > MAX_MANIFEST_BYTES) {
                 throw IOException("manifest.json demasiado grande")
             }

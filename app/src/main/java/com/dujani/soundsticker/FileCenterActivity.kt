@@ -191,13 +191,21 @@ private fun FileCenterScreen(
                     ) {
                         Column {
                             Text(
-                                "${state.files.size} archivos",
+                                if (filter == null) {
+                                    "${state.files.size} archivos"
+                                } else {
+                                    "${filtered.size} de " +
+                                        "${state.files.size} archivos"
+                                },
                                 color = Color(palette.text),
                                 fontSize = fsp(11f),
                                 fontWeight = pesoGlobal()
                             )
                             Text(
-                                ShareableFiles.formatSize(totalBytes),
+                                ShareableFiles.formatSize(
+                                    if (filter == null) totalBytes
+                                    else filtered.sumOf { it.size }
+                                ),
                                 color = Color(palette.muted),
                                 fontSize = fsp(9f),
                             )
@@ -320,41 +328,38 @@ private fun FileCenterScreen(
                             fontSize = fsp(9f),
                             lineHeight = fsp(13f)
                         )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(340.dp)
-                                .testTag("filesInnerList"),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            items(filtered, key = { it.id }) { item ->
-                                FileCenterRow(
-                                    item = item,
-                                    palette = palette,
-                                    onShare = {
-                                        WhatsAppIntegrationManager.shareFileAny(
-                                            context as ComponentActivity,
-                                            item.file,
-                                            item.mime
-                                        )
-                                    },
-                                    onOpen = {
-                                        WhatsAppIntegrationManager.openFile(
-                                            context as ComponentActivity,
-                                            item.file,
-                                            item.mime
-                                        )
-                                    },
-                                    onSave = {
-                                        pendingSavePath = item.file.absolutePath
-                                        saveLauncher.launch(item.name)
-                                    },
-                                    onTrash = { pendingTrash = item }
-                                )
-                            }
-                        }
                     }
+                }
+            }
+
+            // 99: una sola lista con scroll (la exterior); antes había
+            // una LazyColumn de 340 dp dentro de otra y el gesto quedaba
+            // atrapado. Los totales de la tarjeta ya son los filtrados.
+            if (!state.loading && filtered.isNotEmpty()) {
+                items(filtered, key = { it.id }) { item ->
+                    FileCenterRow(
+                        item = item,
+                        palette = palette,
+                        onShare = {
+                            WhatsAppIntegrationManager.shareFileAny(
+                                context as ComponentActivity,
+                                item.file,
+                                item.mime
+                            )
+                        },
+                        onOpen = {
+                            WhatsAppIntegrationManager.openFile(
+                                context as ComponentActivity,
+                                item.file,
+                                item.mime
+                            )
+                        },
+                        onSave = {
+                            pendingSavePath = item.file.absolutePath
+                            saveLauncher.launch(item.name)
+                        },
+                        onTrash = { pendingTrash = item }
+                    )
                 }
             }
 

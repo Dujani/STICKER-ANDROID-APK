@@ -1377,7 +1377,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 });
         datos.setAlDeslizadorInicio(progreso -> {
                     if (exporting || sourceDurationMs <= 0) return;
-                    fragmentStartMs = sourceDurationMs * progreso / 1000L;
+                    fragmentStartMs = sourceDurationMs * progreso / 10000L;
                     if (fragmentStartMs > fragmentEndMs - 300) {
                         fragmentStartMs = Math.max(0, fragmentEndMs - 300);
                     }
@@ -1389,7 +1389,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         datos.setAlDeslizadorFin(progreso -> {
                     if (exporting || sourceDurationMs <= 0) return;
                     fragmentEndMs = Math.max(300,
-                            sourceDurationMs * progreso / 1000L);
+                            sourceDurationMs * progreso / 10000L);
                     if (fragmentEndMs < fragmentStartMs + 300) {
                         fragmentEndMs = Math.min(sourceDurationMs,
                                 fragmentStartMs + 300);
@@ -1859,10 +1859,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
         // al paso más cercano: pulgar, etiqueta y fotograma coinciden.
         updateFragmentText();
         estadoFotogramas.setInicioProgreso((int) Math.max(0,
-                Math.min(1000, (fragmentStartMs * 1000
+                Math.min(10000, (fragmentStartMs * 10000
                         + sourceDurationMs / 2) / sourceDurationMs)));
         estadoFotogramas.setFinProgreso((int) Math.max(0,
-                Math.min(1000, (fragmentEndMs * 1000
+                Math.min(10000, (fragmentEndMs * 10000
                         + sourceDurationMs / 2) / sourceDurationMs)));
     }
 
@@ -1942,7 +1942,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
         return new EditHistory.State(selectedVideo, sourceDurationMs,
                 fragmentStartMs, fragmentEndMs, videoCrop, videoTrack,
                 frameCrops, times, new ArrayList<>(motionSelectedDurations),
-                motionSegmentSeconds, stickerModeVideo);
+                motionSegmentSeconds, stickerModeVideo, selectedFrameIndex,
+                selectedFrameMs, new ArrayList<>(selectedFrames),
+                deleteFrameMode);
     }
 
     /** Registra el estado anterior a una operación puntual. */
@@ -2019,6 +2021,15 @@ public abstract class MainActivityControlador extends ComponentActivity {
             motionSelectedDurations.addAll(state.motionDurations);
             motionSegmentSeconds = state.motionSegmentSeconds;
             stickerModeVideo = state.stickerModeVideo;
+            // 22: también lo visible — fotograma elegido, selección,
+            // modo eliminar y póster (se invalida y se regenera).
+            selectedFrameIndex = state.selectedFrameIndex;
+            selectedFrameMs = state.selectedFrameMs;
+            selectedFrames.clear();
+            selectedFrames.addAll(state.selectedFrameIndices);
+            deleteFrameMode = state.deleteFrameMode;
+            entregPosterKey = null;
+            estadoEntrega.setPosterBitmap(null);
             if (videoChanged) {
                 fragmentVideoUri = null;
                 entregVideoUri = null;
@@ -2094,15 +2105,26 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 }
                 frames.clear();
                 frames.addAll(rebuilt);
-                selectedFrames.clear();
+                selectedFrames.removeIf(i -> i < 0 || i >= frames.size());
                 populateFrames();
                 updateFragmentStrip();
                 if (frames.isEmpty()) {
                     selectedFrameIndex = -1;
                     pistaFotogramas(failure == null ? "No quedan fotogramas." : "No se pudieron restaurar: " + failure, "amber");
                 } else {
-                    int index = Math.max(0, Math.min(frames.size() / 2, frames.size() - 1));
-                    selectSingleFrame(index);
+                    int index = state.selectedFrameIndex >= 0
+                            && state.selectedFrameIndex < frames.size()
+                            ? state.selectedFrameIndex
+                            : Math.max(0, Math.min(frames.size() / 2,
+                                    frames.size() - 1));
+                    if (selectedFrames.isEmpty()) {
+                        selectSingleFrame(index);
+                    } else {
+                        selectedFrameIndex = index;
+                        selectedFrameMs = frames.get(index).timeMs;
+                        populateFrames();
+                        loadFramePreview(index);
+                    }
                     pistaFotogramas("Fotogramas restaurados · toca uno o mantén pulsado.", "muted");
                 }
                 updateEntregFramePreview();
@@ -2187,7 +2209,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
         filas.add(rehacer);
         filas.add(new DialogosInternosCompose.FilaMenuEdicion(
                 "◎", "Restablecer encuadre",
-                "Volver al encuadre centrado y al vídeo completo", "muted",
+                "Centra el encuadre y borra también los encuadres "
+                        + "individuales y el seguimiento (se puede deshacer)",
+                "muted",
                 () -> deshacerCambiosVideo(null)));
         filas.add(new DialogosInternosCompose.FilaMenuEdicion(
                 "✂", "Cortar vídeo",
@@ -2421,6 +2445,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         prefs.edit().remove(PREF_VIDEO).remove(PREF_EXPORTED)
                 .remove(PREF_PUBLISHED).apply();
         clearFrames();
+        reiniciarProgresoVisible();
         updateFragmentUi();
         estadoFuente.setTexto("SIN ARCHIVO\n—");
         estadoFuente.setColorRol("muted");
@@ -3262,6 +3287,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         videoTrack.clear();
         entregVideoUri = null;
         clearFrames();
+        reiniciarProgresoVisible();
         updateMotionCards();
         updateEntregPlayer();
         extractFrames(uri);
@@ -3470,15 +3496,19 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 if (!dir.isDirectory() && !dir.mkdirs()) {
                     throw new IOException("No se pudo crear la carpeta de salida");
                 }
-                String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
-                        .format(new Date());
+                String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss_SSS",
+                                Locale.US).format(new Date())
+                        + "_" + (System.nanoTime() % 100000L);
                 final int total = plan.segments.size();
+                final java.util.List<Float> picos = new ArrayList<>();
                 for (int i = 0; i < total; i++) {
                     final StickerPlan.Segment segment = plan.segments.get(i);
                     final int index = i;
-                    File out = new File(dir, "sound_sticker_"
+                    // 24: nombre único reservado atómicamente; dos
+                    // exportaciones en el mismo segundo ya no se pisan.
+                    File out = reservarArchivoUnico(dir, "sound_sticker_"
                             + segment.durationSeconds + "s_" + (i + 1) + "_"
-                            + stamp + ".mp4");
+                            + stamp, ".mp4");
                     final int basePercent = 5 + index * 80 / total;
                     final int spanPercent = Math.max(1, 80 / total);
                     StickerTranscoder.Result result = StickerTranscoder.transcode(
@@ -3502,6 +3532,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                 }
                             });
                     lastResult = result;
+                    picos.add(result.audioPeak);
                     generated.add(out);
                     MediaTrace.log(this, "EXPORT-PART", "file=" + out
                             + " durationUs=" + result.durationUs
@@ -3522,8 +3553,19 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 final java.util.List<File> finalFiles = new ArrayList<>(generated);
                 final java.util.List<Uri> finalUris = new ArrayList<>(published);
                 final StickerTranscoder.Result finalResult = lastResult;
-                final int peakDb = finalResult == null ? -120
-                        : Math.round(20 * (float) Math.log10(Math.max(finalResult.audioPeak, 1e-6)));
+                // 24: pico de CADA segmento, no solo del último.
+                final java.util.List<Float> picosFinales =
+                        new ArrayList<>(picos);
+                float picoMinimo = 1f;
+                int silenciosos = 0;
+                for (float pico : picosFinales) {
+                    picoMinimo = Math.min(picoMinimo, pico);
+                    if (pico < 0.0018f) silenciosos++;
+                }
+                final int peakDb = picosFinales.isEmpty() ? -120
+                        : Math.round(20 * (float) Math.log10(
+                                Math.max(picoMinimo, 1e-6)));
+                final int totalSilenciosos = silenciosos;
                 runOnUiThread(() -> {
                     exporting = false;
                     exportedFile = finalFiles.isEmpty() ? null : finalFiles.get(0);
@@ -3558,8 +3600,19 @@ public abstract class MainActivityControlador extends ComponentActivity {
                             + (finalFiles.size() == 1 ? "" : "s") + " · "
                             + plan.summary() + "\n" + names
                             + "\nGuardados en Movies/SoundStickerStudio"
-                            + (peakDb < -55 ? "\n⚠ Pico de audio muy bajo: " + peakDb + " dB" : ""));
-                    uiToast( finalFiles.size() + " MP4 con audio listos",
+                            + (totalSilenciosos > 0
+                                    ? "\n⚠ " + totalSilenciosos + " de "
+                                            + finalFiles.size()
+                                            + " MP4 sin audio audible "
+                                            + "(silencio en ese tramo)"
+                                    : peakDb < -55
+                                            ? "\n⚠ Pico de audio muy bajo: "
+                                                    + peakDb + " dB"
+                                            : ""));
+                    uiToast(finalFiles.size() + (totalSilenciosos > 0
+                                    ? " MP4 listos (" + totalSilenciosos
+                                            + " sin audio audible)"
+                                    : " MP4 con audio listos"),
                             Toast.LENGTH_LONG).show();
                     if (!testMode) showMp4ListDialog(finalFiles);
                     if (autoPack) {
@@ -3748,8 +3801,50 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     progressUltimaEtapa = etapa;
                     estadoEntrega.setProgresoEtapa(etapa);
                 }
+                // 21: al terminar (100 % o error) la barra no queda
+                // pegada para siempre: se oculta a los 4 s si ninguna
+                // operación nueva la ha reutilizado.
+                if (ultimo.getCompletado() || ultimo.getError() != null) {
+                    final String idTerminado = ultimo.getId();
+                    progressHandler.postDelayed(() -> {
+                        ProgresoSticker actual =
+                                StickerProgress.INSTANCE.getActual();
+                        if (actual != null
+                                && idTerminado.equals(actual.getId())
+                                && !actual.getCorriendo()) {
+                            estadoEntrega.setProgresoVisible(false);
+                            estadoEntrega.setProgresoPorcentaje(0);
+                            estadoEntrega.setProgresoEtapa("");
+                            progressUltimoValor = -1;
+                            progressUltimaEtapa = "";
+                        }
+                    }, 4000L);
+                }
             }, espera);
         });
+    }
+
+    /** Oculta la barra terminada al cambiar de fuente (21). */
+    private void reiniciarProgresoVisible() {
+        ProgresoSticker actual = StickerProgress.INSTANCE.getActual();
+        if (actual != null && actual.getCorriendo()) return;
+        estadoEntrega.setProgresoVisible(false);
+        estadoEntrega.setProgresoPorcentaje(0);
+        estadoEntrega.setProgresoEtapa("");
+        progressUltimoValor = -1;
+        progressUltimaEtapa = "";
+    }
+
+    /** Reserva un nombre creando el archivo (104): nadie más lo pisa. */
+    static File reservarArchivoUnico(File dir, String base, String ext)
+            throws java.io.IOException {
+        for (int i = 0; i < 10000; i++) {
+            File candidato = new File(dir,
+                    base + (i == 0 ? "" : "_" + i) + ext);
+            if (candidato.createNewFile()) return candidato;
+        }
+        throw new java.io.IOException(
+                "No se pudo reservar un nombre libre en " + dir);
     }
 
     /** Inicia una operación real: solo aquí se reinicia la barra. */
@@ -4404,6 +4499,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                             final java.util.List<String> detalleIndice =
                                     detallePorIndice.get(indice);
                             futuros.add(poolAudio.submit(() -> {
+                      try {
                         File webp = new File(dir, pack.stickers.get(indice).fileName);
                         long inicioMs = indice * segmento * 1000L;
                         long duracionMs = segmento * 1000L;
@@ -4531,12 +4627,17 @@ public abstract class MainActivityControlador extends ComponentActivity {
                             return null;
                         }
                         porIndice[indice] = sound;
-                                                int hechos = completados.incrementAndGet();
-                            StickerProgress.INSTANCE.etapa(progressId, 87, 5,
-                                    hechos / (float) total,
-                                    "PROCESANDO_AUDIO · " + hechos + "/" + total
-                                            + " stickers");
                             return null;
+                      } finally {
+                        // 21: cuenta intentos TERMINADOS, también los
+                        // fallidos; antes solo sumaban los éxitos y la
+                        // barra se congelaba si un sticker fallaba.
+                        int hechos = completados.incrementAndGet();
+                        StickerProgress.INSTANCE.etapa(progressId, 87, 5,
+                                hechos / (float) total,
+                                "PROCESANDO_AUDIO · " + hechos + "/" + total
+                                        + " stickers");
+                      }
                             }));
                         }
                         for (java.util.concurrent.Future<?> futuro : futuros) {
@@ -5197,6 +5298,11 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 .append(" · calidad mínima SSIM: ")
                 .append(String.format(java.util.Locale.US, "%.2f",
                         ajustes.calidadMinima))
+                .append("\n\nAutomático y personalizado usan el mismo "
+                        + "motor y los mismos niveles: automático toma un "
+                        + "objetivo de la lista y la calidad por defecto; "
+                        + "personalizado usa los KB y la calidad que "
+                        + "escribas.")
                 .append("\n\nNiveles: codificación → paleta → FPS → cuadros "
                         + "diferenciales → resolución interna. Se detiene en "
                         + "el primero que cumple sin degradar de más.");
@@ -5279,7 +5385,12 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     double valorCalidad;
                     try {
                         valorKb = Integer.parseInt(kbTexto.trim());
-                        valorCalidad = Double.parseDouble(calidadTexto.trim());
+                        // Coma decimal española (0,85) y punto valen;
+                        // NaN/Infinity se rechazan abajo (parseDouble
+                        // los acepta y las comparaciones con NaN son
+                        // siempre falsas: pasaba el rango en silencio).
+                        valorCalidad = Double.parseDouble(
+                                calidadTexto.trim().replace(',', '.'));
                     } catch (RuntimeException e) {
                         uiToast("Escribe un número y una calidad válidos",
                                 Toast.LENGTH_LONG).show();
@@ -5290,7 +5401,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                 Toast.LENGTH_LONG).show();
                         return false;
                     }
-                    if (valorCalidad < 0.50 || valorCalidad > 0.99) {
+                    if (!Double.isFinite(valorCalidad)
+                            || valorCalidad < 0.50 || valorCalidad > 0.99) {
                         uiToast("La calidad debe estar entre 0.50 y 0.99",
                                 Toast.LENGTH_LONG).show();
                         return false;
@@ -5351,12 +5463,20 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 pack == null || pack.stickers == null ? 1 : pack.stickers.size(),
                 sound != null && sound.ogg != null,
                 marcado -> {
+                    boolean guardado;
                     try {
-                        ExperimentalAudio.INSTANCE.guardar(this, marcado);
+                        guardado = ExperimentalAudio.INSTANCE
+                                .guardar(this, marcado);
                     } catch (RuntimeException e) {
-                        uiToast("No se pudo guardar la preferencia experimental",
-                                Toast.LENGTH_SHORT).show();
+                        guardado = false;
                     }
+                    if (!guardado) {
+                        uiToast("No se pudo guardar la preferencia "
+                                        + "experimental; se mantiene la "
+                                        + "anterior",
+                                Toast.LENGTH_LONG).show();
+                    }
+                    return guardado;
                 },
                 () -> uiToast("Marca al menos un contacto o grupo.",
                         Toast.LENGTH_LONG).show(),
@@ -6482,7 +6602,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
             if (entry == null) return "none";
             try (InputStream in = zip.getInputStream(entry)) {
                 org.json.JSONObject json = new org.json.JSONObject(new String(
-                        in.readNBytes(1024 * 1024), java.nio.charset.StandardCharsets.UTF_8));
+                        LecturaLimitada.leerHasta(in, 1024 * 1024), java.nio.charset.StandardCharsets.UTF_8));
                 return json.optString("format", "?") + "/" + json.optString("type", "?");
             }
         } catch (Exception e) {
@@ -6693,7 +6813,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     private String readSmall(File file) {
         try (InputStream in = new FileInputStream(file)) {
-            byte[] data = in.readNBytes(64);
+            byte[] data = LecturaLimitada.leerHasta(in, 64);
             return new String(data, java.nio.charset.StandardCharsets.UTF_8);
         } catch (Exception e) {
             return "error";

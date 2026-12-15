@@ -59,6 +59,8 @@ object SeasonCalendar {
             MonthDay.of(9, 13), MonthDay.of(9, 16), 85)
     )
 
+    private val FESTIVIDADES_MX = setOf("independencia_mx", "dia_muertos")
+
     /** Domingo de Pascua (calendario gregoriano occidental). */
     fun pascua(anio: Int): LocalDate {
         val a = anio % 19
@@ -90,8 +92,9 @@ object SeasonCalendar {
         val personalizado = rangoPersonalizado(ajustes, fecha)
         if (personalizado != null) {
             return if (personalizado) {
-                // Dentro del rango personalizado se usa el efecto manual.
-                ajustes.effect
+                // Dentro del rango se usa el efecto guardado para el
+                // rango (customEffect); si está vacío, el manual.
+                ajustes.customEffect.ifBlank { ajustes.effect }
             } else {
                 // Fuera del rango personalizado: se sigue el calendario normal.
                 calcularCalendario(ajustes, fecha)
@@ -110,7 +113,7 @@ object SeasonCalendar {
         ajustes: BackgroundSettings,
         fecha: LocalDate
     ): String {
-        festividad(fecha)?.let { return it }
+        festividad(fecha, ajustes.region == "MX")?.let { return it }
         val hemisferio = if (ajustes.region == "MX") {
             BackgroundSettings.HEMISFERIO_NORTE
         } else {
@@ -126,10 +129,12 @@ object SeasonCalendar {
         return encontrada?.id ?: BackgroundCatalog.PREDETERMINADO
     }
 
-    private fun festividad(fecha: LocalDate): String? {
+    private fun festividad(fecha: LocalDate, esMexico: Boolean): String? {
         val md = MonthDay.from(fecha)
         val candidatas = mutableListOf<Pair<Int, String>>()
         for (f in festividadesFijas) {
+            // Las festividades mexicanas no se aplican a OTRA REGIÓN.
+            if (!esMexico && f.id in FESTIVIDADES_MX) continue
             if (dentro(md, f.inicio, f.fin)) candidatas += f.prioridad to f.id
         }
         // Pascua: del Domingo de Ramos al domingo siguiente a Pascua.

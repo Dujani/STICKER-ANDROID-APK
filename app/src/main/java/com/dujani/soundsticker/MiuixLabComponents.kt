@@ -8,7 +8,14 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -494,13 +501,28 @@ internal fun MiuixLabDialog(
         }
         Box(
             Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember {
+                        MutableInteractionSource()
+                    },
+                    indication = null
+                ) { onDismiss() }
                 .padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
             val context = androidx.compose.ui.platform.LocalContext.current
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 640.dp)
+                    // El toque dentro no cierra: lo consume la tarjeta.
+                    .clickable(
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                        indication = null
+                    ) { },
                 cornerRadius = (StyleConfigStore.dialogRadius(context, 30f) *
                     ThemeManager.cornerScale(context)).dp,
                 colors = CardDefaults.defaultColors(
@@ -535,7 +557,13 @@ internal fun MiuixLabDialog(
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    content()
+                    Column(
+                        Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        content()
+                    }
                 }
             }
         }

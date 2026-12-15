@@ -219,7 +219,12 @@ private fun TerminalScreen(
     var promptNombre by remember {
         mutableStateOf(prefs.getString("prompt_nombre", "sticker") ?: "sticker")
     }
-    fun guardarPrompt(nombre: String) {
+    fun guardarPrompt(nombreCrudo: String) {
+        // Sin comillas ni saltos: el nombre va dentro de export PS1='…'
+        // y en el entorno; un nombre con ' rompería la sesión ociosa.
+        val nombre = nombreCrudo.filter {
+            it.isLetterOrDigit() || it in " _-."
+        }.trim().take(24).ifBlank { "sticker" }
         promptNombre = nombre
         prefs.edit().putString("prompt_nombre", nombre).apply()
         // Se aplica ya a las sesiones interactivas OCIOSAS (no a la
@@ -373,7 +378,19 @@ private fun TerminalScreen(
 
         override fun onPasteTextFromClipboard(
             session: TerminalSession
-        ) = Unit
+        ) {
+            // 97: pegar de verdad (antes era un no-op). Se limita el
+            // tamaño y se normalizan saltos a CR, como un terminal.
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                as? ClipboardManager ?: return
+            val texto = cm.primaryClip?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)?.coerceToText(context)?.toString()
+                ?: return
+            if (texto.isEmpty()) return
+            session.write(
+                texto.take(65536).replace("\r\n", "\r").replace('\n', '\r')
+            )
+        }
 
         override fun onBell(session: TerminalSession) = Unit
         override fun onColorsChanged(session: TerminalSession) = Unit
@@ -397,6 +414,11 @@ private fun TerminalScreen(
     fun crearSesion(automatica: Boolean = false) {
         val entorno = spec ?: return
         val view = terminalView ?: return
+        // 97: tope de sesiones vivas; cada una es un proceso PTY.
+        if (!automatica && sesiones.size >= MAX_SESIONES) {
+            estado = "Máximo de $MAX_SESIONES sesiones; cierra una primero."
+            return
+        }
         if (automatica && scriptAutomatico != null) {
             val archivoGuion = java.io.File(scriptAutomatico)
             val problemaGuion = TerminalScriptManager.validar(archivoGuion)
@@ -859,6 +881,18 @@ private fun TerminalScreen(
                 }
             }
 
+            if (!resultadoAutoLeido && envioAuto != null) {
+                Spacer(Modifier.height(10.dp))
+                LabAction(
+                    label = "VER RESULTADO DEL ENVÍO",
+                    style = LabActionStyle.OUTLINE_GREEN,
+                    palette = palette,
+                    onClick = { resultadoAutoLeido = true },
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
             problema?.let { texto ->
                 Spacer(Modifier.height(10.dp))
                 LabMessage(
@@ -1088,6 +1122,7 @@ private fun TerminalScreen(
  */
 private const val MIN_LETRAS_SP = 7
 private const val MAX_LETRAS_SP = 18
+private const val MAX_SESIONES = 8
 
 /** Aplica la paleta del tema al esquema del emulador antes de crearlo. */
 private fun aplicarColores(palette: ThemeManager.Palette) {
