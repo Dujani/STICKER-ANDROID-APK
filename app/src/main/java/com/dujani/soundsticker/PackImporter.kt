@@ -176,7 +176,8 @@ object PackImporter {
             val publisher = manifest.optString(
                 "publisher",
                 "Laboratorio de stickers"
-            )
+            ).trim().take(120)
+                .ifBlank { "Laboratorio de stickers" }
             val trayName = baseName(
                 manifest.optString("tray_image_file", "tray.png")
             )
@@ -194,6 +195,24 @@ object PackImporter {
             pack.publicUrl = sourceUrl
             pack.createdAt = System.currentTimeMillis()
 
+            // Colisión de identificador: reimportar el mismo pack lo
+            // actualiza, pero un pack distinto con el mismo id no
+            // pisa el existente; recibe un id único derivado.
+            val existente = runCatching {
+                StickerPackBuilder.load(context, identifier)
+            }.getOrNull()
+            if (existente != null &&
+                (existente.name != name ||
+                    existente.publisher != publisher) &&
+                existente.sourceKey != sourceUrl
+            ) {
+                identifier = identifier.take(100) + ".imp" +
+                    Integer.toHexString(
+                        (name + publisher +
+                            System.currentTimeMillis()).hashCode()
+                    )
+                pack.id = identifier
+            }
             destinoFinal = StickerPackBuilder.dir(context, identifier)
             val padre = destinoFinal!!.parentFile
                 ?: throw IOException("Carpeta de packs no disponible")
@@ -234,7 +253,9 @@ object PackImporter {
             for (i in 0 until stickers.length()) {
                 val item = stickers.getJSONObject(i)
                 val imageFile = baseName(item.optString("image_file", ""))
-                if (imageFile.isEmpty() || imageFile == "tray.png") {
+                if (imageFile.isEmpty() || imageFile == "tray.png" ||
+                    !imageFile.lowercase().endsWith(".webp")
+                ) {
                     throw IOException("El manifiesto declara un sticker sin archivo válido")
                 }
                 if (!nombresVistos.add(imageFile)) {
@@ -261,12 +282,15 @@ object PackImporter {
                 var emoji = "🎬"
                 val emojis = item.optJSONArray("emojis")
                 if (emojis != null && emojis.length() > 0) {
+                    // Emoji acotado: un manifiesto no mete textos
+                    // largos en el campo de emoji.
                     emoji = emojis.optString(0, emoji)
+                        .take(16).ifBlank { emoji }
                 }
                 val accessibility = item.optString(
                     "accessibility_text",
                     "Sticker importado"
-                )
+                ).trim().take(200).ifBlank { "Sticker importado" }
                 pack.stickers.add(
                     StickerPackBuilder.StickerFile(
                         imageFile,
@@ -292,10 +316,37 @@ object PackImporter {
             // quedaba mudo aunque el ZIP llevara todos los Ogg.
             val sonidos = manifest.optJSONArray("sound_stickers")
             if (sonidos != null) {
+                if (sonidos.length() > PackValidator.MAX_STICKERS) {
+                    throw IOException(
+                        "El manifiesto declara demasiados stickers " +
+                            "con audio (" + sonidos.length() + ")"
+                    )
+                }
+                // Espacio de nombres único: pares, stickers, portada
+                // y manifiesto no pueden pisarse entre sí.
+                val nombresUsados = HashSet(nombresVistos)
+                nombresUsados += "tray.png"
+                nombresUsados += "manifest.json"
                 for (i in 0 until sonidos.length()) {
                     val item = sonidos.getJSONObject(i)
                     val webpName = baseName(item.optString("webp", ""))
                     val audioName = baseName(item.optString("audio", ""))
+                    if (!webpName.lowercase().endsWith(".webp") ||
+                        !audioName.lowercase().endsWith(".ogg")
+                    ) {
+                        throw IOException(
+                            "Par con audio fuera de la lista permitida " +
+                                "(.webp + .ogg): $webpName / $audioName"
+                        )
+                    }
+                    if (!nombresUsados.add(webpName) ||
+                        !nombresUsados.add(audioName)
+                    ) {
+                        throw IOException(
+                            "Nombre repetido en el pack importado: " +
+                                "$webpName / $audioName"
+                        )
+                    }
                     if (webpName.isEmpty() || audioName.isEmpty()) {
                         throw IOException(
                             "El manifiesto declara un sticker con audio sin nombres de archivo"
@@ -379,8 +430,27 @@ object PackImporter {
         ) {
             return
         }
-        val bitmap = BitmapFactory.decodeFile(tray.absolutePath)
-            ?: throw IOException("No se pudo leer la portada")
+        // Bomba de imagen: muestreo por el lado mayor antes de
+        // decodificar; nunca se materializa la imagen completa.
+        val pixeles = options.outWidth.toLong() * options.outHeight
+        if (pixeles > 64L * 1024 * 1024) {
+            throw IOException(
+                "La portada es demasiado grande: " +
+                    options.outWidth + "×" + options.outHeight
+            )
+        }
+        var muestra = 1
+        while (maxOf(options.outWidth, options.outHeight) /
+            (muestra * 2) >= 192
+        ) {
+            muestra *= 2
+        }
+        val opcionesDecodificar = BitmapFactory.Options().apply {
+            inSampleSize = muestra
+        }
+        val bitmap = BitmapFactory.decodeFile(
+            tray.absolutePath, opcionesDecodificar
+        ) ?: throw IOException("No se pudo leer la portada")
         val scaled = Bitmap.createScaledBitmap(bitmap, 96, 96, true)
         if (scaled !== bitmap) bitmap.recycle()
         try {

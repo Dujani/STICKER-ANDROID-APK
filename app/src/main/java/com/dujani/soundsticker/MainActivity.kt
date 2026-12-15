@@ -57,6 +57,7 @@ class MainActivity : MainActivityControlador() {
                     Box(Modifier.fillMaxSize()) {
                         SeccionesPrincipalesCompose.PantallaPrincipal(datos)
                         AvisoConexionAutomatico()
+                        ConsentimientoInformesPrimerUso()
                     }
                 }
             }
@@ -127,6 +128,104 @@ private fun AvisoConexionAutomatico() {
                     palette = palette,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { aviso = null }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Consentimiento específico en el primer uso (A1): una instalación
+ * sin configuración directa propia no envía diagnósticos al servicio
+ * de informes hasta aceptarlo aquí. La instalación del propietario
+ * (con bóveda directa) nunca ve este diálogo ni se bloquea.
+ */
+@Composable
+private fun ConsentimientoInformesPrimerUso() {
+    val context = LocalContext.current
+    val palette = rememberLabPalette()
+    var preguntar by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        preguntar = withContext(Dispatchers.IO) {
+            !AlmacenTelegram.leer(context).hayToken &&
+                ServicioInformes.consentimiento(context) ==
+                ServicioInformes.Consentimiento.SIN_PREGUNTAR
+        }
+    }
+
+    if (preguntar) {
+        Dialog(onDismissRequest = { /* elegir una opción */ }) {
+            val shape = RoundedCornerShape(
+                (20f * ThemeManager.cornerScale(context)).dp
+            )
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(
+                        Color(StyleConfigStore.surfaceColor(context, palette))
+                    )
+                    .then(
+                        labBorder(
+                            Color(palette.accent).copy(alpha = 0.55f), shape
+                        )
+                    )
+                    .padding(18.dp)
+            ) {
+                Text(
+                    "INFORMES DE FALLOS",
+                    color = Color(palette.accent),
+                    fontSize = fsp(13f),
+                    fontFamily = appFontFamily(),
+                    fontWeight = pesoGlobal(),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "¿Quieres ayudar a corregir fallos enviando " +
+                        "informes automáticos de diagnóstico al " +
+                        "desarrollador?\n\nSe envía solo el informe " +
+                        "del fallo (versión de la app, gravedad y " +
+                        "registro técnico minimizado, sin rutas ni " +
+                        "datos personales) con un identificador " +
+                        "aleatorio de instalación. Nada de tus " +
+                        "stickers, vídeos, contactos ni mensajes.\n\n" +
+                        "Puedes desactivarlo cuando quieras en " +
+                        "Información → Diagnóstico del sistema, y " +
+                        "borrar el identificador allí mismo.",
+                    color = Color(palette.text),
+                    fontSize = fsp(10f)
+                )
+                Spacer(Modifier.height(14.dp))
+                LabAction(
+                    label = "ACEPTAR Y ENVIAR INFORMES",
+                    style = LabActionStyle.FILLED_GREEN,
+                    palette = palette,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        ServicioInformes.guardarConsentimiento(
+                            context,
+                            ServicioInformes.Consentimiento.ACEPTADO
+                        )
+                        preguntar = false
+                    }
+                )
+                Spacer(Modifier.height(8.dp))
+                LabAction(
+                    label = "NO ENVIAR",
+                    style = LabActionStyle.OUTLINE_MUTED,
+                    palette = palette,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        ServicioInformes.guardarConsentimiento(
+                            context,
+                            ServicioInformes.Consentimiento.RECHAZADO
+                        )
+                        ServicioInformes.borrarInstalacionId(context)
+                        preguntar = false
+                    }
                 )
             }
         }

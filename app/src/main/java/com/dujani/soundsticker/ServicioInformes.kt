@@ -56,6 +56,60 @@ object ServicioInformes {
     fun configurado(context: Context): Boolean =
         esEndpointValido(endpoint(context))
 
+    // Consentimiento específico de OTRAS instalaciones (A1): sin
+    // configuración directa propia, ningún diagnóstico sale hacia el
+    // servicio hasta que la persona lo acepta expresamente en el
+    // primer uso. La instalación con bóveda directa configurada no
+    // depende de este consentimiento (su ruta principal sigue
+    // funcionando igual) y nunca se le bloquea.
+    enum class Consentimiento { SIN_PREGUNTAR, ACEPTADO, RECHAZADO }
+
+    fun consentimiento(context: Context): Consentimiento =
+        when (context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("consentimiento", "")) {
+            "ACEPTADO" -> Consentimiento.ACEPTADO
+            "RECHAZADO" -> Consentimiento.RECHAZADO
+            else -> Consentimiento.SIN_PREGUNTAR
+        }
+
+    fun guardarConsentimiento(
+        context: Context, valor: Consentimiento
+    ) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("consentimiento", valor.name).apply()
+        if (valor == Consentimiento.ACEPTADO) {
+            TelegramWorker.programarInmediato(context)
+        }
+    }
+
+    /** ¿Puede salir un informe por el servicio ahora mismo? */
+    fun puedeEnviar(context: Context): Boolean =
+        AlmacenTelegram.leer(context).hayToken ||
+            consentimiento(context) == Consentimiento.ACEPTADO
+
+    /** Borra el identificador de instalación (se genera otro solo
+     * si se vuelve a aceptar el envío). */
+    fun borrarInstalacionId(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove("instalacion").apply()
+    }
+
+    /**
+     * Minimización para instalaciones sin configuración directa:
+     * fuera rutas del dispositivo, correos y secuencias largas de
+     * dígitos (posibles teléfonos/identificadores) antes de enviar.
+     * Lógica pura.
+     */
+    fun minimizar(texto: String): String = texto
+        .replace(
+            Regex("/(?:storage|data|sdcard)/[^\\s\"'<>]+"), "[ruta]"
+        )
+        .replace(
+            Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"),
+            "[correo]"
+        )
+        .replace(Regex("\\+?\\d[\\d .()-]{8,}\\d"), "[número]")
+
     /** Identificador aleatorio de instalación (no es un secreto). */
     fun instalacionId(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -144,13 +198,28 @@ object ServicioInformes {
         if (!esEndpointValido(destino)) {
             return Resultado(false, "Servicio de informes no configurado.")
         }
-        val peticiones = prepararPeticiones(mensajes, esHtml, claves)
+        if (!puedeEnviar(context)) {
+            return Resultado(
+                false,
+                "Sin consentimiento de envío de diagnósticos."
+            )
+        }
+        // Otras instalaciones: contenido minimizado. La instalación
+        // con configuración directa conserva su informe completo.
+        val esPropia = AlmacenTelegram.leer(context).hayToken
+        val mensajesFinales = if (esPropia) mensajes
+            else mensajes.map { minimizar(it) }
+        val documentoFinal = if (esPropia) documentoTxt
+            else minimizar(documentoTxt)
+        val peticiones = prepararPeticiones(
+            mensajesFinales, esHtml, claves
+        )
         peticiones.forEachIndexed { indice, peticion ->
             val esUltima = indice == peticiones.lastIndex
             val resultado = enviarPeticion(
                 context, destino, peticion, gravedad,
                 documentoNombre = if (esUltima) documentoNombre else "",
-                documentoTxt = if (esUltima) documentoTxt else ""
+                documentoTxt = if (esUltima) documentoFinal else ""
             )
             if (!resultado.ok) return resultado
         }

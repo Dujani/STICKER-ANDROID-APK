@@ -318,6 +318,42 @@ object TelegramBot {
         }
     }
 
+    /**
+     * Comando válido para ESTE bot (lógica pura): si el texto trae
+     * «/comando@OtroBot», no es para nosotros y se ignora; sin
+     * sufijo o con el username propio, vale.
+     */
+    fun comandoParaEsteBot(texto: String, botUsername: String): String? {
+        val primera = texto.trim().split(Regex("\\s+")).firstOrNull()
+            ?.lowercase() ?: return null
+        val sufijo = primera.substringAfter('@', "")
+        if (sufijo.isNotEmpty() && botUsername.isNotBlank() &&
+            !sufijo.equals(botUsername, ignoreCase = true)
+        ) {
+            return null
+        }
+        return comandoDe(texto)
+    }
+
+    // Límite de frecuencia de comandos por remitente (en memoria):
+    // como mucho una respuesta cada 5 s por usuario.
+    private val ultimoComandoMs = HashMap<Long, Long>()
+
+    @Synchronized
+    fun comandoPermitidoPorFrecuencia(
+        remitenteId: Long, ahoraMs: Long
+    ): Boolean {
+        val ultimo = ultimoComandoMs[remitenteId] ?: 0L
+        if (ahoraMs - ultimo < 5_000L) return false
+        ultimoComandoMs[remitenteId] = ahoraMs
+        if (ultimoComandoMs.size > 200) {
+            ultimoComandoMs.entries.removeIf {
+                ahoraMs - it.value > 3_600_000L
+            }
+        }
+        return true
+    }
+
     /** Comandos reconocidos del bot (lógica pura). */
     fun comandoDe(texto: String): String? {
         val primera = texto.trim().split(Regex("\\s+")).firstOrNull()
@@ -450,8 +486,15 @@ object TelegramBot {
                         tipoChat == "private" && remitenteId == chatId
                     }
                     if (!autorizado) continue
-                    val comando = comandoDe(textoMensaje) ?: continue
+                    val comando = comandoParaEsteBot(
+                        textoMensaje, config.botUsername
+                    ) ?: continue
                     if (comando == "/vincular") continue
+                    if (!comandoPermitidoPorFrecuencia(
+                            remitenteId,
+                            System.currentTimeMillis()
+                        )
+                    ) continue
                     val respuesta = respuestaComando(context, comando)
                     val (_, error) = enviarTexto(
                         token, chatId, respuesta,

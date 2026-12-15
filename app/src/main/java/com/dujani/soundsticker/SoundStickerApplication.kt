@@ -14,7 +14,9 @@ class SoundStickerApplication : Application() {
         // Informe automático al abrir tras actualizar (anterior →
         // nueva) o si una instalación quedó sin completar.
         InformesApp.alArrancar(this)
-        OrdenesTerminalFondo.iniciar(this)
+        // El vigilante de órdenes de terminal solo vive con la
+        // terminal o el servicio de fondo (ellos lo inician), no en
+        // cada arranque del proceso.
         // Envío automático total: cola + comandos periódicos y
         // diagnóstico automático, también en modo OFFLINE.
         TelegramWorker.programar(this)

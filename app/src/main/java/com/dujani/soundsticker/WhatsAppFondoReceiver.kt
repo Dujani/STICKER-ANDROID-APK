@@ -24,9 +24,16 @@ class WhatsAppFondoReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACCION) return
         val orden = intent.getStringExtra(EXTRA_ACCION) ?: "estado"
+        if (orden !in setOf(
+                "activar", "detener", "estado", "diagnostico", "reiniciar"
+            )
+        ) {
+            Log.w("WhatsAppFondo", "Orden rechazada: acción no válida")
+            return
+        }
         val esperado = WhatsAppFondoManager.token(context)
         val recibido = intent.getStringExtra(EXTRA_TOKEN).orEmpty()
-        if (recibido != esperado) {
+        if (!OrdenesTerminalFondo.tokenIgual(recibido, esperado)) {
             Log.w("WhatsAppFondo", "Orden rechazada: token inválido ($orden)")
             return
         }

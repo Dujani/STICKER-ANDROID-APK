@@ -136,7 +136,8 @@ object PermisosApp {
     /** Permisos que aún se pueden pedir con un diálogo del sistema. */
     fun faltantesRuntime(context: Context): Array<String> {
         val lista = mutableListOf<String>()
-        if (!contactos(context)) lista += Manifest.permission.READ_CONTACTS
+        // Contactos NO es permiso «básico»: se pide solo al abrir el
+        // selector de destinatarios, en su función.
         if (Build.VERSION.SDK_INT >= 33) {
             if (!notificaciones(context)) lista += Manifest.permission.POST_NOTIFICATIONS
             if (!medios(context)) lista += Manifest.permission.READ_MEDIA_VIDEO

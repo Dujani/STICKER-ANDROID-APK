@@ -641,7 +641,9 @@ public final class UniversalZip {
 
     public static Content read(Context context, File zipFile, String source) throws Exception {
         Content content = new Content();
-        File mediaDir = new File(new File(context.getFilesDir(), "imported_media"),
+        File baseImportados = new File(context.getFilesDir(), "imported_media");
+        podarImportadosAntiguos(baseImportados);
+        File mediaDir = new File(baseImportados,
                 "zip_" + System.nanoTime());
         try {
             return readInternal(context, zipFile, source, content, mediaDir);
@@ -710,12 +712,18 @@ public final class UniversalZip {
             ZipEntry manifestEntry = zip.getEntry("manifest.json");
             if (manifestEntry == null) throw new IOException("Falta manifest.json");
             JSONObject manifest = new JSONObject(readEntry(zip, manifestEntry));
+            // Espacio de nombres único para todo lo extraído a la
+            // misma carpeta (medios, pares con audio y vídeo suelto)
+            // y cuota total de bytes extraídos en esta importación.
+            java.util.Set<String> nombresExtraidos =
+                    new java.util.HashSet<>();
+            long[] cuotaExtraida = {0L};
             JSONArray media = manifest.optJSONArray("media");
             if (media != null) {
                 if (media.length() > 10) {
                     throw new IOException("El ZIP declara demasiados medios");
                 }
-                java.util.Set<String> mediaVistos = new java.util.HashSet<>();
+                java.util.Set<String> mediaVistos = nombresExtraidos;
                 for (int i = 0; i < media.length(); i++) {
                     JSONObject item = media.getJSONObject(i);
                     String name = baseName(item.optString("file", ""));
@@ -729,22 +737,39 @@ public final class UniversalZip {
                     if (!mediaDir.isDirectory() && !mediaDir.mkdirs()) {
                         throw new IOException("No se pudo crear la carpeta de medios");
                     }
+                    // Metadatos del manifiesto no se creen: MIME por
+                    // extensión permitida y duración medida del
+                    // archivo real, nombre acotado.
+                    String mimeReal = mimePermitido(name);
+                    if (mimeReal == null) {
+                        throw new IOException(
+                                "Medio fuera de la lista permitida: " + name);
+                    }
                     File out = new File(mediaDir, name);
-                    extract(zip, entry, out, MAX_MEDIA_BYTES);
+                    cuotaExtraida[0] += extract(
+                            zip, entry, out, MAX_MEDIA_BYTES);
+                    if (cuotaExtraida[0] > 128L * 1024 * 1024) {
+                        throw new IOException(
+                                "La importación supera la cuota de 128 MB");
+                    }
                     content.media.add(new MediaItem(out,
-                            item.optString("name", out.getName()),
-                            item.optString("mime", "video/mp4"),
-                            item.optLong("duration_ms", durationMs(out)),
+                            nombreAcotado(item.optString(
+                                    "name", out.getName())),
+                            mimeReal,
+                            durationMs(out),
                             item.optBoolean("has_audio", true)));
                 }
             }
             // ZIP antiguos: el MP4 viajaba sin declarar en manifest.json.
-            if (content.media.isEmpty() && zip.getEntry("video_1.mp4") != null) {
+            if (content.media.isEmpty() && zip.getEntry("video_1.mp4") != null
+                    && nombresExtraidos.add("video_1.mp4")) {
                 if (!mediaDir.isDirectory() && !mediaDir.mkdirs()) {
                     throw new IOException("No se pudo crear la carpeta de medios");
                 }
                 File out = new File(mediaDir, "video_1.mp4");
-                extract(zip, zip.getEntry("video_1.mp4"), out, MAX_MEDIA_BYTES);
+                cuotaExtraida[0] += extract(
+                        zip, zip.getEntry("video_1.mp4"), out,
+                        MAX_MEDIA_BYTES);
                 content.media.add(new MediaItem(out, "video_1.mp4",
                         "video/mp4", durationMs(out), true));
             }
@@ -753,7 +778,7 @@ public final class UniversalZip {
                 if (sounds.length() > PackValidator.MAX_STICKERS) {
                     throw new IOException("El ZIP declara demasiados stickers con audio");
                 }
-                java.util.Set<String> paresVistos = new java.util.HashSet<>();
+                java.util.Set<String> paresVistos = nombresExtraidos;
                 for (int i = 0; i < sounds.length(); i++) {
                     JSONObject item = sounds.getJSONObject(i);
                     String webpName = baseName(item.optString("webp", "sound_sticker.webp"));
@@ -774,8 +799,23 @@ public final class UniversalZip {
                     }
                     File webp = new File(mediaDir, webpName);
                     File audio = new File(mediaDir, audioName);
-                    extract(zip, webpEntry, webp, 2L * 1024 * 1024);
-                    extract(zip, audioEntry, audio, 2L * 1024 * 1024);
+                    if (!webpName.toLowerCase(java.util.Locale.US)
+                                    .endsWith(".webp")
+                            || !audioName.toLowerCase(java.util.Locale.US)
+                                    .endsWith(".ogg")) {
+                        throw new IOException(
+                                "Par con audio fuera de la lista "
+                                        + "permitida (.webp + .ogg): "
+                                        + webpName + " / " + audioName);
+                    }
+                    cuotaExtraida[0] += extract(
+                            zip, webpEntry, webp, 2L * 1024 * 1024);
+                    cuotaExtraida[0] += extract(
+                            zip, audioEntry, audio, 2L * 1024 * 1024);
+                    if (cuotaExtraida[0] > 128L * 1024 * 1024) {
+                        throw new IOException(
+                                "La importación supera la cuota de 128 MB");
+                    }
                     // Par completo validado (hash EXIF, duraciones iguales,
                     // 512×512, límite): nunca se importa un sticker mudo.
                     String errorPar = SoundStickerWriter.validarPar(webp, audio);
@@ -784,7 +824,9 @@ public final class UniversalZip {
                                 + webpName + "): " + errorPar);
                     }
                     content.media.add(new MediaItem(webp, audio,
-                            item.optString("name", "Sticker con audio"), 10_000));
+                            nombreAcotado(item.optString(
+                                    "name", "Sticker con audio")),
+                            10_000));
                 }
             }
             JSONArray stickers = manifest.optJSONArray("stickers");
@@ -990,7 +1032,44 @@ public final class UniversalZip {
         }
     }
 
-    private static void extract(ZipFile zip, ZipEntry entry, File destination, long max)
+    /**
+     * Retención de importaciones: fuera carpetas de más de 7 días y
+     * como mucho las 20 más recientes; importar no llena el disco
+     * para siempre.
+     */
+    private static void podarImportadosAntiguos(File base) {
+        File[] carpetas = base.listFiles(File::isDirectory);
+        if (carpetas == null) return;
+        long limite = System.currentTimeMillis() - 7L * 24 * 3600 * 1000;
+        java.util.Arrays.sort(carpetas,
+                (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        for (int i = 0; i < carpetas.length; i++) {
+            if (i >= 20 || carpetas[i].lastModified() < limite) {
+                deleteRecursive(carpetas[i]);
+            }
+        }
+    }
+
+    /** MIME permitido según extensión; null si no está en la lista. */
+    static String mimePermitido(String nombre) {
+        String n = nombre.toLowerCase(java.util.Locale.US);
+        if (n.endsWith(".mp4")) return "video/mp4";
+        if (n.endsWith(".webm")) return "video/webm";
+        if (n.endsWith(".mov")) return "video/quicktime";
+        if (n.endsWith(".3gp")) return "video/3gpp";
+        if (n.endsWith(".webp")) return "image/webp";
+        if (n.endsWith(".ogg")) return "audio/ogg";
+        return null;
+    }
+
+    static String nombreAcotado(String nombre) {
+        String limpio = nombre == null ? "" : nombre.trim();
+        if (limpio.length() > 120) limpio = limpio.substring(0, 120);
+        return limpio.isEmpty() ? "Medio importado" : limpio;
+    }
+
+    /** Extrae con límite y devuelve los bytes escritos (cuota). */
+    private static long extract(ZipFile zip, ZipEntry entry, File destination, long max)
             throws IOException {
         try (InputStream in = zip.getInputStream(entry);
              FileOutputStream out = new FileOutputStream(destination)) {
@@ -1006,6 +1085,7 @@ public final class UniversalZip {
                 }
                 out.write(buffer, 0, read);
             }
+            return total;
         } catch (IOException e) {
             destination.delete();
             throw e;

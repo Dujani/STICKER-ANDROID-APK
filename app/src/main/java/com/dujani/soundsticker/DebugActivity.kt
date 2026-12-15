@@ -342,9 +342,6 @@ private fun generarInforme(context: Context): String {
     sb.append("  READ_MEDIA_VIDEO: ")
         .append(permiso(context, Manifest.permission.READ_MEDIA_VIDEO))
         .append('\n')
-    sb.append("  WRITE_EXTERNAL_STORAGE: ")
-        .append(permiso(context, Manifest.permission.WRITE_EXTERNAL_STORAGE))
-        .append('\n')
 
     return sb.toString()
 }

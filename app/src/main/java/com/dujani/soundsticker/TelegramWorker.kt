@@ -56,6 +56,12 @@ class TelegramWorker(
         if (!directo && !ServicioInformes.configurado(context)) {
             return Result.success()
         }
+        // Otra instalación sin consentimiento expreso: la cola queda
+        // en el dispositivo, sin marcar fallos ni reintentar en
+        // bucle. Al aceptar en la interfaz se programa el envío.
+        if (!config.hayToken && !ServicioInformes.puedeEnviar(context)) {
+            return Result.success()
+        }
         val problemas = if (directo) {
             SupervisorSeguridad.verificar(context)
         } else {

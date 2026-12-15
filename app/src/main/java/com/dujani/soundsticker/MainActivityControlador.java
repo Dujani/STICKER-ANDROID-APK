@@ -314,7 +314,6 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     ? "SESIÓN RESTAURADA\nSticker listo en la galería.\nPuedes probarlo o abrir WhatsApp."
                     : "SESIÓN RESTAURADA\nVídeo cargado y funciones activas.");
         }
-        maybeRequestLegacyStoragePermission();
         // Los guiones de envío viven en terminal/tmp. Se limpian solo los que
         // ya tienen horas; nunca el de una ejecución en curso.
         new Thread(() -> TerminalScriptManager.limpiarAntiguos(this),
@@ -337,18 +336,65 @@ public abstract class MainActivityControlador extends ComponentActivity {
         handleDeepLink(intent);
     }
 
+    /**
+     * Vídeo compartido (SEND): no se carga sin confirmar. Se muestra
+     * el origen cuando Android lo revela (referrer) y el nombre del
+     * archivo, nunca la URI completa.
+     */
+    private void confirmarVideoCompartido(final Uri uri, final int total) {
+        String origen = "otra aplicación";
+        try {
+            Uri referrer = getReferrer();
+            if (referrer != null && referrer.getHost() != null
+                    && !referrer.getHost().isEmpty()) {
+                origen = referrer.getHost();
+            }
+        } catch (Exception ignored) {
+            // Sin referrer: origen genérico, se confirma igual.
+        }
+        String nombre = uri.getLastPathSegment();
+        if (nombre == null || nombre.isEmpty()) nombre = "vídeo compartido";
+        String extraTotal = total > 1
+                ? "\n\nSe recibieron " + total + " vídeos: se usará solo "
+                        + "el primero y se descartarán " + (total - 1) + "."
+                : "";
+        DialogoPrincipalCompose.mostrar(this,
+                "VÍDEO COMPARTIDO", "amber", 13f,
+                java.util.Collections.singletonList(
+                        new DialogoPrincipalCompose.Bloque(
+                                "Origen: " + origen
+                                        + "\nArchivo: " + nombre
+                                        + extraTotal
+                                        + "\n\n¿Cargarlo como fuente?",
+                                "text", 9f, 8, 8)),
+                java.util.Arrays.asList(
+                        new DialogoPrincipalCompose.Opcion(
+                                "CARGAR COMO FUENTE", true, "green", 6,
+                                () -> useVideoAsSource(uri)),
+                        new DialogoPrincipalCompose.Opcion(
+                                "CANCELAR", false, "text", 10, () -> { })));
+    }
+
     /** App Links / enlaces de pack y archivos .wastickers abiertos desde WhatsApp. */
     private void handleDeepLink(Intent intent) {
         if (intent == null) return;
-        trace("deep link action=" + intent.getAction() + " data=" + intent.getData()
+        // Sin registrar la URI completa (puede llevar rutas o
+        // parámetros sensibles): solo acción, esquema y tipo.
+        Uri datosIntent = intent.getData();
+        String esquemaIntent = datosIntent == null
+                || datosIntent.getScheme() == null
+                ? "" : datosIntent.getScheme();
+        trace("deep link action=" + intent.getAction()
+                + " scheme=" + esquemaIntent
                 + " type=" + intent.getType());
-        Log.i(TAG, "deep link action=" + intent.getAction() + " data=" + intent.getData()
+        Log.i(TAG, "deep link action=" + intent.getAction()
+                + " scheme=" + esquemaIntent
                 + " type=" + intent.getType());
         if (Intent.ACTION_SEND.equals(intent.getAction())) {
             android.os.Parcelable extra = intent.getParcelableExtra(Intent.EXTRA_STREAM);
             if (extra instanceof Uri && intent.getType() != null
                     && intent.getType().startsWith("video/")) {
-                useVideoAsSource((Uri) extra);
+                confirmarVideoCompartido((Uri) extra, 1);
             }
             return;
         }
@@ -365,13 +411,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                             ? (Uri) extras.get(0) : null);
             if (primero != null && intent.getType() != null
                     && intent.getType().startsWith("video/")) {
-                if (total > 1) {
-                    uiToast("Se recibieron " + total + " vídeos: se usa solo "
-                            + "el primero y se descartan " + (total - 1)
-                            + ". Comparte de uno en uno para usarlos todos.",
-                            Toast.LENGTH_LONG).show();
-                }
-                useVideoAsSource(primero);
+                confirmarVideoCompartido(primero, total);
             }
             return;
         }
@@ -383,11 +423,15 @@ public abstract class MainActivityControlador extends ComponentActivity {
         String path = data.getPath() == null ? "" : data.getPath();
         boolean appLink = "https".equalsIgnoreCase(scheme)
                 && "dujani.github.io".equalsIgnoreCase(host)
-                && path.startsWith("/sticker-pack");
-        boolean custom = "stickerapp".equalsIgnoreCase(scheme);
+                && ("/sticker-pack".equals(path)
+                        || "/sticker-pack/".equals(path));
+        boolean custom = "stickerapp".equalsIgnoreCase(scheme)
+                && "pack".equalsIgnoreCase(host)
+                && (path.isEmpty() || "/".equals(path));
         String type = intent.getType() == null ? "" : intent.getType();
-        boolean contentOrFile = "content".equalsIgnoreCase(scheme)
-                || "file".equalsIgnoreCase(scheme);
+        // Solo content:// (con permiso temporal del sistema); el
+        // esquema file:// ya no se acepta ni se declara.
+        boolean contentOrFile = "content".equalsIgnoreCase(scheme);
         boolean wastickers = contentOrFile
                 && (path.endsWith(".wastickers") || "application/wastickers".equalsIgnoreCase(type));
         boolean zip = contentOrFile
@@ -411,7 +455,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 && (type.isEmpty() || "application/octet-stream".equalsIgnoreCase(type));
         if (!appLink && !custom && !wastickers && !zip && !webp && !image && !video
                 && !stk && !unknown) {
-            trace("deep link ignorado: scheme=" + scheme + " host=" + host + " path=" + path);
+            trace("deep link ignorado: scheme=" + scheme);
             return;
         }
 
@@ -600,7 +644,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 final MediaImporter.Result result = MediaImporter.importFromUrl(this, url);
                 trace("enlace importado: zip=" + (result.zip != null)
                         + " pack=" + (result.pack == null ? "none" : result.pack.id)
-                        + " media=" + (result.media == null ? "none" : result.media.file));
+                        + " media=" + (result.media != null));
                 runOnUiThread(() -> {
                     progress.dismiss();
                     if (result.zip != null) showUniversalContent(result.zip);
@@ -9238,14 +9282,6 @@ public abstract class MainActivityControlador extends ComponentActivity {
         }
     }
 
-    private void maybeRequestLegacyStoragePermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return;
-        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                    REQUEST_LEGACY_WRITE);
-        }
-    }
 
     /** Puente temporal para abrir opciones avanzadas que aún viven en Views. */
     private void handleUiIntent(Intent intent) {

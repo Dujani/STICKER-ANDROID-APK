@@ -52,10 +52,15 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
     var colaTexto by remember { mutableStateOf("") }
     var ultimoTokenValidado by remember { mutableStateOf("") }
     var codigoMostrado by remember { mutableStateOf("") }
+    var consentimientoServicio by remember {
+        mutableStateOf(ServicioInformes.Consentimiento.SIN_PREGUNTAR)
+    }
 
     fun cargar() {
         config = AlmacenTelegram.leer(context)
         colaTexto = ColaInformes.estadoTexto(context)
+        consentimientoServicio =
+            ServicioInformes.consentimiento(context)
     }
 
     suspend fun detectar(tokenReal: String) {
@@ -413,6 +418,87 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
             Spacer(Modifier.height(8.dp))
             TextoRectangulo(
                 palette, it, color = Color(palette.text), tamano = 9.5f
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        TituloDiagnostico(palette, "INFORMES DE OTRAS INSTALACIONES")
+        Spacer(Modifier.height(8.dp))
+        TextoRectangulo(
+            palette,
+            if (config.hayToken) {
+                "Esta instalación tiene configuración directa: sus " +
+                    "informes no dependen de este consentimiento y " +
+                    "nunca se bloquean. El ajuste siguiente solo " +
+                    "afecta a instalaciones sin configuración propia."
+            } else {
+                "Sin configuración directa, los diagnósticos solo " +
+                    "salen si aceptas expresamente. Estado: " +
+                    when (consentimientoServicio) {
+                        ServicioInformes.Consentimiento.ACEPTADO ->
+                            "ACEPTADO"
+                        ServicioInformes.Consentimiento.RECHAZADO ->
+                            "DESACTIVADO"
+                        else -> "SIN PREGUNTAR"
+                    } + ". Contenido minimizado: sin rutas, correos " +
+                    "ni números largos; identificador aleatorio " +
+                    "borrable."
+            },
+            tamano = 8.5f
+        )
+        if (!config.hayToken) {
+            Spacer(Modifier.height(8.dp))
+            LabAction(
+                label = if (
+                    consentimientoServicio ==
+                    ServicioInformes.Consentimiento.ACEPTADO
+                ) "DESACTIVAR ENVÍO DE INFORMES"
+                else "ACTIVAR ENVÍO DE INFORMES",
+                style = LabActionStyle.OUTLINE_ACCENT,
+                palette = palette,
+                enabled = !ocupado,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            if (
+                                consentimientoServicio ==
+                                ServicioInformes.Consentimiento.ACEPTADO
+                            ) {
+                                ServicioInformes.guardarConsentimiento(
+                                    context,
+                                    ServicioInformes
+                                        .Consentimiento.RECHAZADO
+                                )
+                            } else {
+                                ServicioInformes.guardarConsentimiento(
+                                    context,
+                                    ServicioInformes
+                                        .Consentimiento.ACEPTADO
+                                )
+                            }
+                            cargar()
+                        }
+                    }
+                }
+            )
+            Spacer(Modifier.height(6.dp))
+            LabAction(
+                label = "BORRAR IDENTIFICADOR DE INSTALACIÓN",
+                style = LabActionStyle.OUTLINE_MUTED,
+                palette = palette,
+                enabled = !ocupado,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            ServicioInformes.borrarInstalacionId(context)
+                            cargar()
+                        }
+                        estado = "Identificador de instalación " +
+                            "borrado. Se generará uno nuevo solo si " +
+                            "el envío sigue aceptado y sale un informe."
+                    }
+                }
             )
         }
         Spacer(Modifier.height(8.dp))
