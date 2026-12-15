@@ -143,23 +143,12 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
     ) {
         TextoRectangulo(
             palette,
-            if (config.hayToken) {
-                "ESTADO: CONFIGURADO · ENVÍO PRINCIPAL ACTIVO" +
-                    if (config.ultimoEnvioMs > 0) {
-                        "\nÚLTIMO ENVÍO: " +
-                            TelegramBot.textoUltimoEnvio(
-                                config.informesEnviadosTotal,
-                                config.ultimoEnvioMs
-                            )
-                    } else {
-                        "\nÚLTIMO ENVÍO: " + config.ultimoEstado
-                    }
-            } else {
-                "Estado: NO CONFIGURADO."
-            },
+            TelegramBot.textoEstadosConfiguracion(
+                config, System.currentTimeMillis()
+            ),
             color = Color(
                 when {
-                    !config.hayToken -> palette.amber
+                    !config.configurado -> palette.amber
                     config.ultimoEstado.contains("ENVIADO", true) ->
                         palette.green
                     config.ultimoEstado.contains("RECONFIGURANDO", true) ||

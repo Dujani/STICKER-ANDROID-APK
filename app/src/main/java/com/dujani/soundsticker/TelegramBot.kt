@@ -441,6 +441,36 @@ object TelegramBot {
             (e.contains("FALLO") && e.contains("NO SE GUARDÓ NADA"))
     }
 
+    /**
+     * Tres líneas de estado en mayúsculas según el estado real
+     * guardado (lógica pura): configuración activada solo con token
+     * en bóveda y destino vigente; envío principal activado solo si
+     * además el envío automático está autorizado; informes de
+     * errores activados en ese mismo caso, con la fecha y hora del
+     * último envío o, si aún no hubo ninguno, la de la comprobación.
+     */
+    fun textoEstadosConfiguracion(
+        config: ConfigTelegram,
+        ahoraMs: Long
+    ): String {
+        val configuracion = config.configurado
+        val envioPrincipal = configuracion && config.consentimiento
+        val informes = envioPrincipal
+        val fecha = java.text.SimpleDateFormat(
+            "yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()
+        ).format(
+            java.util.Date(
+                if (config.ultimoEnvioMs > 0) config.ultimoEnvioMs
+                else ahoraMs
+            )
+        )
+        fun estado(activa: Boolean) =
+            if (activa) "ACTIVADA" else "DESACTIVADA"
+        return "CONFIGURACIÓN: ${estado(configuracion)}" +
+            "\nENVÍO PRINCIPAL: ${estado(envioPrincipal)}" +
+            "\nINFORMES DE ERRORES: ${estado(informes)} · $fecha"
+    }
+
     /** «ENVIADO AL BOT · N INFORME(S) · fecha hora» (lógica pura). */
     fun textoUltimoEnvio(informes: Int, ahoraMs: Long): String {
         val fecha = java.text.SimpleDateFormat(
