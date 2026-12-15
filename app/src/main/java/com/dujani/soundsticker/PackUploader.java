@@ -36,6 +36,34 @@ public final class PackUploader {
         }
     }
 
+    /** Cancelación cooperativa: desconecta la conexión en curso. */
+    public static final class Cancelacion {
+        private volatile boolean cancelada;
+        private volatile HttpURLConnection conexion;
+
+        public void cancelar() {
+            cancelada = true;
+            HttpURLConnection actual = conexion;
+            if (actual != null) actual.disconnect();
+        }
+
+        public boolean cancelada() {
+            return cancelada;
+        }
+
+        void registrar(HttpURLConnection nueva) throws IOException {
+            conexion = nueva;
+            if (cancelada) {
+                nueva.disconnect();
+                throw new IOException("Subida cancelada");
+            }
+        }
+
+        void comprobar() throws IOException {
+            if (cancelada) throw new IOException("Subida cancelada");
+        }
+    }
+
     private PackUploader() {
     }
 
@@ -58,8 +86,13 @@ public final class PackUploader {
      * para ese host (ver {@link #uploadCatboxPermanente}).
      */
     public static String upload(File file) throws IOException {
+        return upload(file, null);
+    }
+
+    public static String upload(File file, Cancelacion cancelacion)
+            throws IOException {
         validarArchivo(file);
-        return post(LITTERBOX, "fileToUpload", file, true);
+        return post(LITTERBOX, "fileToUpload", file, true, cancelacion);
     }
 
     /**
@@ -68,12 +101,26 @@ public final class PackUploader {
      * permanencia y obtener un sí expreso del usuario para Catbox.
      */
     public static String uploadCatboxPermanente(File file) throws IOException {
+        return uploadCatboxPermanente(file, null);
+    }
+
+    public static String uploadCatboxPermanente(File file,
+                                                Cancelacion cancelacion)
+            throws IOException {
         validarArchivo(file);
-        return post(CATBOX, "fileToUpload", file, false);
+        return post(CATBOX, "fileToUpload", file, false, cancelacion);
     }
 
     private static String post(String endpoint, String fileField, File file,
-                               boolean litterbox) throws IOException {
+                               boolean litterbox, Cancelacion cancelacion)
+            throws IOException {
+        // Lista blanca de host del endpoint y de la URL devuelta.
+        String hostEndpoint = new URL(endpoint).getHost();
+        if (!"litterbox.catbox.moe".equals(hostEndpoint)
+                && !"catbox.moe".equals(hostEndpoint)) {
+            throw new IOException("Host de subida no permitido: " + hostEndpoint);
+        }
+        if (cancelacion != null) cancelacion.comprobar();
         String boundary = "----StickerBoundary" + System.currentTimeMillis();
         HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
         connection.setConnectTimeout(20000);
@@ -86,10 +133,11 @@ public final class PackUploader {
                 "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36");
         boolean enviado = false;
         try {
+            if (cancelacion != null) cancelacion.registrar(connection);
             try (OutputStream out = connection.getOutputStream()) {
                 writeField(out, boundary, "reqtype", "fileupload");
                 if (litterbox) writeField(out, boundary, "time", "72h");
-                writeFile(out, boundary, fileField, file);
+                writeFile(out, boundary, fileField, file, cancelacion);
                 out.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
                 out.flush();
                 enviado = true;
@@ -107,10 +155,24 @@ public final class PackUploader {
             }
             InputStream stream = code >= 200 && code < 300
                     ? connection.getInputStream() : connection.getErrorStream();
+            if (cancelacion != null) cancelacion.comprobar();
             String body = stream == null ? "" : readAll(stream).trim();
             if (code < 200 || code >= 300 || !body.startsWith("https://")) {
                 throw new IOException("El alojamiento respondió " + code
-                        + (body.isEmpty() ? "" : ": " + body));
+                        + (body.isEmpty() ? "" : ": "
+                                + body.substring(0, Math.min(200, body.length()))));
+            }
+            // La URL devuelta debe ser del host esperado, sin credenciales
+            // ni redirección a otro sitio.
+            URL devuelta = new URL(body);
+            String hostEsperado = litterbox ? "litter.catbox.moe" : "files.catbox.moe";
+            if (!"https".equals(devuelta.getProtocol())
+                    || devuelta.getUserInfo() != null
+                    || !(hostEsperado.equals(devuelta.getHost())
+                            || "catbox.moe".equals(devuelta.getHost())
+                            || devuelta.getHost().endsWith(".catbox.moe"))) {
+                throw new IOException("El alojamiento devolvió una URL no "
+                        + "permitida: " + devuelta.getHost());
             }
             if (!remoteHasContent(body, file.length())) {
                 throw new IOException("El alojamiento guardó un archivo vacío o incompleto");
@@ -166,7 +228,8 @@ public final class PackUploader {
     }
 
     private static void writeFile(OutputStream out, String boundary, String field,
-                                  File file) throws IOException {
+                                  File file, Cancelacion cancelacion)
+            throws IOException {
         String safeName = file.getName().replace("\"", "_");
         out.write(("--" + boundary + "\r\n"
                 + "Content-Disposition: form-data; name=\"" + field
@@ -176,14 +239,22 @@ public final class PackUploader {
         try (InputStream in = new FileInputStream(file)) {
             byte[] buffer = new byte[32 * 1024];
             int read;
-            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+            while ((read = in.read(buffer)) > 0) {
+                if (cancelacion != null) cancelacion.comprobar();
+                out.write(buffer, 0, read);
+            }
         }
         out.write("\r\n".getBytes(StandardCharsets.UTF_8));
     }
 
     private static String readAll(InputStream in) throws IOException {
+        // Respuesta limitada: una URL no necesita más de 4 KB.
         try (InputStream stream = in) {
-            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            byte[] datos = stream.readNBytes(4097);
+            if (datos.length > 4096) {
+                throw new IOException("Respuesta del alojamiento demasiado grande");
+            }
+            return new String(datos, StandardCharsets.UTF_8);
         }
     }
 }

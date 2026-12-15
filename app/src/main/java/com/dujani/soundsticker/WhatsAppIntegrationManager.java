@@ -41,6 +41,20 @@ public final class WhatsAppIntegrationManager {
     /** Comparte con cualquier app, sin limitar el paquete a WhatsApp. */
     public static void shareAny(Activity activity, Intent intent, String title) {
         prepareIntent(intent);
+        // Comprobar que alguna app resuelve el intent antes de abrir el
+        // selector: el fallback general no debe fallar en silencio.
+        try {
+            List<ResolveInfo> resolvers = activity.getPackageManager()
+                    .queryIntentActivities(intent,
+                            PackageManager.MATCH_DEFAULT_ONLY);
+            if (resolvers == null || resolvers.isEmpty()) {
+                toast(activity, "Ninguna app instalada acepta este archivo "
+                        + "(" + intent.getType() + ").");
+                return;
+            }
+        } catch (RuntimeException ignored) {
+            // Si la consulta falla, el chooser sigue siendo el camino.
+        }
         // Sin grants a todas las apps que resuelven el intent: solo el
         // chooser concede lectura temporal a la app que el usuario elija.
         try {
@@ -164,22 +178,40 @@ public final class WhatsAppIntegrationManager {
     public static void shareFilesAny(Activity activity, List<File> files, String mime,
                                      String title) {
         if (files == null || files.isEmpty()) return;
+        // Validar TODO antes de compartir: un subconjunto silencioso (sin
+        // resumen) hacía creer que viajaban todos los archivos.
+        List<String> invalidos = new ArrayList<>();
+        for (File file : files) {
+            if (file == null || !file.isFile() || file.length() <= 0
+                    || !file.canRead()) {
+                invalidos.add(file == null ? "(nulo)" : file.getName());
+            }
+        }
+        if (!invalidos.isEmpty()) {
+            toast(activity, "No se compartió nada: faltan o están vacíos "
+                    + String.join(", ", invalidos));
+            return;
+        }
         List<Uri> uris = new ArrayList<>();
         for (File file : files) {
-            if (!validate(activity, file)) continue;
             try {
                 uris.add(StickerPackShare.uriFor(activity, file));
             } catch (RuntimeException e) {
-                toast(activity, "No se pudo preparar " + file.getName() + ": "
-                        + safeMessage(e));
+                toast(activity, "No se compartió nada: no se pudo preparar "
+                        + file.getName() + ": " + safeMessage(e));
+                return;
             }
         }
         if (uris.isEmpty()) return;
+        toast(activity, "Compartiendo " + uris.size() + " archivo(s): "
+                + resumenNombres(files));
         Intent intent = new Intent(uris.size() == 1
                 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
         String type;
         try {
-            type = mimeOf(files.get(0), mime);
+            // Par mixto WebP+Ogg: */* para que ambos archivos viajen.
+            type = "*/*".equals(mime) && files.size() > 1
+                    ? "*/*" : mimeOf(files.get(0), mime);
         } catch (IllegalArgumentException e) {
             toast(activity, e.getMessage());
             return;
@@ -194,6 +226,33 @@ public final class WhatsAppIntegrationManager {
         for (int i = 1; i < uris.size(); i++) clip.addItem(new ClipData.Item(uris.get(i)));
         intent.setClipData(clip);
         shareAny(activity, intent, title);
+    }
+
+    private static String resumenNombres(List<File> files) {
+        StringBuilder texto = new StringBuilder();
+        for (int i = 0; i < files.size() && i < 4; i++) {
+            if (i > 0) texto.append(", ");
+            texto.append(files.get(i).getName());
+        }
+        if (files.size() > 4) texto.append(" y ").append(files.size() - 4)
+                .append(" más");
+        return texto.toString();
+    }
+
+    /**
+     * Comparte el par WebP+Ogg COMPLETO con otra app (ambos archivos).
+     * Antes la opción «COMPARTIR WEBP + OGG» compartía solo el WebP.
+     */
+    public static void shareParWebpOggAny(Activity activity, File webp, File ogg) {
+        if (!validate(activity, webp) || !validate(activity, ogg)) {
+            toast(activity, "El par WebP + Ogg no está completo; "
+                    + "no se compartió solo una parte.");
+            return;
+        }
+        List<File> par = new ArrayList<>();
+        par.add(webp);
+        par.add(ogg);
+        shareFilesAny(activity, par, "*/*", "Compartir WebP + Ogg (audio)");
     }
 
     public static void shareFileAny(Activity activity, File file, String mime) {
@@ -294,22 +353,31 @@ public final class WhatsAppIntegrationManager {
             }
             return;
         }
+        // Subconjunto completo o nada, con resumen: antes los inválidos se
+        // descartaban en silencio y se compartía menos de lo elegido.
         List<Uri> uris = new ArrayList<>();
         File dir = StickerPackBuilder.dir(activity, pack.id);
+        List<String> invalidos = new ArrayList<>();
         for (StickerPackBuilder.StickerFile sticker : stickers) {
             File file = new File(dir, sticker.fileName);
-            if (!validate(activity, file)) continue;
+            if (!file.isFile() || file.length() <= 0) {
+                invalidos.add(sticker.fileName);
+                continue;
+            }
             try {
                 uris.add(StickerPackShare.stickerUris(activity, pack, sticker));
             } catch (RuntimeException e) {
-                toast(activity, "No se pudo preparar " + sticker.fileName + ": "
-                        + safeMessage(e));
+                invalidos.add(sticker.fileName);
             }
         }
-        if (uris.isEmpty()) {
-            toast(activity, "No hay stickers válidos para compartir");
+        if (!invalidos.isEmpty() || uris.size() != stickers.size()) {
+            toast(activity, "No se compartió la selección: faltan o están "
+                    + "vacíos " + String.join(", ", invalidos)
+                    + ". Vuelve a crear el pack.");
             return;
         }
+        toast(activity, "Compartiendo " + uris.size()
+                + " sticker(s) WebP de «" + pack.name + "»");
         Intent intent = new Intent(uris.size() == 1
                 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
         intent.setType(uris.size() == 1 ? "image/webp" : "image/*");
@@ -340,7 +408,8 @@ public final class WhatsAppIntegrationManager {
                                          List<StickerPackBuilder.StickerFile> stickers) {
         final boolean subset = stickers.size() != pack.stickers.size();
         Toast.makeText(activity,
-                "WhatsApp solo admite 1 archivo: preparando el pack .wastickers…",
+                "WhatsApp solo admite 1 archivo: preparando el pack .wastickers con "
+                        + stickers.size() + " sticker(s)…",
                 Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {

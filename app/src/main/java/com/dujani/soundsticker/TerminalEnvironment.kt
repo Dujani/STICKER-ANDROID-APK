@@ -18,7 +18,7 @@ import java.util.zip.ZipInputStream
 object TerminalEnvironment {
 
     /** Versión del entorno; al cambiarla se reescriben guiones y motor Node. */
-    const val VERSION = "70"
+    const val VERSION = "71"
 
     class Spec(
         val shell: String,
@@ -80,11 +80,41 @@ object TerminalEnvironment {
     }
 
     private fun copyAsset(context: Context, asset: String, destination: File) {
-        context.assets.open(asset).use { input ->
-            destination.outputStream().use { output -> input.copyTo(output) }
+        // Staging + rename: nunca queda un guion a medio escribir.
+        val temporal = File(destination.parentFile,
+            destination.name + ".tmp-" + android.os.Process.myPid())
+        try {
+            context.assets.open(asset).use { input ->
+                temporal.outputStream().use { output -> input.copyTo(output) }
+            }
+            temporal.setReadable(true, true)
+            temporal.setExecutable(true, true)
+            if (!temporal.renameTo(destination)) {
+                // rename sobre destino existente puede fallar en algunos FS.
+                destination.delete()
+                if (!temporal.renameTo(destination)) {
+                    throw IOException("No se pudo instalar " + destination.name)
+                }
+            }
+        } finally {
+            temporal.delete()
         }
         destination.setReadable(true, true)
         destination.setExecutable(true, true)
+    }
+
+    /** Integridad mínima del motor: versión y archivos clave presentes. */
+    private fun motorIntegro(destino: File): Boolean {
+        val marca = File(destino, ".version")
+        if (!marca.isFile || marca.readText().trim() != VERSION) return false
+        val clave = listOf(
+            "whatsapp.mjs", "sound-sticker.mjs", "package.json",
+            "paises.json"
+        )
+        return clave.all { nombre ->
+            val archivo = File(destino, nombre)
+            archivo.isFile && archivo.length() > 0
+        } && File(destino, "node_modules").isDirectory
     }
 
     /**
@@ -96,8 +126,8 @@ object TerminalEnvironment {
      */
     private fun instalarMotorWhatsApp(context: Context, root: File) {
         val destino = File(root, "node")
-        val marca = File(destino, ".version")
-        if (marca.isFile && marca.readText().trim() == VERSION) return
+        // Aunque la versión coincida, si falta un archivo clave se repara.
+        if (motorIntegro(destino)) return
 
         // El servicio de fondo y una pantalla pueden coincidir al preparar el
         // entorno. Se bloquea entre procesos y se extrae en un directorio
@@ -105,7 +135,7 @@ object TerminalEnvironment {
         val candado = File(root, ".node.lock")
         RandomAccessFile(candado, "rw").use { archivo ->
             archivo.channel.lock().use {
-                if (marca.isFile && marca.readText().trim() == VERSION) return
+                if (motorIntegro(destino)) return
                 val temporal = File(root, "node.tmp-${android.os.Process.myPid()}")
                 temporal.deleteRecursively()
                 temporal.mkdirs()
@@ -130,10 +160,23 @@ object TerminalEnvironment {
                         }
                     }
                     File(temporal, ".version").writeText(VERSION)
-                    destino.deleteRecursively()
+                    if (!motorIntegro(temporal)) {
+                        throw IOException("El motor extraído quedó incompleto")
+                    }
+                    // Sustitución con respaldo: si el rename falla, el
+                    // motor anterior sigue en su sitio.
+                    val respaldo = File(root,
+                        "node.bak-" + android.os.Process.myPid())
+                    respaldo.deleteRecursively()
+                    val habiaDestino = destino.exists()
+                    if (habiaDestino && !destino.renameTo(respaldo)) {
+                        throw IOException("No se pudo sustituir el motor de WhatsApp")
+                    }
                     if (!temporal.renameTo(destino)) {
+                        if (habiaDestino) respaldo.renameTo(destino)
                         throw IOException("No se pudo instalar el motor de WhatsApp")
                     }
+                    respaldo.deleteRecursively()
                 } finally {
                     temporal.deleteRecursively()
                 }
@@ -160,12 +203,23 @@ object TerminalEnvironment {
 
         val sistema = File("/system/etc/security/cacerts")
         if (!sistema.isDirectory) return
-        destino.outputStream().buffered().use { salida ->
-            sistema.listFiles()?.sortedBy { it.name }?.forEach { certificado ->
-                runCatching {
-                    certificado.inputStream().use { entrada -> entrada.copyTo(salida) }
+        val temporal = File(tls, "ca.pem.tmp-" + android.os.Process.myPid())
+        try {
+            temporal.outputStream().buffered().use { salida ->
+                sistema.listFiles()?.sortedBy { it.name }?.forEach { certificado ->
+                    runCatching {
+                        certificado.inputStream().use { entrada ->
+                            entrada.copyTo(salida)
+                        }
+                    }
                 }
             }
+            if (temporal.length() > 0 && !temporal.renameTo(destino)) {
+                destino.delete()
+                temporal.renameTo(destino)
+            }
+        } finally {
+            temporal.delete()
         }
     }
 }

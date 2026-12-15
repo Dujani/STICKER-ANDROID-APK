@@ -37,12 +37,44 @@ object PackValidator {
                     " stickers. Este pack tiene " + count + "."
             )
         }
+        if (pack.name.isNullOrBlank() || pack.name.length > 128) {
+            return Result(false, "El nombre del pack debe tener 1–128 caracteres.")
+        }
+        if (pack.publisher.isNullOrBlank() || pack.publisher.length > 128) {
+            return Result(false, "El editor del pack debe tener 1–128 caracteres.")
+        }
+        if (pack.id.isNullOrBlank()) {
+            return Result(false, "El pack no tiene identificador.")
+        }
         val dir = StickerPackBuilder.dir(context, pack.id)
         var animatedCount = 0
+        val nombresVistos = mutableSetOf<String>()
         for (sticker in pack.stickers) {
+            if (!nombresVistos.add(sticker.fileName)) {
+                return Result(
+                    false,
+                    "Sticker duplicado en el pack: " + sticker.fileName + "."
+                )
+            }
+            if (sticker.fileName.contains("/") ||
+                sticker.fileName.contains("\\") ||
+                !sticker.fileName.lowercase(Locale.US).endsWith(".webp")
+            ) {
+                return Result(
+                    false,
+                    "Nombre de sticker no válido: " + sticker.fileName + "."
+                )
+            }
             val file = File(dir, sticker.fileName)
             if (!file.isFile || file.length() == 0L) {
                 return Result(false, "Falta el sticker " + sticker.fileName + ".")
+            }
+            // Firma real RIFF/WEBP, no solo extensión.
+            if (!esWebpReal(file)) {
+                return Result(
+                    false,
+                    "«" + sticker.fileName + "» no es un WebP real (firma inválida)."
+                )
             }
             val animated = isAnimatedWebp(file)
             if (animated) animatedCount++
@@ -57,6 +89,14 @@ object PackValidator {
             }
             if (animated) {
                 val duration = animationDurationMs(file)
+                if (duration <= 0) {
+                    return Result(
+                        false,
+                        "«" + sticker.fileName +
+                            "» es animado pero su duración no se puede leer " +
+                            "(" + duration + " ms); no se acepta a ciegas."
+                    )
+                }
                 if (duration > ANIMATED_MAX_DURATION_MS) {
                     return Result(
                         false,
@@ -98,6 +138,9 @@ object PackValidator {
         if (!tray.isFile || tray.length() == 0L) {
             return Result(false, "Falta la portada del pack (tray.png).")
         }
+        if (!esPngReal(tray)) {
+            return Result(false, "La portada no es un PNG real (firma inválida).")
+        }
         if (tray.length() > TRAY_MAX_BYTES) {
             return Result(
                 false,
@@ -121,6 +164,31 @@ object PackValidator {
                 (if (animatedCount > 0) "animados" else "estáticos") +
                 ", portada 96×96."
         )
+    }
+
+    /** Firma RIFF/WEBP real. */
+    @JvmStatic
+    fun esWebpReal(file: File): Boolean = try {
+        RandomAccessFile(file, "r").use { raf ->
+            val header = ByteArray(12)
+            raf.readFully(header)
+            fourCC(header, 0, "RIFF") && fourCC(header, 8, "WEBP")
+        }
+    } catch (ignored: Exception) {
+        false
+    }
+
+    /** Firma PNG real. */
+    @JvmStatic
+    fun esPngReal(file: File): Boolean = try {
+        RandomAccessFile(file, "r").use { raf ->
+            val header = ByteArray(8)
+            raf.readFully(header)
+            header[0] == 0x89.toByte() && header[1] == 'P'.code.toByte() &&
+                header[2] == 'N'.code.toByte() && header[3] == 'G'.code.toByte()
+        }
+    } catch (ignored: Exception) {
+        false
     }
 
     /** Lee los chunks RIFF/WebP para saber si contiene animación (VP8X/ANIM). */

@@ -30,7 +30,9 @@ object SoundStickerSendFlow {
     data class Destinos(
         val ok: Boolean,
         val lista: List<Destino>,
-        val error: String?
+        val error: String?,
+        /** Incompletitud de contactos visible en el selector. */
+        val aviso: String? = null
     )
 
     /** Resultado real de un mensaje concreto dentro de una selección. */
@@ -173,7 +175,31 @@ object SoundStickerSendFlow {
     fun log(context: Context): File {
         val registros = File(context.filesDir, "terminal/registros")
         registros.mkdirs()
-        return File(registros, NOMBRE_LOG)
+        val archivo = File(registros, NOMBRE_LOG)
+        // Rotación: el registro de envío no crece sin límite ni conserva
+        // destinatarios de hace meses (datos personales).
+        try {
+            if (archivo.isFile && archivo.length() > 1024 * 1024) {
+                val anterior = File(registros, "$NOMBRE_LOG.1")
+                anterior.delete()
+                archivo.renameTo(anterior)
+            }
+        } catch (_: Exception) {
+        }
+        return archivo
+    }
+
+    /** JID permitido: solo chat individual, LID o grupo. */
+    @JvmStatic
+    fun jidPermitido(jid: String?): Boolean {
+        val valor = jid?.trim().orEmpty()
+        if (!Regex("^[0-9A-Za-z._:-]+@(s\\.whatsapp\\.net|lid|g\\.us)$")
+                .matches(valor)) return false
+        val local = valor.substringBefore('@').substringBefore(':')
+        return local.isNotEmpty() &&
+            !local.equals("0", true) &&
+            !local.equals("status", true) &&
+            !local.equals("broadcast", true)
     }
 
     @JvmStatic
@@ -190,7 +216,8 @@ object SoundStickerSendFlow {
     @JvmStatic
     fun destinos(context: Context): Destinos {
         val resultado = archivoResultado(context, "destinos")
-        val contactos = ContactDirectory.leer(context)
+        val lectura = ContactDirectory.leerConAviso(context)
+        val contactos = lectura.contactos
         val archivoContactos = archivoResultado(context, "contactos")
         if (contactos.isNotEmpty()) {
             val array = JSONArray()
@@ -209,15 +236,26 @@ object SoundStickerSendFlow {
         // Presupuesto coherente: Node se autolimita a 100 s en destinos;
         // aquí 115 s y, si vence, se mata el árbol entero (sin Node
         // huérfano reteniendo bloqueo/sesión).
-        val codigo = ejecutar(context, argumentos, 115)
+        val codigo = try {
+            ejecutar(context, argumentos, 115)
+        } finally {
+            // Temporales con nombres/números personales: se borran al
+            // terminar, no quedan en terminal/tmp.
+            archivoContactos.delete()
+        }
         val json = leerJson(resultado)
+        resultado.delete()
         if (codigo != 0 || json == null || !json.optBoolean("ok", false)) {
             val detalle = json?.optString("error", "")
                 ?.takeIf { it.isNotBlank() }
                 ?: "No se pudieron leer los chats y grupos de la sesión vinculada."
             return Destinos(false, emptyList(), detalle)
         }
-        return Destinos(true, listaDestinos(json), null)
+        val avisoNode = json.optString("contactosIncompletos", "")
+            .takeIf { it.isNotBlank() }
+        val aviso = listOfNotNull(lectura.aviso, avisoNode)
+            .takeIf { it.isNotEmpty() }?.joinToString(" ")
+        return Destinos(true, listaDestinos(json), null, aviso)
     }
 
     /**
@@ -252,7 +290,8 @@ object SoundStickerSendFlow {
             for (i in 0 until individuales.length()) {
                 val item = individuales.optJSONObject(i) ?: continue
                 val jid = item.optString("jid", "")
-                if (jid.isBlank() || !vistos.add(jid)) continue
+                if (!jidPermitido(jid) || jid.endsWith("@g.us") ||
+                    !vistos.add(jid)) continue
                 lista.add(
                     Destino(
                         jid,
@@ -267,7 +306,7 @@ object SoundStickerSendFlow {
         val yo = json.optJSONObject("yo")
         if (yo != null) {
             val jid = yo.optString("jid", "")
-            if (jid.isNotBlank() && vistos.add(jid)) {
+            if (jidPermitido(jid) && !jid.endsWith("@g.us") && vistos.add(jid)) {
                 lista.add(
                     Destino(
                         jid,
@@ -285,7 +324,8 @@ object SoundStickerSendFlow {
             for (i in 0 until grupos.length()) {
                 val item = grupos.optJSONObject(i) ?: continue
                 val jid = item.optString("jid", "")
-                if (jid.isBlank() || !vistos.add(jid)) continue
+                if (!jidPermitido(jid) || !jid.endsWith("@g.us") ||
+                    !vistos.add(jid)) continue
                 lista.add(Destino(jid, item.optString("nombre", jid), true, "grupo"))
             }
         }
@@ -355,10 +395,26 @@ object SoundStickerSendFlow {
         } else {
             0
         }
+        // Éxito solo con ID completo por CADA mensaje: un ok del motor con
+        // mensajes sin messageId (o sin ambos IDs en separado) no confirma.
+        val idsCompletos = todosLosMensajes.isNotEmpty() &&
+            todosLosMensajes.all { mensaje ->
+                mensaje.error == null && !mensaje.messageId.isNullOrBlank() &&
+                    (!separado || mensaje.stickerMessageId == null ||
+                        !mensaje.audioMessageId.isNullOrBlank())
+            } && (if (esSeleccion) {
+                destinos.all { destino ->
+                    destino.mensajes.size == destino.enviados + destino.fallidos
+                } && enviados == todosLosMensajes.size
+            } else {
+                enviados == todosLosMensajes.size || todosLosMensajes.size == 1
+            })
         val exito = if (esSeleccion) {
-            ok && conFallos == 0 && destinos.all { it.ok } && enviados > 0 && ambos
+            ok && conFallos == 0 && destinos.all { it.ok } && enviados > 0 &&
+                ambos && idsCompletos && fallidos == 0
         } else {
-            ok && messageId != null && fallidos == 0 && estado != "fallido" && ambos
+            ok && messageId != null && fallidos == 0 && estado != "fallido" &&
+                ambos && (todosLosMensajes.isEmpty() || idsCompletos)
         }
         return Envio(
             ok = exito,

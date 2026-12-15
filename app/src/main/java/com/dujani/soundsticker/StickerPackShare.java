@@ -56,12 +56,50 @@ public final class StickerPackShare {
         if (!dir.isDirectory() && !dir.mkdirs()) {
             throw new IOException("No se pudo crear la carpeta para compartir");
         }
+        // Contrato completo antes de empaquetar: 3–30, mismo tipo, tray y
+        // límites. Un subconjunto de menos de 3 no es un pack válido.
+        if (stickers.isEmpty()
+                || stickers.size() > PackValidator.MAX_STICKERS) {
+            throw new IOException("WhatsApp exige entre "
+                    + PackValidator.MIN_STICKERS + " y "
+                    + PackValidator.MAX_STICKERS + " stickers; la selección "
+                    + "tiene " + stickers.size());
+        }
+        // Menos de 3: se repiten los elegidos hasta el mínimo, como en
+        // el pack individual, en vez de entregar un .wastickers inválido.
+        int originales = stickers.size();
+        java.util.List<StickerPackBuilder.StickerFile> efectivos =
+                new java.util.ArrayList<>(stickers);
+        int repetido = 0;
+        while (efectivos.size() < PackValidator.MIN_STICKERS) {
+            efectivos.add(stickers.get(repetido % stickers.size()));
+            repetido++;
+        }
+        stickers = efectivos;
+        // Duplicados reales (fuera del relleno a 3) no se aceptan.
+        java.util.Set<String> vistos = new java.util.HashSet<>();
+        for (StickerPackBuilder.StickerFile sticker : stickers) {
+            vistos.add(sticker.fileName);
+        }
+        if (originales >= PackValidator.MIN_STICKERS
+                && vistos.size() != stickers.size()) {
+            throw new IOException("Hay stickers repetidos en la selección");
+        }
+        PackValidator.Result validacion = PackValidator.validate(context, pack);
+        if (!validacion.ok) {
+            throw new IOException("Pack no válido para .wastickers: "
+                    + validacion.message);
+        }
         String safe = pack.name.replaceAll("[^A-Za-z0-9._ -]", "_").trim();
         if (safe.isEmpty()) safe = "pack";
         if (safe.length() > 70) safe = safe.substring(0, 70);
-        File out = new File(dir, safe + suffix + ".wastickers");
-        if (out.exists() && !out.delete()) {
-            throw new IOException("No se pudo sobrescribir el archivo del pack");
+        // Archivo único por compartido: nunca sobrescribe el anterior
+        // (que otra app puede estar leyendo todavía).
+        File out = new File(dir, safe + suffix + "-"
+                + System.currentTimeMillis() + "-"
+                + (System.nanoTime() & 0xFFFFFFL) + ".wastickers");
+        if (!out.createNewFile()) {
+            throw new IOException("No se pudo crear un archivo único del pack");
         }
 
         boolean subset = !suffix.isEmpty();
@@ -71,16 +109,18 @@ public final class StickerPackShare {
                     ? pack.id + ".sel." + System.currentTimeMillis() : pack.id);
             manifest.put("name", subset ? pack.name + " (selección)" : pack.name);
             manifest.put("publisher", pack.publisher);
-            manifest.put("tray_image_file", pack.trayFile);
+            manifest.put("tray_image_file", "tray.png");
             manifest.put("image_data_version", String.valueOf(pack.imageDataVersion));
             manifest.put("avoid_cache", false);
             manifest.put("animated_sticker_pack", pack.animated);
             manifest.put("android_play_store_link", "");
             manifest.put("ios_app_download_link", "");
             JSONArray items = new JSONArray();
+            int numero = 1;
             for (StickerPackBuilder.StickerFile sticker : stickers) {
                 JSONObject item = new JSONObject();
-                item.put("image_file", sticker.fileName);
+                item.put("image_file", "sticker_" + numero + ".webp");
+                numero++;
                 item.put("emojis", new JSONArray().put(sticker.emoji));
                 item.put("accessibility_text", sticker.accessibility);
                 items.put(item);
@@ -97,10 +137,22 @@ public final class StickerPackShare {
             zip.write(manifest.toString().getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
 
-            addFile(zip, new File(packDir, pack.trayFile), pack.trayFile);
+            addFile(zip, new File(packDir,
+                    pack.trayFile == null ? "tray.png" : pack.trayFile),
+                    "tray.png");
+            int numero = 1;
             for (StickerPackBuilder.StickerFile sticker : stickers) {
-                addFile(zip, new File(packDir, sticker.fileName), sticker.fileName);
+                addFile(zip, new File(packDir, sticker.fileName),
+                        "sticker_" + numero + ".webp");
+                numero++;
             }
+        } catch (IOException | RuntimeException e) {
+            out.delete();
+            throw e;
+        }
+        if (!out.isFile() || out.length() == 0) {
+            out.delete();
+            throw new IOException("El .wastickers quedó vacío");
         }
         return out;
     }

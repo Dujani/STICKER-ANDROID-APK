@@ -82,11 +82,25 @@ public final class LastStickerStore {
 
         File oggFinal = null;
         if (ogg != null && ogg.isFile() && ogg.length() > 0) {
+            // Validar el par COMPLETO antes de tocar el destino: antes se
+            // copiaba encima y un Ogg inválido destruía el anterior bueno.
+            if (!oggValido(webp, ogg)) return;
             oggFinal = new File(dir, ogg.getName());
             if (!oggFinal.equals(ogg)) {
+                File temporal = new File(dir,
+                        ogg.getName() + ".tmp-" + System.nanoTime());
                 try {
-                    copiar(ogg, oggFinal);
+                    copiar(ogg, temporal);
+                    if (!oggValido(webp, temporal)) {
+                        temporal.delete();
+                        return;
+                    }
+                    if (!temporal.renameTo(oggFinal)) {
+                        temporal.delete();
+                        return;
+                    }
                 } catch (Exception e) {
+                    temporal.delete();
                     return;
                 }
             }
@@ -106,7 +120,8 @@ public final class LastStickerStore {
                 ? (pack.animated ? KIND_ANIMATED : KIND_STATIC)
                 : KIND_AUDIO) : kind;
         registro.savedAt = System.currentTimeMillis();
-        prefs(context).edit().putString(KEY, toJson(registro).toString()).apply();
+        // commit(): si no se guarda, no se declara registrado.
+        prefs(context).edit().putString(KEY, toJson(registro).toString()).commit();
     }
 
     public static void clear(Context context) {
@@ -329,6 +344,8 @@ public final class LastStickerStore {
     }
 
     private static boolean webpValido(File file) {
+        // Formato real completo: firma, 512×512 y límite de WhatsApp,
+        // no solo cabecera y dimensiones cualesquiera.
         if (file == null || !file.isFile() || file.length() <= 0) return false;
         try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
             byte[] header = new byte[12];
@@ -340,25 +357,20 @@ public final class LastStickerStore {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
-        return bounds.outWidth > 0 && bounds.outHeight > 0;
+        if (bounds.outWidth != 512 || bounds.outHeight != 512) return false;
+        long max = PackValidator.isAnimatedWebp(file)
+                ? PackValidator.ANIMATED_MAX_BYTES
+                : PackValidator.STATIC_MAX_BYTES;
+        if (file.length() > max) return false;
+        if (PackValidator.isAnimatedWebp(file)
+                && PackValidator.animationDurationMs(file) <= 0) return false;
+        return true;
     }
 
     private static boolean oggValido(File webp, File ogg) {
-        if (ogg == null || !ogg.isFile() || ogg.length() <= 0) return false;
-        try (RandomAccessFile raf = new RandomAccessFile(ogg, "r")) {
-            byte[] header = new byte[4];
-            raf.readFully(header);
-            if (!fourCC(header, 0, "OggS")) return false;
-        } catch (Exception e) {
-            return false;
-        }
-        try {
-            String declarado = SoundStickerWriter.sha256Declarado(webp);
-            if (declarado == null) return false;
-            return declarado.equals(SoundStickerWriter.sha256Base64(ogg));
-        } catch (Exception e) {
-            return false;
-        }
+        // Validación completa del par (hash, duraciones iguales, Ogg íntegro
+        // y decodificación PCM), no solo cabecera OggS + hash.
+        return SoundStickerWriter.validarPar(webp, ogg) == null;
     }
 
     private static boolean fourCC(byte[] data, int offset, String text) {

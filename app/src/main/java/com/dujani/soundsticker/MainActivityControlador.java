@@ -236,6 +236,12 @@ public abstract class MainActivityControlador extends ComponentActivity {
     boolean pendingPackAnimated;
     private String pendingPackId;
     private String pendingPackPackage;
+    /** Estado whitelist ANTES de lanzar añadir: comparar con el posterior. */
+    private int pendingPackEstadoPrevio = -1;
+    // Caché de pares validados (48): huella por archivo; validar una vez en
+    // IO y reutilizar, nunca dos veces en el hilo principal.
+    private String paresCacheHuella;
+    private java.util.List<File> paresCache;
     private boolean pendingMotionAudio;
     private boolean pendingSendChat;
 
@@ -346,10 +352,24 @@ public abstract class MainActivityControlador extends ComponentActivity {
         }
         if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
             ClipData clip = intent.getClipData();
-            if (clip != null && clip.getItemCount() > 0
-                    && intent.getType() != null
+            java.util.ArrayList<android.os.Parcelable> extras =
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            int total = clip != null ? clip.getItemCount()
+                    : (extras == null ? 0 : extras.size());
+            Uri primero = clip != null && clip.getItemCount() > 0
+                    ? clip.getItemAt(0).getUri()
+                    : (extras != null && !extras.isEmpty()
+                            && extras.get(0) instanceof Uri
+                            ? (Uri) extras.get(0) : null);
+            if (primero != null && intent.getType() != null
                     && intent.getType().startsWith("video/")) {
-                useVideoAsSource(clip.getItemAt(0).getUri());
+                if (total > 1) {
+                    uiToast("Se recibieron " + total + " vídeos: se usa solo "
+                            + "el primero y se descartan " + (total - 1)
+                            + ". Comparte de uno en uno para usarlos todos.",
+                            Toast.LENGTH_LONG).show();
+                }
+                useVideoAsSource(primero);
             }
             return;
         }
@@ -400,18 +420,35 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 return;
             }
             importPackFromLink(url);
-        } else if (zip) {
-            importUniversalZip(data);
-        } else if (webp) {
-            importWebpFile(data);
-        } else if (video) {
-            useVideoAsSource(data);
-        } else if (image) {
-            importImageFile(data);
-        } else if (stk || unknown) {
-            importUnknownFile(data);
         } else {
-            importUnknownFile(data);
+            // Abrir un archivo con la app no actúa sin confirmar: se dice
+            // qué se va a hacer y el usuario acepta o cancela.
+            final String accion = zip ? "importar el ZIP de stickers"
+                    : webp ? "importar el sticker WebP"
+                    : video ? "cargar el vídeo como fuente"
+                    : image ? "convertir la imagen en sticker"
+                    : "detectar e importar el archivo";
+            DialogoPrincipalCompose.mostrar(this,
+                    "ABRIR ARCHIVO CON LA APP", "amber", 13f,
+                    java.util.Collections.singletonList(
+                            new DialogoPrincipalCompose.Bloque(
+                                    "Se va a " + accion + ".\n\nArchivo: "
+                                            + data.getLastPathSegment()
+                                            + "\nTipo: "
+                                            + (type.isEmpty() ? "desconocido" : type)
+                                            + "\n\n¿Continuar?",
+                                    "text", 9f, 8, 8)),
+                    java.util.Arrays.asList(
+                            new DialogoPrincipalCompose.Opcion(
+                                    "CONTINUAR", true, "green", 6, () -> {
+                                        if (zip) importUniversalZip(data);
+                                        else if (webp) importWebpFile(data);
+                                        else if (video) useVideoAsSource(data);
+                                        else if (image) importImageFile(data);
+                                        else importUnknownFile(data);
+                                    }),
+                            new DialogoPrincipalCompose.Opcion(
+                                    "CANCELAR", false, "text", 10, () -> { })));
         }
     }
 
@@ -3109,20 +3146,39 @@ public abstract class MainActivityControlador extends ComponentActivity {
             if (validationError != null) {
                 setStatus("WHATSAPP RECHAZÓ EL PACK\n" + validationError);
                 pendingPackAnimated = false;
+                pendingPackId = null;
+                pendingPackPackage = null;
+                pendingPackEstadoPrevio = -1;
                 MediaTrace.log(this, "PACK-ADD-RESULT", "rejected id=" + packId
                         + " error=" + validationError);
                 return;
             }
             setStatus("COMPROBANDO INCORPORACIÓN…\nConsultando el provider público "
                     + "de WhatsApp para «" + packId + "».");
+            final int estadoPrevio = pendingPackEstadoPrevio;
+            final boolean animadoPendiente = pendingPackAnimated;
+            final int resultadoFinal = resultCode;
+            // Pendientes limpios desde ya: un resultado tardío o repetido
+            // no se atribuye a otro pack.
+            pendingPackAnimated = false;
+            pendingPackId = null;
+            pendingPackPackage = null;
+            pendingPackEstadoPrevio = -1;
             new Handler(Looper.getMainLooper()).postDelayed(() -> {
                 int state = WhatsAppStickerApi.queryWhitelist(this, pkg, packId);
                 String targetLabel = pkg != null && pkg.endsWith(".w4b")
                         ? "WhatsApp Business" : "WhatsApp";
-                if (state == WhatsAppStickerApi.WHITELIST_ADDED) {
+                if (state == WhatsAppStickerApi.WHITELIST_ADDED
+                        && estadoPrevio == WhatsAppStickerApi.WHITELIST_ADDED
+                        && resultadoFinal != RESULT_OK) {
+                    // Ya estaba añadido y se canceló: no es un éxito nuevo.
+                    setStatus("PACK YA ESTABA AÑADIDO\n" + targetLabel
+                            + " ya tenía el pack antes de esta operación y la "
+                            + "confirmación se canceló; no se añadió de nuevo.");
+                } else if (state == WhatsAppStickerApi.WHITELIST_ADDED) {
                     setStatus("PACK AÑADIDO Y VERIFICADO\n" + targetLabel
                             + " confirma el pack mediante su provider público.\n"
-                            + (pendingPackAnimated
+                            + (animadoPendiente
                             ? "Es un pack de stickers ANIMADOS (sin audio)."
                             : "Es un pack WebP de imágenes (sin audio)."));
                 } else if (state == WhatsAppStickerApi.WHITELIST_NOT_ADDED) {
@@ -3138,10 +3194,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
                             + "la app no declara éxito sin confirmación.");
                 }
                 MediaTrace.log(this, "PACK-ADD-RESULT", "id=" + packId + " target="
-                        + pkg + " resultCode=" + resultCode + " whitelist=" + state);
-                pendingPackAnimated = false;
-                pendingPackId = null;
-                pendingPackPackage = null;
+                        + pkg + " resultCode=" + resultadoFinal + " whitelist=" + state
+                        + " previo=" + estadoPrevio);
             }, 1600);
             return;
         }
@@ -5059,7 +5113,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
                             : destinos.getError());
                     return;
                 }
-                showDestinosWhatsApp(pack, sound, media, destinos.getLista());
+                showDestinosWhatsApp(pack, sound, media, destinos.getLista(),
+                            destinos.getAviso());
             });
         }, "destinos-whatsapp").start();
     }
@@ -5221,12 +5276,15 @@ public abstract class MainActivityControlador extends ComponentActivity {
     private void showDestinosWhatsApp(final StickerPackBuilder.Pack pack,
                                       final SoundStickerWriter.SoundSticker sound,
                                       final File media,
-                                      final java.util.List<SoundStickerSendFlow.Destino> lista) {
+                                      final java.util.List<SoundStickerSendFlow.Destino> lista,
+                                      final String avisoContactos) {
         // Fase 4: lo pinta Compose (DestinosCompose) con la misma
         // selección múltiple, búsqueda, resumen y acciones; la lógica
         // de envío sigue aquí.
         DestinosCompose.mostrarDestinos(this, lista,
-                ExperimentalAudio.INSTANCE.activo(this),
+                ExperimentalAudio.INSTANCE.activo(this), avisoContactos,
+                pack == null || pack.stickers == null ? 1 : pack.stickers.size(),
+                sound != null && sound.ogg != null,
                 marcado -> {
                     try {
                         ExperimentalAudio.INSTANCE.guardar(this, marcado);
@@ -5268,7 +5326,32 @@ public abstract class MainActivityControlador extends ComponentActivity {
      * numérico. El envío por lote usa esta lista para mandar exactamente un
      * `audioStickerMessage` por par, sin volver a cortar el vídeo.
      */
+    /** Huella barata (nombre/tamaño/fecha) sin decodificar audio. */
+    private String huellaPares(StickerPackBuilder.Pack pack) {
+        if (pack == null) return "";
+        File dir = StickerPackBuilder.dir(this, pack.id);
+        File[] archivos = dir.listFiles();
+        StringBuilder huella = new StringBuilder(pack.id);
+        if (archivos != null) {
+            java.util.Arrays.sort(archivos,
+                    java.util.Comparator.comparing(File::getName));
+            for (File archivo : archivos) {
+                if (archivo.getName().startsWith("sound_sticker_")) {
+                    huella.append('|').append(archivo.getName())
+                            .append(':').append(archivo.length())
+                            .append(':').append(archivo.lastModified());
+                }
+            }
+        }
+        if (pack.stickers != null) huella.append("#").append(pack.stickers.size());
+        return huella.toString();
+    }
+
     private java.util.List<File> paresSoundDelPack(StickerPackBuilder.Pack pack) {
+        String huella = huellaPares(pack);
+        if (huella.equals(paresCacheHuella) && paresCache != null) {
+            return new ArrayList<>(paresCache);
+        }
         java.util.List<File> webps = new java.util.ArrayList<>();
         if (pack == null) return webps;
         // Solo los pares de ESTE pack/vista: en la vista individual de
@@ -5302,6 +5385,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
             if (na != nb) return Integer.compare(na, nb);
             return a.getName().compareTo(b.getName());
         });
+        paresCacheHuella = huella;
+        paresCache = new ArrayList<>(webps);
         return webps;
     }
 
@@ -5329,7 +5414,25 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                      final File media,
                                      final java.util.List<SoundStickerSendFlow.Destino> destinos,
                                      final String modo) {
-        final java.util.List<File> pares = paresSoundDelPack(pack);
+        // Validación completa de pares UNA vez y en IO (antes dos veces en
+        // el hilo principal: aquí y en lanzarEnvioAutomatico).
+        final Dialog progresoPares = importProgress(
+                "Validando pares WebP + Ogg…");
+        new Thread(() -> {
+            final java.util.List<File> pares = paresSoundDelPack(pack);
+            runOnUiThread(() -> {
+                progresoPares.dismiss();
+                pedirNombresConPares(pack, sound, media, destinos, modo, pares);
+            });
+        }, "validar-pares-envio").start();
+    }
+
+    private void pedirNombresConPares(final StickerPackBuilder.Pack pack,
+                                     final SoundStickerWriter.SoundSticker sound,
+                                     final File media,
+                                     final java.util.List<SoundStickerSendFlow.Destino> destinos,
+                                     final String modo,
+                                     final java.util.List<File> pares) {
         if (!pares.isEmpty() && pack.stickers != null && !pack.stickers.isEmpty()
                 && pares.size() != pack.stickers.size()) {
             showEnvioError("El pack tiene " + pack.stickers.size()
@@ -5531,7 +5634,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
             return;
         }
 
+        limpiarTemporalesEnvioAntiguos();
         String guion;
+        // Reutiliza la validación ya hecha en IO (caché por huella).
         java.util.List<File> paresValidados = paresSoundDelPack(pack);
         if (!paresValidados.isEmpty() && cantidad > 0
                 && paresValidados.size() != cantidad) {
@@ -5623,6 +5728,37 @@ public abstract class MainActivityControlador extends ComponentActivity {
         uiToast("Enviando a " + destinos.size() + " destinatario(s)…",
                 Toast.LENGTH_SHORT).show();
         startActivity(intent);
+    }
+
+    /** Borra JSON de envío con destinatarios/nombres de hace más de 1 h. */
+    private void limpiarTemporalesEnvioAntiguos() {
+        long limite = System.currentTimeMillis() - 60L * 60 * 1000;
+        File[] cache = getCacheDir().listFiles();
+        if (cache != null) {
+            for (File archivo : cache) {
+                String nombre = archivo.getName();
+                if ((nombre.startsWith("destinos_envio_")
+                        || nombre.startsWith("nombres_envio_")
+                        || nombre.startsWith("pares_envio_")
+                        || nombre.startsWith("webps_envio_"))
+                        && archivo.lastModified() < limite) {
+                    archivo.delete();
+                }
+            }
+        }
+        File tmp = new File(getFilesDir(), "terminal/tmp");
+        File[] resultados = tmp.listFiles();
+        if (resultados != null) {
+            for (File archivo : resultados) {
+                String nombre = archivo.getName();
+                if ((nombre.startsWith("destinos-")
+                        || nombre.startsWith("contactos-")
+                        || nombre.startsWith("envio-"))
+                        && archivo.lastModified() < limite) {
+                    archivo.delete();
+                }
+            }
+        }
     }
 
     private void escribirTexto(File archivo, String texto) throws java.io.IOException {
@@ -7593,8 +7729,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 + " capabilities=" + capabilities.summary.replace('\n', ' '));
         String explanation = validation.ok
                 ? "WhatsApp no permite audio dentro de un pack nativo. Se añadirá el "
-                + "pack animado silencioso a tu bandeja; el audio se conserva en el MP4 "
-                + "y en el sound sticker para compartirlo aparte.\n\n"
+                + "pack animado silencioso a tu bandeja; el audio se conserva "
+                + (media != null ? "en el MP4 y " : "")
+                + "en el sound sticker para compartirlo aparte.\n\n"
                 + "Pack: " + pack.name + "\n" + validation.message
                 : "El pack no puede añadirse al panel nativo de WhatsApp:\n"
                 + validation.message
@@ -7663,8 +7800,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
         if (sound != null && sound.webp != null && sound.ogg != null) {
             opciones.add(new DialogoPrincipalCompose.Opcion(
                     "COMPARTIR WEBP + OGG (AUDIO)", false, "amber", 6,
-                    () -> WhatsAppIntegrationManager.shareFileAny(
-                            this, sound.webp, "image/webp")));
+                    () -> WhatsAppIntegrationManager.shareParWebpOggAny(
+                            this, sound.webp, sound.ogg)));
             opciones.add(new DialogoPrincipalCompose.Opcion(
                     "COMPARTIR OGG/OPUS", false, "amber", 6,
                     () -> WhatsAppIntegrationManager.shareFileAny(
@@ -7688,9 +7825,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         new DialogoPrincipalCompose.Bloque(
                                 "El contrato público de packs de WhatsApp solo admite WebP: este pack "
                                         + "se añadirá animado pero SIN audio. No existe API pública para audio "
-                                        + "dentro del pack.\n\nEl audio se conserva en el MP4 H.264/AAC y en el "
-                                        + "par WebP + Ogg, que puedes compartir aparte. Para intentar el creador "
-                                        + "nativo de stickers de WhatsApp, guarda el MP4 en la galería.",
+                                        + "dentro del pack.\n\nEl audio se conserva en el par WebP + Ogg"
+                                        + (mediaParaPack(pack) != null ? " y en el MP4" : "")
+                                        + ", que puedes compartir aparte.",
                                 "text", 9f, 8, 8)),
                 java.util.Arrays.asList(
                         new DialogoPrincipalCompose.Opcion(
@@ -7728,15 +7865,21 @@ public abstract class MainActivityControlador extends ComponentActivity {
         uploadZipLink(zip, false);
     }
 
+    private final java.util.concurrent.atomic.AtomicReference<PackUploader.Cancelacion>
+            subidaEnCurso = new java.util.concurrent.atomic.AtomicReference<>();
+
     private void uploadZipLink(final File zip, final boolean catboxConfirmado) {
+        final PackUploader.Cancelacion cancelacion = new PackUploader.Cancelacion();
+        subidaEnCurso.set(cancelacion);
         final Dialog progress = importProgress(catboxConfirmado
-                ? "Subiendo a Catbox (permanente)…"
-                : "Subiendo ZIP a Litterbox (72 h)…");
+                ? "Subiendo a Catbox (permanente)… Toca fuera o Atrás para cancelar."
+                : "Subiendo ZIP a Litterbox (72 h)… Toca fuera o Atrás para cancelar.");
+        progress.setOnDismissListener(d -> cancelacion.cancelar());
         new Thread(() -> {
             try {
                 String publicUrl = catboxConfirmado
-                        ? PackUploader.uploadCatboxPermanente(zip)
-                        : PackUploader.upload(zip);
+                        ? PackUploader.uploadCatboxPermanente(zip, cancelacion)
+                        : PackUploader.upload(zip, cancelacion);
                 final String link = PackUploader.appLink(publicUrl);
                 runOnUiThread(() -> {
                     progress.dismiss();
@@ -7933,13 +8076,26 @@ public abstract class MainActivityControlador extends ComponentActivity {
             return;
         }
         MediaTrace.log(this, "PACK-ADD", "pack=" + pack.id + " target=" + pkg);
-        PackValidator.Result validation = PackValidator.validate(this, pack);
-        if (!validation.ok) {
-            String text = "PACK NO COMPATIBLE CON WHATSAPP\n" + validation.message;
-            setStatus(text);
-            uiToast( text, Toast.LENGTH_LONG).show();
-            return;
-        }
+        // Validación en IO, no en el hilo principal.
+        final Dialog progresoValidacion = importProgress(
+                "Validando el pack para WhatsApp…");
+        new Thread(() -> {
+            PackValidator.Result validation = PackValidator.validate(this, pack);
+            runOnUiThread(() -> {
+                progresoValidacion.dismiss();
+                if (!validation.ok) {
+                    String text = "PACK NO COMPATIBLE CON WHATSAPP\n"
+                            + validation.message;
+                    setStatus(text);
+                    uiToast(text, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                launchAddPackValidado(pack, pkg);
+            });
+        }, "validar-pack-add").start();
+    }
+
+    private void launchAddPackValidado(StickerPackBuilder.Pack pack, String pkg) {
         int already = WhatsAppStickerApi.queryWhitelist(this, pkg, pack.id);
         if (already == WhatsAppStickerApi.WHITELIST_ADDED) {
             uiToast( "Este pack ya está verificado en "
@@ -7949,6 +8105,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         pendingPackAnimated = pack.animated;
         pendingPackId = pack.id;
         pendingPackPackage = pkg;
+        pendingPackEstadoPrevio = already;
         Intent intent = WhatsAppStickerApi.buildAddIntent(pkg, pack);
         try {
             startActivityForResult(intent, REQUEST_ADD_PACK);
@@ -7958,8 +8115,14 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     + "» en la pantalla de WhatsApp.\nDespués se verificará con el "
                     + "provider público de whitelist.");
         } catch (ActivityNotFoundException e) {
+            pendingPackId = null;
+            pendingPackPackage = null;
+            pendingPackEstadoPrevio = -1;
             setStatus("ERROR\nWhatsApp no acepta el intent de packs en esta versión.");
         } catch (RuntimeException e) {
+            pendingPackId = null;
+            pendingPackPackage = null;
+            pendingPackEstadoPrevio = -1;
             setStatus("ERROR\nNo se pudo abrir WhatsApp: " + e.getClass().getSimpleName());
         }
     }
@@ -7967,7 +8130,19 @@ public abstract class MainActivityControlador extends ComponentActivity {
     /** Selector de modalidades A/B/C y destino Messenger/Business. */
     void showAddPackModes(final StickerPackBuilder.Pack pack) {
         if (pack == null) return;
-        final PackValidator.Result validation = PackValidator.validate(this, pack);
+        final Dialog progresoModos = importProgress(
+                "Validando el pack para WhatsApp…");
+        new Thread(() -> {
+            PackValidator.Result validado = PackValidator.validate(this, pack);
+            runOnUiThread(() -> {
+                progresoModos.dismiss();
+                showAddPackModesValidado(pack, validado);
+            });
+        }, "validar-pack-modos").start();
+    }
+
+    private void showAddPackModesValidado(final StickerPackBuilder.Pack pack,
+                                          final PackValidator.Result validation) {
         final List<WhatsAppStickerApi.Target> targets = WhatsAppStickerApi.targets(this);
         final AudioStickerProviderAdapter adapter =
                 AudioStickerProviderAdapter.Registry.current(this);
@@ -8049,7 +8224,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                 Toast.LENGTH_LONG).show();
                         launchAddPack(pack, target.packageName);
                     }));
-            break;
+            // Una opción por destino (Messenger y Business), no solo el primero.
         }
         final File media = mediaParaPack(pack);
         if (media != null) {

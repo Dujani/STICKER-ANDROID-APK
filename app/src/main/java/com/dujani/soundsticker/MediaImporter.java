@@ -44,8 +44,7 @@ public final class MediaImporter {
     private static File download(Context context, String url) throws IOException {
         IOException last = null;
         for (int attempt = 0; attempt < 2; attempt++) {
-            File temp = new File(context.getCacheDir(),
-                    "link_" + System.currentTimeMillis() + ".bin");
+            File temp = archivoUnico(context.getCacheDir(), "link_", ".bin");
             HttpURLConnection connection = null;
             try {
                 // Solo HTTPS a host público, redirecciones validadas a
@@ -152,7 +151,27 @@ public final class MediaImporter {
             throws Exception {
         File temp = copyToCache(context, uri, "import", ".img");
         try {
-            Bitmap bitmap = BitmapFactory.decodeFile(temp.getAbsolutePath());
+            // Límite de píxeles antes de decodificar: una imagen enorme
+            // (bomba de descompresión) no debe agotar la memoria.
+            BitmapFactory.Options limites = new BitmapFactory.Options();
+            limites.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(temp.getAbsolutePath(), limites);
+            long pixeles = (long) limites.outWidth * limites.outHeight;
+            if (limites.outWidth <= 0 || limites.outHeight <= 0
+                    || pixeles > 64L * 1024 * 1024) {
+                throw new IOException("Imagen demasiado grande: "
+                        + limites.outWidth + "×" + limites.outHeight
+                        + " (máximo 64 megapíxeles)");
+            }
+            BitmapFactory.Options opciones = new BitmapFactory.Options();
+            int muestra = 1;
+            while (limites.outWidth / (muestra * 2) >= 512
+                    && limites.outHeight / (muestra * 2) >= 512) {
+                muestra *= 2;
+            }
+            opciones.inSampleSize = muestra;
+            Bitmap bitmap = BitmapFactory.decodeFile(
+                    temp.getAbsolutePath(), opciones);
             if (bitmap == null) throw new IOException("La imagen no se pudo decodificar");
             try {
                 return StickerPackBuilder.buildFromBitmap(context, bitmap, name);
@@ -166,16 +185,31 @@ public final class MediaImporter {
 
     public static MediaItem importVideo(Context context, Uri uri, String name)
             throws Exception {
-        File dir = new File(context.getFilesDir(),
-                "imported_media/video_" + System.currentTimeMillis());
-        if (!dir.isDirectory() && !dir.mkdirs()) {
+        File base = new File(context.getFilesDir(), "imported_media");
+        if (!base.isDirectory() && !base.mkdirs()) {
+            throw new IOException("No se pudo crear la carpeta del vídeo");
+        }
+        File dir = new File(base, "video_" + System.currentTimeMillis()
+                + "-" + (System.nanoTime() & 0xFFFFFFL));
+        if (!dir.mkdirs()) {
             throw new IOException("No se pudo crear la carpeta del vídeo");
         }
         String safe = name == null || name.trim().isEmpty() ? "video" : name.trim();
         safe = safe.replaceAll("[^A-Za-z0-9._ -]", "_");
         if (!safe.toLowerCase(java.util.Locale.US).endsWith(".mp4")) safe += ".mp4";
         File out = new File(dir, safe);
-        copyToFile(context, uri, out);
+        File staging = new File(dir, safe + ".tmp");
+        try {
+            copyToFile(context, uri, staging);
+            if (!staging.renameTo(out)) {
+                throw new IOException("No se pudo guardar el vídeo importado");
+            }
+        } catch (IOException | RuntimeException e) {
+            staging.delete();
+            out.delete();
+            dir.delete();
+            throw e;
+        }
         return mediaItem(out, safe);
     }
 
@@ -188,26 +222,60 @@ public final class MediaImporter {
         }
     }
 
+    /** Archivo nuevo único (createNewFile en bucle), sin colisiones. */
+    private static File archivoUnico(File dir, String prefix, String suffix)
+            throws IOException {
+        for (int intento = 0; intento < 100; intento++) {
+            File candidato = new File(dir, prefix + System.currentTimeMillis()
+                    + "-" + (System.nanoTime() & 0xFFFFFFL) + suffix);
+            if (candidato.createNewFile()) return candidato;
+        }
+        throw new IOException("No se pudo crear un archivo temporal único");
+    }
+
     public static File copyToCache(Context context, Uri uri, String prefix, String suffix)
             throws IOException {
-        File temp = new File(context.getCacheDir(),
-                prefix + "_" + System.currentTimeMillis() + suffix);
-        copyToFile(context, uri, temp);
+        File temp = archivoUnico(context.getCacheDir(), prefix + "_", suffix);
+        try {
+            copyToFile(context, uri, temp);
+        } catch (IOException | RuntimeException e) {
+            temp.delete();
+            throw e;
+        }
         return temp;
     }
 
     public static void copyToFile(Context context, Uri uri, File out) throws IOException {
-        try (InputStream in = context.getContentResolver().openInputStream(uri);
-             FileOutputStream stream = new FileOutputStream(out)) {
-            if (in == null) throw new IOException("No se pudo abrir el archivo");
-            byte[] buffer = new byte[32 * 1024];
-            int read;
+        // Staging + rename: un parcial de más de 50 MB o una copia cortada
+        // nunca queda como si fuera el archivo bueno.
+        File staging = new File(out.getParentFile(),
+                out.getName() + ".tmp-" + (System.nanoTime() & 0xFFFFFFL));
+        try {
             long total = 0;
-            while ((read = in.read(buffer)) > 0) {
-                total += read;
-                if (total > MAX_BYTES) throw new IOException("Archivo demasiado grande");
-                stream.write(buffer, 0, read);
+            try (InputStream in = context.getContentResolver().openInputStream(uri);
+                 FileOutputStream stream = new FileOutputStream(staging)) {
+                if (in == null) throw new IOException("No se pudo abrir el archivo");
+                byte[] buffer = new byte[32 * 1024];
+                int read;
+                while ((read = in.read(buffer)) > 0) {
+                    total += read;
+                    if (total > MAX_BYTES) {
+                        throw new IOException("Archivo demasiado grande (máximo 50 MB)");
+                    }
+                    stream.write(buffer, 0, read);
+                }
+                stream.flush();
             }
+            if (total == 0) throw new IOException("El archivo está vacío");
+            if (out.exists() && !out.delete()) {
+                throw new IOException("No se pudo sustituir " + out.getName());
+            }
+            if (!staging.renameTo(out)) {
+                throw new IOException("No se pudo guardar " + out.getName());
+            }
+        } catch (IOException | RuntimeException e) {
+            staging.delete();
+            throw e;
         }
     }
 
@@ -216,24 +284,40 @@ public final class MediaImporter {
         if (file == null || !file.isFile()) throw new IOException("El archivo no existe");
         ContentResolver resolver = context.getContentResolver();
         ContentValues values = new ContentValues();
-        values.put(MediaStore.Downloads.DISPLAY_NAME, file.getName());
+        values.put(MediaStore.Downloads.DISPLAY_NAME,
+                nombreUnicoMedia(file.getName()));
         values.put(MediaStore.Downloads.MIME_TYPE, mime);
         values.put(MediaStore.Downloads.RELATIVE_PATH,
                 Environment.DIRECTORY_DOWNLOADS + "/StickerWhatsApp");
         values.put(MediaStore.Downloads.IS_PENDING, 1);
         Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
         if (uri == null) throw new IOException("MediaStore rechazó el archivo");
-        try (InputStream in = new java.io.FileInputStream(file);
-             OutputStream out = resolver.openOutputStream(uri)) {
-            if (out == null) throw new IOException("No se pudo abrir Descargas");
-            byte[] buffer = new byte[32 * 1024];
-            int read;
-            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+        try {
+            long escritos = 0;
+            try (InputStream in = new java.io.FileInputStream(file);
+                 OutputStream out = resolver.openOutputStream(uri)) {
+                if (out == null) throw new IOException("No se pudo abrir Descargas");
+                byte[] buffer = new byte[32 * 1024];
+                int read;
+                while ((read = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, read);
+                    escritos += read;
+                }
+            }
+            if (escritos != file.length()) {
+                throw new IOException("La copia en Descargas quedó incompleta");
+            }
+            values.clear();
+            values.put(MediaStore.Downloads.IS_PENDING, 0);
+            if (resolver.update(uri, values, null, null) <= 0) {
+                throw new IOException("No se pudo publicar el archivo en Descargas");
+            }
+            return uri;
+        } catch (IOException | RuntimeException e) {
+            // Rollback: nada colgado en IS_PENDING.
+            try { resolver.delete(uri, null, null); } catch (RuntimeException ignored) { }
+            throw e;
         }
-        values.clear();
-        values.put(MediaStore.Downloads.IS_PENDING, 0);
-        resolver.update(uri, values, null, null);
-        return uri;
     }
 
     public static Uri saveToGallery(Context context, MediaItem item) throws IOException {
@@ -242,24 +326,47 @@ public final class MediaImporter {
         }
         ContentResolver resolver = context.getContentResolver();
         ContentValues values = new ContentValues();
-        values.put(MediaStore.Video.Media.DISPLAY_NAME, item.file.getName());
+        values.put(MediaStore.Video.Media.DISPLAY_NAME,
+                nombreUnicoMedia(item.file.getName()));
         values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
         values.put(MediaStore.Video.Media.RELATIVE_PATH,
                 Environment.DIRECTORY_MOVIES + "/SoundStickerStudio");
         values.put(MediaStore.Video.Media.IS_PENDING, 1);
         Uri uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
         if (uri == null) throw new IOException("MediaStore rechazó el vídeo");
-        try (InputStream in = new java.io.FileInputStream(item.file);
-             OutputStream out = resolver.openOutputStream(uri)) {
-            if (out == null) throw new IOException("No se pudo abrir la galería");
-            byte[] buffer = new byte[32 * 1024];
-            int read;
-            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+        try {
+            long escritos = 0;
+            try (InputStream in = new java.io.FileInputStream(item.file);
+                 OutputStream out = resolver.openOutputStream(uri)) {
+                if (out == null) throw new IOException("No se pudo abrir la galería");
+                byte[] buffer = new byte[32 * 1024];
+                int read;
+                while ((read = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, read);
+                    escritos += read;
+                }
+            }
+            if (escritos != item.file.length()) {
+                throw new IOException("La copia en la galería quedó incompleta");
+            }
+            values.clear();
+            values.put(MediaStore.Video.Media.IS_PENDING, 0);
+            if (resolver.update(uri, values, null, null) <= 0) {
+                throw new IOException("No se pudo publicar el vídeo en la galería");
+            }
+            return uri;
+        } catch (IOException | RuntimeException e) {
+            try { resolver.delete(uri, null, null); } catch (RuntimeException ignored) { }
+            throw e;
         }
-        values.clear();
-        values.put(MediaStore.Video.Media.IS_PENDING, 0);
-        resolver.update(uri, values, null, null);
-        return uri;
+    }
+
+    /** Nombre con sello único: guardar dos veces no colisiona ni pisa. */
+    private static String nombreUnicoMedia(String nombre) {
+        int punto = nombre.lastIndexOf('.');
+        String base = punto > 0 ? nombre.substring(0, punto) : nombre;
+        String ext = punto > 0 ? nombre.substring(punto) : "";
+        return base + "-" + System.currentTimeMillis() + ext;
     }
 
     private static MediaItem mediaItem(File file, String name) {

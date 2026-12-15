@@ -103,21 +103,7 @@
                     android:pathPattern=".*\\.wastickers" />
             </intent-filter>
 
-            <!-- Aparecer también para cualquier archivo compartido desde WhatsApp. -->
-            <intent-filter android:priority="100">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" android:host="*"
-                    android:mimeType="*/*" />
-            </intent-filter>
 
-            <!-- Archivos binarios de WhatsApp sin extensión: se detectan por bytes. -->
-            <intent-filter android:priority="100">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" android:host="*"
-                    android:mimeType="application/octet-stream" />
-            </intent-filter>
 
             <!-- Formato exclusivo .stk: esta app va primera en el selector. -->
             <intent-filter android:priority="999">
@@ -169,12 +155,18 @@
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="video/*" />
+                <data android:mimeType="video/mp4" />
+                <data android:mimeType="video/3gpp" />
+                <data android:mimeType="video/webm" />
+                <data android:mimeType="video/quicktime" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="video/*" />
+                <data android:mimeType="video/mp4" />
+                <data android:mimeType="video/3gpp" />
+                <data android:mimeType="video/webm" />
+                <data android:mimeType="video/quicktime" />
             </intent-filter>
 
             <!-- Vídeo con audio: se guarda, se envía o se abre el creador. -->

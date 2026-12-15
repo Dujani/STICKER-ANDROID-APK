@@ -76,10 +76,10 @@ private val GRUPOS_DE_COMANDOS: List<Pair<String, List<Accion>>> = listOf(
     ),
     "CONVERSIÓN" to listOf(
         Accion("EXTRAER AUDIO", "sticker audio extraer "),
-        Accion("CONVERTIR A OPUS", "sticker audio convertir --formato opus "),
+        Accion("CONVERTIR A OPUS", "sticker audio convertir ARCHIVO --formato opus"),
         Accion(
             "CONVERTIR A WEBP",
-            "sticker video convertir --formato webp --duracion 10 "
+            "sticker video convertir ARCHIVO --formato webp --duracion 10"
         )
     ),
     "CREACIÓN" to listOf(
@@ -225,7 +225,10 @@ internal fun PanelWhatsApp(
                 color = Color(palette.muted),
                 fontSize = fsp(10f)
             )
-            val modoOffline = remember { ModoOperacion.esOffline(context) }
+            // Reactivo: se relee en cada refresco del panel, no una sola vez.
+            val modoOffline = remember(inspeccion.actualizado) {
+                ModoOperacion.esOffline(context)
+            }
             if (modoOffline) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -271,8 +274,10 @@ internal fun PanelWhatsApp(
                     style = LabActionStyle.OUTLINE_GREEN,
                     palette = palette,
                     onClick = {
-                        WhatsAppIdentidad.sincronizar(context)
-                        identidades = WhatsAppIdentidad.leer(context)
+                        runCatching {
+                            WhatsAppIdentidad.sincronizar(context)
+                            identidades = WhatsAppIdentidad.leer(context)
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -293,14 +298,38 @@ internal fun PanelWhatsApp(
             Spacer(Modifier.height(12.dp))
             LabSectionLabel("VINCULAR", palette)
             Spacer(Modifier.height(6.dp))
+            var confirmarVincular by remember { mutableStateOf(false) }
+            var confirmarCerrar by remember { mutableStateOf(false) }
+            var avisoPanel by remember { mutableStateOf<String?>(null) }
+            if (avisoPanel != null) {
+                Text(
+                    avisoPanel!!,
+                    color = Color(palette.red),
+                    fontSize = fsp(10f)
+                )
+                Spacer(Modifier.height(6.dp))
+            }
             LabAction(
                 label = "VINCULAR CON QR",
                 style = LabActionStyle.OUTLINE_ACCENT,
                 palette = palette,
+                enabled = !modoOffline,
                 onClick = {
-                    WhatsAppIdentidad.sincronizar(context)
-                    identidades = WhatsAppIdentidad.leer(context)
-                    onComando("sticker whatsapp iniciar")
+                    // Con sesión/fondo activo, vincular de nuevo se confirma.
+                    if (inspeccion.estado == EstadoSegundoPlano.ACTIVADO ||
+                        inspeccion.sesion.contains("vinculad", true)
+                    ) {
+                        confirmarVincular = true
+                    } else {
+                        runCatching {
+                            WhatsAppIdentidad.sincronizar(context)
+                            identidades = WhatsAppIdentidad.leer(context)
+                        }.onFailure {
+                            avisoPanel = "No se pudo sincronizar la identidad: " +
+                                (it.message ?: it.javaClass.simpleName)
+                        }
+                        onComando("sticker whatsapp iniciar")
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -358,7 +387,8 @@ internal fun PanelWhatsApp(
                 label = "GENERAR CÓDIGO",
                 style = LabActionStyle.OUTLINE_GREEN,
                 palette = palette,
-                enabled = telefono.count { it.isDigit() } >= 6,
+                enabled = !modoOffline &&
+                    telefono.count { it.isDigit() } >= 6,
                 onClick = {
                     val digitos = telefono.filter { it.isDigit() }
                     val comando = if (telefono.trim().startsWith("+")) {
@@ -527,9 +557,85 @@ internal fun PanelWhatsApp(
                 label = "CERRAR SESIÓN DE ESTE DISPOSITIVO",
                 style = LabActionStyle.OUTLINE_RED,
                 palette = palette,
-                onClick = { onComando("sticker whatsapp cerrar") },
+                onClick = { confirmarCerrar = true },
                 modifier = Modifier.fillMaxWidth()
             )
+            if (confirmarVincular) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Ya hay una sesión o el fondo está activo. Vincular de " +
+                        "nuevo puede sustituir la sesión de este dispositivo. " +
+                        "¿Continuar?",
+                    color = Color(palette.amber),
+                    fontSize = fsp(10f)
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    LabAction(
+                        label = "SÍ, VINCULAR",
+                        style = LabActionStyle.OUTLINE_AMBER,
+                        palette = palette,
+                        onClick = {
+                            confirmarVincular = false
+                            runCatching {
+                                WhatsAppIdentidad.sincronizar(context)
+                                identidades = WhatsAppIdentidad.leer(context)
+                            }.onFailure {
+                                avisoPanel = "No se pudo sincronizar la " +
+                                    "identidad: " +
+                                    (it.message ?: it.javaClass.simpleName)
+                            }
+                            onComando("sticker whatsapp iniciar")
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    LabAction(
+                        label = "CANCELAR",
+                        style = LabActionStyle.OUTLINE_WHITE,
+                        palette = palette,
+                        onClick = { confirmarVincular = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            if (confirmarCerrar) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Se cerrará la sesión de WhatsApp de ESTE dispositivo" +
+                        (if (inspeccion.estado ==
+                                EstadoSegundoPlano.ACTIVADO
+                        ) {
+                            " y el fondo dejará de recibir mensajes"
+                        } else {
+                            ""
+                        }) +
+                        ". Habrá que vincular de nuevo. ¿Continuar?",
+                    color = Color(palette.red),
+                    fontSize = fsp(10f)
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    LabAction(
+                        label = "SÍ, CERRAR SESIÓN",
+                        style = LabActionStyle.OUTLINE_RED,
+                        palette = palette,
+                        onClick = {
+                            confirmarCerrar = false
+                            onComando("sticker whatsapp cerrar")
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    LabAction(
+                        label = "CANCELAR",
+                        style = LabActionStyle.OUTLINE_WHITE,
+                        palette = palette,
+                        onClick = { confirmarCerrar = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 "Cerrar la sesión solo afecta a este dispositivo; el teléfono " +

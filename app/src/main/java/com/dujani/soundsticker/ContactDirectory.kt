@@ -17,6 +17,12 @@ object ContactDirectory {
 
     data class Contacto(val nombre: String, val numero: String)
 
+    /**
+     * Resultado con incompletitud VISIBLE: si la agenda se truncó o hay
+     * números sin código de país, se dice en el selector, no solo en el log.
+     */
+    data class Resultado(val contactos: List<Contacto>, val aviso: String?)
+
     @JvmStatic
     fun tienePermiso(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.READ_CONTACTS) ==
@@ -24,8 +30,13 @@ object ContactDirectory {
 
     /** Devuelve contactos únicos con número internacional (8–15 dígitos). */
     @JvmStatic
-    fun leer(context: Context): List<Contacto> {
-        if (!tienePermiso(context)) return emptyList()
+    fun leer(context: Context): List<Contacto> = leerConAviso(context).contactos
+
+    @JvmStatic
+    fun leerConAviso(context: Context): Resultado {
+        if (!tienePermiso(context)) return Resultado(emptyList(), null)
+        var truncado = false
+        var sinPais = 0
         val vistos = mutableSetOf<String>()
         val lista = mutableListOf<Contacto>()
         val proyeccion = arrayOf(
@@ -47,10 +58,20 @@ object ContactDirectory {
                     ContactsContract.CommonDataKinds.Phone.NUMBER)
                 val colNormal = cursor.getColumnIndex(
                     ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER)
-                while (cursor.moveToNext() && lista.size < 5000) {
+                while (cursor.moveToNext()) {
+                    if (lista.size >= 5000) { truncado = true; break }
                     val normalizado = if (colNormal >= 0) cursor.getString(colNormal) else null
                     val crudo = normalizado ?: cursor.getString(colNumero) ?: continue
-                    val digitos = crudo.replace(Regex("[^0-9]"), "")
+                    // Solo números con país explícito (+… o 00… o el
+                    // normalizado E.164 de Android): un número local sin
+                    // país podría coincidir con otro país y recibir el
+                    // nombre —o el sticker— equivocado.
+                    val conPais = normalizado != null ||
+                        crudo.trim().startsWith("+") ||
+                        crudo.trim().startsWith("00")
+                    var digitos = crudo.replace(Regex("[^0-9]"), "")
+                    if (crudo.trim().startsWith("00")) digitos = digitos.drop(2)
+                    if (!conPais) { sinPais++; continue }
                     if (digitos.length !in 8..15 || !vistos.add(digitos)) continue
                     val nombre = cursor.getString(colNombre)?.trim().orEmpty()
                     lista.add(
@@ -64,7 +85,17 @@ object ContactDirectory {
         } catch (_: RuntimeException) {
             // Sin proveedor de contactos o cursor cerrado: se sigue con los
             // destinos que sí conoce WhatsApp (grupos y chat propio).
+            return Resultado(lista,
+                "No se pudo leer la agenda completa; pueden faltar contactos.")
         }
-        return lista
+        val avisos = mutableListOf<String>()
+        if (truncado) avisos.add(
+            "La agenda supera 5000 contactos: solo se muestran los primeros " +
+                "5000 (orden alfabético).")
+        if (sinPais > 0) avisos.add(
+            "$sinPais número(s) de la agenda no llevan código de país y no " +
+                "se ofrecen, para no asignarlos a otro país.")
+        return Resultado(lista, avisos.takeIf { it.isNotEmpty() }
+            ?.joinToString(" "))
     }
 }

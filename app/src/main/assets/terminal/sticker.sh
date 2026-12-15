@@ -3387,8 +3387,10 @@ case "$COMANDO" in
                 exit $?
                 ;;
             convertir)
-                ARCHIVO="$1"
-                shift 2>/dev/null
+                # Acepta el archivo antes o después de las opciones:
+                # «convertir ARCHIVO --formato opus» y
+                # «convertir --formato opus ARCHIVO» hacen lo mismo.
+                ARCHIVO=""
                 FORMATO=""
                 CALIDAD=""
                 DURACION=""
@@ -3404,9 +3406,19 @@ case "$COMANDO" in
                         --destino) DESTINO="$2"; shift 2 ;;
                         --sobrescribir) SOBRESCRIBIR=1; shift ;;
                         --forzar) shift ;;
-                        *) error "Parámetro no reconocido: $1"; exit $SALIDA_USO ;;
+                        --*) error "Parámetro no reconocido: $1"; exit $SALIDA_USO ;;
+                        *)
+                            if [ -n "$ARCHIVO" ]; then
+                                error "Solo un archivo: $ARCHIVO y $1"
+                                exit $SALIDA_USO
+                            fi
+                            ARCHIVO="$1"; shift ;;
                     esac
                 done
+                if [ -z "$ARCHIVO" ]; then
+                    error "Falta el archivo: sticker $COMANDO convertir <archivo> --formato ..."
+                    exit $SALIDA_USO
+                fi
                 if [ -z "$FORMATO" ]; then
                     if [ "$COMANDO" = "audio" ]; then
                         error "Falta --formato (opus)."

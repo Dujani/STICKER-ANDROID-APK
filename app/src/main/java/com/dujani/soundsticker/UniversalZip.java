@@ -257,9 +257,20 @@ public final class UniversalZip {
                             + sound.webp.getName() + "): " + motivoPar);
                 }
             }
+            // Correspondencia exacta: si hay pares, uno por sticker elegido
+            // (el relleno a 3 no inventa pares ni deja elegidos mudos).
+            int elegidos = stickers == null || stickers.isEmpty()
+                    ? entries.size() : stickers.size();
+            if (!sounds.isEmpty() && sounds.size() != elegidos
+                    && !"single".equals(stkType)) {
+                throw new IOException("Hay " + sounds.size()
+                        + " pares con audio para " + elegidos
+                        + " stickers; no se exporta un pack con mudos");
+            }
             trayTemp = ensureTray(context, pack, entries.get(0).source);
             File tray = trayTemp;
-            JSONObject manifest = buildManifest(pack, entries, stkType, sounds);
+            JSONObject manifest = buildManifest(pack, entries, stkType, sounds,
+                    media);
             JSONObject stk = stkType == null ? null
                     : buildStkJson(pack, entries, media, sounds, stkType);
 
@@ -276,15 +287,27 @@ public final class UniversalZip {
                     zip.closeEntry();
                 }
 
-                addFile(zip, tray, "tray.png");
+                java.util.Set<String> nombresZip = new java.util.HashSet<>();
+                nombresZip.add("manifest.json");
+                if (stk != null) nombresZip.add("stk.json");
+                addFileUnico(zip, tray, "tray.png", nombresZip);
                 for (ExportSticker entry : entries) {
-                    addFile(zip, entry.source, entry.name);
+                    addFileUnico(zip, entry.source, entry.name, nombresZip);
                 }
-                if (media != null && media.isFile()) addFile(zip, media, "video_1.mp4");
+                if (media != null && media.isFile()) {
+                    addFileUnico(zip, media, "video_1.mp4", nombresZip);
+                }
                 if (!sounds.isEmpty()) {
+                    int numeroPar = 1;
                     for (SoundStickerWriter.SoundSticker sound : sounds) {
-                        addFile(zip, sound.webp, sound.webp.getName());
-                        addFile(zip, sound.ogg, sound.ogg.getName());
+                        // Nombres internos generados y únicos por posición.
+                        addFileUnico(zip, sound.webp,
+                                "sound_sticker_" + numeroPar + ".webp",
+                                nombresZip);
+                        addFileUnico(zip, sound.ogg,
+                                "sound_sticker_" + numeroPar + ".ogg",
+                                nombresZip);
+                        numeroPar++;
                     }
                     zip.putNextEntry(new ZipEntry("sound_sticker.json"));
                     zip.write(soundJson(sounds).getBytes(StandardCharsets.UTF_8));
@@ -391,13 +414,17 @@ public final class UniversalZip {
         if (source.isEmpty()) throw new IOException("No hay stickers para exportar");
 
         File packDir = pack == null ? null : StickerPackBuilder.dir(context, pack.id);
+        int numero = 1;
         for (StickerPackBuilder.StickerFile sticker : source) {
             File file = packDir == null ? null : new File(packDir, sticker.fileName);
             if (file == null || !file.isFile()) {
                 throw new IOException("Falta el sticker " + sticker.fileName);
             }
-            entries.add(new ExportSticker(sticker.fileName, sticker.emoji,
-                    sticker.accessibility, file));
+            // Nombre interno generado: nunca el del pack, que podía
+            // duplicarse o chocar con tray.png/manifest.json/sound_*.
+            entries.add(new ExportSticker("sticker_" + numero + ".webp",
+                    sticker.emoji, sticker.accessibility, file));
+            numero++;
         }
         // WhatsApp exige mínimo 3. Para un paquete con 1-2 se añaden copias;
         // el sticker individual STK/WEBP no se rellena.
@@ -406,8 +433,9 @@ public final class UniversalZip {
             int index = 0;
             while (entries.size() < 3) {
                 ExportSticker base = entries.get(index % original);
-                entries.add(new ExportSticker("pad_" + (entries.size() + 1) + "_"
-                        + base.name, base.emoji, base.accessibility, base.source));
+                entries.add(new ExportSticker(
+                        "sticker_" + (entries.size() + 1) + ".webp",
+                        base.emoji, base.accessibility, base.source));
                 index++;
             }
         }
@@ -417,7 +445,8 @@ public final class UniversalZip {
     private static JSONObject buildManifest(StickerPackBuilder.Pack pack,
                                             List<ExportSticker> entries,
                                             String stkType,
-                                            List<SoundStickerWriter.SoundSticker> sounds)
+                                            List<SoundStickerWriter.SoundSticker> sounds,
+                                            File media)
             throws IOException {
         JSONObject manifest = new JSONObject();
         try {
@@ -454,15 +483,30 @@ public final class UniversalZip {
                 stickers.put(item);
             }
             manifest.put("stickers", stickers);
+            if (media != null && media.isFile()) {
+                // Media declarada también en el ZIP (antes solo en stk.json
+                // y el MP4 se perdía al reimportar el ZIP).
+                JSONArray medios = new JSONArray();
+                JSONObject medio = new JSONObject();
+                medio.put("file", "video_1.mp4");
+                medio.put("name", media.getName());
+                medio.put("mime", "video/mp4");
+                medio.put("duration_ms", durationMs(media));
+                medio.put("has_audio", true);
+                medios.put(medio);
+                manifest.put("media", medios);
+            }
             if (sounds != null && !sounds.isEmpty()) {
                 JSONArray sonidos = new JSONArray();
+                int numeroPar = 1;
                 for (SoundStickerWriter.SoundSticker sound : sounds) {
                     JSONObject item = new JSONObject();
-                    item.put("webp", sound.webp.getName());
-                    item.put("audio", sound.ogg.getName());
+                    item.put("webp", "sound_sticker_" + numeroPar + ".webp");
+                    item.put("audio", "sound_sticker_" + numeroPar + ".ogg");
                     item.put("name", sound.name == null ? "Sticker con audio" : sound.name);
                     item.put("has_audio", true);
                     sonidos.put(item);
+                    numeroPar++;
                 }
                 manifest.put("sound_stickers", sonidos);
             }
@@ -508,18 +552,20 @@ public final class UniversalZip {
                 // Todos los pares, no solo el primero: declarar uno solo
                 // hacía que el resto se perdiera al reimportar (mudos).
                 JSONArray pares = new JSONArray();
+                int numeroPar = 1;
                 for (SoundStickerWriter.SoundSticker sound : sounds) {
                     JSONObject par = new JSONObject();
-                    par.put("webp", sound.webp.getName());
-                    par.put("audio", sound.ogg.getName());
+                    par.put("webp", "sound_sticker_" + numeroPar + ".webp");
+                    par.put("audio", "sound_sticker_" + numeroPar + ".ogg");
                     par.put("sha256", sound.sha256 == null ? "" : sound.sha256);
                     par.put("has_audio", true);
                     pares.put(par);
+                    numeroPar++;
                 }
                 stk.put("sound_stickers", pares);
                 SoundStickerWriter.SoundSticker primero = sounds.get(0);
-                stk.put("sound_webp", primero.webp.getName());
-                stk.put("sound_ogg", primero.ogg.getName());
+                stk.put("sound_webp", "sound_sticker_1.webp");
+                stk.put("sound_ogg", "sound_sticker_1.ogg");
                 stk.put("sound_sha256", primero.sha256 == null ? "" : primero.sha256);
             }
         } catch (Exception e) {
@@ -692,6 +738,16 @@ public final class UniversalZip {
                             item.optBoolean("has_audio", true)));
                 }
             }
+            // ZIP antiguos: el MP4 viajaba sin declarar en manifest.json.
+            if (content.media.isEmpty() && zip.getEntry("video_1.mp4") != null) {
+                if (!mediaDir.isDirectory() && !mediaDir.mkdirs()) {
+                    throw new IOException("No se pudo crear la carpeta de medios");
+                }
+                File out = new File(mediaDir, "video_1.mp4");
+                extract(zip, zip.getEntry("video_1.mp4"), out, MAX_MEDIA_BYTES);
+                content.media.add(new MediaItem(out, "video_1.mp4",
+                        "video/mp4", durationMs(out), true));
+            }
             JSONArray sounds = manifest.optJSONArray("sound_stickers");
             if (sounds != null) {
                 if (sounds.length() > PackValidator.MAX_STICKERS) {
@@ -788,10 +844,12 @@ public final class UniversalZip {
             audio.put("bytes", sound.audioBytes);
             json.put("audio", audio);
             JSONArray pares = new JSONArray();
+            int numeroPar = 1;
             for (SoundStickerWriter.SoundSticker par : sounds) {
                 JSONObject item = new JSONObject();
-                item.put("webp", par.webp.getName());
-                item.put("audio", par.ogg.getName());
+                item.put("webp", "sound_sticker_" + numeroPar + ".webp");
+                item.put("audio", "sound_sticker_" + numeroPar + ".ogg");
+                numeroPar++;
                 item.put("sha256", par.sha256 == null ? "" : par.sha256);
                 item.put("sticker_sha256",
                         par.stickerSha256 == null ? "" : par.stickerSha256);
@@ -886,6 +944,25 @@ public final class UniversalZip {
             if (data.length > 1024 * 1024) throw new IOException("manifest.json demasiado grande");
             return new String(data, StandardCharsets.UTF_8);
         }
+    }
+
+    /** ¿Contiene el ZIP/STK esa entrada? Para textos según contenido real. */
+    public static boolean contieneEntrada(File file, String name) {
+        if (file == null || !file.isFile()) return false;
+        try (ZipFile zip = new ZipFile(file)) {
+            return zip.getEntry(name) != null;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static void addFileUnico(ZipOutputStream zip, File file, String name,
+                                     java.util.Set<String> usados)
+            throws IOException {
+        if (!usados.add(name)) {
+            throw new IOException("Entrada ZIP duplicada: " + name);
+        }
+        addFile(zip, file, name);
     }
 
     private static void addFile(ZipOutputStream zip, File file, String name) throws IOException {

@@ -326,12 +326,29 @@ class PackSendController(private val activity: Activity) {
             try {
                 val subset = StickerPackBuilder.buildSubset(
                     activity, source, chosen
+                ) { hechos, total ->
+                    StickerProgress.reportar(
+                        progressId,
+                        5 + (85 * hechos / total.coerceAtLeast(1)),
+                        "Copiando pares $hechos/$total"
+                    )
+                }
+                // Validación real del pack resultante, no solo no-vacío.
+                val validacion = PackValidator.validate(activity, subset)
+                val paresOk = StickerPackBuilder.validarParesDelPack(
+                    activity, subset, chosen.size
                 )
-                StickerProgress.reportar(progressId, 90, "Guardando la selección")
-                StickerPackBuilder.save(activity, source)
-                val valido = subset != null && subset.stickers != null &&
-                    subset.stickers.isNotEmpty()
-                StickerProgress.completar(progressId, "SELECCIÓN VALIDADA", valido)
+                val valido = validacion.ok && paresOk == null
+                StickerProgress.completar(
+                    progressId,
+                    if (valido) "SELECCIÓN VALIDADA"
+                    else "SELECCIÓN NO VALIDADA: " +
+                        (paresOk ?: validacion.message),
+                    valido
+                )
+                if (!valido) {
+                    throw IllegalStateException(paresOk ?: validacion.message)
+                }
                 activity.runOnUiThread {
                     progress?.dismiss()
                     showFullOptions(subset)
@@ -504,14 +521,23 @@ class PackSendController(private val activity: Activity) {
                     activity, pack, sticker
                 )
                 StickerProgress.reportar(
-                    progressId, 90, "Guardando el pack individual"
+                    progressId, 90, "Validando el pack individual"
                 )
-                StickerPackBuilder.save(activity, pack)
-                val valido = single != null && single.stickers != null &&
-                    single.stickers.isNotEmpty()
+                val validacion = PackValidator.validate(activity, single)
+                val paresOk = StickerPackBuilder.validarParesDelPack(
+                    activity, single, 1
+                )
+                val valido = validacion.ok && paresOk == null
                 StickerProgress.completar(
-                    progressId, "PACK INDIVIDUAL VALIDADO", valido
+                    progressId,
+                    if (valido) "PACK INDIVIDUAL VALIDADO"
+                    else "PACK INDIVIDUAL NO VALIDADO: " +
+                        (paresOk ?: validacion.message),
+                    valido
                 )
+                if (!valido) {
+                    throw IllegalStateException(paresOk ?: validacion.message)
+                }
                 activity.runOnUiThread {
                     progress?.dismiss()
                     confirmUpload(single, video)
@@ -680,9 +706,22 @@ class PackSendController(private val activity: Activity) {
                     file.name + "\n" + (file.length() / 1024) + " KB · " +
                         StickerPackShare.mimeFor(file) +
                         (if (withSound) {
-                            "\nIncluye WebP animado + Ogg/Opus + MP4"
+                            "\nIncluye WebP + Ogg/Opus" +
+                                if (UniversalZip.contieneEntrada(
+                                        file, "video_1.mp4"
+                                    )
+                                ) {
+                                    " + MP4"
+                                } else {
+                                    " (sin MP4)"
+                                }
+                        } else if (UniversalZip.contieneEntrada(
+                                file, "video_1.mp4"
+                            )
+                        ) {
+                            "\nIncluye MP4 (sin pares Ogg)"
                         } else {
-                            ""
+                            "\nSolo WebP, sin audio ni MP4"
                         }),
                     palette.muted,
                     tamanoBase = 9f,
@@ -821,10 +860,16 @@ class PackSendController(private val activity: Activity) {
         video: Boolean,
         catboxConfirmado: Boolean = false
     ) {
+        val cancelacion = PackUploader.Cancelacion()
         val progress = mostrarProgreso(
-            "SUBIENDO PACK…", "Preparando el enlace público del pack…", null,
-            centrarHint = true, margenHintSuperior = 10
+            "SUBIENDO PACK…",
+            "Preparando el enlace público del pack… " +
+                "Toca fuera o Atrás para cancelar la subida.",
+            null,
+            centrarHint = true, margenHintSuperior = 10,
+            cancelable = true
         )
+        progress?.setOnDismissListener { cancelacion.cancelar() }
         val progressId = StickerProgress.iniciar("Subir pack y crear enlace")
         StickerProgress.reportar(progressId, 5, "Preparando el pack")
         Thread({
@@ -832,9 +877,9 @@ class PackSendController(private val activity: Activity) {
                 val file = StickerPackShare.write(activity, pack)
                 StickerProgress.reportar(progressId, 35, "Subiendo el pack")
                 val publicUrl = if (catboxConfirmado) {
-                    PackUploader.uploadCatboxPermanente(file)
+                    PackUploader.uploadCatboxPermanente(file, cancelacion)
                 } else {
-                    PackUploader.upload(file)
+                    PackUploader.upload(file, cancelacion)
                 }
                 StickerProgress.reportar(progressId, 90, "Creando el enlace")
                 val link = PackUploader.appLink(publicUrl)
@@ -981,11 +1026,12 @@ class PackSendController(private val activity: Activity) {
         pista: String?,
         tituloAmbar: Boolean?,
         centrarHint: Boolean = false,
-        margenHintSuperior: Int = 8
+        margenHintSuperior: Int = 8,
+        cancelable: Boolean = false
     ): android.app.Dialog? = mostrarDialogoCompose(
         activity,
-        cancelable = false,
-        canceledOnTouchOutside = false
+        cancelable = cancelable,
+        canceledOnTouchOutside = cancelable
     ) { _, _ ->
         val palette = rememberLabPalette()
         PanelEnvio(palette) {

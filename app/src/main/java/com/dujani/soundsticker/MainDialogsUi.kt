@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -361,6 +363,9 @@ object DestinosCompose {
         activity: Activity,
         lista: List<SoundStickerSendFlow.Destino>,
         modoNativoInicial: Boolean,
+        avisoContactos: String? = null,
+        totalStickers: Int = 1,
+        conAudio: Boolean = false,
         alCambiarModo: java.util.function.Consumer<Boolean>,
         alSinSeleccion: Runnable,
         alEnviar: AlEnviar,
@@ -374,6 +379,7 @@ object DestinosCompose {
         var modoNativo by remember {
             mutableStateOf(modoNativoInicial)
         }
+        var confirmarEnvio by remember { mutableStateOf(false) }
         val seleccion = remember {
             mutableStateMapOf<
                 String, SoundStickerSendFlow.Destino>()
@@ -435,6 +441,14 @@ object DestinosCompose {
                         tamanoBase = 9f
                     )
                 }
+                if (!avisoContactos.isNullOrBlank()) {
+                    TextoEnvio(
+                        "CONTACTOS INCOMPLETOS: " + avisoContactos,
+                        palette.amber,
+                        tamanoBase = 9f,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                    )
+                }
                 Spacer(Modifier.height(2.dp))
                 LabTextField(
                     value = buscar,
@@ -451,31 +465,41 @@ object DestinosCompose {
                     tamanoBase = 10f,
                     modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
                 )
-                val visibles = SoundStickerSendFlow.filtrarDestinos(
-                    lista, buscar
-                )
-                Column(
+                // Filtrado memoizado: no se recalcula en cada recomposición.
+                val visibles = remember(lista, buscar) {
+                    SoundStickerSendFlow.filtrarDestinos(lista, buscar)
+                }
+                val contactosVisibles = remember(visibles) {
+                    visibles.filter { !it.esGrupo }
+                }
+                val gruposVisibles = remember(visibles) {
+                    visibles.filter { it.esGrupo }
+                }
+                // Lista perezosa: solo se componen las filas visibles, no
+                // miles de contactos de golpe.
+                LazyColumn(
                     Modifier
                         .fillMaxWidth()
                         .padding(top = 2.dp)
                         .height(330.dp)
-                        .verticalScroll(rememberScrollState())
                 ) {
                     if (visibles.isEmpty()) {
-                        TextoEnvio(
-                            "No hay chats ni grupos que coincidan.",
-                            palette.red,
-                            tamanoBase = 9f,
-                            modifier = Modifier.padding(
-                                top = 8.dp, bottom = 8.dp
+                        item {
+                            TextoEnvio(
+                                "No hay chats ni grupos que coincidan.",
+                                palette.red,
+                                tamanoBase = 9f,
+                                modifier = Modifier.padding(
+                                    top = 8.dp, bottom = 8.dp
+                                )
                             )
-                        )
-                    } else {
-                        for (grupos in listOf(false, true)) {
-                            val seccion = visibles.filter {
-                                it.esGrupo == grupos
-                            }
-                            if (seccion.isEmpty()) continue
+                        }
+                    }
+                    for (grupos in listOf(false, true)) {
+                        val seccion =
+                            if (grupos) gruposVisibles else contactosVisibles
+                        if (seccion.isEmpty()) continue
+                        item(key = "seccion-$grupos") {
                             TextoEnvio(
                                 (if (grupos) "GRUPOS" else "CONTACTOS") +
                                     " · " + seccion.size,
@@ -485,55 +509,51 @@ object DestinosCompose {
                                     top = 8.dp, bottom = 2.dp
                                 )
                             )
-                            for (destino in seccion) {
-                                val marcado =
-                                    seleccion.containsKey(destino.jid)
-                                androidx.compose.foundation.layout.Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 1.dp),
-                                    verticalAlignment =
-                                        androidx.compose.ui.Alignment
-                                            .CenterVertically
-                                ) {
-                                    androidx.compose.material3.Checkbox(
-                                        checked = marcado,
-                                        onCheckedChange = { nuevo ->
-                                            if (nuevo) {
-                                                seleccion[destino.jid] =
-                                                    destino
-                                                if (!orden.contains(
-                                                        destino.jid
-                                                    )
-                                                ) orden.add(destino.jid)
-                                            } else {
-                                                seleccion.remove(destino.jid)
-                                                orden.remove(destino.jid)
+                        }
+                        items(seccion, key = { it.jid }) { destino ->
+                            val marcado = seleccion.containsKey(destino.jid)
+                            androidx.compose.foundation.layout.Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 1.dp),
+                                verticalAlignment =
+                                    androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                androidx.compose.material3.Checkbox(
+                                    checked = marcado,
+                                    onCheckedChange = { nuevo ->
+                                        if (nuevo) {
+                                            seleccion[destino.jid] = destino
+                                            if (!orden.contains(destino.jid)) {
+                                                orden.add(destino.jid)
                                             }
-                                        },
-                                        colors = androidx.compose.material3
-                                            .CheckboxDefaults.colors(
-                                                checkedColor = Color(
-                                                    if (grupos) palette.amber
-                                                    else palette.accent
-                                                ),
-                                                uncheckedColor = Color(
-                                                    if (grupos) palette.amber
-                                                    else palette.accent
-                                                )
+                                        } else {
+                                            seleccion.remove(destino.jid)
+                                            orden.remove(destino.jid)
+                                        }
+                                    },
+                                    colors = androidx.compose.material3
+                                        .CheckboxDefaults.colors(
+                                            checkedColor = Color(
+                                                if (grupos) palette.amber
+                                                else palette.accent
+                                            ),
+                                            uncheckedColor = Color(
+                                                if (grupos) palette.amber
+                                                else palette.accent
                                             )
-                                    )
-                                    TextoEnvio(
-                                        destino.nombre + "\n" + destino.jid +
-                                            if (destino.esPropio) {
-                                                "\n(tu propio chat)"
-                                            } else {
-                                                ""
-                                            },
-                                        palette.text,
-                                        tamanoBase = 9f
-                                    )
-                                }
+                                        )
+                                )
+                                TextoEnvio(
+                                    destino.nombre + "\n" + destino.jid +
+                                        if (destino.esPropio) {
+                                            "\n(tu propio chat)"
+                                        } else {
+                                            ""
+                                        },
+                                    palette.text,
+                                    tamanoBase = 9f
+                                )
                             }
                         }
                     }
@@ -567,14 +587,66 @@ object DestinosCompose {
                         if (seleccion.isEmpty()) {
                             alSinSeleccion.run()
                         } else {
+                            confirmarEnvio = true
+                        }
+                    }
+                )
+                if (confirmarEnvio && seleccion.isNotEmpty()) {
+                    // Total y tiempo ANTES de enviar: en separado cada par
+                    // con audio son 2 mensajes; ritmo mínimo 3 s/mensaje.
+                    val porDestino = totalStickers.coerceAtLeast(1) *
+                        if (!modoNativo && conAudio) 2 else 1
+                    val totalMensajes = porDestino * seleccion.size
+                    val minutos = (totalMensajes * 3 + 59) / 60
+                    TextoEnvio(
+                        "CONFIRMAR ENVÍO: " + totalStickers.coerceAtLeast(1) +
+                            " sticker(s) a " + seleccion.size +
+                            " destinatario(s) = " + totalMensajes +
+                            " mensaje(s)" +
+                            (if (!modoNativo && conAudio) {
+                                " (separado: sticker + nota de voz)"
+                            } else {
+                                ""
+                            }) +
+                            ". Ritmo mínimo de 3 s entre mensajes: unos " +
+                            minutos + " min. Cupo diario propio: 200 " +
+                            "mensajes; si no cabe hoy no se enviará a medias.",
+                        palette.amber,
+                        tamanoBase = 9f,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                    )
+                    BotonEnvio(
+                        "CONFIRMAR Y ENVIAR " + totalMensajes + " MENSAJE(S)",
+                        estiloAccionPrincipal(
+                            context, "CONFIRMAR Y ENVIAR", true,
+                            palette.green, palette.green, palette
+                        ),
+                        margenSuperiorDp = 4,
+                        rellenoHorizontal = 14,
+                        rellenoVertical = 10,
+                        espaciadoLetras = true,
+                        onClick = {
+                            confirmarEnvio = false
                             cerrar()
                             alEnviar.enviar(
                                 orden.mapNotNull { seleccion[it] },
                                 modoNativo
                             )
                         }
-                    }
-                )
+                    )
+                    BotonEnvio(
+                        "VOLVER SIN ENVIAR",
+                        estiloAccionPrincipal(
+                            context, "VOLVER SIN ENVIAR", false,
+                            palette.text, palette.text, palette
+                        ),
+                        margenSuperiorDp = 5,
+                        rellenoHorizontal = 14,
+                        rellenoVertical = 10,
+                        espaciadoLetras = true,
+                        onClick = { confirmarEnvio = false }
+                    )
+                }
                 BotonEnvio(
                     "COMPARTIR CON EL SELECTOR DE WHATSAPP (SIN AUDIO)",
                     estiloAccionPrincipal(

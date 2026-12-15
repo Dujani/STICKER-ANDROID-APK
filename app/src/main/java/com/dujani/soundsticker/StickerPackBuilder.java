@@ -208,8 +208,69 @@ public final class StickerPackBuilder {
      * Crea un pack nuevo solo con los stickers seleccionados de otro pack.
      * Si hay menos de 3, repite los elegidos para cumplir el mínimo de WhatsApp.
      */
+    /**
+     * Par con audio de un sticker del pack origen, por su posición.
+     * Devuelve [webp, ogg] o null si ese sticker no tiene par.
+     */
+    private static File[] parDeOrigen(Context context, Pack source,
+                                      StickerFile sticker) {
+        int indice = source.stickers.indexOf(sticker);
+        if (indice < 0) return null;
+        File dir = dir(context, source.id);
+        File webp = new File(dir, "sound_sticker_" + (indice + 1) + ".webp");
+        File ogg = new File(dir, "sound_sticker_" + (indice + 1) + ".ogg");
+        return webp.isFile() || ogg.isFile() ? new File[]{webp, ogg} : null;
+    }
+
+    /**
+     * Valida los pares copiados a un pack derivado: si hay pares, deben
+     * cubrir exactamente los stickers elegidos y validar completos.
+     * Devuelve null si está bien (incluido «sin audio») o el motivo.
+     */
+    public static String validarParesDelPack(Context context, Pack pack,
+                                             int elegidos) {
+        if (pack == null) return "sin pack";
+        File dir = dir(context, pack.id);
+        int pares = 0;
+        for (int i = 1; i <= Math.max(elegidos, pack.stickers.size()); i++) {
+            File webp = new File(dir, "sound_sticker_" + i + ".webp");
+            File ogg = new File(dir, "sound_sticker_" + i + ".ogg");
+            if (!webp.isFile() && !ogg.isFile()) continue;
+            pares++;
+            String error = SoundStickerWriter.validarPar(webp, ogg);
+            if (error != null) return "par " + i + " inválido: " + error;
+        }
+        if (pares > 0 && pares != elegidos) {
+            return "hay " + pares + " pares con audio para " + elegidos
+                    + " stickers elegidos";
+        }
+        return null;
+    }
+
+    /** Copia el par del elegido a su nueva posición, validándolo antes. */
+    private static boolean copiarParElegido(Context context, Pack source,
+                                            StickerFile sticker, File dir,
+                                            int nuevoIndice) throws IOException {
+        File[] par = parDeOrigen(context, source, sticker);
+        if (par == null) return false;
+        String error = SoundStickerWriter.validarPar(par[0], par[1]);
+        if (error != null) {
+            throw new IOException("El sticker elegido no tiene audio íntegro: "
+                    + error + "; no se crea una selección muda");
+        }
+        copyFile(par[0], new File(dir, "sound_sticker_" + nuevoIndice + ".webp"));
+        copyFile(par[1], new File(dir, "sound_sticker_" + nuevoIndice + ".ogg"));
+        return true;
+    }
+
     public static Pack buildSubset(Context context, Pack source,
                                    List<StickerFile> chosen) throws IOException {
+        return buildSubset(context, source, chosen, null);
+    }
+
+    public static Pack buildSubset(Context context, Pack source,
+                                   List<StickerFile> chosen,
+                                   FrameListener listener) throws IOException {
         if (source == null || chosen == null || chosen.isEmpty()) {
             throw new IOException("No hay stickers seleccionados");
         }
@@ -230,20 +291,31 @@ public final class StickerPackBuilder {
             throw new IOException("No se pudo crear la carpeta de la selección");
         }
         int index = 1;
+        int conPar = 0;
         for (StickerFile sticker : chosen) {
             File from = new File(sourceDir, sticker.fileName);
             if (!from.isFile()) throw new IOException("Falta " + sticker.fileName);
             String name = "sticker_" + index + ".webp";
             copyFile(from, new File(dir, name));
+            // El par WebP+Ogg del elegido viaja con él (antes se perdía).
+            if (copiarParElegido(context, source, sticker, dir, index)) conPar++;
             pack.stickers.add(new StickerFile(name, sticker.emoji, sticker.accessibility));
+            if (listener != null) listener.onProgress(index, chosen.size());
             index++;
+        }
+        if (conPar > 0 && conPar != chosen.size()) {
+            throw new IOException("Solo " + conPar + " de " + chosen.size()
+                    + " stickers elegidos tienen audio íntegro; no se crea "
+                    + "una selección con stickers mudos");
         }
         int base = pack.stickers.size();
         while (pack.stickers.size() < 3) {
             StickerFile first = pack.stickers.get(pack.stickers.size() % base);
             String name = "sticker_" + index + ".webp";
-            copyFile(new File(sourceDir, chosen.get((index - 1) % chosen.size()).fileName),
+            StickerFile repetido = chosen.get((index - 1) % chosen.size());
+            copyFile(new File(sourceDir, repetido.fileName),
                     new File(dir, name));
+            copiarParElegido(context, source, repetido, dir, index);
             pack.stickers.add(new StickerFile(name, first.emoji, first.accessibility));
             index++;
         }
@@ -261,8 +333,37 @@ public final class StickerPackBuilder {
             }
             scaled.recycle();
         }
+        for (StickerFile sticker : chosen) {
+            int indice = source.stickers.indexOf(sticker);
+            pack.stickerNames.add(indice >= 0
+                    && indice < source.stickerNames.size()
+                    ? source.stickerNames.get(indice) : "");
+        }
+        pack.segmentSeconds = source.segmentSeconds;
         save(context, pack);
+        // «Último» = último elegido real, con su par si lo tiene.
+        registrarElegido(context, pack, chosen.size(), conPar > 0);
         return pack;
+    }
+
+    private static void registrarElegido(Context context, Pack pack,
+                                         int indiceElegido, boolean conAudio) {
+        File dir = dir(context, pack.id);
+        if (conAudio) {
+            File webp = new File(dir,
+                    "sound_sticker_" + indiceElegido + ".webp");
+            File ogg = new File(dir,
+                    "sound_sticker_" + indiceElegido + ".ogg");
+            if (SoundStickerWriter.validarPar(webp, ogg) == null) {
+                LastStickerStore.record(context, pack, webp.getName(), ogg,
+                        null, LastStickerStore.KIND_AUDIO);
+                return;
+            }
+        }
+        String nombre = "sticker_" + indiceElegido + ".webp";
+        if (new File(dir, nombre).isFile()) {
+            LastStickerStore.record(context, pack, nombre, null, null, null);
+        }
     }
 
     /** Crea un pack de 3 copias a partir de una imagen (JPEG/PNG/WebP). */
@@ -359,9 +460,14 @@ public final class StickerPackBuilder {
         if (!dir.isDirectory() && !dir.mkdirs()) {
             throw new IOException("No se pudo crear la carpeta del pack individual");
         }
+        boolean conPar = false;
         for (int i = 1; i <= 3; i++) {
             String name = "sticker_" + i + ".webp";
             copyFile(sourceSticker, new File(dir, name));
+            // Las 3 copias llevan el par del elegido, no solo el WebP mudo.
+            if (copiarParElegido(context, source, sticker, dir, i)) {
+                conPar = true;
+            }
             pack.stickers.add(new StickerFile(name, sticker.emoji, sticker.accessibility));
         }
         File tray = new File(sourceDir, source.trayFile == null ? "tray.png" : source.trayFile);
@@ -377,7 +483,13 @@ public final class StickerPackBuilder {
             }
             scaled.recycle();
         }
+        int indice = source.stickers.indexOf(sticker);
+        if (indice >= 0 && indice < source.stickerNames.size()) {
+            pack.stickerNames.add(source.stickerNames.get(indice));
+        }
+        pack.segmentSeconds = source.segmentSeconds;
         save(context, pack);
+        registrarElegido(context, pack, 1, conPar);
         return pack;
     }
 
