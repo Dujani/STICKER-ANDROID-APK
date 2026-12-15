@@ -751,15 +751,6 @@ private fun TerminalScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                LabAction(
-                    label = "PERSONALIZAR",
-                    style = LabActionStyle.OUTLINE_ACCENT,
-                    palette = palette,
-                    onClick = { panelPersonalizar = true },
-                    compact = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
 
             if (resultadoAutoLeido) {
@@ -974,11 +965,14 @@ private fun TerminalScreen(
                     compact = true,
                     modifier = Modifier.weight(1f)
                 )
+                // PERSONALIZAR ocupa el lugar de COMANDOS en la
+                // cuadrícula, mismo tamaño y estética; los comandos
+                // siguen existiendo en la terminal y en AYUDA.
                 LabAction(
-                    label = "COMANDOS",
+                    label = "PERSONALIZAR",
                     style = LabActionStyle.OUTLINE_ACCENT,
                     palette = palette,
-                    onClick = { panelComandos = true },
+                    onClick = { panelPersonalizar = true },
                     compact = true,
                     modifier = Modifier.weight(1f)
                 )

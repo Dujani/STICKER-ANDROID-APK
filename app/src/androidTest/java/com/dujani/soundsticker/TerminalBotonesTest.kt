@@ -94,12 +94,14 @@ class TerminalBotonesTest {
     }
 
     @Test
-    fun comodosAbreElPanelDeComandos() {
+    fun personalizarEnLaCuadriculaAbreSuPanel() {
         esperarSesion()
-        rule.onNodeWithText("COMANDOS").performClick()
+        // Sin botón COMANDOS en la cuadrícula; PERSONALIZAR ocupa
+        // su lugar con el mismo tamaño y estética.
+        rule.onNodeWithText("COMANDOS").assertDoesNotExist()
+        rule.onNodeWithText("PERSONALIZAR").performClick()
         rule.onNodeWithText(
-            "Cian: se ejecuta al tocar. Blanco: se escribe en la consola " +
-                "para que completes la ruta o el destino antes de pulsar Enter."
+            "Nombre que aparecerá en la terminal", substring = true
         ).assertIsDisplayed()
     }
 

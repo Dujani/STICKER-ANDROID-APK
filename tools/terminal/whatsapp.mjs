@@ -1627,35 +1627,39 @@ function registrarIdentidadEnviada(navegador, vinculacion) {
 
 /**
  * Qué identidad decide el nombre en Dispositivos vinculados
- * (verificado en el Baileys 7.0.0 empaquetado):
+ * (verificado en el Baileys 7.0.0 empaquetado y en el protocolo):
  *
- * · QR: el registro manda deviceProps { os: browser[0],
- *   platformType: getPlatformType(browser[1]) } y el QR lleva el
- *   companion platform id de browser[1]. platformType es un enum
- *   (CHROME, FIREFOX, IE, OPERA, SAFARI, EDGE, DESKTOP, ANDROID_PHONE…):
- *   una aplicación inventada no existe en el enum y Baileys la
- *   normaliza a CHROME. El sistema (browser[0]) es texto libre y es lo
- *   que se ve entre paréntesis: «Chrome (Mi equipo)» sí se refleja;
- *   «Mi app (Ubuntu)» se anuncia como «Chrome (Ubuntu)».
- * · Código: companion_hello manda companion_platform_display =
- *   «browser[1] (browser[0])» y companion_platform_id según el nombre
- *   exacto (Chrome/Edge/Firefox/IE/Opera/Safari/Desktop; otro nombre
- *   = OTHER_WEB_CLIENT). WhatsApp valida esa pareja con rigor: un
- *   nombre no conocido («Mi equipo (Linux)», «Android (Android)») ha
- *   producido 400 bad-request y un código muerto.
- * · La versión browser[2] viaja de verdad: el Baileys empaquetado
- *   lleva un parche (ver tools/package-whatsapp-runtime.sh) para que
- *   deviceProps.version y userAgent.osVersion sean la versión
- *   elegida en vez de la fija 10.15.7/0.1 de serie. Que WhatsApp la
- *   muestre junto al nombre lo decide el servidor; de serie no la
- *   enseña en Dispositivos vinculados.
+ * · Registro (QR y código): deviceProps { os: browser[0],
+ *   platformType: getPlatformType(browser[1]), version: browser[2] }.
+ *   El sistema es texto libre y se refleja entre paréntesis
+ *   («Chrome (Mi equipo)», «Firefox (Mi equipo)»); la aplicación es
+ *   un enum (CHROME, FIREFOX, EDGE, SAFARI, OPERA, ANDROID_PHONE…)
+ *   y una inventada se normaliza a CHROME. La versión viaja de
+ *   verdad gracias al parche de tools/package-whatsapp-runtime.sh.
+ * · companion_hello (solo código): companion_platform_display NO
+ *   es el nombre del dispositivo, es un campo de validación con
+ *   lista blanca estricta «Navegador (Sistema)» y
+ *   companion_platform_id debe ser el enum web que corresponde a
+ *   ese navegador. Un sistema inventado («Chrome (Mi equipo)»),
+ *   una aplicación inventada o «Android (…)» ahí producen
+ *   <iq type="error"><error code="400" text="bad-request"/> y el
+ *   código nace muerto, aunque la misma tupla complete el QR.
+ * · La aceptación no es un «200»: este flujo es XMPP binario, no
+ *   HTTP. Aceptado = <iq type="result"> con link_code_pairing_ref;
+ *   rechazado = <iq type="error"> con código 400. Después llegan
+ *   primary_hello, companion_finish y pair-success, y la conexión
+ *   se reinicia con 515 (restartRequired) ya registrada.
  *
- * QR y código intentan primero la tupla elegida tal cual
- * (aplicación, sistema y versión). Si WhatsApp rechaza el
- * companion_hello con 400 (aplicación inventada o Android en el
- * flujo de código), se reintenta una vez con la identidad ajustada
- * a lo que el enum admite y la consola lo dice: máxima
- * personalización real sin dejar al usuario sin vincular.
+ * Por eso el código separa los dos planos: el registro conserva la
+ * tupla elegida tal cual (máxima personalización en Dispositivos
+ * vinculados) y companion_hello lleva desde el primer intento la
+ * combinación canónica que el servidor acepta —navegador conocido
+ * con su id exacto y sistema de la lista blanca más cercano al
+ * elegido—, sin esperar a un 400 para degradar. El Baileys
+ * empaquetado espera la respuesta IQ (query, no sendNode): el
+ * código solo se muestra si el servidor respondió type="result".
+ * Solo si aun así hubiera un 400 (la lista blanca puede cambiar)
+ * se reintenta una vez con la tupla canónica completa, avisado.
  */
 const APLICACIONES_CONOCIDAS = {
   chrome: 'Chrome',
@@ -1666,10 +1670,66 @@ const APLICACIONES_CONOCIDAS = {
   safari: 'Safari',
   desktop: 'Desktop'
 }
+// Navegadores que la lista blanca de companion_hello acepta con su
+// companion_platform_id exacto (CompanionWebClientType).
+const APLICACIONES_CODIGO = {
+  chrome: ['Chrome', '1'],
+  edge: ['Edge', '2'],
+  firefox: ['Firefox', '3'],
+  opera: ['Opera', '5'],
+  safari: ['Safari', '6']
+}
+// Sistemas que la lista blanca acepta tal cual entre paréntesis.
+const SISTEMAS_CODIGO = {
+  'mac os': 'Mac OS',
+  macos: 'macOS',
+  windows: 'Windows',
+  linux: 'Linux',
+  ubuntu: 'Ubuntu',
+  debian: 'Debian',
+  fedora: 'Fedora',
+  centos: 'CentOS',
+  gentoo: 'Gentoo',
+  manjaro: 'Manjaro',
+  'chromium os': 'Chromium OS',
+  android: 'Android',
+  ios: 'iOS'
+}
 
 function aplicacionConocida(nombre) {
   return APLICACIONES_CONOCIDAS[String(nombre || '').trim().toLowerCase()]
     || null
+}
+
+/** Sistema canónico para companion_hello, el más cercano al elegido. */
+function sistemaParaCodigo(perfil) {
+  const sistema = String(perfil.sistema || '').trim()
+  const exacto = SISTEMAS_CODIGO[sistema.toLowerCase()]
+  if (exacto) return exacto
+  const pista = sistema.toLowerCase()
+  if (pista.includes('mac') || pista.includes('darwin')) return 'Mac OS'
+  if (pista.includes('win')) return 'Windows'
+  if (pista.includes('android')) return 'Android'
+  if (pista.includes('ios') || pista.includes('iphone')
+      || pista.includes('ipad')) return 'iOS'
+  if (pista.includes('ubuntu')) return 'Ubuntu'
+  if (pista.includes('debian')) return 'Debian'
+  if (pista.includes('fedora')) return 'Fedora'
+  if (pista.includes('centos')) return 'CentOS'
+  if (pista.includes('gentoo')) return 'Gentoo'
+  if (pista.includes('manjaro')) return 'Manjaro'
+  if (pista.includes('chromium')) return 'Chromium OS'
+  if (pista.includes('linux') || pista.includes('unix')
+      || pista.includes('bsd') || pista.includes('arch')
+      || pista.includes('kali') || pista.includes('nixos')
+      || pista.includes('suse') || pista.includes('mint')
+      || pista.includes('pop')) return 'Linux'
+  // Sistema inventado: el canónico del tipo elegido.
+  if (perfil.tipo === 'windows') return 'Windows'
+  if (perfil.tipo === 'macOS') return 'Mac OS'
+  if (perfil.tipo === 'android') return 'Android'
+  if (perfil.tipo === 'baileys') return 'Linux'
+  return 'Ubuntu'
 }
 
 /** Identidad que WhatsApp anunciará de verdad para esta tupla. */
@@ -1688,48 +1748,44 @@ function navegadorCanonico() {
 }
 
 /**
- * Identidad ajustada a lo que el enum admite (reintento tras un 400):
- * aplicación conocida con el sistema elegido, o Chrome (Ubuntu) si
- * la aplicación es inventada o Android. La versión se conserva.
+ * Último recurso si aun con la combinación canónica hubiera un 400:
+ * tupla canónica completa Chrome (Ubuntu), conservando la versión.
  */
 function identidadAjustada() {
-  const perfil = perfilActual()
-  const navegador = navegadorPerfil()
-  const conocida = aplicacionConocida(perfil.nombre)
-  if (perfil.tipo !== 'android' && conocida) {
-    return [navegador[0], conocida, navegador[2]]
-  }
   const canonico = navegadorCanonico()
+  const navegador = navegadorPerfil()
   return [canonico[0], canonico[1], navegador[2] || canonico[2]]
 }
 
 /**
- * Primer intento con código: la tupla elegida tal cual viaja en
- * companion_platform_display («aplicación (sistema)») y
- * companion_platform_id. Solo se normaliza la capitalización de las
- * aplicaciones conocidas, porque el mapa de Baileys distingue
- * «Chrome» de «chrome» (este caería en OTHER_WEB_CLIENT).
+ * Vinculación con código sin 400: el registro conserva la tupla
+ * elegida tal cual y companion_hello lleva desde el primer intento
+ * el display canónico aceptado con su platform_id exacto. Solo se
+ * normaliza la capitalización de las aplicaciones conocidas en la
+ * tupla de registro, porque el mapa de Baileys distingue «Chrome»
+ * de «chrome».
  */
 function identidadParaCodigo() {
   const perfil = perfilActual()
   const navegador = navegadorPerfil()
   const conocida = aplicacionConocida(perfil.nombre)
-  const talCual = conocida
+  const registro = conocida && perfil.tipo !== 'android'
     ? [navegador[0], conocida, navegador[2]]
     : navegador
+  const [aplicacion, platformId] =
+    APLICACIONES_CODIGO[String(perfil.nombre || '').trim().toLowerCase()]
+    || APLICACIONES_CODIGO.chrome
+  const display = `${aplicacion} (${sistemaParaCodigo(perfil)})`
   let aviso = ''
-  if (perfil.tipo === 'android') {
-    aviso = 'la identidad Android no tiene companion_platform_id web; ' +
-      'se intenta tal cual y, si WhatsApp la rechaza (400), se ' +
-      'reintentará con Chrome (Ubuntu). Con QR sí se anuncia Android'
-  } else if (!conocida) {
-    aviso = `la aplicación «${perfil.nombre}» no es un cliente web ` +
-      'conocido (Chrome, Edge, Firefox, IE, Opera, Safari, Desktop); ' +
-      'se intenta tal cual y, si WhatsApp la rechaza (400), se ' +
-      'reintentará ajustada. Con QR se normaliza a ' +
-      identidadAnunciada(navegador)
+  if (display !== describirNavegador(registro)) {
+    aviso = `la solicitud del código se valida como «${display}» ` +
+      '(lista blanca del servidor; así no la rechaza con 400) y ' +
+      'el registro conserva tu identidad «' +
+      `${identidadAnunciada(registro)}»` +
+      `${registro[2] ? ' · versión ' + registro[2] : ''} ` +
+      'para Dispositivos vinculados'
   }
-  return { navegador: talCual, aviso }
+  return { navegador: registro, display, platformId, aviso }
 }
 
 function describirNavegador(navegador) {
@@ -2185,7 +2241,7 @@ async function iniciar() {
   process.stdout.write('───────────────────────\n')
   process.stdout.write('Se vinculará este dispositivo como secundario.\n')
   process.stdout.write('Tu sesión principal de WhatsApp NO se cierra.\n')
-  const paraCodigo = numero ? identidadParaCodigo() : null
+  let paraCodigo = numero ? identidadParaCodigo() : null
   let navegadorAnunciado = numero
     ? paraCodigo.navegador
     : navegadorPerfil()
@@ -2237,7 +2293,11 @@ async function iniciar() {
     authActual = await crearAuthAtomica(AUTH, {
       registrar: (evento) => registrarCripto(CRIPTO, { origen: 'auth', ...evento })
     })
-    const sock = crearSocket(authActual.state, version, navegadorAnunciado)
+    const sock = crearSocket(authActual.state, version, navegadorAnunciado,
+      numero && paraCodigo ? {
+        companionPlatformDisplay: paraCodigo.display,
+        companionPlatformId: paraCodigo.platformId
+      } : {})
     sock.ev.on('creds.update', async () => {
       authActual.marcarCredsSucias()
       try {
@@ -2278,13 +2338,16 @@ async function iniciar() {
         pidiendoCodigo = true
         process.stdout.write('\nSolicitando el código de vinculación a WhatsApp…\n')
         try {
+          // requestPairingCode espera la respuesta del companion_hello:
+          // solo resuelve si el servidor respondió <iq type="result">
+          // (no hay «200» en este flujo); un 400 llega como error y el
+          // código nunca se muestra.
           const codigo = await sock.requestPairingCode(numero)
-          // WhatsApp puede devolver un código aunque el servidor ya haya
-          // rechazado el dispositivo (400 bad-request); ese código nace
-          // muerto y el teléfono muestra «no se pudo vincular». Se da un
-          // margen mínimo para no mostrarlo si la conexión se cerró.
-          await dormir(1500)
           if (resuelto) return
+          process.stdout.write(
+            'WhatsApp aceptó la solicitud del código ' +
+            '(respuesta IQ result).\n'
+          )
           const visible = formatearCodigo(codigo)
           guardarCodigo(visible, numero, 'pendiente')
           process.stdout.write('\nCÓDIGO DE VINCULACIÓN\n')
@@ -2317,7 +2380,11 @@ async function iniciar() {
           error(
             `No se pudo generar el código (intento ${intentosCodigo}/3): ${e.message}`
           )
-          if (/invalid|bad-request|not-authorized|forbidden/i.test(String(e.message))) {
+          const codigoError = Number(e.data || e.output?.statusCode || 0)
+          if (codigoError === 400
+              || /bad-request/i.test(String(e.message))) {
+            terminar({ tipo: 'transitoria', codigo: 400 })
+          } else if (/invalid|not-authorized|forbidden/i.test(String(e.message))) {
             terminar({ tipo: 'error-codigo' })
           } else if (intentosCodigo >= 3) {
             terminar({ tipo: 'error-codigo' })
@@ -2429,9 +2496,9 @@ async function iniciar() {
       /* ya estaba cerrado */
     }
     if (resultado.tipo === 'transitoria' && resultado.codigo === 400) {
-      // 400 bad-request: el servidor rechazó la identidad anunciada
-      // tal cual. Ese código nace muerto; se reintenta una vez con la
-      // identidad ajustada a lo que el enum admite, diciéndolo.
+      // 400 bad-request aun con la combinación canónica (la lista
+      // blanca del servidor pudo cambiar): último recurso, una vez
+      // con la tupla canónica completa, diciéndolo.
       error('WhatsApp rechazó la identidad anunciada (400 bad-request).')
       process.stdout.write('       Ningún código de este intento es válido: no lo introduzcas.\n')
       const ajustada = identidadAjustada()
@@ -2441,6 +2508,12 @@ async function iniciar() {
           && intento < MAX_INTENTOS) {
         reintentoAjustado = true
         navegadorAnunciado = ajustada
+        paraCodigo = {
+          navegador: ajustada,
+          display: describirNavegador(ajustada),
+          platformId: '1',
+          aviso: ''
+        }
         process.stdout.write(
           `       Reintentando con la identidad ajustada: ` +
           `${describirNavegador(ajustada)}` +

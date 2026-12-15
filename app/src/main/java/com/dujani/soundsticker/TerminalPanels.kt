@@ -923,9 +923,10 @@ private fun PanelPerfil(
                     "(deviceProps); que WhatsApp la muestre junto al " +
                     "nombre lo decide el servidor y de serie no la " +
                     "enseña.\n" +
-                    "· QR y código intentan tu identidad tal cual; si " +
-                    "WhatsApp rechaza el código (400), se reintenta " +
-                    "ajustada y la consola lo avisa.\n" +
+                    "· Con código, la solicitud se valida con la " +
+                    "combinación canónica que el servidor acepta " +
+                    "(sin rechazo 400) y el registro conserva tu " +
+                    "identidad personalizada.\n" +
                     "· Confirmada: solo se ve en el teléfono → " +
                     "Dispositivos vinculados. Aquí no se simula.",
                 color = Color(palette.muted),

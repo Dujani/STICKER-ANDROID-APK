@@ -57,6 +57,119 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
                 continue
             destino = os.path.relpath(ruta, src)
             if destino.endswith(
+                "baileys/lib/Socket/socket.js"
+            ):
+                # Parche companion_hello: de serie Baileys manda
+                # companion_platform_display = "browser[1] (browser[0])"
+                # con sendNode() sin esperar respuesta, así que una
+                # identidad personalizada («Chrome (Mi equipo)», una
+                # aplicación inventada, «Android (…)») recibe
+                # <iq type="error"><error code="400"> y el código
+                # devuelto nace muerto. El servidor valida ese campo
+                # con lista blanca estricta «Navegador (Sistema)» y el
+                # companion_platform_id debe corresponder al navegador.
+                # Con el parche: display/id canónicos aceptados desde
+                # el primer intento (o los que pase la app en
+                # companionPlatformDisplay/Id según el tipo elegido),
+                # la tupla de registro intacta para Dispositivos
+                # vinculados, y query() esperando la respuesta: solo
+                # se devuelve el código si llegó <iq type="result">
+                # (en este flujo XMPP no hay «200»; el rechazo es el
+                # error 400 y la aprobación final pair-success/515).
+                texto = open(ruta, encoding="utf-8").read()
+                texto = texto.replace(
+                    "    const { waWebSocketUrl, connectTimeoutMs, logger, "
+                    "keepAliveIntervalMs, browser, auth: authState, "
+                    "printQRInTerminal, defaultQueryTimeoutMs, "
+                    "transactionOpts, qrTimeout, "
+                    "makeSignalRepository } = config;",
+                    "    const { waWebSocketUrl, connectTimeoutMs, logger, "
+                    "keepAliveIntervalMs, browser, auth: authState, "
+                    "printQRInTerminal, defaultQueryTimeoutMs, "
+                    "transactionOpts, qrTimeout, makeSignalRepository, "
+                    "companionPlatformDisplay, companionPlatformId } "
+                    "= config;",
+                )
+                helper = (
+                    "    const derivePairingPlatform = () => {\n"
+                    "        if (companionPlatformDisplay && "
+                    "companionPlatformId) {\n"
+                    "            return { display: companionPlatformDisplay, "
+                    "id: String(companionPlatformId) };\n"
+                    "        }\n"
+                    "        const browsers = { chrome: ['Chrome', '1'], "
+                    "edge: ['Edge', '2'], firefox: ['Firefox', '3'], "
+                    "opera: ['Opera', '5'], safari: ['Safari', '6'] };\n"
+                    "        const systems = { 'mac os': 'Mac OS', "
+                    "macos: 'macOS', windows: 'Windows', linux: 'Linux', "
+                    "ubuntu: 'Ubuntu', debian: 'Debian', "
+                    "fedora: 'Fedora', centos: 'CentOS', "
+                    "gentoo: 'Gentoo', manjaro: 'Manjaro', "
+                    "'chromium os': 'Chromium OS', android: 'Android', "
+                    "ios: 'iOS' };\n"
+                    "        const [app, id] = "
+                    "browsers[String(browser[1] || '').trim()"
+                    ".toLowerCase()] || browsers.chrome;\n"
+                    "        const rawOs = String(browser[0] || '').trim();\n"
+                    "        let os = systems[rawOs.toLowerCase()];\n"
+                    "        if (!os) {\n"
+                    "            const hint = rawOs.toLowerCase();\n"
+                    "            if (hint.includes('mac') || "
+                    "hint.includes('darwin')) os = 'Mac OS';\n"
+                    "            else if (hint.includes('win')) "
+                    "os = 'Windows';\n"
+                    "            else if (hint.includes('android')) "
+                    "os = 'Android';\n"
+                    "            else if (hint.includes('ios') || "
+                    "hint.includes('iphone') || hint.includes('ipad')) "
+                    "os = 'iOS';\n"
+                    "            else if (hint.includes('ubuntu')) "
+                    "os = 'Ubuntu';\n"
+                    "            else os = 'Linux';\n"
+                    "        }\n"
+                    "        return { display: `${app} (${os})`, id };\n"
+                    "    };\n"
+                )
+                texto = texto.replace(
+                    "    const requestPairingCode = async "
+                    "(phoneNumber, customPairingCode) => {",
+                    helper
+                    + "    const requestPairingCode = async "
+                    "(phoneNumber, customPairingCode) => {",
+                )
+                texto = texto.replace(
+                    "        await sendNode({\n"
+                    "            tag: 'iq',",
+                    "        const pairingPlatform = "
+                    "derivePairingPlatform();\n"
+                    "        await query({\n"
+                    "            tag: 'iq',",
+                )
+                texto = texto.replace(
+                    "                            content: "
+                    "getCompanionPlatformId(browser)",
+                    "                            content: pairingPlatform.id",
+                )
+                texto = texto.replace(
+                    "                            content: "
+                    "`${browser[1]} (${browser[0]})`",
+                    "                            content: "
+                    "pairingPlatform.display",
+                )
+                texto = texto.replace(
+                    "        });\n"
+                    "        return authState.creds.pairingCode;",
+                    "        }, defaultQueryTimeoutMs || 30000);\n"
+                    "        return authState.creds.pairingCode;",
+                )
+                assert "derivePairingPlatform" in texto, \
+                    "parche companion_hello no aplicado"
+                assert "pairingPlatform.display" in texto, \
+                    "display canónico no aplicado"
+                assert "await query({" in texto, \
+                    "query companion_hello no aplicada"
+                z.writestr(destino, texto)
+            elif destino.endswith(
                 "baileys/lib/Utils/validate-connection.js"
             ):
                 # Parche de identidad: de serie Baileys ignora
