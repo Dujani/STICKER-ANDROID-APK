@@ -24,7 +24,15 @@ object AlmacenDiagnostico {
     fun leerEventos(context: Context): List<EventoDiagnostico> = synchronized(candado) {
         val archivo = File(context.filesDir, ARCHIVO_HISTORIAL)
         if (!archivo.isFile) return emptyList()
-        val texto = runCatching { archivo.readText() }.getOrNull() ?: return emptyList()
+        if (archivo.length() > 8L * 1024 * 1024) return emptyList()
+        val texto = runCatching {
+            archivo.inputStream().use { entrada ->
+                String(
+                    LecturaLimitada.leerHasta(entrada, 8 * 1024 * 1024),
+                    Charsets.UTF_8
+                )
+            }
+        }.getOrNull() ?: return emptyList()
         val arreglo = runCatching { JSONArray(texto) }.getOrNull() ?: return emptyList()
         (0 until arreglo.length()).mapNotNull { indice ->
             arreglo.optJSONObject(indice)?.let { desdeJson(it) }
@@ -111,7 +119,15 @@ object AlmacenDiagnostico {
     private fun leerEventosSinCandado(context: Context): List<EventoDiagnostico> {
         val archivo = File(context.filesDir, ARCHIVO_HISTORIAL)
         if (!archivo.isFile) return emptyList()
-        val texto = runCatching { archivo.readText() }.getOrNull() ?: return emptyList()
+        if (archivo.length() > 8L * 1024 * 1024) return emptyList()
+        val texto = runCatching {
+            archivo.inputStream().use { entrada ->
+                String(
+                    LecturaLimitada.leerHasta(entrada, 8 * 1024 * 1024),
+                    Charsets.UTF_8
+                )
+            }
+        }.getOrNull() ?: return emptyList()
         val arreglo = runCatching { JSONArray(texto) }.getOrNull() ?: return emptyList()
         return (0 until arreglo.length()).mapNotNull { indice ->
             arreglo.optJSONObject(indice)?.let { desdeJson(it) }
@@ -119,8 +135,18 @@ object AlmacenDiagnostico {
     }
 
     private fun escribirEventos(context: Context, eventos: List<EventoDiagnostico>) {
+        // Retención acotada al escribir: como mucho 500 eventos,
+        // conservando siempre los no enviados/resueltos recientes.
+        val acotados = if (eventos.size <= 500) eventos else {
+            val protegidos = eventos.filter {
+                it.enviadoMs == 0L && it.estadoEvento != "RESUELTO"
+            }
+            val resto = eventos.filter { it !in protegidos }
+                .takeLast((500 - protegidos.size).coerceAtLeast(0))
+            (protegidos + resto).sortedBy { it.fechaMs }
+        }
         val arreglo = JSONArray()
-        for (evento in eventos) arreglo.put(aJson(evento))
+        for (evento in acotados) arreglo.put(aJson(evento))
         escribirAtomico(File(context.filesDir, ARCHIVO_HISTORIAL), arreglo.toString())
     }
 

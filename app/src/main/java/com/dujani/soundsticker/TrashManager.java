@@ -44,7 +44,13 @@ public final class TrashManager {
         public long lastModified;
 
         public File trashFile(Context context) {
-            return new File(trashDir(context), trashName);
+            // Solo basename: un índice manipulado no apunta fuera
+            // de la papelera con «../».
+            String base = trashName == null ? "" : trashName
+                    .replace('\\', '/');
+            int barra = base.lastIndexOf('/');
+            if (barra >= 0) base = base.substring(barra + 1);
+            return new File(trashDir(context), base);
         }
 
         public File targetFile(Context context) {
@@ -95,15 +101,29 @@ public final class TrashManager {
     }
 
     public static Entry moveToTrash(Context context, File file) throws IOException {
+        // Operación completa bajo el mismo candado: dos movimientos
+        // simultáneos no se pisan el índice entre leer y escribir.
+        synchronized (LOCK) {
+            return moveToTrashSinCandado(context, file);
+        }
+    }
+
+    private static Entry moveToTrashSinCandado(Context context, File file)
+            throws IOException {
         if (!isManaged(context, file)) {
             throw new IOException("El archivo no pertenece al Centro de archivos");
         }
         if (file.length() <= 0) throw new IOException("El archivo está vacío");
         File trash = trashDir(context);
-        String id = System.currentTimeMillis() + "_"
-                + Integer.toHexString((int) (Math.random() * 0x7FFFFFFF));
         String safe = StickerPackShare.safeFileName(file.getName());
-        File destination = new File(trash, id + "_" + safe);
+        String id;
+        File destination;
+        // UUID + reserva atómica del nombre destino.
+        while (true) {
+            id = java.util.UUID.randomUUID().toString().replace("-", "");
+            destination = new File(trash, id + "_" + safe);
+            if (destination.createNewFile()) break;
+        }
         long size = file.length();
         long modified = file.lastModified();
 
@@ -221,6 +241,14 @@ public final class TrashManager {
 
     public static Result restore(Context context, List<Entry> selected,
                                  ConflictPolicy policy) {
+        synchronized (LOCK) {
+            return restoreSinCandado(context, selected, policy);
+        }
+    }
+
+    private static Result restoreSinCandado(Context context,
+                                            List<Entry> selected,
+                                            ConflictPolicy policy) {
         Result result = new Result();
         for (Entry entry : selected) {
             try {
@@ -307,6 +335,13 @@ public final class TrashManager {
     }
 
     public static Result deletePermanently(Context context, List<Entry> selected) {
+        synchronized (LOCK) {
+            return deleteSinCandado(context, selected);
+        }
+    }
+
+    private static Result deleteSinCandado(Context context,
+                                           List<Entry> selected) {
         Result result = new Result();
         for (Entry entry : selected) {
             File file = entry.trashFile(context);
@@ -458,17 +493,42 @@ public final class TrashManager {
         }
     }
 
+    /**
+     * Copia verificada por SHA-256 y con fsync: el tamaño igual no
+     * basta para declarar la copia buena antes de borrar el original.
+     */
     private static void copy(File from, File to) throws IOException {
+        java.security.MessageDigest hashOrigen;
+        java.security.MessageDigest hashDestino;
+        try {
+            hashOrigen = java.security.MessageDigest.getInstance("SHA-256");
+            hashDestino = java.security.MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IOException("SHA-256 no disponible", e);
+        }
         try (InputStream in = new FileInputStream(from);
              FileOutputStream out = new FileOutputStream(to)) {
             byte[] buffer = new byte[64 * 1024];
             int read;
-            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+            while ((read = in.read(buffer)) > 0) {
+                hashOrigen.update(buffer, 0, read);
+                out.write(buffer, 0, read);
+            }
             out.flush();
+            out.getFD().sync();
         }
-        if (!to.isFile() || to.length() != from.length()) {
+        try (InputStream in = new FileInputStream(to)) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                hashDestino.update(buffer, 0, read);
+            }
+        }
+        if (!to.isFile() || to.length() != from.length()
+                || !java.security.MessageDigest.isEqual(
+                        hashOrigen.digest(), hashDestino.digest())) {
             to.delete();
-            throw new IOException("La copia quedó incompleta");
+            throw new IOException("La copia quedó incompleta o corrupta");
         }
     }
 }

@@ -121,12 +121,20 @@ public final class PackUploader {
             throw new IOException("Host de subida no permitido: " + hostEndpoint);
         }
         if (cancelacion != null) cancelacion.comprobar();
-        String boundary = "----StickerBoundary" + System.currentTimeMillis();
+        // Boundary aleatorio (no predecible por la hora).
+        byte[] aleatorio = new byte[16];
+        new java.security.SecureRandom().nextBytes(aleatorio);
+        StringBuilder hex = new StringBuilder();
+        for (byte b : aleatorio) hex.append(String.format("%02x", b));
+        String boundary = "----StickerBoundary" + hex;
         HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
         connection.setConnectTimeout(20000);
         connection.setReadTimeout(120000);
         connection.setRequestMethod("POST");
         connection.setDoOutput(true);
+        // Streaming por trozos: sin esto HttpURLConnection guarda
+        // todo el cuerpo (hasta 50 MB) en memoria antes de enviar.
+        connection.setChunkedStreamingMode(32 * 1024);
         connection.setRequestProperty("Content-Type",
                 "multipart/form-data; boundary=" + boundary);
         connection.setRequestProperty("User-Agent",
@@ -230,21 +238,37 @@ public final class PackUploader {
     private static void writeFile(OutputStream out, String boundary, String field,
                                   File file, Cancelacion cancelacion)
             throws IOException {
-        String safeName = file.getName().replace("\"", "_");
+        String safeName = nombreSeguro(file.getName());
         out.write(("--" + boundary + "\r\n"
                 + "Content-Disposition: form-data; name=\"" + field
                 + "\"; filename=\"" + safeName + "\"\r\n"
                 + "Content-Type: application/wastickers\r\n\r\n")
                 .getBytes(StandardCharsets.UTF_8));
+        long plazo = System.currentTimeMillis() + 300_000L;
         try (InputStream in = new FileInputStream(file)) {
             byte[] buffer = new byte[32 * 1024];
             int read;
             while ((read = in.read(buffer)) > 0) {
                 if (cancelacion != null) cancelacion.comprobar();
+                if (System.currentTimeMillis() > plazo) {
+                    throw new IOException(
+                            "Subida fuera de plazo (5 min)");
+                }
                 out.write(buffer, 0, read);
             }
         }
         out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Nombre de archivo sin CR/LF, comillas ni rutas (cabecera). */
+    static String nombreSeguro(String nombre) {
+        String base = nombre == null ? "" : nombre
+                .replace('\\', '/');
+        int barra = base.lastIndexOf('/');
+        if (barra >= 0) base = base.substring(barra + 1);
+        base = base.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (base.length() > 120) base = base.substring(0, 120);
+        return base.isEmpty() ? "pack.wastickers" : base;
     }
 
     private static String readAll(InputStream in) throws IOException {

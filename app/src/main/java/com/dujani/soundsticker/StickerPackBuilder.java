@@ -1093,6 +1093,7 @@ public final class StickerPackBuilder {
         // Una vista individual no sobrescribe el manifiesto del pack real
         // ni cambia el «último sticker» registrado.
         if (pack == null || pack.vistaIndividual) return;
+        CACHE_PACKS.remove(pack.id);
         prefs(context).edit()
                 .putString("pack:" + pack.id, toJson(pack).toString())
                 .putString("last_pack_name", pack.name)
@@ -1133,11 +1134,29 @@ public final class StickerPackBuilder {
         return pack.imageDataVersion;
     }
 
+    // Caché de manifiestos (M12/B3): el provider consulta en cada
+    // petición de WhatsApp; parsear JSON cada vez es trabajo repetido.
+    private static final java.util.Map<String, Pack> CACHE_PACKS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    static boolean idPackValido(String id) {
+        return id != null && id.length() <= 128
+                && id.matches("[A-Za-z0-9._-]+") && !id.contains("..");
+    }
+
     public static Pack load(Context context, String id) {
+        if (!idPackValido(id)) return null;
+        Pack cacheado = CACHE_PACKS.get(id);
+        if (cacheado != null) return cacheado;
         String json = prefs(context).getString("pack:" + id, null);
-        if (json == null) return null;
+        if (json == null || json.length() > 512 * 1024) return null;
         try {
-            return fromJson(new JSONObject(json));
+            Pack pack = fromJson(new JSONObject(json));
+            if (pack != null && id.equals(pack.id)) {
+                if (CACHE_PACKS.size() > 128) CACHE_PACKS.clear();
+                CACHE_PACKS.put(id, pack);
+            }
+            return pack;
         } catch (Exception e) {
             return null;
         }
@@ -1149,10 +1168,14 @@ public final class StickerPackBuilder {
             if (!entry.getKey().startsWith("pack:") || !(entry.getValue() instanceof String)) {
                 continue;
             }
+            String valor = (String) entry.getValue();
+            if (valor.length() > 512 * 1024) continue;
             try {
-                packs.add(fromJson(new JSONObject((String) entry.getValue())));
+                Pack pack = fromJson(new JSONObject(valor));
+                if (pack != null && idPackValido(pack.id)) packs.add(pack);
             } catch (Exception ignored) {
             }
+            if (packs.size() >= 256) break;
         }
         Collections.sort(packs, (a, b) -> Long.compare(b.createdAt, a.createdAt));
         return packs;

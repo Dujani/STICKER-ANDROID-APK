@@ -191,9 +191,24 @@ internal fun PanelWhatsApp(
 ) {
     var telefono by remember { mutableStateOf("") }
     val context = LocalContext.current
-    var inspeccion by remember { mutableStateOf(WhatsAppFondoManager.inspeccionar(context)) }
+    // Estado inicial sin E/S en composición: el primer refresco del
+    // LaunchedEffect (Dispatchers.IO) lo rellena enseguida.
+    var inspeccion by remember {
+        mutableStateOf(
+            InspeccionFondo(
+                estado = EstadoSegundoPlano.INICIANDO,
+                servicio = "", notificacion = "", persistencia = "",
+                recuperacion = "", sesion = "", pid = null,
+                conexion = "", deseado = false,
+                detalle = "Comprobando…", error = "",
+                actualizado = 0L
+            )
+        )
+    }
     val alcance = rememberCoroutineScope()
-    var identidades by remember { mutableStateOf(WhatsAppIdentidad.leer(context)) }
+    var identidades by remember {
+        mutableStateOf(EstadoIdentidades(emptyList(), ""))
+    }
     var panelPerfil by remember { mutableStateOf(false) }
     var pais by remember { mutableStateOf(WhatsAppPaises.detectar(context)) }
     var panelPais by remember { mutableStateOf(false) }
@@ -1368,10 +1383,12 @@ internal fun PanelPermisos(
     val instalar = remember(version) { PermisosApp.instalar(context) }
     val faltantes = remember(version) { PermisosApp.faltantesRuntime(context) }
 
+    // Sondeo suave: el estado solo cambia al volver de Ajustes; 5 s
+    // basta y no recompone el diálogo cada 1,5 s.
     LaunchedEffect(Unit) {
         while (true) {
+            delay(5000)
             version += 1
-            delay(1500)
         }
     }
 

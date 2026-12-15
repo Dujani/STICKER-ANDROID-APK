@@ -164,6 +164,11 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                             lower.endsWith(".stk") -> StickerFileKind.STK
                             else -> null
                         } ?: continue
+                        if (found.size >= 5_000) {
+                            throw IllegalStateException(
+                                str(R.string.finder_err_too_big)
+                            )
+                        }
                         found.add(
                             FoundStickerFile(
                                 uri = child.uri,
@@ -354,12 +359,18 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                 ?: dir.absolutePath
             // Ciclos por enlaces: cada directorio real, una sola vez.
             if (!directoriosVisitados.add(canonica)) continue
-            val children = try {
-                dir.listFiles()
-            } catch (_: SecurityException) {
+            // Iteración perezosa: una carpeta con 100 000 archivos
+            // no se materializa entera en memoria con listFiles().
+            val flujo = try {
+                java.nio.file.Files.newDirectoryStream(dir.toPath())
+            } catch (_: Exception) {
                 null
             } ?: continue
-            for (child in children) {
+            var hijosEnCarpeta = 0
+            flujo.use { directorio ->
+            for (rutaHijaFs in directorio) {
+                hijosEnCarpeta++
+                val child = rutaHijaFs.toFile()
                 if (++examinados > maxElementos) {
                     limiteAlcanzado = true
                     break
@@ -388,6 +399,10 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                         lower.endsWith(".stk") -> StickerFileKind.STK
                         else -> continue
                     }
+                    if (found.size >= 10_000) {
+                        limiteAlcanzado = true
+                        break
+                    }
                     val uri = Uri.fromFile(child)
                     found[uri.toString()] = FoundStickerFile(
                         uri = uri,
@@ -399,7 +414,8 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                     )
                 }
             }
-            if (archivos % 200 < children.size && vigente(token)) {
+            }
+            if (archivos % 200 < hijosEnCarpeta && vigente(token)) {
                 _state.update {
                     it.copy(scanned = archivos, current = dir.name)
                 }
@@ -444,6 +460,13 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
         }
         val files = snapshot.files.filter { it.id in snapshot.selected }
         if (files.isEmpty() || snapshot.importing) return
+        if (files.size > 100) {
+            _state.update {
+                it.copy(message = "Importación masiva limitada a " +
+                    "100 archivos por tanda; selecciona menos.")
+            }
+            return
+        }
         val token = generacion.incrementAndGet()
         _state.update {
             it.copy(importing = true, outcomes = emptyList(), message = null)
@@ -486,6 +509,10 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                             )
                         )
                     }
+                } catch (e: CancellationException) {
+                    // La cancelación se propaga, no se disfraza de
+                    // error de importación.
+                    throw e
                 } catch (e: Exception) {
                     outcomes.add(
                         StickerImportOutcome(

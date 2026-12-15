@@ -64,7 +64,27 @@ object FileGuard {
         return carpeta.usableSpace >= necesario
     }
 
+    // Candados por destino: dos reemplazos del mismo archivo no se
+    // entrelazan (temporal/copia/rename) entre hilos.
+    private val candados = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
     fun reemplazarAtomico(
+        destino: File,
+        contenido: ByteArray,
+        shaEsperado: String? = null,
+        conservarAnterior: Boolean = true
+    ): ResultadoGuardia {
+        val clave = runCatching { destino.canonicalPath }
+            .getOrDefault(destino.absolutePath)
+        val candado = candados.computeIfAbsent(clave) { Any() }
+        return synchronized(candado) {
+            reemplazarSinCandado(
+                destino, contenido, shaEsperado, conservarAnterior
+            )
+        }
+    }
+
+    private fun reemplazarSinCandado(
         destino: File,
         contenido: ByteArray,
         shaEsperado: String? = null,
@@ -147,12 +167,23 @@ object FileGuard {
         }
     }
 
-    /** Copia protegida archivo→archivo con el mismo protocolo. */
+    /**
+     * Copia protegida archivo→archivo con el mismo protocolo, por
+     * streaming con cuota: nunca se carga el origen entero en memoria.
+     */
     fun copiarProtegido(origen: File, destino: File): ResultadoGuardia {
         if (!origen.isFile) {
             return ResultadoGuardia(false, "Origen inexistente: ${origen.path}")
         }
-        return reemplazarAtomico(destino, origen.readBytes(), sha256(origen))
+        if (origen.length() > 64L * 1024 * 1024) {
+            return ResultadoGuardia(
+                false, "Origen demasiado grande para copia protegida."
+            )
+        }
+        val contenido = origen.inputStream().buffered().use { entrada ->
+            LecturaLimitada.leerHasta(entrada, 64 * 1024 * 1024)
+        }
+        return reemplazarAtomico(destino, contenido, sha256(contenido))
     }
 
     private fun mover(desde: File, hasta: File) {

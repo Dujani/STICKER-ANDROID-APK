@@ -359,8 +359,14 @@ object ColaInformes {
     private fun leerSinCandado(context: Context): List<InformeEncolado> {
         val f = archivo(context)
         if (!f.isFile) return emptyList()
+        // Lectura limitada: un archivo corrupto o enorme no se
+        // carga entero en memoria.
+        if (f.length() > 16L * 1024 * 1024) return emptyList()
         return runCatching {
-            f.readLines().mapNotNull { linea ->
+            f.bufferedReader().useLines { lineas ->
+                lineas.take(MAX_COLA * 2)
+                    .filter { it.length <= 1_000_000 }
+                    .mapNotNull { linea ->
                 val p = linea.split('\t')
                 if (p.size < 11) return@mapNotNull null
                 InformeEncolado(
@@ -380,6 +386,7 @@ object ColaInformes {
                     ocurrencias = p[9].toIntOrNull() ?: 1,
                     ultimoError = decodificar(p[10])
                 )
+                    }.toList()
             }
         }.getOrDefault(emptyList())
     }
@@ -436,8 +443,12 @@ object ColaInformes {
             // Con token en la bóveda se encola siempre, también con
             // el destino anterior cancelado: la cola sale por la ruta
             // que funcione tras reconfigurar solo con el bot.
+            // Sin configuración directa solo se encola con
+            // consentimiento expreso aceptado (A1/M6): nada se
+            // recoge «por si acaso» antes de preguntar.
             if (!config.hayToken &&
-                !ServicioInformes.configurado(context)
+                ServicioInformes.consentimiento(context) !=
+                ServicioInformes.Consentimiento.ACEPTADO
             ) return
             // Automático: cada fallo/vulnerabilidad/error detectado se
             // informa (gravedad BAJO o mayor); lo INFORMATIVO no es un
@@ -548,8 +559,19 @@ object ColaInformes {
 
     fun leerPlan(context: Context): PlanEnvio? = synchronized(candado) {
         val f = archivoPlan(context)
-        if (!f.isFile) null
-        else runCatching { deserializarPlan(f.readText()) }.getOrNull()
+        if (!f.isFile || f.length() > 4L * 1024 * 1024) null
+        else runCatching {
+            deserializarPlan(
+                f.inputStream().use { entrada ->
+                    String(
+                        LecturaLimitada.leerHasta(
+                            entrada, 4 * 1024 * 1024
+                        ),
+                        Charsets.UTF_8
+                    )
+                }
+            )
+        }.getOrNull()
     }
 
     fun guardarPlan(context: Context, plan: PlanEnvio) {

@@ -180,16 +180,43 @@ object ThemeArchive {
     }
 
     /** Lee el ZIP y aplica el tema de forma atómica; visible para pruebas. */
+    private val candadoTema = Any()
+
     fun leer(context: Context, entrada: InputStream) {
+        // Una restauración cada vez: dos ZIP simultáneos no se pisan.
+        synchronized(candadoTema) { leerSinCandado(context, entrada) }
+    }
+
+    private fun leerSinCandado(context: Context, entrada: InputStream) {
         var bytes: ByteArray? = null
+        // Límites: máx. 16 entradas y 2 MB descomprimidos en total,
+        // contando también las entradas que se saltan.
+        var entradas = 0
+        var bytesSaltados = 0L
         ZipInputStream(BufferedInputStream(entrada)).use { zip ->
             var entry: ZipEntry? = zip.nextEntry
             while (entry != null) {
+                if (++entradas > 16) {
+                    throw IllegalArgumentException(
+                        "El ZIP del tema tiene demasiadas entradas."
+                    )
+                }
                 if (!entry.isDirectory &&
                     (entry.name == ENTRY || entry.name.endsWith("/$ENTRY"))
                 ) {
                     bytes = leerLimitado(zip, MAX_JSON)
                     break
+                }
+                val bufer = ByteArray(8192)
+                while (true) {
+                    val leidos = zip.read(bufer)
+                    if (leidos < 0) break
+                    bytesSaltados += leidos
+                    if (bytesSaltados > 2L * 1024 * 1024) {
+                        throw IllegalArgumentException(
+                            "El ZIP del tema es demasiado grande."
+                        )
+                    }
                 }
                 entry = zip.nextEntry
             }

@@ -115,11 +115,18 @@ object VigilanteDiagnostico {
     private fun iniciarLatido(context: Context) {
         val principal = Handler(Looper.getMainLooper())
         Thread({
+            var ciclo = 0
             while (true) {
                 runCatching {
-                    AlmacenDiagnostico.escribirLatido(
-                        context, System.currentTimeMillis(), arranqueProcesoMs
-                    )
+                    ciclo++
+                    // Latido solo útil: en primer plano cada ciclo;
+                    // en segundo plano, uno de cada cuatro (~60 s).
+                    if (enPrimerPlano() || ciclo % 4 == 0) {
+                        AlmacenDiagnostico.escribirLatido(
+                            context, System.currentTimeMillis(),
+                            arranqueProcesoMs
+                        )
+                    }
                     // Sonda del hilo principal: si no ejecuta en 6 s con la
                     // app visible, hay un bloqueo real tipo ANR.
                     val antes = ultimoLatidoPrincipal.get()

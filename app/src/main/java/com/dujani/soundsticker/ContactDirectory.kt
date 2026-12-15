@@ -32,6 +32,76 @@ object ContactDirectory {
     @JvmStatic
     fun leer(context: Context): List<Contacto> = leerConAviso(context).contactos
 
+    /** Escapa comodines LIKE para buscar texto literal. */
+    fun patronBusqueda(texto: String): String =
+        "%" + texto.trim().take(80)
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_") + "%"
+
+    /**
+     * Búsqueda paginada en la agenda: solo se materializa la página
+     * pedida (máx. 500), no la agenda entera para filtrar en memoria.
+     */
+    @JvmStatic
+    fun buscar(
+        context: Context, texto: String, limite: Int = 200
+    ): List<Contacto> {
+        if (!tienePermiso(context)) return emptyList()
+        val tope = limite.coerceIn(1, 500)
+        val resultado = mutableListOf<Contacto>()
+        val vistos = mutableSetOf<String>()
+        try {
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER,
+                    ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER
+                ),
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME +
+                    " LIKE ? ESCAPE '\\'",
+                arrayOf(patronBusqueda(texto)),
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
+            )?.use { cursor ->
+                val colNombre = cursor.getColumnIndexOrThrow(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val colNumero = cursor.getColumnIndexOrThrow(
+                    ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val colNormal = cursor.getColumnIndex(
+                    ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER)
+                while (cursor.moveToNext() && resultado.size < tope) {
+                    val normalizado = if (colNormal >= 0) {
+                        cursor.getString(colNormal)
+                    } else null
+                    val crudo = normalizado
+                        ?: cursor.getString(colNumero) ?: continue
+                    val conPais = normalizado != null ||
+                        crudo.trim().startsWith("+") ||
+                        crudo.trim().startsWith("00")
+                    if (!conPais) continue
+                    var digitos = crudo.replace(Regex("[^0-9]"), "")
+                    if (crudo.trim().startsWith("00")) {
+                        digitos = digitos.drop(2)
+                    }
+                    if (digitos.length !in 8..15 ||
+                        !vistos.add(digitos)
+                    ) continue
+                    val nombre = cursor.getString(colNombre)
+                        ?.trim().orEmpty()
+                    resultado.add(
+                        Contacto(
+                            nombre.ifBlank { "+$digitos" }, digitos
+                        )
+                    )
+                }
+            }
+        } catch (_: RuntimeException) {
+            return resultado
+        }
+        return resultado
+    }
+
     @JvmStatic
     fun leerConAviso(context: Context): Resultado {
         if (!tienePermiso(context)) return Resultado(emptyList(), null)

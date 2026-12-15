@@ -18,7 +18,7 @@ import java.util.zip.ZipInputStream
 object TerminalEnvironment {
 
     /** Versión del entorno; al cambiarla se reescriben guiones y motor Node. */
-    const val VERSION = "76"
+    const val VERSION = "77"
 
     class Spec(
         val shell: String,
@@ -103,18 +103,54 @@ object TerminalEnvironment {
         destination.setExecutable(true, true)
     }
 
-    /** Integridad mínima del motor: versión y archivos clave presentes. */
+    private val ARCHIVOS_CLAVE = listOf(
+        "whatsapp.mjs", "sound-sticker.mjs", "package.json",
+        "paises.json"
+    )
+
+    private fun sha256Archivo(archivo: File): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        archivo.inputStream().buffered().use { entrada ->
+            val bufer = ByteArray(64 * 1024)
+            while (true) {
+                val leidos = entrada.read(bufer)
+                if (leidos <= 0) break
+                md.update(bufer, 0, leidos)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun escribirIntegridad(destino: File) {
+        val lineas = ARCHIVOS_CLAVE.map { nombre ->
+            "$nombre=" + sha256Archivo(File(destino, nombre))
+        }
+        File(destino, ".integridad").writeText(lineas.joinToString("\n"))
+    }
+
+    /**
+     * Integridad del motor: versión, archivos clave presentes y su
+     * SHA-256 igual al registrado al extraer. Un motor manipulado o
+     * a medias se reextrae en vez de ejecutarse.
+     */
     private fun motorIntegro(destino: File): Boolean {
         val marca = File(destino, ".version")
-        if (!marca.isFile || marca.readText().trim() != VERSION) return false
-        val clave = listOf(
-            "whatsapp.mjs", "sound-sticker.mjs", "package.json",
-            "paises.json"
-        )
-        return clave.all { nombre ->
+        if (!marca.isFile || marca.length() > 64 ||
+            marca.readText().trim() != VERSION
+        ) return false
+        if (!File(destino, "node_modules").isDirectory) return false
+        val registro = File(destino, ".integridad")
+        if (!registro.isFile || registro.length() > 4096) return false
+        val esperados = registro.readLines()
+            .mapNotNull { linea ->
+                val partes = linea.split("=", limit = 2)
+                if (partes.size == 2) partes[0] to partes[1] else null
+            }.toMap()
+        return ARCHIVOS_CLAVE.all { nombre ->
             val archivo = File(destino, nombre)
-            archivo.isFile && archivo.length() > 0
-        } && File(destino, "node_modules").isDirectory
+            archivo.isFile && archivo.length() > 0 &&
+                esperados[nombre] == sha256Archivo(archivo)
+        }
     }
 
     /**
@@ -141,10 +177,17 @@ object TerminalEnvironment {
                 temporal.mkdirs()
                 try {
                     val raizCanonica = temporal.canonicalPath + File.separator
+                    // Límites de extracción: entradas, bytes por
+                    // entrada y total (bomba ZIP imposible).
+                    var entradas = 0
+                    var bytesTotales = 0L
                     context.assets.open("terminal/node.zip").use { entrada ->
                         ZipInputStream(BufferedInputStream(entrada)).use { zip ->
                             while (true) {
                                 val item = zip.nextEntry ?: break
+                                if (++entradas > 6000) {
+                                    throw IOException("Motor con demasiadas entradas")
+                                }
                                 val archivo = File(temporal, item.name).canonicalFile
                                 if (!archivo.path.startsWith(raizCanonica)) {
                                     throw IOException("Entrada ZIP fuera del destino: ${item.name}")
@@ -153,13 +196,31 @@ object TerminalEnvironment {
                                     archivo.mkdirs()
                                 } else {
                                     archivo.parentFile?.mkdirs()
-                                    archivo.outputStream().use { salida -> zip.copyTo(salida) }
+                                    var bytesEntrada = 0L
+                                    archivo.outputStream().use { salida ->
+                                        val bufer = ByteArray(64 * 1024)
+                                        while (true) {
+                                            val leidos = zip.read(bufer)
+                                            if (leidos <= 0) break
+                                            bytesEntrada += leidos
+                                            bytesTotales += leidos
+                                            if (bytesEntrada > 64L * 1024 * 1024 ||
+                                                bytesTotales > 384L * 1024 * 1024
+                                            ) {
+                                                throw IOException(
+                                                    "Motor demasiado grande al extraer"
+                                                )
+                                            }
+                                            salida.write(bufer, 0, leidos)
+                                        }
+                                    }
                                 }
                                 zip.closeEntry()
                             }
                         }
                     }
                     File(temporal, ".version").writeText(VERSION)
+                    escribirIntegridad(temporal)
                     if (!motorIntegro(temporal)) {
                         throw IOException("El motor extraído quedó incompleto")
                     }
@@ -199,7 +260,12 @@ object TerminalEnvironment {
         if (!configuracion.isFile) configuracion.writeText("")
 
         val destino = File(tls, "ca.pem")
-        if (destino.isFile && destino.length() > 0L) return
+        // Refresco de CA: si el almacén tiene más de 30 días se
+        // regenera desde el sistema (raíces nuevas/revocadas).
+        val treintaDias = 30L * 24 * 60 * 60 * 1000
+        if (destino.isFile && destino.length() > 0L &&
+            System.currentTimeMillis() - destino.lastModified() < treintaDias
+        ) return
 
         val sistema = File("/system/etc/security/cacerts")
         if (!sistema.isDirectory) return

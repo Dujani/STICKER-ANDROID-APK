@@ -886,6 +886,13 @@ object AlmacenTelegram {
     /** Candado global: leer/guardar/actualizar no se pisan entre hilos. */
     private val candado = Any()
 
+    // Caché de lectura (M1): la interfaz lee la configuración en
+    // composición; sin caché cada lectura era E/S + parseo JSON en
+    // el hilo principal. Se invalida por mtime+tamaño del archivo.
+    private var cacheConfig: ConfigTelegram? = null
+    private var cacheMarca: Long = -1L
+    private var cacheTamano: Long = -1L
+
     private fun archivo(context: Context): File =
         File(context.filesDir, "diagnostico/telegram_config.json")
 
@@ -894,7 +901,27 @@ object AlmacenTelegram {
 
     private fun leerSinCandado(context: Context): ConfigTelegram {
         val f = archivo(context)
-        if (!f.isFile) return ConfigTelegram()
+        if (!f.isFile) {
+            cacheConfig = null
+            return ConfigTelegram()
+        }
+        val marca = f.lastModified()
+        val tamano = f.length()
+        cacheConfig?.let { cacheada ->
+            if (marca == cacheMarca && tamano == cacheTamano) {
+                return cacheada
+            }
+        }
+        val leida = leerDeDisco(context, f)
+        cacheConfig = leida
+        cacheMarca = marca
+        cacheTamano = tamano
+        return leida
+    }
+
+    private fun leerDeDisco(
+        context: Context, f: java.io.File
+    ): ConfigTelegram {
         val json = runCatching { JSONObject(f.readText()) }.getOrNull()
             ?: return ConfigTelegram(ultimoEstado = "CONFIGURACIÓN ILEGIBLE")
         val historial = mutableListOf<String>()
@@ -1017,13 +1044,16 @@ object AlmacenTelegram {
             put("intentosVinculacion", config.intentosVinculacion)
         }
         archivo(context).parentFile?.mkdirs()
-        return FileGuard.reemplazarAtomico(
+        val resultado = FileGuard.reemplazarAtomico(
             archivo(context), json.toString().toByteArray()
         )
+        cacheConfig = null
+        return resultado
     }
 
     fun eliminar(context: Context) {
         synchronized(candado) {
+            cacheConfig = null
             runCatching { archivo(context).delete() }
             runCatching { File(archivo(context).path + ".anterior").delete() }
         }

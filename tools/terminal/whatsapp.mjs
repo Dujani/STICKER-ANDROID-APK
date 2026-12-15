@@ -956,11 +956,30 @@ function esFatalEnvio(e) {
   return esConexionCaida(e)
 }
 
+// Plazo por operación: un envío colgado no bloquea el lote para
+// siempre; al vencer se marca incierto (pudo aceptarse) y no se
+// reintenta, igual que cualquier fallo de sendMessage.
+async function conPlazoEnvio(promesa, ms = 90000) {
+  let temporizador
+  try {
+    return await Promise.race([
+      promesa,
+      new Promise((_, reject) => {
+        temporizador = setTimeout(
+          () => reject(new Error('plazo de envío agotado')), ms)
+      })
+    ])
+  } finally {
+    clearTimeout(temporizador)
+  }
+}
+
 async function enviarConRitmo(sock, jid, contenido, opciones) {
   comprobarCupo()
   await esperarTurno()
   try {
-    const resultado = await sock.sendMessage(jid, contenido, opciones)
+    const resultado = await conPlazoEnvio(
+      sock.sendMessage(jid, contenido, opciones))
     registrarEnvio()
     return resultado
   } catch (e) {
@@ -1004,7 +1023,7 @@ async function enviarSoundStickerSeguro(sock, jid, opciones) {
       reproduccion: 'pendiente_verificacion',
       ok: true
     })
-    const resultado = await sendSoundSticker(sock, jid, opciones)
+    const resultado = await conPlazoEnvio(sendSoundSticker(sock, jid, opciones))
     // Si el receptor pide un reenvío, Baileys puede responder con el mensaje
     // original mientras siga en memoria; sin esto el reenvío sería ilegible.
     recordarMensaje(resultado.messageId, resultado.message?.message || resultado.message)

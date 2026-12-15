@@ -1188,6 +1188,14 @@ object AppearanceStore {
         var conexionCss: HttpURLConnection? = null
         var conexionTtf: HttpURLConnection? = null
         var temporal: File? = null
+        // Variante fijada: solo pesos estándar 100..900 de 100 en 100.
+        if (weight !in 100..900 || weight % 100 != 0) {
+            return ResultadoDescarga(
+                false, "Peso de fuente no válido: $weight",
+                incompatible = true
+            )
+        }
+        val plazoTotal = System.currentTimeMillis() + 120_000L
         return try {
             val consulta = buildString {
                 append(URLEncoder.encode(family, "UTF-8").replace("+", "%20"))
@@ -1283,6 +1291,11 @@ object AppearanceStore {
                         val leidos = entrada.read(buffer)
                         if (leidos < 0) break
                         recibidos += leidos
+                        if (System.currentTimeMillis() > plazoTotal) {
+                            throw java.io.IOException(
+                                "Descarga de fuente fuera de plazo"
+                            )
+                        }
                         if (recibidos > maxFuente) {
                             throw java.io.IOException(
                                 "La fuente supera el tamaño máximo (32 MB)"
