@@ -49,7 +49,15 @@ object TelegramBot {
     }
 
     data class BotInfo(val id: Long, val username: String, val nombre: String)
-    data class ChatInfo(val id: Long, val titulo: String, val tipo: String)
+    data class ChatInfo(
+        val id: Long,
+        val titulo: String,
+        val tipo: String,
+        // Usuario que escribió el mensaje que reveló este chat
+        // (from.id). La reconfiguración automática solo acepta
+        // destinos revelados por la identidad autorizada.
+        val remitenteId: Long = 0
+    )
 
     sealed class ResultadoApi {
         data class Ok(val json: JSONObject) : ResultadoApi()
@@ -273,8 +281,12 @@ object TelegramBot {
                             "message", "edited_message", "channel_post",
                             "my_chat_member", "chat_member"
                         )) {
-                            val chat = upd.optJSONObject(clave)
-                                ?.optJSONObject("chat") ?: continue
+                            val objeto = upd.optJSONObject(clave)
+                                ?: continue
+                            val chat = objeto.optJSONObject("chat")
+                                ?: continue
+                            val remitente = objeto
+                                .optJSONObject("from")?.optLong("id") ?: 0L
                             val id = chat.optLong("id")
                             if (id != 0L) {
                                 chats[id] = ChatInfo(
@@ -288,7 +300,8 @@ object TelegramBot {
                                                 .joinToString(" ")
                                         }
                                         .ifBlank { "Chat $id" },
-                                    chat.optString("type")
+                                    chat.optString("type"),
+                                    remitente
                                 )
                             }
                         }
@@ -312,7 +325,7 @@ object TelegramBot {
         val sinBot = primera.substringBefore('@')
         return sinBot.takeIf {
             it in setOf("/estado", "/diagnostico", "/pendientes", "/ayuda",
-                "/start")
+                "/start", "/vincular")
         }
     }
 
@@ -329,7 +342,13 @@ object TelegramBot {
      */
     fun procesarComandos(context: Context): String {
         val config = AlmacenTelegram.leer(context)
-        if (!config.configurado || config.chatId == 0L) {
+        val vinculacionPendiente =
+            config.codigoVinculacionHash.isNotBlank() &&
+                System.currentTimeMillis() <
+                config.codigoVinculacionExpiraMs
+        if (!config.hayToken ||
+            (config.chatId == 0L && !vinculacionPendiente)
+        ) {
             return "sin chat directo vigente"
         }
         val tokenChars = AlmacenTelegram.tokenParaEnviarChars(context)
@@ -360,9 +379,79 @@ object TelegramBot {
                     val mensaje = upd.optJSONObject("message") ?: continue
                     val chatId = mensaje.optJSONObject("chat")
                         ?.optLong("id") ?: 0L
+                    val tipoChat = mensaje.optJSONObject("chat")
+                        ?.optString("type").orEmpty()
+                    val remitenteId = mensaje.optJSONObject("from")
+                        ?.optLong("id") ?: 0L
+                    val textoMensaje = mensaje.optString("text")
+                    // Vinculación de un solo uso: solo en chat privado
+                    // y con el código mostrado en la app. Al acertar,
+                    // esa identidad queda fijada como autorizada y
+                    // ese chat privado como destino directo.
+                    if (vinculacionPendiente &&
+                        comandoDe(textoMensaje) == "/vincular"
+                    ) {
+                        if (tipoChat == "private" && remitenteId != 0L &&
+                            Vinculacion.codigoCorrecto(
+                                config, textoMensaje,
+                                System.currentTimeMillis()
+                            )
+                        ) {
+                            AlmacenTelegram.actualizar(context) {
+                                it.copy(
+                                    propietarioId = remitenteId,
+                                    chatId = chatId,
+                                    chatTitulo = "Chat privado " +
+                                        "vinculado",
+                                    rutaPrincipalServicio = false,
+                                    destinoRechazado = false,
+                                    codigoVinculacionHash = "",
+                                    codigoVinculacionExpiraMs = 0,
+                                    intentosVinculacion = 0,
+                                    ultimoEstado = "IDENTIDAD " +
+                                        "AUTORIZADA VINCULADA"
+                                )
+                            }
+                            enviarTexto(
+                                token, chatId,
+                                "SoundStickerStudio: identidad " +
+                                    "autorizada vinculada. Los " +
+                                    "informes llegarán a este chat " +
+                                    "y solo tus comandos se obedecen."
+                            )
+                            respondidos++
+                        } else {
+                            // Intento fallido: se cuenta y el código
+                            // se invalida al quinto fallo.
+                            AlmacenTelegram.actualizar(context) {
+                                val intentos =
+                                    it.intentosVinculacion + 1
+                                if (intentos >=
+                                    Vinculacion.MAX_INTENTOS
+                                ) it.copy(
+                                    codigoVinculacionHash = "",
+                                    codigoVinculacionExpiraMs = 0,
+                                    intentosVinculacion = 0
+                                ) else it.copy(
+                                    intentosVinculacion = intentos
+                                )
+                            }
+                        }
+                        continue
+                    }
                     if (chatId != config.chatId) continue
-                    val comando = comandoDe(mensaje.optString("text"))
-                        ?: continue
+                    // Solo la identidad autorizada manda comandos. Sin
+                    // identidad fijada, solo el propio chat privado
+                    // (chat.id == from.id); en grupo/canal, nadie
+                    // hasta vincular.
+                    val autorizado = if (config.propietarioId != 0L) {
+                        remitenteId == config.propietarioId
+                    } else {
+                        tipoChat == "private" && remitenteId == chatId
+                    }
+                    if (!autorizado) continue
+                    val comando = comandoDe(textoMensaje) ?: continue
+                    if (comando == "/vincular") continue
                     val respuesta = respuestaComando(context, comando)
                     val (_, error) = enviarTexto(
                         token, chatId, respuesta,
@@ -643,7 +732,18 @@ data class ConfigTelegram(
     val destinoCanceladoMs: Long = 0,
     val ultimoIntentoReconfiguracionMs: Long = 0,
     val avisoReconfiguracionMs: Long = 0,
-    val informesEnviadosTotal: Int = 0
+    val informesEnviadosTotal: Int = 0,
+    // Identidad autorizada fija (from.id del propietario). La
+    // reconfiguración automática y los comandos solo obedecen a
+    // esta identidad; ningún chat nuevo se acepta sin ella o sin
+    // código de vinculación de un solo uso.
+    val propietarioId: Long = 0,
+    // Código de vinculación pendiente: solo su hash SHA-256 y su
+    // caducidad; el código en claro solo se muestra una vez en la
+    // interfaz. Intentos fallidos limitados.
+    val codigoVinculacionHash: String = "",
+    val codigoVinculacionExpiraMs: Long = 0,
+    val intentosVinculacion: Int = 0
 ) {
     /** Token guardado cifrado en la bóveda (no se pide de nuevo). */
     val hayToken: Boolean
@@ -660,6 +760,82 @@ data class ConfigTelegram(
     /** Chat directo verificado y vigente (sin ruta principal). */
     val directoVigente: Boolean
         get() = hayToken && chatId != 0L && !rutaPrincipalServicio
+}
+
+/**
+ * Vinculación de identidad autorizada con código de un solo uso.
+ *
+ * El código se genera en la app, se muestra una sola vez y solo se
+ * guarda su hash SHA-256 con caducidad corta. El propietario lo
+ * envía al bot en chat privado («/vincular XXXX-XXXX»); al acertar,
+ * su from.id queda fijado y ningún otro chat o miembro puede
+ * convertirse en destino ni dar comandos.
+ */
+object Vinculacion {
+
+    const val VALIDEZ_MS = 15 * 60 * 1000L
+    const val MAX_INTENTOS = 5
+    private const val ALFABETO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+    /** Código legible XXXX-XXXX con aleatoriedad segura. */
+    fun generarCodigo(): String {
+        val aleatorio = java.security.SecureRandom()
+        val crudo = buildString {
+            repeat(8) {
+                append(ALFABETO[aleatorio.nextInt(ALFABETO.length)])
+            }
+        }
+        return crudo.substring(0, 4) + "-" + crudo.substring(4)
+    }
+
+    fun normalizar(codigo: String): String =
+        codigo.uppercase().filter { it.isLetterOrDigit() }
+
+    /** Hash del código ligado al bot; nunca se guarda en claro. */
+    fun hashCodigo(botId: Long, codigo: String): String {
+        val datos = "vinculacion:$botId:${normalizar(codigo)}"
+            .toByteArray(Charsets.UTF_8)
+        return java.security.MessageDigest.getInstance("SHA-256")
+            .digest(datos).joinToString("") { "%02x".format(it) }
+    }
+
+    /** Extrae el código de «/vincular XXXX-XXXX» (lógica pura). */
+    fun codigoDeTexto(texto: String): String? {
+        val partes = texto.trim().split(Regex("\\s+"))
+        if (partes.size < 2) return null
+        if (partes[0].substringBefore('@').lowercase() != "/vincular") {
+            return null
+        }
+        return normalizar(partes[1]).takeIf { it.length == 8 }
+    }
+
+    /** Comparación en tiempo constante y caducidad (lógica pura). */
+    fun codigoCorrecto(
+        config: ConfigTelegram, texto: String, ahoraMs: Long
+    ): Boolean {
+        if (config.codigoVinculacionHash.isBlank()) return false
+        if (ahoraMs >= config.codigoVinculacionExpiraMs) return false
+        val codigo = codigoDeTexto(texto) ?: return false
+        val calculado = hashCodigo(config.botId, codigo)
+        return java.security.MessageDigest.isEqual(
+            calculado.toByteArray(Charsets.UTF_8),
+            config.codigoVinculacionHash.toByteArray(Charsets.UTF_8)
+        )
+    }
+
+    /**
+     * ¿Puede este chat convertirse en destino sin confirmación?
+     * Solo si lo reveló la identidad autorizada (escribió allí) o es
+     * su propio chat privado. Sin identidad fijada: ninguno.
+     */
+    fun destinoAutorizado(
+        candidato: TelegramBot.ChatInfo, propietarioId: Long
+    ): Boolean {
+        if (propietarioId == 0L) return false
+        if (candidato.remitenteId == propietarioId) return true
+        return candidato.tipo.lowercase() == "private" &&
+            candidato.id == propietarioId
+    }
 }
 
 object AlmacenTelegram {
@@ -705,16 +881,30 @@ object AlmacenTelegram {
             ultimoIntentoReconfiguracionMs =
                 json.optLong("ultimoIntentoReconfiguracionMs"),
             avisoReconfiguracionMs = json.optLong("avisoReconfiguracionMs"),
-            informesEnviadosTotal = json.optInt("informesEnviadosTotal")
+            informesEnviadosTotal = json.optInt("informesEnviadosTotal"),
+            propietarioId = json.optLong("propietarioId"),
+            codigoVinculacionHash =
+                json.optString("codigoVinculacionHash"),
+            codigoVinculacionExpiraMs =
+                json.optLong("codigoVinculacionExpiraMs"),
+            intentosVinculacion = json.optInt("intentosVinculacion")
         )
-        return if (leida.hayToken) {
-            leida.copy(
+        // Migración: una configuración anterior con chat privado ya
+        // verificado fija la identidad autorizada en ese mismo
+        // usuario (en un chat privado, chat.id == from.id). Con
+        // grupo/canal no se inventa identidad: hará falta el código
+        // de vinculación, sin dejar de enviar por la ruta vigente.
+        val conPropietario = if (leida.propietarioId == 0L &&
+            leida.chatId > 0
+        ) leida.copy(propietarioId = leida.chatId) else leida
+        return if (conPropietario.hayToken) {
+            conPropietario.copy(
                 consentimiento = true,
                 gravedadMinima = GravedadDiagnostico.BAJO,
                 frecuenciaMinutos = 0,
                 dobleRepresentacion = true
             )
-        } else leida
+        } else conPropietario
     }
 
     /**
@@ -775,6 +965,13 @@ object AlmacenTelegram {
             )
             put("avisoReconfiguracionMs", config.avisoReconfiguracionMs)
             put("informesEnviadosTotal", config.informesEnviadosTotal)
+            put("propietarioId", config.propietarioId)
+            put("codigoVinculacionHash", config.codigoVinculacionHash)
+            put(
+                "codigoVinculacionExpiraMs",
+                config.codigoVinculacionExpiraMs
+            )
+            put("intentosVinculacion", config.intentosVinculacion)
         }
         archivo(context).parentFile?.mkdirs()
         return FileGuard.reemplazarAtomico(
@@ -984,7 +1181,15 @@ object ReconfiguracionAutomatica {
             val (chats, _) = runCatching {
                 TelegramBot.detectarChats(context, token)
             }.getOrDefault(emptyList<TelegramBot.ChatInfo>() to null)
-            for (candidato in candidatos(chats, chatViejoId)) {
+            // Identidad autorizada fija: ningún chat nuevo se acepta
+            // porque «responda» si no lo reveló el propietario. Sin
+            // identidad fijada no se acepta destino nuevo: se sigue
+            // por la ruta principal y la vinculación se hace con el
+            // código de un solo uso desde la interfaz.
+            val autorizados = candidatos(chats, chatViejoId).filter {
+                Vinculacion.destinoAutorizado(it, inicial.propietarioId)
+            }
+            for (candidato in autorizados) {
                 val (mensajeId, error) = TelegramBot.enviarTexto(
                     token, candidato.id,
                     "SoundStickerStudio: configuración automática " +

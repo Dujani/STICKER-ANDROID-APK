@@ -51,6 +51,7 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
     var ocupado by remember { mutableStateOf(false) }
     var colaTexto by remember { mutableStateOf("") }
     var ultimoTokenValidado by remember { mutableStateOf("") }
+    var codigoMostrado by remember { mutableStateOf("") }
 
     fun cargar() {
         config = AlmacenTelegram.leer(context)
@@ -299,6 +300,11 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                                     chatTitulo = chat.titulo,
                                     tokenIv = cifrado.ivBase64,
                                     tokenCifrado = cifrado.datosBase64,
+                                    propietarioId = if (
+                                        chat.remitenteId != 0L
+                                    ) chat.remitenteId else if (
+                                        chat.tipo.lowercase() == "private"
+                                    ) chat.id else 0,
                                     configuradoMs = System.currentTimeMillis(),
                                     ultimoEnvioMs = System.currentTimeMillis(),
                                     ultimoEstado = "PRUEBA RECIBIDA " +
@@ -337,6 +343,70 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                         ocupado = false
                     }
                 }
+            )
+        }
+        if (config.hayToken && config.propietarioId == 0L) {
+            Spacer(Modifier.height(10.dp))
+            TextoRectangulo(
+                palette,
+                "Identidad autorizada sin fijar: los informes siguen " +
+                    "saliendo por la ruta vigente, pero ningún chat " +
+                    "nuevo se aceptará automáticamente ni se " +
+                    "obedecerán comandos de grupo hasta vincular tu " +
+                    "identidad. Genera el código de un solo uso y " +
+                    "envíalo a tu bot en chat privado como " +
+                    "«/vincular CÓDIGO» en menos de 15 minutos.",
+                tamano = 9f
+            )
+            Spacer(Modifier.height(8.dp))
+            LabAction(
+                label = "GENERAR CÓDIGO DE VINCULACIÓN",
+                style = LabActionStyle.OUTLINE_ACCENT,
+                palette = palette,
+                enabled = !ocupado,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    scope.launch {
+                        val codigo = Vinculacion.generarCodigo()
+                        withContext(Dispatchers.IO) {
+                            AlmacenTelegram.actualizar(context) {
+                                it.copy(
+                                    codigoVinculacionHash =
+                                        Vinculacion.hashCodigo(
+                                            it.botId, codigo
+                                        ),
+                                    codigoVinculacionExpiraMs =
+                                        System.currentTimeMillis() +
+                                            Vinculacion.VALIDEZ_MS,
+                                    intentosVinculacion = 0
+                                )
+                            }
+                            TelegramWorker.programarInmediato(context)
+                        }
+                        codigoMostrado = codigo
+                        withContext(Dispatchers.IO) { cargar() }
+                    }
+                }
+            )
+            if (codigoMostrado.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                TextoRectangulo(
+                    palette,
+                    "Envía a tu bot en chat privado: /vincular " +
+                        codigoMostrado + " (caduca en 15 minutos, " +
+                        "un solo uso).",
+                    color = Color(palette.green), tamano = 10f,
+                    negrita = true, centrado = true
+                )
+            }
+        } else if (config.hayToken) {
+            Spacer(Modifier.height(8.dp))
+            TextoRectangulo(
+                palette,
+                "Identidad autorizada fijada: solo tu usuario puede " +
+                    "dar comandos y solo chats revelados por ti " +
+                    "pueden convertirse en destino.",
+                tamano = 8.5f
             )
         }
         estado?.let {

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,8 +14,8 @@ android {
         applicationId = "com.dujani.soundsticker"
         minSdk = 31
         targetSdk = 36
-        versionCode = 222
-        versionName = "2.65.83"
+        versionCode = 223
+        versionName = "2.65.84"
         testInstrumentationRunner = "com.dujani.soundsticker.SoundStickerTestRunner"
         // Timeout por prueba instrumentada (residual 138): un cuelgue
         // falla esa prueba a los 120 s en vez de colgar toda la suite.
@@ -30,30 +32,58 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Firma: el certificado es el mismo de siempre (actualización
+    // directa sin reinstalar), pero la contraseña ya no vive en el
+    // repositorio: se lee de un archivo local fuera del proyecto
+    // (~/.android/firma-soundsticker.properties, permisos 600) que
+    // apunta a una copia protegida del almacén de claves. Sin ese
+    // archivo la compilación se detiene con instrucciones en vez de
+    // firmar con credenciales conocidas.
     signingConfigs {
-        getByName("debug") {
-            storeFile = File(System.getProperty("user.home"), ".android/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        create("publicada") {
+            val propsFile = File(
+                System.getProperty("user.home"),
+                ".android/firma-soundsticker.properties"
+            )
+            if (!propsFile.isFile) {
+                throw GradleException(
+                    "Falta ~/.android/firma-soundsticker.properties " +
+                        "(firma local fuera del repositorio). " +
+                        "Restaura la copia de seguridad de la firma " +
+                        "antes de compilar la versión publicada."
+                )
+            }
+            val props = Properties()
+            propsFile.inputStream().use { props.load(it) }
+            storeFile = File(props.getProperty("storeFile"))
+            storePassword = props.getProperty("storePassword")
+            keyAlias = props.getProperty("keyAlias")
+            keyPassword = props.getProperty("keyPassword")
         }
     }
 
     buildTypes {
         getByName("debug") {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("publicada")
         }
         // Publicada: no depurable y sin ganchos de prueba accesibles
         // (BuildConfig.DEBUG=false, FLAG_DEBUGGABLE apagado). Se firma con
         // la misma clave que las versiones anteriores para que Dujani
         // actualice directamente, sin reinstalar ni perder datos; cambiar
-        // de clave exigiría desinstalar. Sin minificar: mismo
-        // comportamiento y mismos nombres que la build conocida.
+        // de clave exigiría desinstalar. Minificada con R8 (reglas en proguard-rules.pro).
         getByName("release") {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("publicada")
             isDebuggable = false
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // Minificación y reducción de recursos activadas: el APK
+            // publicado ya no expone nombres ni código muerto. Las
+            // reglas de app/proguard-rules.pro conservan lo que se
+            // invoca por JNI/reflexión (terminal, workers, enums).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 
