@@ -145,7 +145,7 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                     ocupado = true
                     scope.launch {
                         val (detectados, error) = withContext(Dispatchers.IO) {
-                            TelegramBot.detectarChats(token)
+                            TelegramBot.detectarChats(context, token)
                         }
                         chats = detectados
                         estado = when {

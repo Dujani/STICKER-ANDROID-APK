@@ -72,55 +72,60 @@ object AlmacenDiagnostico {
     }
 
     private fun aJson(e: EventoDiagnostico): JSONObject = JSONObject().apply {
-        put("id", e.id)
-        put("codigo", e.codigo)
-        put("apartadoId", e.apartadoId)
+        // Filtrado de secretos también en el historial local: ningún texto
+        // con forma de token queda guardado en disco.
+        fun limpio(texto: String) = TelegramBot.filtrarSecretos(texto)
+        put("id", limpio(e.id))
+        put("codigo", limpio(e.codigo))
+        put("apartadoId", limpio(e.apartadoId))
         put("tipo", e.tipo.name)
         put("gravedad", e.gravedad.name)
-        put("problema", e.problema)
-        put("descripcion", e.descripcion)
-        put("causaProbable", e.causaProbable)
-        put("consecuencias", e.consecuencias)
-        put("componente", e.componente)
+        put("problema", limpio(e.problema))
+        put("descripcion", limpio(e.descripcion))
+        put("causaProbable", limpio(e.causaProbable))
+        put("consecuencias", limpio(e.consecuencias))
+        put("componente", limpio(e.componente))
         put("fechaMs", e.fechaMs)
-        put("recomendacion", e.recomendacion)
-        put("estadoEvento", e.estadoEvento)
-        put("excepcion", e.excepcion)
-        put("stack", e.stack)
-        put("modulo", e.modulo)
-        put("versionApp", e.versionApp)
-        put("dispositivo", e.dispositivo)
-        put("evidencia", e.evidencia)
-        put("verificaciones", e.verificaciones)
+        put("recomendacion", limpio(e.recomendacion))
+        put("estadoEvento", limpio(e.estadoEvento))
+        put("excepcion", limpio(e.excepcion))
+        put("stack", limpio(e.stack))
+        put("modulo", limpio(e.modulo))
+        put("versionApp", limpio(e.versionApp))
+        put("dispositivo", limpio(e.dispositivo))
+        put("evidencia", limpio(e.evidencia))
+        put("verificaciones", limpio(e.verificaciones))
         put("ocurrencias", e.ocurrencias)
         put("primeraVezMs", e.primeraVezMs)
         put("ultimaVezMs", e.ultimaVezMs)
     }
 
     private fun desdeJson(o: JSONObject): EventoDiagnostico? = runCatching {
+        fun limpio(clave: String, defecto: String = "") =
+            TelegramBot.filtrarSecretos(o.optString(clave, defecto))
         EventoDiagnostico(
-            id = o.optString("id"),
-            codigo = o.optString("codigo"),
-            apartadoId = o.optString("apartadoId"),
+            id = limpio("id"),
+            codigo = limpio("codigo"),
+            apartadoId = limpio("apartadoId"),
             tipo = TipoHallazgo.valueOf(o.optString("tipo", "INFORMATIVO")),
             gravedad = GravedadDiagnostico.valueOf(
                 o.optString("gravedad", "INFORMATIVO")
             ),
-            problema = o.optString("problema"),
-            descripcion = o.optString("descripcion"),
-            causaProbable = o.optString("causaProbable"),
-            consecuencias = o.optString("consecuencias"),
-            componente = o.optString("componente"),
+            problema = limpio("problema"),
+            descripcion = limpio("descripcion"),
+            causaProbable = limpio("causaProbable"),
+            consecuencias = limpio("consecuencias"),
+            componente = limpio("componente"),
             fechaMs = o.optLong("fechaMs"),
-            recomendacion = o.optString("recomendacion"),
-            estadoEvento = o.optString("estadoEvento", "ABIERTO"),
-            excepcion = o.optString("excepcion"),
-            stack = o.optString("stack"),
-            modulo = o.optString("modulo"),
-            versionApp = o.optString("versionApp"),
-            dispositivo = o.optString("dispositivo"),
-            evidencia = o.optString("evidencia"),
-            verificaciones = o.optString("verificaciones"),
+            recomendacion = limpio("recomendacion"),
+            estadoEvento = limpio("estadoEvento", "ABIERTO"),
+            excepcion = limpio("excepcion"),
+            stack = limpio("stack"),
+            modulo = limpio("modulo"),
+            versionApp = limpio("versionApp"),
+            dispositivo = limpio("dispositivo"),
+            evidencia = limpio("evidencia"),
+            verificaciones = limpio("verificaciones"),
             ocurrencias = o.optInt("ocurrencias", 1),
             primeraVezMs = o.optLong("primeraVezMs", o.optLong("fechaMs")),
             ultimaVezMs = o.optLong("ultimaVezMs", o.optLong("fechaMs"))

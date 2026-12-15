@@ -158,11 +158,46 @@ object TelegramBot {
             is ResultadoApi.Error -> null to r
         }
 
+    /** Siguiente offset tras consumir actualizaciones (lógica pura). */
+    fun siguienteOffset(offsetActual: Long, updateIds: List<Long>): Long {
+        val mayor = updateIds.maxOrNull() ?: return offsetActual
+        return maxOf(offsetActual, mayor + 1)
+    }
+
+    private fun archivoOffset(context: Context): File =
+        File(context.filesDir, "diagnostico/telegram_offset.json")
+
+    /** Offset guardado para este bot; 0 si es otro bot o no hay registro. */
+    fun leerOffset(context: Context, botId: Long): Long = runCatching {
+        val json = JSONObject(archivoOffset(context).readText())
+        if (json.optLong("botId") == botId) json.optLong("offset") else 0L
+    }.getOrDefault(0L)
+
+    fun guardarOffset(context: Context, botId: Long, offset: Long) {
+        runCatching {
+            archivoOffset(context).parentFile?.mkdirs()
+            val json = JSONObject()
+                .put("botId", botId).put("offset", offset)
+            FileGuard.reemplazarAtomico(
+                archivoOffset(context), json.toString().toByteArray()
+            )
+        }
+    }
+
+    fun borrarOffset(context: Context) {
+        runCatching { archivoOffset(context).delete() }
+        runCatching { File(archivoOffset(context).path + ".anterior").delete() }
+    }
+
     /**
      * Chats detectados con getUpdates. Si hay webhook activo devuelve error
      * explicativo y NO llama a getUpdates (respetando el webhook ajeno).
+     * Con offset persistente por bot: las actualizaciones ya vistas se
+     * consumen y no vuelven a mostrar chats antiguos en cada detección.
      */
-    fun detectarChats(token: String): Pair<List<ChatInfo>, ResultadoApi.Error?> {
+    fun detectarChats(
+        context: Context, token: String
+    ): Pair<List<ChatInfo>, ResultadoApi.Error?> {
         val (webhook, errorWebhook) = webhookActual(token)
         if (errorWebhook != null) return emptyList<ChatInfo>() to errorWebhook
         if (!webhook.isNullOrBlank()) {
@@ -172,16 +207,23 @@ object TelegramBot {
                     "modifica el webhook. Escribe el Chat ID a mano."
             )
         }
-        return when (val r = llamar(
-            token, "getUpdates",
-            mapOf("limit" to "100", "timeout" to "0")
-        )) {
+        val (bot, errorBot) = getMe(token)
+        if (errorBot != null || bot == null) {
+            return emptyList<ChatInfo>() to (errorBot
+                ?: ResultadoApi.Error(200, "getMe sin resultado"))
+        }
+        val offset = leerOffset(context, bot.id)
+        val parametros = mutableMapOf("limit" to "100", "timeout" to "0")
+        if (offset > 0) parametros["offset"] = offset.toString()
+        return when (val r = llamar(token, "getUpdates", parametros)) {
             is ResultadoApi.Ok -> {
                 val chats = LinkedHashMap<Long, ChatInfo>()
+                val updateIds = mutableListOf<Long>()
                 val lista = r.json.optJSONArray("result")
                 if (lista != null) {
                     for (i in 0 until lista.length()) {
                         val upd = lista.optJSONObject(i) ?: continue
+                        updateIds += upd.optLong("update_id")
                         for (clave in listOf(
                             "message", "edited_message", "channel_post",
                             "my_chat_member", "chat_member"
@@ -207,18 +249,38 @@ object TelegramBot {
                         }
                     }
                 }
+                // Consumir lo visto: la próxima detección parte del
+                // siguiente update y no repite chats antiguos.
+                guardarOffset(
+                    context, bot.id, siguienteOffset(offset, updateIds)
+                )
                 chats.values.toList() to null
             }
             is ResultadoApi.Error -> emptyList<ChatInfo>() to r
         }
     }
 
-    /** Envía texto (troceado a 4096). Ok solo con ok=true de Telegram. */
+    /** Trozos de un mensaje según el límite de Telegram (lógica pura). */
+    fun trozos(texto: String): List<String> =
+        if (texto.isEmpty()) listOf("") else texto.chunked(4096)
+
+    /**
+     * Envía texto troceado a 4096 desde [desdeTrozo], avisando tras cada
+     * trozo confirmado para persistir el progreso. Un reintento con el
+     * progreso guardado no reenvía trozos ya entregados. Ok solo con
+     * ok=true y message_id de Telegram.
+     */
     fun enviarTexto(
-        token: String, chatId: Long, texto: String
+        token: String,
+        chatId: Long,
+        texto: String,
+        desdeTrozo: Int = 0,
+        alConfirmarTrozo: ((Int) -> Unit)? = null
     ): Pair<Long?, ResultadoApi.Error?> {
         var ultimoId: Long? = null
-        for (trozo in texto.chunked(4096)) {
+        val partes = trozos(texto)
+        for (indice in desdeTrozo.coerceIn(0, partes.size) until partes.size) {
+            val trozo = partes[indice]
             when (val r = llamar(
                 token, "sendMessage",
                 mapOf(
@@ -235,6 +297,7 @@ object TelegramBot {
                             200, "Telegram no devolvió message_id"
                         )
                     }
+                    alConfirmarTrozo?.invoke(indice)
                 }
                 is ResultadoApi.Error -> return null to r
             }
@@ -266,10 +329,16 @@ data class ConfigTelegram(
 
 object AlmacenTelegram {
 
+    /** Candado global: leer/guardar/actualizar no se pisan entre hilos. */
+    private val candado = Any()
+
     private fun archivo(context: Context): File =
         File(context.filesDir, "diagnostico/telegram_config.json")
 
-    fun leer(context: Context): ConfigTelegram {
+    fun leer(context: Context): ConfigTelegram =
+        synchronized(candado) { leerSinCandado(context) }
+
+    private fun leerSinCandado(context: Context): ConfigTelegram {
         val f = archivo(context)
         if (!f.isFile) return ConfigTelegram()
         val json = runCatching { JSONObject(f.readText()) }.getOrNull()
@@ -303,7 +372,24 @@ object AlmacenTelegram {
      * configuración completa antes de escribir; si falta algo, no se toca
      * la anterior.
      */
-    fun guardar(context: Context, config: ConfigTelegram): FileGuard.ResultadoGuardia {
+    fun guardar(
+        context: Context, config: ConfigTelegram
+    ): FileGuard.ResultadoGuardia =
+        synchronized(candado) { guardarSinCandado(context, config) }
+
+    /** Leer-modificar-guardar atómico sobre la configuración fresca. */
+    fun actualizar(
+        context: Context,
+        transformacion: (ConfigTelegram) -> ConfigTelegram
+    ): ConfigTelegram = synchronized(candado) {
+        val nueva = transformacion(leerSinCandado(context))
+        guardarSinCandado(context, nueva)
+        nueva
+    }
+
+    private fun guardarSinCandado(
+        context: Context, config: ConfigTelegram
+    ): FileGuard.ResultadoGuardia {
         if (config.configurado) {
             require(config.botId != 0L && config.tokenIv.isNotBlank()) {
                 "Configuración incompleta: no se guarda a medias."
@@ -338,8 +424,13 @@ object AlmacenTelegram {
     }
 
     fun eliminar(context: Context) {
-        runCatching { archivo(context).delete() }
-        runCatching { File(archivo(context).path + ".anterior").delete() }
+        synchronized(candado) {
+            runCatching { archivo(context).delete() }
+            runCatching { File(archivo(context).path + ".anterior").delete() }
+        }
+        // Sin configuración no queda plan de envío ni offset huérfanos.
+        ColaInformes.borrarPlan(context)
+        TelegramBot.borrarOffset(context)
         BovedaSegura.eliminarClave()
     }
 

@@ -30,6 +30,13 @@ object ColaInformes {
         val ultimoError: String = ""
     )
 
+    /**
+     * Candado global de la cola: encolar, leer, guardar y el ciclo
+     * leer-modificar-guardar del worker pasan por el mismo monitor, así un
+     * evento encolado durante un envío nunca se pierde al guardar el worker.
+     */
+    private val candado = Any()
+
     const val MAX_COLA = 200
     const val MAX_INTENTOS = 8
 
@@ -166,7 +173,10 @@ object ColaInformes {
         runCatching { String(Base64.getDecoder().decode(texto)) }
             .getOrDefault("")
 
-    fun leer(context: Context): List<InformeEncolado> {
+    fun leer(context: Context): List<InformeEncolado> =
+        synchronized(candado) { leerSinCandado(context) }
+
+    private fun leerSinCandado(context: Context): List<InformeEncolado> {
         val f = archivo(context)
         if (!f.isFile) return emptyList()
         return runCatching {
@@ -195,15 +205,34 @@ object ColaInformes {
     }
 
     fun guardar(context: Context, cola: List<InformeEncolado>) {
+        synchronized(candado) { guardarSinCandado(context, cola) }
+    }
+
+    /**
+     * Leer-modificar-guardar atómico frente a encolados simultáneos: el
+     * worker marca enviados/fallos sobre la cola fresca, no sobre su copia.
+     */
+    fun actualizar(
+        context: Context,
+        transformacion: (List<InformeEncolado>) -> List<InformeEncolado>
+    ): List<InformeEncolado> = synchronized(candado) {
+        val nueva = transformacion(leerSinCandado(context))
+        guardarSinCandado(context, nueva)
+        nueva
+    }
+
+    private fun guardarSinCandado(context: Context, cola: List<InformeEncolado>) {
         archivo(context).parentFile?.mkdirs()
         val texto = cola.joinToString("\n") { i ->
             listOf(
-                codificar(i.clave), i.gravedad.name, codificar(i.resumen),
-                codificar(i.informeComprensible),
-                codificar(i.registroTecnico), i.creadoMs.toString(),
+                codificar(i.clave), i.gravedad.name,
+                codificar(TelegramBot.filtrarSecretos(i.resumen)),
+                codificar(TelegramBot.filtrarSecretos(i.informeComprensible)),
+                codificar(TelegramBot.filtrarSecretos(i.registroTecnico)),
+                i.creadoMs.toString(),
                 i.intentos.toString(), i.proximoIntentoMs.toString(),
                 i.estado.name, i.ocurrencias.toString(),
-                codificar(i.ultimoError)
+                codificar(TelegramBot.filtrarSecretos(i.ultimoError))
             ).joinToString("\t")
         }
         FileGuard.reemplazarAtomico(
@@ -224,18 +253,88 @@ object ColaInformes {
             val config = AlmacenTelegram.leer(context)
             if (!config.configurado || !config.consentimiento) return
             if (evento.gravedad.ordinal > config.gravedadMinima.ordinal) return
-            synchronized(this) {
-                val nuevo = InformeEncolado(
-                    clave = evento.claveDedup(),
-                    gravedad = evento.gravedad,
-                    resumen = evento.resumen(),
-                    informeComprensible = evento.informeComprensible(),
-                    registroTecnico = evento.registroTecnico(),
-                    creadoMs = System.currentTimeMillis()
-                )
-                guardar(context, encolarEn(leer(context), nuevo))
-            }
+            val nuevo = InformeEncolado(
+                clave = evento.claveDedup(),
+                gravedad = evento.gravedad,
+                resumen = evento.resumen(),
+                informeComprensible = evento.informeComprensible(),
+                registroTecnico = evento.registroTecnico(),
+                creadoMs = System.currentTimeMillis()
+            )
+            actualizar(context) { encolarEn(it, nuevo) }
             TelegramWorker.programar(context)
+        }
+    }
+
+    // -- Plan de envío persistente ------------------------------------------
+    // El lote agrupado se congela en disco antes de enviar el primer trozo y
+    // el progreso (mensaje y trozo confirmados) se guarda tras cada trozo
+    // aceptado por Telegram. Si el envío falla o el proceso muere a mitad,
+    // el reintento continúa donde quedó: ningún trozo ya entregado se
+    // reenvía.
+
+    data class PlanEnvio(
+        val claves: List<String>,
+        val mensajes: List<String>,
+        val mensajeActual: Int = 0,
+        val trozoActual: Int = 0,
+        val creadoMs: Long = System.currentTimeMillis()
+    ) {
+        val terminado: Boolean get() = mensajeActual >= mensajes.size
+    }
+
+    fun serializarPlan(plan: PlanEnvio): String = buildString {
+        appendLine("v1")
+        appendLine("${plan.creadoMs}\t${plan.mensajeActual}\t${plan.trozoActual}")
+        appendLine(plan.claves.size.toString())
+        plan.claves.forEach { appendLine(codificar(it)) }
+        appendLine(plan.mensajes.size.toString())
+        plan.mensajes.forEach {
+            appendLine(codificar(TelegramBot.filtrarSecretos(it)))
+        }
+    }
+
+    fun deserializarPlan(texto: String): PlanEnvio? = runCatching {
+        val lineas = texto.lines()
+        if (lineas.firstOrNull() != "v1") return null
+        val cabecera = lineas[1].split('\t')
+        var indice = 2
+        val numClaves = lineas[indice++].toInt()
+        val claves = (0 until numClaves).map { decodificar(lineas[indice++]) }
+        val numMensajes = lineas[indice++].toInt()
+        val mensajes = (0 until numMensajes).map { decodificar(lineas[indice++]) }
+        if (claves.isEmpty() || mensajes.isEmpty()) return null
+        PlanEnvio(
+            claves = claves,
+            mensajes = mensajes,
+            mensajeActual = cabecera[1].toInt().coerceIn(0, mensajes.size),
+            trozoActual = cabecera[2].toInt().coerceAtLeast(0),
+            creadoMs = cabecera[0].toLongOrNull() ?: 0L
+        )
+    }.getOrNull()
+
+    private fun archivoPlan(context: Context): File =
+        File(context.filesDir, "diagnostico/plan_envio.txt")
+
+    fun leerPlan(context: Context): PlanEnvio? = synchronized(candado) {
+        val f = archivoPlan(context)
+        if (!f.isFile) null
+        else runCatching { deserializarPlan(f.readText()) }.getOrNull()
+    }
+
+    fun guardarPlan(context: Context, plan: PlanEnvio) {
+        synchronized(candado) {
+            archivoPlan(context).parentFile?.mkdirs()
+            FileGuard.reemplazarAtomico(
+                archivoPlan(context), serializarPlan(plan).toByteArray()
+            )
+        }
+    }
+
+    fun borrarPlan(context: Context) {
+        synchronized(candado) {
+            runCatching { archivoPlan(context).delete() }
+            runCatching { File(archivoPlan(context).path + ".anterior").delete() }
         }
     }
 

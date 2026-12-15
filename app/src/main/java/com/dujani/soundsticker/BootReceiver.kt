@@ -64,6 +64,9 @@ class BootReceiver : BroadcastReceiver() {
                 )
                 return
             }
+            // Informes en cola tras reinicio/actualización: se reprograma
+            // el envío (respeta consentimiento y modo dentro del worker).
+            TelegramWorker.programarInmediato(context)
             if (!ajustes.deseado) {
                 ArranqueJob.cancelar(context)
                 WhatsAppFondoManager.publicar(
