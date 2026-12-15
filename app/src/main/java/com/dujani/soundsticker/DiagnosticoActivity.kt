@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,6 +68,10 @@ import java.util.Locale
  * Historial: filtros persistentes (por defecto TODAS y TODOS) y
  * borrado automático solo cuando el informe ya se envió; lo no
  * enviado permanece. Prueba de conexión automática, sin botón.
+ * Sin botones de diagnóstico: el diagnóstico es automático
+ * COMPLETO cada hora (y al abrir esta pantalla), se ve completo
+ * en la interfaz y solo se avisa de que ya se realizó, con hora
+ * y resultado.
  * Envío de informe manual como hasta ahora.
  */
 class DiagnosticoActivity : ComponentActivity() {
@@ -215,12 +218,13 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
     var avisoManual by remember { mutableStateOf<String?>(null) }
     var autopruebaTexto by remember { mutableStateOf<String?>(null) }
 
-    suspend fun ejecutar(completo: Boolean) {
+    // Sin botones: siempre diagnóstico automático COMPLETO.
+    suspend fun ejecutar() {
         ejecutando = true
         error = null
         progreso = "Preparando…"
         try {
-            val nuevos = MotorDiagnostico.ejecutar(context, completo) { hechos, total, nombre ->
+            val nuevos = MotorDiagnostico.ejecutar(context, completo = true) { hechos, total, nombre ->
                 progreso = "$hechos/$total · $nombre"
             }
             resultados = nuevos
@@ -243,14 +247,13 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     previos, detectados
                 ).forEach { ColaInformes.encolarEvento(context, it) }
                 AlmacenDiagnostico.guardarUltimaEjecucion(
-                    context, if (completo) "manual completo" else "manual rápido",
+                    context, "automático completo",
                     System.currentTimeMillis()
                 )
                 // Resumen del informe de diagnóstico: también llega al
                 // bot, solo cuando su contenido cambia.
                 InformesApp.resumenDiagnostico(
-                    context, nuevos,
-                    if (completo) "manual completo" else "manual rápido"
+                    context, nuevos, "automático completo"
                 )
                 AlmacenDiagnostico.leerEventos(context)
             }
@@ -261,7 +264,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             ultima = AlmacenDiagnostico.ultimaEjecucion(context)
             pagina = 0
         } catch (e: CancellationException) {
-            progreso = "Diagnóstico cancelado por el usuario."
+            progreso = "Diagnóstico automático interrumpido."
             throw e
         } catch (t: Throwable) {
             error = "No se pudo completar el diagnóstico: " +
@@ -277,7 +280,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             ultima = AlmacenDiagnostico.ultimaEjecucion(context)
         }
         pruebasAnteriores = DiagnosticoStore.leer(context)
-        trabajo = scope.launch { ejecutar(completo = false) }
+        trabajo = scope.launch { ejecutar() }
     }
 
     // Prueba de conexión automática al abrir el diagnóstico, sin botón.
@@ -442,39 +445,18 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                 ) {
                     TextoRectangulo(
                         palette,
-                        "Automático COMPLETO cada hora sin apretar botones. " +
-                            "Rápido: comprobaciones locales. Completo: " +
-                            "además ejecuta binarios, calcula hashes, " +
-                            "prueba WebP real y comprueba actualización " +
-                            "por red. Sin bloquear la interfaz. Todo " +
-                            "apartado que detecte vulnerabilidad o error " +
-                            "envía su informe automáticamente."
+                        "Diagnóstico automático COMPLETO cada hora, sin " +
+                            "botones: se realiza solo, también al abrir " +
+                            "esta pantalla, y se ve completo aquí abajo " +
+                            "en los 24 apartados. Ejecuta binarios, " +
+                            "calcula hashes, prueba WebP real y " +
+                            "comprueba actualización por red, sin " +
+                            "bloquear la interfaz. Todo apartado que " +
+                            "detecte vulnerabilidad o error envía su " +
+                            "informe automáticamente."
                     )
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LabAction(
-                            label = if (ejecutando) "EJECUTANDO…" else "DIAGNÓSTICO RÁPIDO",
-                            style = LabActionStyle.FILLED_ACCENT,
-                            palette = palette,
-                            enabled = !ejecutando,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                trabajo = scope.launch { ejecutar(false) }
-                            }
-                        )
-                        LabAction(
-                            label = "COMPLETO",
-                            style = LabActionStyle.OUTLINE_ACCENT,
-                            palette = palette,
-                            enabled = !ejecutando,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                trabajo = scope.launch { ejecutar(true) }
-                            }
-                        )
-                    }
                     if (ejecutando) {
-                        Spacer(Modifier.height(8.dp))
                         RectanguloDiagnostico(palette) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 LabSpinner(
@@ -483,24 +465,30 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    progreso, color = Color(palette.text),
+                                    "Realizando el diagnóstico automático " +
+                                        "completo… $progreso",
+                                    color = Color(palette.text),
                                     fontSize = fsp(9f),
                                     modifier = Modifier.weight(1f)
                                 )
-                                LabAction(
-                                    label = "CANCELAR",
-                                    style = LabActionStyle.OUTLINE_RED,
-                                    palette = palette,
-                                    compact = true,
-                                    onClick = { trabajo?.cancel() }
-                                )
                             }
                         }
-                    } else if (progreso.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        TextoRectangulo(
-                            palette, progreso, tamano = 8.5f
-                        )
+                    } else {
+                        // Único aviso: ya se realizó, con hora y resultado.
+                        val aviso = ultima?.takeIf {
+                            it.first.contains("completo")
+                        }?.let {
+                            "✓ Diagnóstico automático completo ya se " +
+                                "realizó · ${fechaTexto(it.second)} · " +
+                                "Resultado: $correctos/${resultados.size} " +
+                                "correctos · $advertencias aviso(s) · " +
+                                "$errores error(es) · " +
+                                "$pendientes pendiente(s). Se repite " +
+                                "automáticamente cada hora."
+                        } ?: progreso.takeIf { it.isNotBlank() }
+                            ?: "El diagnóstico automático completo se " +
+                                "realiza solo cada hora."
+                        TextoRectangulo(palette, aviso, tamano = 9f)
                     }
                     Spacer(Modifier.height(12.dp))
                     ApartadosDiagnostico.TODOS.forEach { apartado ->

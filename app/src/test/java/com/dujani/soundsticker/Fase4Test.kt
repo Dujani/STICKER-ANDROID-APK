@@ -94,13 +94,14 @@ class Fase4Test {
         )
         assertEquals(1, selVentana.size)
         assertTrue(mensajesVentana.first().contains("resumen b|2"))
-        // Fuera de ventana: resumen + registros técnicos (doble).
+        // Fuera de ventana: resumen por informe + registros (doble).
         val (mensajes, seleccionados) = ColaInformes.agrupar(
             listos, true, 15, ultimoEnvioMs = 0, ahoraMs = 10_000_000
         )
         assertEquals(2, seleccionados.size)
-        assertEquals(3, mensajes.size)
-        assertTrue(mensajes[1].startsWith("REGISTRO TÉCNICO"))
+        assertEquals(4, mensajes.size)
+        assertTrue(mensajes[0].contains("<blockquote>"))
+        assertTrue(mensajes[2].startsWith("REGISTRO TÉCNICO"))
         // Fallo: reintento con espera, no marcado enviado.
         val trasFallo = ColaInformes.marcarFallo(
             cola, setOf("b|2"), "sin red", 10_000

@@ -95,10 +95,12 @@ class TelegramWorker(
                 }
                 return Result.success()
             }
-            val (mensajes, seleccionados) = ColaInformes.agrupar(
+            val lote = ColaInformes.agruparLote(
                 listos, config.dobleRepresentacion, config.frecuenciaMinutos,
                 config.ultimoEnvioMs, ahora
             )
+            val mensajes = lote.mensajes
+            val seleccionados = lote.seleccionados
             if (seleccionados.isEmpty()) {
                 // Dentro de la ventana de frecuencia y sin críticos: esperar.
                 programar(context, config.frecuenciaMinutos.toLong())
@@ -106,7 +108,10 @@ class TelegramWorker(
             }
             plan = ColaInformes.PlanEnvio(
                 claves = seleccionados.map { it.clave },
-                mensajes = mensajes
+                mensajes = mensajes,
+                esHtml = lote.esHtml,
+                documentoNombre = lote.documentoNombre,
+                documentoTxt = lote.documentoTxt
             )
             // Congelar el lote y marcar ENVIANDO antes del primer trozo.
             ColaInformes.guardarPlan(context, plan)
@@ -128,7 +133,14 @@ class TelegramWorker(
                 .filter { it.clave in planActual.claves }
                 .minOfOrNull { it.gravedad } ?: GravedadDiagnostico.MEDIO
             val resultado = ServicioInformes.enviar(
-                context, planActual.mensajes, planActual.claves, gravedad
+                context, planActual.mensajes, planActual.claves, gravedad,
+                esHtml = planActual.esHtml,
+                documentoNombre = planActual.documentoNombre,
+                documentoTxt = if (planActual.documentoEnviado) {
+                    ""
+                } else {
+                    planActual.documentoTxt
+                }
             )
             val clavesServicio = planActual.claves.toSet()
             return if (resultado.ok) {
@@ -153,11 +165,15 @@ class TelegramWorker(
             ?: return Result.success()
         val token = String(tokenChars)
         var error: TelegramBot.ResultadoApi.Error? = null
-        while (!planActual.terminado && error == null) {
+        while (planActual.mensajeActual < planActual.mensajes.size &&
+            error == null
+        ) {
             val mensaje = planActual.mensajes[planActual.mensajeActual]
             val (_, fallo) = TelegramBot.enviarTexto(
                 token, config.chatId, mensaje,
-                desdeTrozo = planActual.trozoActual
+                desdeTrozo = planActual.trozoActual,
+                formatoHtml = planActual.esHtml
+                    .getOrElse(planActual.mensajeActual) { false }
             ) { trozoConfirmado ->
                 planActual = planActual.copy(trozoActual = trozoConfirmado + 1)
                 ColaInformes.guardarPlan(context, planActual)
@@ -169,6 +185,24 @@ class TelegramWorker(
                     mensajeActual = planActual.mensajeActual + 1,
                     trozoActual = 0
                 )
+                ColaInformes.guardarPlan(context, planActual)
+            }
+        }
+        // Aparte del resumen y el registro técnico: log completo en
+        // TXT como documento adjunto. El plan guarda su confirmación
+        // para no reenviarlo si el proceso muere después.
+        if (error == null && planActual.documentoTxt.isNotBlank() &&
+            !planActual.documentoEnviado
+        ) {
+            val (_, falloDocumento) = TelegramBot.enviarDocumento(
+                token, config.chatId,
+                planActual.documentoNombre.ifBlank { "informe.txt" },
+                planActual.documentoTxt
+            )
+            if (falloDocumento != null) {
+                error = falloDocumento
+            } else {
+                planActual = planActual.copy(documentoEnviado = true)
                 ColaInformes.guardarPlan(context, planActual)
             }
         }

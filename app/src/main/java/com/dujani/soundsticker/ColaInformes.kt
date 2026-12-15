@@ -2,7 +2,159 @@ package com.dujani.soundsticker
 
 import android.content.Context
 import java.io.File
+import java.text.SimpleDateFormat
 import java.util.Base64
+import java.util.Date
+import java.util.Locale
+
+
+/**
+ * Formato de los informes enviados al bot, como el de la imagen de
+ * referencia de Dujani: titular destacado y bloque citado con la lista
+ * de puntos clave. En Telegram eso es HTML (<b><i>titular</i></b> +
+ * <blockquote> con puntos); todo texto del informe se escapa y se
+ * filtra de secretos antes de formatearlo, y el resumen se recorta
+ * para caber en un solo mensaje sin partir etiquetas. El detalle
+ * completo viaja aparte en el log TXT adjunto.
+ */
+object FormatoInforme {
+
+    const val MAX_LOG_TXT = 200_000
+
+    fun escaparHtml(texto: String): String = texto
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+
+    private val ETIQUETAS = listOf(
+        "Apartado", "Problema", "Descripción", "Causa probable (hipótesis)",
+        "Gravedad", "Consecuencias", "Componente", "Fecha",
+        "Recomendación", "Estado"
+    )
+
+    /** Campos del informe comprensible, con valores de varias líneas. */
+    fun campos(informeComprensible: String): Map<String, String> {
+        val mapa = LinkedHashMap<String, StringBuilder>()
+        var actual: String? = null
+        for (linea in informeComprensible.lines()) {
+            val etiqueta = ETIQUETAS.firstOrNull { linea.startsWith("$it:") }
+            if (etiqueta != null) {
+                actual = etiqueta
+                mapa[etiqueta] = StringBuilder(
+                    linea.removePrefix("$etiqueta:").trim()
+                )
+            } else if (actual != null) {
+                mapa.getValue(actual).append("\n").append(linea)
+            }
+        }
+        return mapa.mapValues { it.value.toString().trim() }
+    }
+
+    private fun recortar(texto: String, maximo: Int): String {
+        val limpio = TelegramBot.filtrarSecretos(texto).trim()
+        return if (limpio.length <= maximo) limpio
+        else limpio.take(maximo - 1).trimEnd() + "…"
+    }
+
+    /** Titular claro del problema o informe. */
+    fun titular(informe: ColaInformes.InformeEncolado): String {
+        val problema = campos(informe.informeComprensible)["Problema"]
+        val base = problema?.takeIf { it.isNotBlank() }
+            ?: informe.resumen
+                .replace(Regex("^\\[[^\\]]+\\]\\s*"), "")
+                .substringBefore(" (")
+        return recortar(base, 240).ifBlank { "Informe de la aplicación" }
+    }
+
+    /**
+     * Resumen con titular destacado y bloque citado de puntos clave:
+     * qué se detectó, apartado, gravedad, estado, fecha y acción.
+     */
+    fun resumenHtml(informe: ColaInformes.InformeEncolado): String {
+        val campos = campos(informe.informeComprensible)
+        val puntos = mutableListOf<Pair<String, String>>()
+        val detectado = campos["Descripción"]?.takeIf { it.isNotBlank() }
+            ?: campos["Problema"].orEmpty()
+        if (detectado.isNotBlank()) {
+            puntos += "Detectado" to recortar(detectado, 900)
+        }
+        campos["Apartado"]?.takeIf { it.isNotBlank() }?.let {
+            puntos += "Apartado" to recortar(it, 200)
+        }
+        val gravedad = campos["Gravedad"]?.takeIf { it.isNotBlank() }
+            ?: informe.gravedad.etiqueta
+        puntos += "Gravedad" to recortar(gravedad, 200)
+        campos["Estado"]?.takeIf { it.isNotBlank() }?.let {
+            puntos += "Estado" to recortar(it, 200)
+        }
+        campos["Fecha"]?.takeIf { it.isNotBlank() }?.let {
+            puntos += "Fecha" to recortar(it, 200)
+        }
+        if (informe.ocurrencias > 1) {
+            puntos += "Ocurrencias agrupadas" to informe.ocurrencias.toString()
+        }
+        campos["Recomendación"]?.takeIf { it.isNotBlank() }?.let {
+            puntos += "Acción" to recortar(it, 500)
+        }
+        puntos += "Log completo" to "adjunto en formato TXT"
+        return buildString {
+            append("<b><i>")
+            append(escaparHtml(titular(informe)))
+            append("</i></b>\n\n<blockquote>")
+            puntos.forEachIndexed { indice, (nombre, valor) ->
+                if (indice > 0) append("\n")
+                append("- <b>")
+                append(escaparHtml(nombre))
+                append(":</b> ")
+                append(escaparHtml(valor))
+            }
+            append("</blockquote>")
+        }
+    }
+
+    /** Nombre seguro del documento TXT adjunto. */
+    fun nombreDocumento(ahoraMs: Long): String =
+        "informe-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
+            .format(Date(ahoraMs)) + ".txt"
+
+    /**
+     * Log completo en texto plano: resumen, informe comprensible y
+     * registro técnico de cada informe del lote, filtrado de secretos
+     * y con tope de tamaño declarado si se recorta.
+     */
+    fun logTxt(
+        informes: List<ColaInformes.InformeEncolado>, ahoraMs: Long
+    ): String {
+        val fecha = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+            .format(Date(ahoraMs))
+        val completo = buildString {
+            appendLine("SoundStickerStudio · Log completo de informes")
+            appendLine("Generado: $fecha")
+            appendLine("Informes en este envío: ${informes.size}")
+            for (informe in informes) {
+                appendLine()
+                appendLine("=".repeat(60))
+                appendLine(TelegramBot.filtrarSecretos(informe.resumen))
+                appendLine("Gravedad: ${informe.gravedad.etiqueta}")
+                appendLine("Clave: ${informe.clave}")
+                appendLine("Ocurrencias agrupadas: ${informe.ocurrencias}")
+                appendLine()
+                appendLine("RESUMEN")
+                appendLine(
+                    TelegramBot.filtrarSecretos(informe.informeComprensible)
+                )
+                appendLine()
+                appendLine("REGISTRO TÉCNICO")
+                appendLine(
+                    TelegramBot.filtrarSecretos(informe.registroTecnico)
+                )
+            }
+        }.trim() + "\n"
+        return if (completo.length <= MAX_LOG_TXT) completo
+        else completo.take(MAX_LOG_TXT) +
+            "\n[Log recortado a $MAX_LOG_TXT caracteres por tamaño]\n"
+    }
+}
 
 /**
  * Cola persistente de informes (fase 4): sobrevive a reinicios y a estar
@@ -88,50 +240,75 @@ object ColaInformes {
             .thenBy { it.creadoMs }
     )
 
+    /** Lote listo para enviar: resúmenes, registros y log TXT. */
+    data class LoteAgrupado(
+        val mensajes: List<String>,
+        val esHtml: List<Boolean>,
+        val seleccionados: List<InformeEncolado>,
+        val documentoNombre: String = "",
+        val documentoTxt: String = ""
+    )
+
     /**
-     * Agrupa informes en mensajes: primero el resumen comprensible de todos
-     * y, si la política pide doble representación, después el registro
-     * técnico de cada uno. Respeta la frecuencia: si el último envío fue
-     * hace menos de la ventana, solo salen los CRÍTICO.
+     * Agrupa informes en mensajes con el formato establecido: por cada
+     * informe, un resumen con titular destacado y bloque citado de
+     * puntos clave (HTML); si la política pide doble representación,
+     * después el registro técnico de cada uno en texto plano. Aparte
+     * va el log completo en TXT como documento adjunto. Respeta la
+     * frecuencia: si el último envío fue hace menos de la ventana,
+     * solo salen los CRÍTICO.
      */
+    fun agruparLote(
+        listos: List<InformeEncolado>,
+        dobleRepresentacion: Boolean,
+        frecuenciaMinutos: Int,
+        ultimoEnvioMs: Long,
+        ahoraMs: Long
+    ): LoteAgrupado {
+        if (listos.isEmpty()) {
+            return LoteAgrupado(emptyList(), emptyList(), emptyList())
+        }
+        val dentroDeVentana = ahoraMs - ultimoEnvioMs <
+            frecuenciaMinutos.coerceAtLeast(0) * 60_000L
+        val seleccionados = if (dentroDeVentana) {
+            listos.filter { it.gravedad == GravedadDiagnostico.CRITICO }
+        } else listos
+        if (seleccionados.isEmpty()) {
+            return LoteAgrupado(emptyList(), emptyList(), emptyList())
+        }
+        val mensajes = mutableListOf<String>()
+        val esHtml = mutableListOf<Boolean>()
+        for (informe in seleccionados) {
+            mensajes += FormatoInforme.resumenHtml(informe)
+            esHtml += true
+        }
+        if (dobleRepresentacion) {
+            for (informe in seleccionados) {
+                mensajes += "REGISTRO TÉCNICO\n" +
+                    TelegramBot.filtrarSecretos(informe.registroTecnico)
+                esHtml += false
+            }
+        }
+        return LoteAgrupado(
+            mensajes = mensajes,
+            esHtml = esHtml,
+            seleccionados = seleccionados,
+            documentoNombre = FormatoInforme.nombreDocumento(ahoraMs),
+            documentoTxt = FormatoInforme.logTxt(seleccionados, ahoraMs)
+        )
+    }
+
     fun agrupar(
         listos: List<InformeEncolado>,
         dobleRepresentacion: Boolean,
         frecuenciaMinutos: Int,
         ultimoEnvioMs: Long,
         ahoraMs: Long
-    ): Pair<List<String>, List<InformeEncolado>> {
-        if (listos.isEmpty()) return emptyList<String>() to emptyList()
-        val dentroDeVentana = ahoraMs - ultimoEnvioMs <
-            frecuenciaMinutos.coerceAtLeast(0) * 60_000L
-        val seleccionados = if (dentroDeVentana) {
-            listos.filter { it.gravedad == GravedadDiagnostico.CRITICO }
-        } else listos
-        if (seleccionados.isEmpty()) return emptyList<String>() to emptyList()
-        val mensajes = mutableListOf<String>()
-        mensajes += buildString {
-            appendLine(
-                "SoundStickerStudio · Diagnóstico (${seleccionados.size} informe(s))"
-            )
-            for (informe in seleccionados) {
-                appendLine()
-                appendLine(TelegramBot.filtrarSecretos(informe.resumen))
-                appendLine(
-                    TelegramBot.filtrarSecretos(informe.informeComprensible)
-                )
-                if (informe.ocurrencias > 1) {
-                    appendLine("Ocurrencias agrupadas: ${informe.ocurrencias}")
-                }
-            }
-        }.trim()
-        if (dobleRepresentacion) {
-            for (informe in seleccionados) {
-                mensajes += "REGISTRO TÉCNICO\n" +
-                    TelegramBot.filtrarSecretos(informe.registroTecnico)
-            }
-        }
-        return mensajes to seleccionados
-    }
+    ): Pair<List<String>, List<InformeEncolado>> =
+        agruparLote(
+            listos, dobleRepresentacion, frecuenciaMinutos,
+            ultimoEnvioMs, ahoraMs
+        ).let { it.mensajes to it.seleccionados }
 
     fun marcarEnviados(
         cola: List<InformeEncolado>, claves: Set<String>
@@ -286,25 +463,46 @@ object ColaInformes {
         val mensajes: List<String>,
         val mensajeActual: Int = 0,
         val trozoActual: Int = 0,
-        val creadoMs: Long = System.currentTimeMillis()
+        val creadoMs: Long = System.currentTimeMillis(),
+        /** Qué mensajes van en HTML (titular + bloque citado). */
+        val esHtml: List<Boolean> = emptyList(),
+        /** Log completo TXT adjunto; vacío en planes antiguos. */
+        val documentoNombre: String = "",
+        val documentoTxt: String = "",
+        val documentoEnviado: Boolean = false
     ) {
-        val terminado: Boolean get() = mensajeActual >= mensajes.size
+        val terminado: Boolean
+            get() = mensajeActual >= mensajes.size &&
+                (documentoTxt.isBlank() || documentoEnviado)
     }
 
     fun serializarPlan(plan: PlanEnvio): String = buildString {
-        appendLine("v1")
-        appendLine("${plan.creadoMs}\t${plan.mensajeActual}\t${plan.trozoActual}")
+        appendLine("v2")
+        appendLine(
+            "${plan.creadoMs}\t${plan.mensajeActual}\t${plan.trozoActual}" +
+                "\t${if (plan.documentoEnviado) 1 else 0}"
+        )
         appendLine(plan.claves.size.toString())
         plan.claves.forEach { appendLine(codificar(it)) }
         appendLine(plan.mensajes.size.toString())
         plan.mensajes.forEach {
             appendLine(codificar(TelegramBot.filtrarSecretos(it)))
         }
+        appendLine(
+            plan.mensajes.indices.joinToString("") {
+                if (plan.esHtml.getOrElse(it) { false }) "1" else "0"
+            }
+        )
+        appendLine(codificar(plan.documentoNombre))
+        appendLine(
+            codificar(TelegramBot.filtrarSecretos(plan.documentoTxt))
+        )
     }
 
     fun deserializarPlan(texto: String): PlanEnvio? = runCatching {
         val lineas = texto.lines()
-        if (lineas.firstOrNull() != "v1") return null
+        val version = lineas.firstOrNull()
+        if (version != "v1" && version != "v2") return null
         val cabecera = lineas[1].split('\t')
         var indice = 2
         val numClaves = lineas[indice++].toInt()
@@ -312,12 +510,30 @@ object ColaInformes {
         val numMensajes = lineas[indice++].toInt()
         val mensajes = (0 until numMensajes).map { decodificar(lineas[indice++]) }
         if (claves.isEmpty() || mensajes.isEmpty()) return null
+        if (version == "v1") {
+            return PlanEnvio(
+                claves = claves,
+                mensajes = mensajes,
+                mensajeActual = cabecera[1].toInt().coerceIn(0, mensajes.size),
+                trozoActual = cabecera[2].toInt().coerceAtLeast(0),
+                creadoMs = cabecera[0].toLongOrNull() ?: 0L
+            )
+        }
+        val marcas = lineas.getOrElse(indice++) { "" }
+        val marcasHtml = mensajes.indices.map { marcas.getOrNull(it) == '1' }
+        val esHtml = if (marcasHtml.any { it }) marcasHtml else emptyList()
+        val documentoNombre = decodificar(lineas.getOrElse(indice++) { "" })
+        val documentoTxt = decodificar(lineas.getOrElse(indice) { "" })
         PlanEnvio(
             claves = claves,
             mensajes = mensajes,
             mensajeActual = cabecera[1].toInt().coerceIn(0, mensajes.size),
             trozoActual = cabecera[2].toInt().coerceAtLeast(0),
-            creadoMs = cabecera[0].toLongOrNull() ?: 0L
+            creadoMs = cabecera[0].toLongOrNull() ?: 0L,
+            esHtml = esHtml,
+            documentoNombre = documentoNombre,
+            documentoTxt = documentoTxt,
+            documentoEnviado = cabecera.getOrNull(3) == "1"
         )
     }.getOrNull()
 

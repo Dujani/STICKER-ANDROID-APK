@@ -6,6 +6,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.UUID
 
 /**
  * Telegram directo (fase 4): Bot API oficial sin servidor intermediario.
@@ -361,7 +362,10 @@ object TelegramBot {
                     val comando = comandoDe(mensaje.optString("text"))
                         ?: continue
                     val respuesta = respuestaComando(context, comando)
-                    val (_, error) = enviarTexto(token, chatId, respuesta)
+                    val (_, error) = enviarTexto(
+                        token, chatId, respuesta,
+                        formatoHtml = comando == "/diagnostico"
+                    )
                     if (error == null) respondidos++
                 }
             }
@@ -385,21 +389,33 @@ object TelegramBot {
             "/pendientes" -> ColaInformes.estadoTexto(context)
             "/diagnostico" -> {
                 val ultima = AlmacenDiagnostico.ultimaEjecucion(context)
+                val ultimoTexto = ultima?.let {
+                    java.text.SimpleDateFormat(
+                        "yyyy-MM-dd HH:mm:ss",
+                        java.util.Locale.getDefault()
+                    ).format(java.util.Date(it.second)) + " (${it.first})"
+                } ?: "sin ejecuciones"
                 buildString {
-                    appendLine(
-                        "Último diagnóstico: " +
-                            (ultima?.let {
-                                java.text.SimpleDateFormat(
-                                    "yyyy-MM-dd HH:mm:ss",
-                                    java.util.Locale.getDefault()
-                                ).format(java.util.Date(it.second)) +
-                                    " (${it.first})"
-                            } ?: "sin ejecuciones")
+                    append("<b><i>Diagnóstico: ${eventos.size} ")
+                    append("evento(s) abierto(s)</i></b>\n\n<blockquote>")
+                    append("- <b>Último diagnóstico:</b> ")
+                    append(FormatoInforme.escaparHtml(ultimoTexto))
+                    eventos.take(10).forEach {
+                        append("\n- ")
+                        append(
+                            FormatoInforme.escaparHtml(
+                                filtrarSecretos(it.resumen()).take(300)
+                            )
+                        )
+                    }
+                    append("\n- <b>Cola:</b> ")
+                    append(
+                        FormatoInforme.escaparHtml(
+                            ColaInformes.estadoTexto(context)
+                        )
                     )
-                    appendLine("Eventos abiertos: ${eventos.size}")
-                    eventos.take(10).forEach { appendLine(it.resumen()) }
-                    append(ColaInformes.estadoTexto(context))
-                }.trim()
+                    append("</blockquote>")
+                }
             }
             else -> // /estado
                 "SoundStickerStudio ${Actualizaciones.versionInstalada(context)} · " +
@@ -423,20 +439,23 @@ object TelegramBot {
         chatId: Long,
         texto: String,
         desdeTrozo: Int = 0,
+        formatoHtml: Boolean = false,
         alConfirmarTrozo: ((Int) -> Unit)? = null
     ): Pair<Long?, ResultadoApi.Error?> {
         var ultimoId: Long? = null
-        val partes = trozos(texto)
+        // Los resúmenes HTML ya caben en un mensaje por construcción
+        // (FormatoInforme recorta los puntos): no se trocean para no
+        // partir etiquetas ni entidades.
+        val partes = if (formatoHtml) listOf(texto) else trozos(texto)
         for (indice in desdeTrozo.coerceIn(0, partes.size) until partes.size) {
             val trozo = partes[indice]
-            when (val r = llamar(
-                token, "sendMessage",
-                mapOf(
-                    "chat_id" to chatId.toString(),
-                    "text" to trozo,
-                    "disable_web_page_preview" to "true"
-                )
-            )) {
+            val parametros = mutableMapOf(
+                "chat_id" to chatId.toString(),
+                "text" to trozo,
+                "disable_web_page_preview" to "true"
+            )
+            if (formatoHtml) parametros["parse_mode"] = "HTML"
+            when (val r = llamar(token, "sendMessage", parametros)) {
                 is ResultadoApi.Ok -> {
                     ultimoId = r.json.optJSONObject("result")
                         ?.optLong("message_id")
@@ -451,6 +470,90 @@ object TelegramBot {
             }
         }
         return ultimoId to null
+    }
+
+    /**
+     * Envía el log completo como documento TXT adjunto (sendDocument
+     * multipart). El contenido va filtrado de secretos y el nombre se
+     * sanea a un .txt seguro. Ok solo con ok=true y message_id.
+     */
+    fun enviarDocumento(
+        token: String,
+        chatId: Long,
+        nombre: String,
+        contenido: String,
+        pie: String = "Log completo del informe (.txt)"
+    ): Pair<Long?, ResultadoApi.Error?> {
+        val nombreSeguro = nombre
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .take(80)
+            .ifBlank { "informe.txt" }
+            .let { if (it.endsWith(".txt", true)) it else "$it.txt" }
+        val datos = filtrarSecretos(contenido).toByteArray(Charsets.UTF_8)
+        var conexion: HttpURLConnection? = null
+        return try {
+            val tokenReal = extraerToken(token) ?: token.trim()
+            val url = URL("https://api.telegram.org/bot$tokenReal/sendDocument")
+            val frontera = "----SoundStickerStudio" +
+                UUID.randomUUID().toString().replace("-", "")
+            conexion = url.openConnection() as HttpURLConnection
+            conexion.requestMethod = "POST"
+            conexion.connectTimeout = 15_000
+            conexion.readTimeout = 30_000
+            conexion.doOutput = true
+            conexion.setRequestProperty(
+                "Content-Type", "multipart/form-data; boundary=$frontera"
+            )
+            conexion.outputStream.use { salida ->
+                fun campo(nombreCampo: String, valor: String) {
+                    salida.write(
+                        ("--$frontera\r\n" +
+                            "Content-Disposition: form-data; " +
+                            "name=\"$nombreCampo\"\r\n\r\n" +
+                            valor + "\r\n").toByteArray(Charsets.UTF_8)
+                    )
+                }
+                campo("chat_id", chatId.toString())
+                campo("caption", filtrarSecretos(pie).take(1024))
+                salida.write(
+                    ("--$frontera\r\n" +
+                        "Content-Disposition: form-data; " +
+                        "name=\"document\"; filename=\"$nombreSeguro\"\r\n" +
+                        "Content-Type: text/plain; charset=utf-8\r\n\r\n")
+                        .toByteArray(Charsets.UTF_8)
+                )
+                salida.write(datos)
+                salida.write("\r\n--$frontera--\r\n".toByteArray(Charsets.UTF_8))
+            }
+            val codigo = conexion.responseCode
+            val flujo = if (codigo in 200..299) {
+                conexion.inputStream
+            } else {
+                conexion.errorStream
+            }
+            val texto = flujo?.bufferedReader()?.readText().orEmpty()
+            val json = runCatching { JSONObject(texto) }.getOrNull()
+            if (json != null && json.optBoolean("ok", false)) {
+                val id = json.optJSONObject("result")?.optLong("message_id")
+                if (id == null || id == 0L) {
+                    null to ResultadoApi.Error(
+                        200, "Telegram no devolvió message_id"
+                    )
+                } else {
+                    id to null
+                }
+            } else {
+                val descripcion = json?.optString("description")
+                    ?: "Respuesta no válida de Telegram"
+                val reintentar = json?.optJSONObject("parameters")
+                    ?.optLong("retry_after", 0L) ?: 0L
+                null to ResultadoApi.Error(codigo, descripcion, reintentar)
+            }
+        } catch (t: Throwable) {
+            null to ResultadoApi.Error(0, t.javaClass.simpleName)
+        } finally {
+            runCatching { conexion?.disconnect() }
+        }
     }
 }
 

@@ -11,22 +11,26 @@ import android.widget.TextView
 import java.util.Locale
 
 /**
- * Presentación en MAYÚSCULAS de toda la interfaz.
+ * Presentación en MAYÚSCULAS de toda la interfaz, sin excepción en lo
+ * que la app muestra: textos, títulos, opciones, descripciones y
+ * estados van en mayúsculas, también en Diagnóstico e Información.
  *
- * La transformación se aplica en la capa de presentación (`TransformationMethod`),
- * no al dato: los archivos, rutas, comandos, mensajes enviados y valores
- * técnicos conservan su contenido exacto. El nombre oficial de la aplicación
- * se restaura como «SoundStickerStudio» después de pasar a mayúsculas, porque
- * es la única grafía válida del nombre visible.
+ * La transformación se aplica en la capa de presentación
+ * (`TransformationMethod` en vistas Java y el `Text` global de Compose
+ * en TextoMayusculas.kt), no al dato: lo que no debe alterarse —URL,
+ * nombres de paquete, rutas, comandos, archivos, identificadores y
+ * valores técnicos exactos— se conserva tal cual para no romper
+ * funciones. Los mensajes enviados y el contenido guardado tampoco
+ * cambian.
  */
 object UiText {
 
     const val MARCA = "SoundStickerStudio"
 
     /**
-     * Marca de vista literal: los textos con esta etiqueta no se convierten a
-     * mayúsculas. Se usa en el subtítulo «de stickers», que debe conservar su
-     * grafía en minúsculas por decisión de diseño.
+     * Marca histórica de vista literal. La directiva actual es puras
+     * mayúsculas sin excepción en la interfaz, así que ya ninguna vista
+     * queda fuera; se conserva la constante por compatibilidad.
      */
     const val LITERAL = "ui-literal"
 
@@ -59,14 +63,11 @@ object UiText {
     val FUNCTION_TYPEFACE: Typeface =
         Typeface.create("sans-serif-medium", Typeface.BOLD)
 
-    private val variantesMarca = Regex("(?i)sound\\s*sticker\\s*studio")
     private val transformacion = Mayusculas()
 
-    fun mayusculas(texto: CharSequence?): CharSequence {
-        if (texto == null) return ""
-        val superior = texto.toString().uppercase(Locale.getDefault())
-        return variantesMarca.replace(superior, MARCA)
-    }
+    /** Puras mayúsculas para mostrar; ver [MayusculasUi]. */
+    fun mayusculas(texto: CharSequence?): CharSequence =
+        MayusculasUi.aplicar(texto)
 
     /** Aplica mayúsculas y el tamaño funcional único a una jerarquía. */
     fun aplicar(raiz: View?) {
@@ -82,7 +83,7 @@ object UiText {
         }
         val control = dentroDeControl || raiz.isClickable || raiz is Button
         if (raiz is TextView) {
-            if (raiz.tag != LITERAL) raiz.transformationMethod = transformacion
+            raiz.transformationMethod = transformacion
             // Toda etiqueta dentro de un control (menú, opción, fila pulsable)
             // usa el tamaño funcional único; los títulos sueltos conservan su
             // jerarquía.
@@ -132,5 +133,55 @@ object UiText {
         ) {
             // Sin estado adicional.
         }
+    }
+}
+
+/**
+ * Lógica pura de mayúsculas de la interfaz, sin dependencias de
+ * Android para poder probarla en JVM.
+ */
+object MayusculasUi {
+
+    /**
+     * Datos exactos que se conservan tal cual dentro de un texto en
+     * mayúsculas: comandos entre comillas invertidas o «sticker …»,
+     * URL, correos e identificadores con @, rutas, nombres de paquete,
+     * archivos con extensión, comandos /… y hashes largos.
+     */
+    private val TOKEN_TECNICO = Regex(
+        "`[^`]+`" +
+            "|«(?:sticker|/)[^»]*»" +
+            "|https?://\\S+|www\\.\\S+" +
+            "|[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+" +
+            "|@[A-Za-z0-9_]{3,}" +
+            "|(?:~|\\.|/)[\\w.\\-/]+" +
+            "|[A-Za-z]:\\\\[\\w.\\-\\\\]+" +
+            "|\\b[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*){2,}\\b" +
+            "|\\b[\\w\\-]+\\.(?:webp|ogg|opus|mp4|mp3|wav|m4a|zip|stk|" +
+            "apk|json|txt|png|jpe?g|gif|kt|java|js|sh|xml|db)\\b" +
+            "|(?<![\\w/])/[a-z][a-z0-9_]*\\b" +
+            "|\\b[0-9a-f]{16,}\\b"
+    )
+    /**
+     * Puras mayúsculas para mostrar, conservando exactos los datos
+     * técnicos (URL, paquete, rutas, comandos y valores exactos).
+     */
+    fun aplicar(texto: CharSequence?): CharSequence {
+        if (texto == null) return ""
+        val original = texto.toString()
+        val resultado = StringBuilder(original.length)
+        var ultimo = 0
+        for (token in TOKEN_TECNICO.findAll(original)) {
+            resultado.append(
+                original.substring(ultimo, token.range.first)
+                    .uppercase(Locale.getDefault())
+            )
+            resultado.append(token.value)
+            ultimo = token.range.last + 1
+        }
+        resultado.append(
+            original.substring(ultimo).uppercase(Locale.getDefault())
+        )
+        return resultado.toString()
     }
 }

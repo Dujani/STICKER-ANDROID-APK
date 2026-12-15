@@ -69,15 +69,18 @@ object ServicioInformes {
     data class Resultado(val ok: Boolean, val detalle: String)
 
     /**
-     * Envía un lote ya agrupado (mismos formatos establecidos: resumen
-     * comprensible + registro técnico) al servicio. Ok solo con
+     * Envía un lote ya agrupado (resumen con titular y bloque citado
+     * + registro técnico + log completo TXT adjunto) al servicio. Ok solo con
      * respuesta 2xx y {"ok":true} del servicio.
      */
     fun enviar(
         context: Context,
         mensajes: List<String>,
         claves: List<String>,
-        gravedad: GravedadDiagnostico
+        gravedad: GravedadDiagnostico,
+        esHtml: List<Boolean> = emptyList(),
+        documentoNombre: String = "",
+        documentoTxt: String = ""
     ): Resultado {
         val destino = endpoint(context)
         if (!esEndpointValido(destino)) {
@@ -97,6 +100,36 @@ object ServicioInformes {
                         mensajes.map { TelegramBot.filtrarSecretos(it) }
                     )
                 )
+                // Formato por mensaje: HTML = titular + bloque citado.
+                put(
+                    "formatos",
+                    org.json.JSONArray(
+                        mensajes.indices.map {
+                            if (esHtml.getOrElse(it) { false }) {
+                                "HTML"
+                            } else {
+                                "TEXTO"
+                            }
+                        }
+                    )
+                )
+                // Log completo TXT adjunto, filtrado de secretos.
+                if (documentoTxt.isNotBlank()) {
+                    put(
+                        "documento",
+                        JSONObject().apply {
+                            put(
+                                "nombre",
+                                documentoNombre.ifBlank { "informe.txt" }
+                            )
+                            put(
+                                "contenido",
+                                TelegramBot.filtrarSecretos(documentoTxt)
+                                    .take(FormatoInforme.MAX_LOG_TXT)
+                            )
+                        }
+                    )
+                }
             }.toString()
             conexion = URL(destino).openConnection() as HttpURLConnection
             conexion.requestMethod = "POST"

@@ -10,13 +10,19 @@
 //
 // Nivel gratuito de Cloudflare Workers. Sin dependencias.
 //
+// Formato de los informes: resumen con titular destacado y bloque
+// citado de puntos clave (HTML de Telegram) y, aparte, el log
+// completo en TXT como documento adjunto (sendDocument), además del
+// registro técnico en texto plano cuando la app lo incluye.
+//
 // Anti-abuso: validación estricta de formato y tamaños, límite por IP
 // y por instalación, deduplicación por clave+instalación (KV si está
 // enlazado como INFORMES_KV; si no, memoria del isolate, best-effort)
 // y rechazo de cualquier texto con forma de token.
 
 const GRAVEDADES = new Set(["CRITICO", "ALTO", "MEDIO", "BAJO", "INFORMATIVO"]);
-const MAX_CUERPO = 64 * 1024;
+const MAX_CUERPO = 512 * 1024;
+const MAX_DOCUMENTO = 256 * 1024;
 const MAX_MENSAJES = 12;
 const MAX_TEXTO = 4096;
 const MAX_CLAVES = 50;
@@ -27,6 +33,13 @@ const DEDUPE_SEGUNDOS = 24 * 60 * 60;
 const PATRON_TOKEN = /\d{5,}:[A-Za-z0-9_-]{20,}/;
 
 const memoria = { limites: new Map(), dedupe: new Map() };
+
+function escaparHtml(texto) {
+  return String(texto)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
 
 function json(respuesta, estado = 200) {
   return new Response(JSON.stringify(respuesta), {
@@ -84,29 +97,71 @@ function validar(datos) {
           m.length > MAX_TEXTO)) {
     return "mensajes no válidos";
   }
-  const todo = datos.mensajes.join("\n");
+  if (datos.formatos !== undefined &&
+      (!Array.isArray(datos.formatos) ||
+       datos.formatos.length !== datos.mensajes.length ||
+       datos.formatos.some((f) => f !== "HTML" && f !== "TEXTO"))) {
+    return "formatos no válidos";
+  }
+  if (datos.documento !== undefined) {
+    const doc = datos.documento;
+    if (!doc || typeof doc !== "object" ||
+        typeof doc.nombre !== "string" ||
+        !/^[A-Za-z0-9._-]{1,80}\.txt$/i.test(doc.nombre) ||
+        typeof doc.contenido !== "string" ||
+        doc.contenido.length === 0 ||
+        doc.contenido.length > MAX_DOCUMENTO) {
+      return "documento no válido";
+    }
+  }
+  const todo = datos.mensajes.join("\n") +
+    (datos.documento ? "\n" + datos.documento.contenido : "");
   if (PATRON_TOKEN.test(todo)) return "texto rechazado";
   return null;
 }
 
-async function reenviar(env, mensajes) {
-  for (const texto of mensajes) {
+async function reenviar(env, mensajes, formatos = []) {
+  for (let i = 0; i < mensajes.length; i++) {
+    const cuerpo = {
+      chat_id: env.TELEGRAM_CHAT_ID,
+      text: mensajes[i],
+      disable_web_page_preview: true,
+    };
+    // HTML: titular destacado + bloque citado de puntos clave.
+    if (formatos[i] === "HTML") cuerpo.parse_mode = "HTML";
     const respuesta = await fetch(
       `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
       {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          chat_id: env.TELEGRAM_CHAT_ID,
-          text: texto,
-          disable_web_page_preview: true,
-        }),
+        body: JSON.stringify(cuerpo),
       },
     );
     const datos = await respuesta.json().catch(() => null);
     if (!respuesta.ok || !datos?.ok) {
       return { ok: false, estado: respuesta.status };
     }
+  }
+  return { ok: true };
+}
+
+// Log completo en TXT como documento adjunto (sendDocument).
+async function reenviarDocumento(env, documento) {
+  const formulario = new FormData();
+  formulario.append("chat_id", String(env.TELEGRAM_CHAT_ID));
+  formulario.append("caption", "Log completo del informe (.txt)");
+  formulario.append(
+    "document",
+    new Blob([documento.contenido], { type: "text/plain; charset=utf-8" }),
+    documento.nombre,
+  );
+  const respuesta = await fetch(
+    `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`,
+    { method: "POST", body: formulario },
+  );
+  const datos = await respuesta.json().catch(() => null);
+  if (!respuesta.ok || !datos?.ok) {
+    return { ok: false, estado: respuesta.status };
   }
   return { ok: true };
 }
@@ -151,15 +206,22 @@ export default {
     // se reenvía; se responde ok para que la app lo marque enviado.
     const claveDedupe =
       `dedupe:${datos.instalacion}:${datos.claves.slice().sort().join("|")}` +
-      `:${datos.mensajes.join("").length}`;
+      `:${datos.mensajes.join("").length}` +
+      `:${datos.documento ? datos.documento.contenido.length : 0}`;
     if (await yaVisto(env, claveDedupe)) {
       return json({ ok: true, duplicado: true });
     }
 
     const cabecera =
-      `SoundStickerStudio ${datos.app} · informe de otra instalación ` +
-      `(${datos.gravedad})`;
-    const resultado = await reenviar(env, [cabecera, ...datos.mensajes]);
+      `<b><i>SoundStickerStudio ${escaparHtml(datos.app)} · informe de otra ` +
+      `instalación (${datos.gravedad})</i></b>`;
+    const formatos = ["HTML", ...(datos.formatos ||
+      datos.mensajes.map(() => "TEXTO"))];
+    let resultado = await reenviar(
+      env, [cabecera, ...datos.mensajes], formatos);
+    if (resultado.ok && datos.documento) {
+      resultado = await reenviarDocumento(env, datos.documento);
+    }
     if (!resultado.ok) {
       return json(
         { ok: false, error: "reenvío rechazado", estado: resultado.estado },
