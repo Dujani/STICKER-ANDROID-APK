@@ -1643,14 +1643,19 @@ function registrarIdentidadEnviada(navegador, vinculacion) {
  *   = OTHER_WEB_CLIENT). WhatsApp valida esa pareja con rigor: un
  *   nombre no conocido («Mi equipo (Linux)», «Android (Android)») ha
  *   producido 400 bad-request y un código muerto.
- * · La versión browser[2] NO se envía al vincular en esta versión de
- *   Baileys (deviceProps.version va fija a 10.15.7): se guarda en el
- *   perfil, pero no aparece en Dispositivos vinculados.
+ * · La versión browser[2] viaja de verdad: el Baileys empaquetado
+ *   lleva un parche (ver tools/package-whatsapp-runtime.sh) para que
+ *   deviceProps.version y userAgent.osVersion sean la versión
+ *   elegida en vez de la fija 10.15.7/0.1 de serie. Que WhatsApp la
+ *   muestre junto al nombre lo decide el servidor; de serie no la
+ *   enseña en Dispositivos vinculados.
  *
- * Por eso el código ya no fuerza siempre Chrome (Ubuntu): usa la
- * identidad elegida si su aplicación es un cliente web conocido
- * (con el sistema personalizado tal cual) y solo cae a Chrome
- * (Ubuntu), avisando, si la aplicación no es conocida o es Android.
+ * QR y código intentan primero la tupla elegida tal cual
+ * (aplicación, sistema y versión). Si WhatsApp rechaza el
+ * companion_hello con 400 (aplicación inventada o Android en el
+ * flujo de código), se reintenta una vez con la identidad ajustada
+ * a lo que el enum admite y la consola lo dice: máxima
+ * personalización real sin dejar al usuario sin vincular.
  */
 const APLICACIONES_CONOCIDAS = {
   chrome: 'Chrome',
@@ -1683,36 +1688,48 @@ function navegadorCanonico() {
 }
 
 /**
- * Tupla para vincular con código: la elegida si puede anunciarse, o
- * la canónica con el motivo. Nunca se pisa en silencio.
+ * Identidad ajustada a lo que el enum admite (reintento tras un 400):
+ * aplicación conocida con el sistema elegido, o Chrome (Ubuntu) si
+ * la aplicación es inventada o Android. La versión se conserva.
+ */
+function identidadAjustada() {
+  const perfil = perfilActual()
+  const navegador = navegadorPerfil()
+  const conocida = aplicacionConocida(perfil.nombre)
+  if (perfil.tipo !== 'android' && conocida) {
+    return [navegador[0], conocida, navegador[2]]
+  }
+  const canonico = navegadorCanonico()
+  return [canonico[0], canonico[1], navegador[2] || canonico[2]]
+}
+
+/**
+ * Primer intento con código: la tupla elegida tal cual viaja en
+ * companion_platform_display («aplicación (sistema)») y
+ * companion_platform_id. Solo se normaliza la capitalización de las
+ * aplicaciones conocidas, porque el mapa de Baileys distingue
+ * «Chrome» de «chrome» (este caería en OTHER_WEB_CLIENT).
  */
 function identidadParaCodigo() {
   const perfil = perfilActual()
   const navegador = navegadorPerfil()
-  if (perfil.tipo === 'android') {
-    return {
-      navegador: navegadorCanonico(),
-      motivo: 'la identidad Android no se admite en el flujo de ' +
-        'código (companion_platform_id no tiene Android web); ' +
-        'usa QR para verla como Android (' + perfil.sistema + ')'
-    }
-  }
   const conocida = aplicacionConocida(perfil.nombre)
-  if (!conocida) {
-    return {
-      navegador: navegadorCanonico(),
-      motivo: `la aplicación «${perfil.nombre}» no es un cliente web ` +
-        'conocido (Chrome, Edge, Firefox, IE, Opera, Safari, Desktop) ' +
-        'y WhatsApp rechaza el companion_hello con nombres inventados; ' +
-        'con QR se anunciaría como ' + identidadAnunciada(navegador)
-    }
+  const talCual = conocida
+    ? [navegador[0], conocida, navegador[2]]
+    : navegador
+  let aviso = ''
+  if (perfil.tipo === 'android') {
+    aviso = 'la identidad Android no tiene companion_platform_id web; ' +
+      'se intenta tal cual y, si WhatsApp la rechaza (400), se ' +
+      'reintentará con Chrome (Ubuntu). Con QR sí se anuncia Android'
+  } else if (!conocida) {
+    aviso = `la aplicación «${perfil.nombre}» no es un cliente web ` +
+      'conocido (Chrome, Edge, Firefox, IE, Opera, Safari, Desktop); ' +
+      'se intenta tal cual y, si WhatsApp la rechaza (400), se ' +
+      'reintentará ajustada. Con QR se normaliza a ' +
+      identidadAnunciada(navegador)
   }
-  // Nombre con la capitalización exacta que espera el mapa de
-  // Baileys (un «chrome» en minúsculas caería en OTHER_WEB_CLIENT).
-  return {
-    navegador: [navegador[0], conocida, navegador[2]],
-    motivo: ''
-  }
+  return { navegador: talCual, aviso }
 }
 
 function describirNavegador(navegador) {
@@ -1732,7 +1749,7 @@ async function perfil() {
     process.stdout.write(`Nombre:       ${actual.nombre}\n`)
     process.stdout.write(`Sistema:      ${actual.sistema}\n`)
     process.stdout.write(`Versión:      ${actual.version || '(sin versión)'} ` +
-      '(guardada; Baileys no la envía al vincular)\n')
+      '(viaja en deviceProps al vincular; mostrarla lo decide WhatsApp)\n')
     process.stdout.write(
       `Anunciada:    ${identidadAnunciada(navegadorPerfil())}\n`
     )
@@ -2169,11 +2186,13 @@ async function iniciar() {
   process.stdout.write('Se vinculará este dispositivo como secundario.\n')
   process.stdout.write('Tu sesión principal de WhatsApp NO se cierra.\n')
   const paraCodigo = numero ? identidadParaCodigo() : null
-  const navegadorAnunciado = numero
+  let navegadorAnunciado = numero
     ? paraCodigo.navegador
     : navegadorPerfil()
+  let reintentoAjustado = false
   process.stdout.write(
-    `Identidad:    ${identidadAnunciada(navegadorAnunciado)} ` +
+    `Identidad:    ${describirNavegador(navegadorAnunciado)}` +
+    `${navegadorAnunciado[2] ? ' · versión ' + navegadorAnunciado[2] : ''} ` +
     `(${numero ? 'código' : 'QR'})\n`
   )
   if (describirNavegador(navegadorAnunciado)
@@ -2184,11 +2203,8 @@ async function iniciar() {
       'cliente conocido; el sistema sí se refleja entre paréntesis.\n'
     )
   }
-  if (paraCodigo && paraCodigo.motivo) {
-    process.stdout.write(
-      `              Aviso: se anuncia Chrome (Ubuntu) porque ` +
-      `${paraCodigo.motivo}.\n`
-    )
+  if (paraCodigo && paraCodigo.aviso) {
+    process.stdout.write(`              Aviso: ${paraCodigo.aviso}.\n`)
   }
   if (numero) {
     const p = paisDelNumero(numero)
@@ -2413,13 +2429,30 @@ async function iniciar() {
       /* ya estaba cerrado */
     }
     if (resultado.tipo === 'transitoria' && resultado.codigo === 400) {
-      // 400 bad-request no se arregla reintentando: el servidor rechazó el
-      // identificador del dispositivo. No se muestra ni se reutiliza un
-      // código muerto.
-      error('WhatsApp rechazó el dispositivo (400 bad-request).')
+      // 400 bad-request: el servidor rechazó la identidad anunciada
+      // tal cual. Ese código nace muerto; se reintenta una vez con la
+      // identidad ajustada a lo que el enum admite, diciéndolo.
+      error('WhatsApp rechazó la identidad anunciada (400 bad-request).')
       process.stdout.write('       Ningún código de este intento es válido: no lo introduzcas.\n')
-      process.stdout.write('       Puede ser la identidad anunciada: prueba un sistema estándar\n')
-      process.stdout.write('       (Ubuntu/Windows/Mac OS) con Chrome/Firefox/Edge/Safari, o usa el QR.\n')
+      const ajustada = identidadAjustada()
+      if (numero && !reintentoAjustado
+          && describirNavegador(ajustada)
+            !== describirNavegador(navegadorAnunciado)
+          && intento < MAX_INTENTOS) {
+        reintentoAjustado = true
+        navegadorAnunciado = ajustada
+        process.stdout.write(
+          `       Reintentando con la identidad ajustada: ` +
+          `${describirNavegador(ajustada)}` +
+          `${ajustada[2] ? ' · versión ' + ajustada[2] : ''}.\n`
+        )
+        fs.rmSync(AUTH, { recursive: true, force: true })
+        fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
+        borrarCodigo()
+        continue
+      }
+      process.stdout.write('       Prueba un sistema estándar (Ubuntu/Windows/Mac OS) con\n')
+      process.stdout.write('       Chrome/Firefox/Edge/Safari, o vincula con QR.\n')
       fs.rmSync(AUTH, { recursive: true, force: true })
       fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
       borrarCodigo()

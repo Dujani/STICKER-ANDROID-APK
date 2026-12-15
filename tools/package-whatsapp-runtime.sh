@@ -55,7 +55,41 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             ruta = os.path.join(root, archivo)
             if os.path.islink(ruta):
                 continue
-            z.write(ruta, os.path.relpath(ruta, src))
+            destino = os.path.relpath(ruta, src)
+            if destino.endswith(
+                "baileys/lib/Utils/validate-connection.js"
+            ):
+                # Parche de identidad: de serie Baileys ignora
+                # browser[2] al vincular (deviceProps.version fija
+                # 10.15.7 y userAgent.osVersion 0.1). Con el parche
+                # viaja la versión elegida en la identidad.
+                texto = open(ruta, encoding="utf-8").read()
+                texto = texto.replace(
+                    "        osVersion: '0.1',",
+                    "        osVersion: config.browser[2] || '0.1',",
+                )
+                texto = texto.replace(
+                    "        version: {\n"
+                    "            primary: 10,\n"
+                    "            secondary: 15,\n"
+                    "            tertiary: 7\n"
+                    "        }",
+                    "        version: (() => {\n"
+                    "            const partes = String(config.browser[2] || '')"
+                    ".split('.')\n"
+                    "                .map(n => parseInt(n, 10));\n"
+                    "            return partes.some(Number.isFinite)\n"
+                    "                ? { primary: partes[0] || 0,"
+                    " secondary: partes[1] || 0,"
+                    " tertiary: partes[2] || 0 }\n"
+                    "                : { primary: 10, secondary: 15,"
+                    " tertiary: 7 };\n"
+                    "        })()",
+                )
+                assert "config.browser[2]" in texto, "parche no aplicado"
+                z.writestr(destino, texto)
+            else:
+                z.write(ruta, destino)
             total += 1
 
 print(f"archivos: {total}")

@@ -393,13 +393,12 @@ internal fun PanelWhatsApp(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Con código también se usa la identidad elegida si su " +
-                    "aplicación es un cliente conocido (Chrome, Edge, " +
-                    "Firefox, IE, Opera, Safari, Desktop), con tu sistema " +
-                    "entre paréntesis. Si la aplicación es inventada o " +
-                    "Android, WhatsApp puede rechazar el código: en ese " +
-                    "caso se anuncia Chrome (Ubuntu) y la consola lo " +
-                    "avisa; con QR, Android sí se anuncia como tal.",
+                "Con código se intenta primero tu identidad tal cual " +
+                    "(aplicación, sistema y versión). Si WhatsApp la " +
+                    "rechaza (400, p. ej. aplicación inventada o " +
+                    "Android), se reintenta ajustada a lo que admite y " +
+                    "la consola lo dice; el código anterior no vale. " +
+                    "Con QR, Android sí se anuncia como tal.",
                 color = Color(palette.muted),
                 fontSize = fsp(10f)
             )
@@ -920,11 +919,13 @@ private fun PanelPerfil(
                     "inventada se normaliza a Chrome.\n" +
                     "· Sistema: texto libre, se refleja tal cual entre " +
                     "paréntesis (p. ej. Chrome (Mi equipo)).\n" +
-                    "· Versión: se guarda, pero Baileys no la envía al " +
-                    "vincular; no aparece.\n" +
-                    "· QR y código usan la identidad elegida; en código, " +
-                    "si la aplicación no es conocida o es Android, se " +
-                    "anuncia Chrome (Ubuntu) y la consola lo avisa.\n" +
+                    "· Versión: viaja de verdad al vincular " +
+                    "(deviceProps); que WhatsApp la muestre junto al " +
+                    "nombre lo decide el servidor y de serie no la " +
+                    "enseña.\n" +
+                    "· QR y código intentan tu identidad tal cual; si " +
+                    "WhatsApp rechaza el código (400), se reintenta " +
+                    "ajustada y la consola lo avisa.\n" +
                     "· Confirmada: solo se ve en el teléfono → " +
                     "Dispositivos vinculados. Aquí no se simula.",
                 color = Color(palette.muted),
@@ -1293,7 +1294,7 @@ private fun EditorIdentidad(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "Versión guardada (Baileys no la envía al vincular)",
+            "Versión anunciada (viaja al vincular; mostrarla lo decide WhatsApp)",
             color = Color(palette.muted),
             fontSize = fsp(9f)
         )
