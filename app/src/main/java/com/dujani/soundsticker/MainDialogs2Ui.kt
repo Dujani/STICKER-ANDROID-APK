@@ -1421,7 +1421,7 @@ object DialogosInternosCompose {
         calidadInicial: String,
         alGuardar: AlGuardarOptimizador,
         alVolver: Runnable
-    ): Dialog? = mostrarDialogoCompose(activity) { _, cerrar ->
+    ): Dialog? = mostrarDialogoCompose(activity) { atras, cerrar ->
         val palette = rememberLabPalette()
         var kb by remember { mutableStateOf(kbInicial) }
         var calidad by remember { mutableStateOf(calidadInicial) }
@@ -1457,13 +1457,20 @@ object DialogosInternosCompose {
                 OpcionInterna(
                     "GUARDAR MODO PERSONALIZADO", true, "amber", 8
                 ) {
-                    if (alGuardar.guardar(kb, calidad)) cerrar()
+                    // Guardar vuelve al optimizador (ventana padre en
+                    // la pila, ya con los valores nuevos), no a la
+                    // interfaz principal perdiendo el camino.
+                    if (alGuardar.guardar(kb, calidad)) atras()
                 }.apply { cerrarAntes = false },
                 cerrar
             )
             BotonInterno(
                 palette,
-                OpcionInterna("VOLVER", false, "text", 6, alVolver),
+                // Retroceder una ventana al optimizador padre; antes
+                // cerraba y abría otro optimizador nuevo, apilando
+                // copias que resucitaban al cerrar.
+                OpcionInterna("VOLVER", false, "text", 6) { atras() }
+                    .apply { cerrarAntes = false },
                 cerrar
             )
         }

@@ -5284,8 +5284,14 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 etiquetaPlay[0] = "REPRODUCIR STICKER + AUDIO";
                 return;
             }
+            if (sound.ogg == null || !sound.ogg.isFile()
+                    || sound.ogg.length() <= 0) {
+                uiToast("El audio del sticker ya no está disponible",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            MediaPlayer mp = new MediaPlayer();
             try {
-                MediaPlayer mp = new MediaPlayer();
                 mp.setDataSource(sound.ogg.getAbsolutePath());
                 mp.setOnCompletionListener(m -> {
                     try {
@@ -5300,6 +5306,13 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 player[0] = mp;
                 etiquetaPlay[0] = "DETENER AUDIO";
             } catch (Exception e) {
+                // Sin esto el reproductor fallido quedaba sin liberar
+                // en cada intento.
+                try {
+                    mp.release();
+                } catch (Exception ignored) {
+                }
+                etiquetaPlay[0] = "REPRODUCIR STICKER + AUDIO";
                 uiToast( "No se pudo reproducir el Ogg: " + e.getMessage(),
                         Toast.LENGTH_LONG).show();
             }
@@ -5379,14 +5392,24 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
         MenuEnvioCompose.OpcionMenu saveDownloads = new MenuEnvioCompose.OpcionMenu(
                 "GUARDAR ZIP EN DESCARGAS", false, STROKE, TEXT, 6, () -> {
-            try {
-                MediaImporter.saveFileToDownloads(this, zip, "application/zip");
-                uiToast( "Guardado en Download/StickerWhatsApp/"
-                        + zip.getName(), Toast.LENGTH_LONG).show();
-            } catch (Exception e) {
-                uiToast( "No se pudo guardar: " + e.getMessage(),
-                        Toast.LENGTH_LONG).show();
-            }
+            // Copia MediaStore fuera del hilo principal: un ZIP de
+            // muchos stickers congelaba el menú al guardarlo.
+            new Thread(() -> {
+                String error = null;
+                try {
+                    MediaImporter.saveFileToDownloads(this, zip,
+                            "application/zip");
+                } catch (Exception e) {
+                    error = e.getMessage() == null
+                            ? e.getClass().getSimpleName() : e.getMessage();
+                }
+                final String failure = error;
+                runOnUiThread(() -> uiToast(failure == null
+                        ? "Guardado en Download/StickerWhatsApp/"
+                                + zip.getName()
+                        : "No se pudo guardar: " + failure,
+                        Toast.LENGTH_LONG).show());
+            }, "guardar-descargas").start();
         });
         saveDownloads.cerrarAntes = false;
         opciones.add(saveDownloads);
@@ -5496,6 +5519,35 @@ public abstract class MainActivityControlador extends ComponentActivity {
         }, "destinos-whatsapp").start();
     }
 
+    /** Resumen del último informe del optimizador, o su ausencia. */
+    private String textoUltimoInformeOptimizador() {
+        org.json.JSONObject ultimo = WebpOptimizer.ultimoInforme(this);
+        if (ultimo == null) {
+            return "\n\nTodavía no hay informes. Crea un pack animado "
+                    + "para generar el primero.";
+        }
+        try {
+            org.json.JSONObject elegido = ultimo.optJSONObject("elegido");
+            if (elegido == null) return "";
+            return "\n\nÚLTIMO INFORME\n"
+                    + "Nivel " + elegido.optInt("nivel")
+                    + " · " + elegido.optString("estrategia")
+                    + "\n" + elegido.optInt("bytes") + " bytes"
+                    + " · SSIM " + String.format(java.util.Locale.US,
+                            "%.4f", elegido.optDouble("ssim"))
+                    + " · MS-SSIM " + String.format(java.util.Locale.US,
+                            "%.4f", elegido.optDouble("msSsim"))
+                    + "\nVMAF estimado " + String.format(
+                            java.util.Locale.US, "%.1f",
+                            elegido.optDouble("vmafEstimado"))
+                    + " · " + elegido.optInt("fps") + " FPS"
+                    + " · resolución interna "
+                    + elegido.optInt("resolucionInterna") + " px";
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
     /** Ajustes e informe del optimizador adaptativo de WebP animado (9.3). */
     private void showWebpOptimizerDialog() {
         if (bloquearSiOcupada()) return;
@@ -5503,6 +5555,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         // con el mismo estado, objetivos y acciones; los ajustes
         // siguen en WebpOptimizer.
         final WebpOptimizer.Ajustes ajustes = WebpOptimizer.leerAjustes(this);
+        final String textoInforme = textoUltimoInformeOptimizador();
         StringBuilder texto = new StringBuilder();
         texto.append("Modo: ").append(ajustes.modoLegible())
                 .append(" · objetivo: ").append(ajustes.objetivoKb).append(" KB")
@@ -5517,37 +5570,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 .append("\n\nNiveles: codificación → paleta → FPS → cuadros "
                         + "diferenciales → resolución interna. Se detiene en "
                         + "el primero que cumple sin degradar de más.");
-        org.json.JSONObject ultimo = WebpOptimizer.ultimoInforme(this);
-        if (ultimo != null) {
-            try {
-                org.json.JSONObject elegido = ultimo.optJSONObject("elegido");
-                if (elegido != null) {
-                    texto.append("\n\nÚLTIMO INFORME\n")
-                            .append("Nivel ").append(elegido.optInt("nivel"))
-                            .append(" · ").append(elegido.optString("estrategia"))
-                            .append("\n").append(elegido.optInt("bytes"))
-                            .append(" bytes")
-                            .append(" · SSIM ")
-                            .append(String.format(java.util.Locale.US, "%.4f",
-                                    elegido.optDouble("ssim")))
-                            .append(" · MS-SSIM ")
-                            .append(String.format(java.util.Locale.US, "%.4f",
-                                    elegido.optDouble("msSsim")))
-                            .append("\nVMAF estimado ")
-                            .append(String.format(java.util.Locale.US, "%.1f",
-                                    elegido.optDouble("vmafEstimado")))
-                            .append(" · ").append(elegido.optInt("fps"))
-                            .append(" FPS")
-                            .append(" · resolución interna ")
-                            .append(elegido.optInt("resolucionInterna"))
-                            .append(" px");
-                }
-            } catch (RuntimeException ignored) {
-            }
-        } else {
-            texto.append("\n\nTodavía no hay informes. Crea un pack animado "
-                    + "para generar el primero.");
-        }
+        texto.append(textoInforme);
         java.util.List<DialogoPrincipalCompose.Opcion> opciones =
                 new ArrayList<>();
         DialogoPrincipalCompose.Opcion etiqueta =
@@ -5557,34 +5580,67 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 "OBJETIVO AUTOMÁTICO", "muted", 9f, 0, 0);
         opciones.add(etiqueta);
         for (final int kb : WebpOptimizer.OBJETIVOS_KB) {
-            opciones.add(new DialogoPrincipalCompose.Opcion(
-                    kb + " KB · máxima calidad bajo el límite",
-                    false, kb == ajustes.objetivoKb ? "accent" : "text", 4,
-                    () -> {
-                        ajustes.automatico = true;
-                        ajustes.objetivoKb = kb;
-                        WebpOptimizer.guardarAjustes(this, ajustes);
-                        uiToast("Objetivo " + kb + " KB guardado",
-                                Toast.LENGTH_SHORT).show();
-                    }));
+            DialogoPrincipalCompose.Opcion opcionKb =
+                    new DialogoPrincipalCompose.Opcion(
+                            kb + " KB · máxima calidad bajo el límite",
+                            false,
+                            kb == ajustes.objetivoKb && ajustes.automatico
+                                    ? "accent" : "text", 4,
+                            () -> {
+                                ajustes.automatico = true;
+                                ajustes.objetivoKb = kb;
+                                // Automático = calidad por defecto, como
+                                // anuncia el texto: antes conservaba la
+                                // calidad personalizada anterior.
+                                ajustes.calidadMinima = 0.90;
+                                WebpOptimizer.guardarAjustes(this, ajustes);
+                                uiToast("Objetivo " + kb + " KB guardado",
+                                        Toast.LENGTH_SHORT).show();
+                            });
+            // Elegir objetivo no cierra: se ve el elegido resaltado y
+            // se puede seguir a PERSONALIZADO, al informe o a CERRAR.
+            opcionKb.cerrarAntes = false;
+            opcionKb.colorRolDinamico = () ->
+                    kb == ajustes.objetivoKb && ajustes.automatico
+                            ? "accent" : "text";
+            opciones.add(opcionKb);
         }
         opciones.add(new DialogoPrincipalCompose.Opcion(
                 "PERSONALIZADO · INDICAR KB Y CALIDAD",
-                false, "amber", 8, this::showWebpOptimizerCustom));
+                false, "amber", 8,
+                () -> showWebpOptimizerCustom(ajustes)));
         opciones.add(new DialogoPrincipalCompose.Opcion(
                 "VER INFORME COMPARATIVO COMPLETO",
                 false, "green", 6, this::showWebpOptimizerReport));
         opciones.add(new DialogoPrincipalCompose.Opcion(
                 "CERRAR", false, "text", 6, () -> { }));
+        DialogoPrincipalCompose.Bloque bloque =
+                new DialogoPrincipalCompose.Bloque(
+                        texto.toString(), "text", 9f, 8, 8);
+        // Vivo: al elegir objetivo sin cerrar, modo/objetivo/calidad
+        // del encabezado se actualizan en la misma ventana.
+        bloque.textoDinamico = () -> "Modo: " + ajustes.modoLegible()
+                + " · objetivo: " + ajustes.objetivoKb + " KB"
+                + " · calidad mínima SSIM: "
+                + String.format(java.util.Locale.US, "%.2f",
+                        ajustes.calidadMinima)
+                + "\n\nAutomático y personalizado usan el mismo "
+                + "motor y los mismos niveles: automático toma un "
+                + "objetivo de la lista y la calidad por defecto; "
+                + "personalizado usa los KB y la calidad que "
+                + "escribas."
+                + "\n\nNiveles: codificación → paleta → FPS → cuadros "
+                + "diferenciales → resolución interna. Se detiene en "
+                + "el primero que cumple sin degradar de más."
+                + textoInforme;
         DialogoPrincipalCompose.mostrar(this,
                 "OPTIMIZADOR WEBP 9.3", "amber", 13f,
-                java.util.Collections.singletonList(
-                        new DialogoPrincipalCompose.Bloque(
-                                texto.toString(), "text", 9f, 8, 8)),
+                java.util.Collections.singletonList(bloque),
                 opciones);
     }
 
-    private void showWebpOptimizerCustom() {
+    private void showWebpOptimizerCustom(
+            final WebpOptimizer.Ajustes ajustesPadre) {
         // Fase 4 (2.65.37): campos Compose; validación y guardado aquí.
         final WebpOptimizer.Ajustes actual = WebpOptimizer.leerAjustes(this);
         DialogosInternosCompose.mostrarOptimizadorPersonalizado(this,
@@ -5623,6 +5679,13 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     nuevos.objetivoKb = valorKb;
                     nuevos.calidadMinima = valorCalidad;
                     WebpOptimizer.guardarAjustes(this, nuevos);
+                    // La ventana del optimizador que queda debajo en la
+                    // pila muestra estos valores al volver.
+                    if (ajustesPadre != null) {
+                        ajustesPadre.automatico = false;
+                        ajustesPadre.objetivoKb = valorKb;
+                        ajustesPadre.calidadMinima = valorCalidad;
+                    }
                     uiToast("Optimizador personalizado: " + valorKb
                                     + " KB · SSIM "
                                     + String.format(java.util.Locale.US,

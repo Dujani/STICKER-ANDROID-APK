@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 
 /**
@@ -31,6 +32,7 @@ public final class CropEditorView extends View {
     private boolean fullFramePreview;
     private float lastX;
     private float lastY;
+    private final ScaleGestureDetector detectorPinza;
     // Rectángulos reutilizados en onDraw: nada de asignar por fotograma.
     private final Rect rectCompleto = new Rect();
     private final Rect rectDestino = new Rect();
@@ -52,6 +54,17 @@ public final class CropEditorView extends View {
         grid.setStrokeWidth(dp(1));
         grid.setColor(OutlineIntensity.color(palette.stroke, 0x66));
         mask.setColor((0xAA << 24) | (palette.bg & 0x00FFFFFF));
+        // Zoom con pinza además del deslizador: antes solo se podía
+        // arrastrar y el zoom exigía soltar la imagen para el slider.
+        detectorPinza = new ScaleGestureDetector(context,
+                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    @Override
+                    public boolean onScale(ScaleGestureDetector detector) {
+                        if (bitmap == null || bitmap.isRecycled()) return false;
+                        setZoom(crop.zoom * detector.getScaleFactor());
+                        return true;
+                    }
+                });
     }
 
     public void setBitmap(Bitmap bitmap) {
@@ -176,6 +189,16 @@ public final class CropEditorView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (bitmap == null || bitmap.isRecycled()) return false;
+        detectorPinza.onTouchEvent(event);
+        if (detectorPinza.isInProgress()) {
+            // Durante la pinza no se arrastra: el centro no salta.
+            lastX = event.getX();
+            lastY = event.getY();
+            if (getParent() != null) {
+                getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            return true;
+        }
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 lastX = event.getX();

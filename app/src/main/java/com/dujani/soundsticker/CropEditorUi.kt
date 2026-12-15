@@ -354,8 +354,8 @@ object EditorRecorteCompose {
                 )
                 TextoEnvio(
                     "El cuadrado brillante marca el sticker 512×512 " +
-                        "sobre el vídeo completo. Arrastra para centrar " +
-                        "y ajusta el zoom." +
+                        "sobre el vídeo completo. Arrastra para centrar, " +
+                        "pellizca o ajusta el zoom." +
                         if (paraVideo) {
                             "\nMueve la línea de tiempo y añade claves " +
                                 "para seguir el movimiento durante " +
@@ -373,6 +373,27 @@ object EditorRecorteCompose {
                             setFullFramePreview(true)
                             setBitmap(bitmapInicial)
                             setCrop(recorteInicial.copy())
+                            // Pinza/arrastre en el lienzo actualizan el
+                            // deslizador y la etiqueta de zoom al momento.
+                            setOnCropChangeListener(
+                                object : CropEditorView.OnCropChangeListener {
+                                    override fun onCropChanged(
+                                        crop: CropSettings
+                                    ) {
+                                        val valor = Math.round(
+                                            (crop.zoom - 1f) * 100f
+                                        ).coerceIn(0, 200)
+                                        zoomValor = valor
+                                        etiquetaZoom = textoZoom(
+                                            1f + valor / 100f
+                                        )
+                                    }
+
+                                    override fun onEditFinished(
+                                        crop: CropSettings
+                                    ) = Unit
+                                }
+                            )
                         }.also { editor = it }
                     },
                     modifier = Modifier

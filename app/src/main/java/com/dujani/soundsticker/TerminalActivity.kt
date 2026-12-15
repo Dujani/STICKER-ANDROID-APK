@@ -246,7 +246,7 @@ private fun TerminalScreen(
         // el entorno (STICKER_PROMPT).
         for (item in sesiones.toList()) {
             if (item.id != sesionAutoId && !sesionOcupada(item)) {
-                item.session.write("export PS1='$nombre> '\r")
+                item.session.write("\u0015export PS1='$nombre> '\r")
             }
         }
         panelPersonalizar = false
@@ -294,7 +294,10 @@ private fun TerminalScreen(
                 "Espera a que termine, cancélalo con CTRL+C o abre NUEVA SESIÓN."
             return
         }
-        actual.write(comando + "\r")
+        // Ctrl+U limpia una línea a medio escribir: sin esto el
+        // comando del botón se pegaba a lo tecleado y ejecutaba otra
+        // cosa («sticker ay» + «sticker diagnostico»).
+        actual.write("\u0015" + comando + "\r")
         terminalView?.requestFocus()
     }
 
@@ -432,7 +435,14 @@ private fun TerminalScreen(
 }
 
     fun crearSesion(automatica: Boolean = false) {
-        val entorno = spec ?: return
+        val entorno = spec
+        if (entorno == null) {
+            if (!automatica) {
+                problema = "El entorno de la terminal aún se está " +
+                    "preparando; espera un momento y pulsa NUEVA SESIÓN."
+            }
+            return
+        }
         val view = terminalView ?: return
         // 97: tope de sesiones vivas; cada una es un proceso PTY.
         if (!automatica && sesiones.size >= MAX_SESIONES) {
@@ -515,7 +525,11 @@ private fun TerminalScreen(
     }
 
     fun cerrarSesionActual() {
-        val item = activa ?: return
+        val item = activa
+        if (item == null) {
+            problema = "No hay sesión abierta que cerrar."
+            return
+        }
         val indice = sesiones.indexOf(item)
         if (indice < 0) return
         sesiones.removeAt(indice)
@@ -1032,7 +1046,15 @@ private fun TerminalScreen(
                     label = "CTRL+C",
                     style = LabActionStyle.OUTLINE_AMBER,
                     palette = palette,
-                    onClick = { session?.write("\u0003"); terminalView?.requestFocus() },
+                    onClick = {
+                        if (session == null) {
+                            problema = "No hay sesión abierta. " +
+                                "Pulsa NUEVA SESIÓN para crear una."
+                        } else {
+                            session?.write("\u0003")
+                            terminalView?.requestFocus()
+                        }
+                    },
                     compact = true,
                     modifier = Modifier.weight(1f)
                 )

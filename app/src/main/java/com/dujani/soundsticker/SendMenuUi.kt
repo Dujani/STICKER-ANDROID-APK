@@ -627,6 +627,10 @@ object MenuEnvioCompose {
         alCerrar: Runnable?
     ): Dialog? = mostrarDialogoCompose(
         activity,
+        // Transitorio: al abrir el menú resultado sale de la pila de
+        // DialogNav; sin esto, CERRAR en el menú resucitaba este
+        // «preparando» ya terminado como ventana padre.
+        noVolver = true,
         alCerrar = { alCerrar?.run() }
     ) { atras, _ ->
         val palette = rememberLabPalette()

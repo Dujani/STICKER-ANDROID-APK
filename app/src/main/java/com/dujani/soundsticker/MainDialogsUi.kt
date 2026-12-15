@@ -73,6 +73,9 @@ object DialogoPrincipalCompose {
 
         /** Tamaño de descripciones de TEMAS → TIPOGRAFÍA (tag DESCRIPCION). */
         @JvmField var descripcion: Boolean = false
+
+        /** Texto vivo: se relee tras cada pulsación (estado del diálogo). */
+        @JvmField var textoDinamico: java.util.function.Supplier<String>? = null
     }
 
     /**
@@ -95,6 +98,13 @@ object DialogoPrincipalCompose {
 
         /** Bloque de texto intercalado entre opciones (sin botón). */
         @JvmField var bloque: Bloque? = null
+
+        /**
+         * Rol de color vivo (p. ej. objetivo elegido del optimizador):
+         * se relee tras cada pulsación sin cerrar el diálogo.
+         */
+        @JvmField var colorRolDinamico: java.util.function.Supplier<String>? =
+            null
     }
 
     private fun colorDeRol(palette: ThemeManager.Palette, rol: String): Int =
@@ -122,6 +132,12 @@ object DialogoPrincipalCompose {
     ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
+        // Repintado tras acciones que no cierran (objetivos del
+        // optimizador): bloques y colores dinámicos se releen.
+        var version by androidx.compose.runtime.remember {
+            androidx.compose.runtime.mutableIntStateOf(0)
+        }
+        val versionActual = version
         // Altura de la PANTALLA real, no del contenedor del propio
         // diálogo: LocalWindowInfo dentro de un Dialog devuelve el
         // tamaño de esa ventana (aún sin medir al componer), y la
@@ -153,6 +169,8 @@ object DialogoPrincipalCompose {
                     tamanoBase = tamanoTitulo
                 )
                 for (bloque in bloques) {
+                    val textoBloque = bloque.textoDinamico?.get()
+                        ?: bloque.texto
                     val pack = bloque.packResumen
                     if (pack != null) {
                         if (bloque.margenSuperiorDp > 0) {
@@ -180,7 +198,7 @@ object DialogoPrincipalCompose {
                                 .padding(10.dp)
                         ) {
                             TextoEnvio(
-                                bloque.texto,
+                                textoBloque,
                                 colorDeRol(palette, bloque.colorRol),
                                 tamanoBase = bloque.tamanoBase,
                                 seleccionable = bloque.seleccionable
@@ -188,7 +206,7 @@ object DialogoPrincipalCompose {
                         }
                     } else {
                         TextoEnvio(
-                            bloque.texto,
+                            textoBloque,
                             colorDeRol(palette, bloque.colorRol),
                             tamanoBase = bloque.tamanoBase,
                             modifier = Modifier.padding(
@@ -216,7 +234,10 @@ object DialogoPrincipalCompose {
                         )
                         continue
                     }
-                    val color = colorDeRol(palette, opcion.colorRol)
+                    val color = colorDeRol(
+                        palette,
+                        opcion.colorRolDinamico?.get() ?: opcion.colorRol
+                    )
                     BotonEnvio(
                         opcion.etiqueta,
                         estiloAccionPrincipal(
@@ -240,6 +261,7 @@ object DialogoPrincipalCompose {
                             } else {
                                 if (opcion.cerrarAntes) cerrar()
                                 opcion.accion.run()
+                                if (!opcion.cerrarAntes) version++
                             }
                         }
                     )
@@ -262,11 +284,13 @@ object DialogoPrincipalCompose {
         tamanoTitulo: Float,
         bloques: List<Bloque>,
         opciones: List<Opcion>,
-        cancelable: Boolean = true
+        cancelable: Boolean = true,
+        noVolver: Boolean = false
     ): Dialog? = mostrarDialogoCompose(
         activity,
         cancelable = cancelable,
-        canceledOnTouchOutside = cancelable
+        canceledOnTouchOutside = cancelable,
+        noVolver = noVolver
     ) { atras, cerrar ->
         Contenido(
             titulo, colorTituloRol, tamanoTitulo, bloques, opciones,
@@ -299,9 +323,12 @@ object DialogoPrincipalCompose {
         bloque.descripcion = descripcion
         // Nunca null: el llamador cierra el progreso al terminar aunque
         // la ventana no pudiera mostrarse (segundo plano).
+        // Transitorio: un progreso cerrado no debe resucitar como
+        // padre al retroceder desde la ventana que lo sustituye
+        // (destinos tras «preparando envío», menú tras crear el STK…).
         return mostrar(
             activity, titulo, colorTituloRol, tamanoTitulo,
-            listOf(bloque), emptyList()
+            listOf(bloque), emptyList(), noVolver = true
         ) ?: Dialog(activity)
     }
 
@@ -327,7 +354,7 @@ object DialogoPrincipalCompose {
         )
         return mostrar(
             activity, titulo, colorTituloRol, tamanoTitulo,
-            listOf(bloque), emptyList(), false
+            listOf(bloque), emptyList(), false, noVolver = true
         ) ?: Dialog(activity)
     }
 }
@@ -1022,6 +1049,12 @@ object AyudaModoActualizacionCompose {
     ): Dialog? = mostrarDialogoCompose(activity) { atras, cerrar ->
         val palette = rememberLabPalette()
         val context = LocalContext.current
+        // Repintado tras acciones que no cierran (objetivos del
+        // optimizador): bloques y colores dinámicos se releen.
+        var version by androidx.compose.runtime.remember {
+            androidx.compose.runtime.mutableIntStateOf(0)
+        }
+        val versionActual = version
         // Altura de la PANTALLA real, no del contenedor del propio
         // diálogo: LocalWindowInfo dentro de un Dialog devuelve el
         // tamaño de esa ventana (aún sin medir al componer), y la

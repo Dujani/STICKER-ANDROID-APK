@@ -149,6 +149,33 @@ public final class WhatsAppIntegrationManager {
         }
     }
 
+    /**
+     * Prepara el intent (copia a files/shared incluida) fuera del hilo
+     * principal y lo lanza en el principal. Compartir un ZIP de muchos
+     * stickers o decenas de WebP copiaba megabytes en el hilo de la
+     * interfaz y congelaba el menú de envío.
+     */
+    private static void prepararEnHilo(Activity activity,
+                                       java.util.function.Supplier<Intent> preparar,
+                                       java.util.function.Consumer<Intent> lanzar) {
+        new Thread(() -> {
+            final Intent intent;
+            try {
+                intent = preparar.get();
+            } catch (RuntimeException e) {
+                activity.runOnUiThread(() -> toast(activity,
+                        "No se pudo preparar el archivo: " + safeMessage(e)));
+                return;
+            }
+            if (intent == null) return;
+            activity.runOnUiThread(() -> {
+                if (!activity.isFinishing() && !activity.isDestroyed()) {
+                    lanzar.accept(intent);
+                }
+            });
+        }, "preparar-compartir").start();
+    }
+
     public static boolean validate(Activity activity, File file) {
         if (file == null || !file.isFile()) {
             toast(activity, "El archivo no existe o ya fue eliminado");
@@ -192,40 +219,42 @@ public final class WhatsAppIntegrationManager {
                     + String.join(", ", invalidos));
             return;
         }
-        List<Uri> uris = new ArrayList<>();
-        for (File file : files) {
-            try {
-                uris.add(StickerPackShare.uriFor(activity, file));
-            } catch (RuntimeException e) {
-                toast(activity, "No se compartió nada: no se pudo preparar "
-                        + file.getName() + ": " + safeMessage(e));
-                return;
+        prepararEnHilo(activity, () -> {
+            List<Uri> uris = new ArrayList<>();
+            for (File file : files) {
+                try {
+                    uris.add(StickerPackShare.uriFor(activity, file));
+                } catch (RuntimeException e) {
+                    throw new IllegalArgumentException(
+                            "No se compartió nada: no se pudo preparar "
+                                    + file.getName() + ": "
+                                    + safeMessage(e));
+                }
             }
-        }
-        if (uris.isEmpty()) return;
-        toast(activity, "Compartiendo " + uris.size() + " archivo(s): "
-                + resumenNombres(files));
-        Intent intent = new Intent(uris.size() == 1
-                ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
-        String type;
-        try {
+            if (uris.isEmpty()) return null;
+            Intent intent = new Intent(uris.size() == 1
+                    ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
             // Par mixto WebP+Ogg: */* para que ambos archivos viajen.
-            type = "*/*".equals(mime) && files.size() > 1
+            String type = "*/*".equals(mime) && files.size() > 1
                     ? "*/*" : mimeOf(files.get(0), mime);
-        } catch (IllegalArgumentException e) {
-            toast(activity, e.getMessage());
-            return;
-        }
-        intent.setType(type);
-        if (uris.size() == 1) {
-            intent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
-        } else {
-            intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, new ArrayList<>(uris));
-        }
-        ClipData clip = ClipData.newRawUri(title, uris.get(0));
-        for (int i = 1; i < uris.size(); i++) clip.addItem(new ClipData.Item(uris.get(i)));
-        intent.setClipData(clip);
-        shareAny(activity, intent, title);
+            intent.setType(type);
+            if (uris.size() == 1) {
+                intent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+            } else {
+                intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM,
+                        new ArrayList<>(uris));
+            }
+            ClipData clip = ClipData.newRawUri(title, uris.get(0));
+            for (int i = 1; i < uris.size(); i++) {
+                clip.addItem(new ClipData.Item(uris.get(i)));
+            }
+            intent.setClipData(clip);
+            return intent;
+        }, intent -> {
+            toast(activity, "Compartiendo " + urisOf(intent).size()
+                    + " archivo(s): " + resumenNombres(files));
+            shareAny(activity, intent, title);
+        });
     }
 
     private static String resumenNombres(List<File> files) {
@@ -257,13 +286,14 @@ public final class WhatsAppIntegrationManager {
 
     public static void shareFileAny(Activity activity, File file, String mime) {
         if (!validate(activity, file)) return;
-        try {
-            Intent intent = buildSingleFileIntent(activity, file, mimeOf(file, mime));
-            MediaTrace.log(activity, "SHARE", "file=" + file + " mime=" + intent.getType());
-            shareAny(activity, intent, "Compartir " + file.getName());
-        } catch (RuntimeException e) {
-            toast(activity, "No se pudo preparar el archivo: " + safeMessage(e));
-        }
+        prepararEnHilo(activity, () -> {
+            Intent intent = buildSingleFileIntent(activity, file,
+                    mimeOf(file, mime));
+            MediaTrace.log(activity, "SHARE",
+                    "file=" + file + " mime=" + intent.getType());
+            return intent;
+        }, intent -> shareAny(activity, intent,
+                "Compartir " + file.getName()));
     }
 
     /**
@@ -353,8 +383,24 @@ public final class WhatsAppIntegrationManager {
             }
             return;
         }
-        // Subconjunto completo o nada, con resumen: antes los inválidos se
-        // descartaban en silencio y se compartía menos de lo elegido.
+        // Preparación (copia de cada WebP a shared) fuera del hilo
+        // principal: con decenas de stickers congelaba el menú.
+        prepararEnHilo(activity, () -> prepararWebpsAny(activity, pack,
+                        stickers),
+                intent -> {
+                    toast(activity, "Compartiendo " + urisOf(intent).size()
+                            + " sticker(s) WebP de «" + pack.name + "»");
+                    shareAny(activity, intent, "Compartir stickers WebP");
+                });
+    }
+
+    /**
+     * Intent de WebP para cualquier app. Subconjunto completo o nada,
+     * con resumen: los inválidos no se descartan en silencio.
+     */
+    private static Intent prepararWebpsAny(Activity activity,
+            StickerPackBuilder.Pack pack,
+            List<StickerPackBuilder.StickerFile> stickers) {
         List<Uri> uris = new ArrayList<>();
         File dir = StickerPackBuilder.dir(activity, pack.id);
         List<String> invalidos = new ArrayList<>();
@@ -371,26 +417,26 @@ public final class WhatsAppIntegrationManager {
             }
         }
         if (!invalidos.isEmpty() || uris.size() != stickers.size()) {
-            toast(activity, "No se compartió la selección: faltan o están "
-                    + "vacíos " + String.join(", ", invalidos)
-                    + ". Vuelve a crear el pack.");
-            return;
+            throw new IllegalArgumentException(
+                    "No se compartió la selección: faltan o están vacíos "
+                            + String.join(", ", invalidos)
+                            + ". Vuelve a crear el pack.");
         }
-        toast(activity, "Compartiendo " + uris.size()
-                + " sticker(s) WebP de «" + pack.name + "»");
         Intent intent = new Intent(uris.size() == 1
                 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
         intent.setType(uris.size() == 1 ? "image/webp" : "image/*");
         if (uris.size() == 1) {
             intent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
         } else {
-            intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, new ArrayList<>(uris));
+            intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM,
+                    new ArrayList<>(uris));
         }
         ClipData clip = ClipData.newRawUri(pack.name, uris.get(0));
-        for (int i = 1; i < uris.size(); i++) clip.addItem(new ClipData.Item(uris.get(i)));
+        for (int i = 1; i < uris.size(); i++) {
+            clip.addItem(new ClipData.Item(uris.get(i)));
+        }
         intent.setClipData(clip);
-        if (whatsAppOnly) share(activity, intent, "Enviar stickers WebP");
-        else shareAny(activity, intent, "Compartir stickers WebP");
+        return intent;
     }
 
     public static void shareAllWebps(Activity activity, StickerPackBuilder.Pack pack) {
@@ -475,7 +521,7 @@ public final class WhatsAppIntegrationManager {
             return;
         }
         if (!validate(activity, stk)) return;
-        try {
+        prepararEnHilo(activity, () -> {
             Uri uri = StickerPackShare.uriFor(activity, stk);
             Intent intent = new Intent(Intent.ACTION_SEND);
             intent.setType(mimeOf(stk, MediaMime.STK));
@@ -483,10 +529,8 @@ public final class WhatsAppIntegrationManager {
             intent.putExtra(Intent.EXTRA_TITLE, stk.getName());
             intent.putExtra(Intent.EXTRA_SUBJECT, stk.getName());
             intent.setClipData(ClipData.newRawUri(stk.getName(), uri));
-            share(activity, intent, "Enviar .stk de stickers");
-        } catch (RuntimeException e) {
-            toast(activity, "No se pudo compartir el .stk: " + safeMessage(e));
-        }
+            return intent;
+        }, intent -> share(activity, intent, "Enviar .stk de stickers"));
     }
 
     public static void shareZip(Activity activity, File zip) {
@@ -495,7 +539,7 @@ public final class WhatsAppIntegrationManager {
             return;
         }
         if (!validate(activity, zip)) return;
-        try {
+        prepararEnHilo(activity, () -> {
             Uri uri = StickerPackShare.uriFor(activity, zip);
             Intent intent = new Intent(Intent.ACTION_SEND);
             intent.setType("application/zip");
@@ -503,10 +547,8 @@ public final class WhatsAppIntegrationManager {
             intent.putExtra(Intent.EXTRA_TITLE, zip.getName());
             intent.putExtra(Intent.EXTRA_SUBJECT, zip.getName());
             intent.setClipData(ClipData.newRawUri(zip.getName(), uri));
-            share(activity, intent, "Enviar ZIP de stickers");
-        } catch (RuntimeException e) {
-            toast(activity, "No se pudo compartir el ZIP: " + safeMessage(e));
-        }
+            return intent;
+        }, intent -> share(activity, intent, "Enviar ZIP de stickers"));
     }
 
     public static void shareVideo(Activity activity, MediaItem item) {

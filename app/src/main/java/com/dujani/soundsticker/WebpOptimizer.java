@@ -62,6 +62,67 @@ public final class WebpOptimizer {
     private static final java.util.concurrent.ConcurrentHashMap<String, double[]>
             SEMILLA_POR_DURACION = new java.util.concurrent.ConcurrentHashMap<>();
 
+    /**
+     * Relación aprendida bytes reales / bytes que el bitrate promete
+     * (bitrate·segundos/8), por nivel y duración redondeada. El VP8 en
+     * VBR sobrepasa el bitrate en material complejo: con la relación
+     * medida en intentos/segmentos anteriores, el bitrate inicial del
+     * siguiente nivel o segmento ya nace corregido y se evita el
+     * segundo intento de ajuste. Sin datos se usa la complejidad
+     * medida de los fotogramas (ver {@link #predecirBitrate}).
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<String, Double>
+            RATIO_POR_NIVEL = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Bitrate inicial predicho para caber en el objetivo en un intento.
+     * Con relación aprendida: objetivo·0,97·8/segundos dividido por la
+     * relación real medida. Sin ella: la fórmula histórica
+     * (objetivo·8·0,90·factor/segundos) reducida según la complejidad
+     * temporal medida — material casi estático (complejidad ≈ 0) no
+     * cambia; movimiento continuo complejo (≥ 12) baja hasta el 62 %,
+     * que es donde el primer intento solía pasarse y costaba un
+     * segundo intento completo. La aceptación no cambia: cabe +
+     * SSIM + duración exacta, y si queda margen con SSIM bajo el
+     * mínimo, el relleno dirigido sigue subiendo la calidad.
+     */
+    static int predecirBitrate(int objetivoBytes, double segundos,
+                               double factorBitrate, double complejidad,
+                               double ratioAprendido) {
+        double seg = Math.max(0.3, segundos);
+        double bps;
+        if (ratioAprendido > 0 && Double.isFinite(ratioAprendido)) {
+            double ratio = Math.max(0.3, Math.min(3.0, ratioAprendido));
+            bps = objetivoBytes * 8.0 * 0.97 / seg / ratio;
+        } else {
+            double c = Math.max(0, Math.min(1.0, complejidad / 12.0));
+            bps = objetivoBytes * 8.0 * 0.90 / seg * factorBitrate
+                    / (1.0 + 0.55 * c);
+        }
+        return (int) Math.round(Math.max(12_000, Math.min(1_200_000, bps)));
+    }
+
+    /** Relación real de un intento; se aprende con media móvil. */
+    static double ratioDeIntento(int bytes, int bitrate, double segundos) {
+        if (bytes <= 0 || bitrate <= 0 || segundos <= 0) return 0;
+        double ratio = bytes * 8.0 / (bitrate * segundos);
+        return Math.max(0.3, Math.min(3.0, ratio));
+    }
+
+    private static void aprenderRatio(int nivel, double segundos,
+                                      int bytes, int bitrate) {
+        double ratio = ratioDeIntento(bytes, bitrate, segundos);
+        if (ratio <= 0) return;
+        String clave = nivel + "|" + Math.round(segundos);
+        RATIO_POR_NIVEL.merge(clave, ratio,
+                (anterior, nuevo) -> anterior * 0.5 + nuevo * 0.5);
+    }
+
+    private static double ratioAprendido(int nivel, double segundos) {
+        Double ratio = RATIO_POR_NIVEL.get(nivel + "|" + Math.round(segundos));
+        return ratio == null ? 0 : ratio;
+    }
+
     private static final java.util.concurrent.ConcurrentLinkedQueue<String>
             TRAZAS_PENDIENTES = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
@@ -371,6 +432,23 @@ public final class WebpOptimizer {
                 opciones.paletteBits = perfil.paletaBits;
                 opciones.dropSimilarFrames = perfil.diferencial;
                 opciones.bitrate = (int) Math.round(bps);
+                // Primer intento sin semilla: el codificador mide la
+                // complejidad de los crudos y predice el bitrate inicial
+                // (relación aprendida o complejidad) para caber en un
+                // intento en material complejo. Los reintentos ajustan
+                // por el tamaño real y no se predicen.
+                final boolean conSemilla = semilla != null
+                        && perfil.nivel == (int) semilla[0] && semilla[1] > 0;
+                if (intento == 0 && !conSemilla) {
+                    final double ratio = ratioAprendido(perfil.nivel, segundos);
+                    final int objetivoFinal = objetivo;
+                    final double segundosFinal = segundos;
+                    final double factorFinal = perfil.factorBitrate;
+                    opciones.bitratePredictor = (complejidad, fps, escala,
+                            paleta) -> predecirBitrate(objetivoFinal,
+                                    segundosFinal, factorFinal, complejidad,
+                                    ratio);
+                }
                 // El optimizador necesita ver el tamaño real aunque supere el
                 // límite para poder bajar el bitrate y reintentar.
                 opciones.maxBytes = 4_000_000;
@@ -394,8 +472,12 @@ public final class WebpOptimizer {
                 registro.escala = perfil.escala;
                 registro.paletaBits = perfil.paletaBits;
                 registro.diferencial = perfil.diferencial;
-                registro.bitrate = (int) Math.round(bps);
+                // Bitrate realmente usado (puede ser el predicho).
+                registro.bitrate = opciones.bitrate;
+                bps = opciones.bitrate;
                 registro.bytes = (int) temporal.length();
+                aprenderRatio(perfil.nivel, segundos, registro.bytes,
+                        registro.bitrate);
                 registro.ssim = metricas.ssim();
                 registro.msSsim = metricas.msSsim();
                 registro.vmaf = metricas.vmaf();

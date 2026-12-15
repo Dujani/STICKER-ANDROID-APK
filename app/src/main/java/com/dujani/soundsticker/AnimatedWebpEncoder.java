@@ -84,6 +84,22 @@ public final class AnimatedWebpEncoder {
         public QualitySink qualitySink;
         /** Cache opcional de fotogramas extraidos (ver FrameCache). */
         public FrameCache cache;
+        /**
+         * Predictor opcional del bitrate inicial: recibe la complejidad
+         * medida de los fotogramas crudos (diferencia media entre
+         * consecutivos) antes de crear el codificador y devuelve el
+         * bitrate a usar, o <= 0 para conservar {@link #bitrate}. Solo
+         * lo usa el optimizador en el primer intento de cada nivel;
+         * los reintentos ya ajustan por el tamaño real medido.
+         */
+        public BitratePredictor bitratePredictor;
+        /** Complejidad medida en esta codificación (-1 si no se midió). */
+        public double complejidadMedida = -1;
+    }
+
+    /** Ver {@link EncodeOptions#bitratePredictor}. */
+    public interface BitratePredictor {
+        int predecir(double complejidad, int fps, int escala, int paletaBits);
     }
 
     /**
@@ -106,6 +122,21 @@ public final class AnimatedWebpEncoder {
         List<Bitmap> referencias;
         List<Float> posiciones;
         private long reservado = 0;
+        // Fotogramas ya procesados (escala/paleta) del último perfil
+        // probado: los reintentos de bitrate del mismo nivel no vuelven
+        // a reescalar ni cuantizar (0,2-0,3 s de Java por intento en
+        // 20/30 s medidos en Termux; con caché, ~2 ms). Solo se guarda
+        // un perfil: al cambiar de nivel se sustituye.
+        List<byte[]> procesados;
+        int procEscala = -1;
+        int procPaleta = -1;
+        // Decisiones de cuadro diferencial del perfil cacheado: dependen
+        // solo de los procesados y del umbral, no del bitrate.
+        boolean[] repetidos;
+        double umbralRepetidos = -1;
+        private long reservadoProcesados = 0;
+        /** Complejidad de los crudos (diferencia media); -1 sin medir. */
+        double complejidad = -1;
 
         synchronized boolean reservar(long bytes) {
             liberarInterno();
@@ -125,12 +156,44 @@ public final class AnimatedWebpEncoder {
             }
         }
 
+        /**
+         * Reserva presupuesto para los procesados sin tocar la reserva
+         * de los crudos. Si no cabe, no se cachean y se procesa en cada
+         * intento como antes (nunca se aborta por la caché).
+         */
+        synchronized boolean reservarProcesados(long bytes) {
+            liberarProcesadosInterno();
+            if (bytes <= 0) return true;
+            while (true) {
+                long actual = BYTES.get();
+                if (actual + bytes > PRESUPUESTO) return false;
+                if (BYTES.compareAndSet(actual, actual + bytes)) {
+                    reservadoProcesados = bytes;
+                    return true;
+                }
+            }
+        }
+
+        private void liberarProcesadosInterno() {
+            if (reservadoProcesados > 0) {
+                BYTES.addAndGet(-reservadoProcesados);
+                reservadoProcesados = 0;
+            }
+            procesados = null;
+            procEscala = -1;
+            procPaleta = -1;
+            repetidos = null;
+            umbralRepetidos = -1;
+        }
+
         /** Bytes reservados ahora mismo en el presupuesto global. */
         static long bytesReservados() {
             return BYTES.get();
         }
 
         private void liberarInterno() {
+            liberarProcesadosInterno();
+            complejidad = -1;
             if (reservado > 0) {
                 BYTES.addAndGet(-reservado);
                 reservado = 0;
@@ -462,25 +525,9 @@ public final class AnimatedWebpEncoder {
         }
         long frameUs = 1_000_000L / fps;
         Vp8Encoder choice = findVp8Encoder();
-        MediaFormat format = MediaFormat.createVideoFormat(
-                "video/x-vnd.on2.vp8", SIZE, SIZE);
-        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, choice.colorFormat);
-        format.setInteger(MediaFormat.KEY_BIT_RATE, options.bitrate);
-        format.setInteger(MediaFormat.KEY_FRAME_RATE, Math.max(5, fps));
-        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 0);
-        if (choice.vbr) {
-            format.setInteger(MediaFormat.KEY_BITRATE_MODE,
-                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
-        } else if (choice.cbr) {
-            format.setInteger(MediaFormat.KEY_BITRATE_MODE,
-                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
-        }
         MediaCodec encoder = null;
         MediaMetadataRetriever retriever = new MediaMetadataRetriever();
         try {
-            encoder = MediaCodec.createByCodecName(choice.name);
-            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-            encoder.start();
             List<byte[]> frames = new ArrayList<>();
             List<Long> frameStartsUs = new ArrayList<>();
             List<Bitmap> referencias = new ArrayList<>();
@@ -581,11 +628,92 @@ public final class AnimatedWebpEncoder {
                     posiciones.addAll(posExtraidas);
                 }
             }
+            // Complejidad del material (diferencia media entre crudos
+            // consecutivos, muestreada): se mide una vez por segmento y
+            // queda en la caché para los demás niveles/intentos.
+            double complejidad = cache != null && cache.yuv == crudos
+                    ? cache.complejidad : -1;
+            if (complejidad < 0) {
+                complejidad = medirComplejidad(crudos);
+                if (cache != null && cache.yuv == crudos) {
+                    cache.complejidad = complejidad;
+                }
+            }
+            options.complejidadMedida = complejidad;
+            if (options.bitratePredictor != null) {
+                int predicho = options.bitratePredictor.predecir(
+                        complejidad, fps, options.scale, options.paletteBits);
+                if (predicho > 0) options.bitrate = predicho;
+            }
+            // El codificador se crea ahora, ya con el bitrate predicho.
+            MediaFormat format = MediaFormat.createVideoFormat(
+                    "video/x-vnd.on2.vp8", SIZE, SIZE);
+            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, choice.colorFormat);
+            format.setInteger(MediaFormat.KEY_BIT_RATE, options.bitrate);
+            format.setInteger(MediaFormat.KEY_FRAME_RATE, Math.max(5, fps));
+            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 0);
+            if (choice.vbr) {
+                format.setInteger(MediaFormat.KEY_BITRATE_MODE,
+                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
+            } else if (choice.cbr) {
+                format.setInteger(MediaFormat.KEY_BITRATE_MODE,
+                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+            }
+            encoder = MediaCodec.createByCodecName(choice.name);
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            encoder.start();
+            // Procesados (escala/paleta) cacheados por perfil: un
+            // reintento de bitrate del mismo nivel reutiliza los YUV ya
+            // reescalados/cuantizados en vez de repetir procesar() por
+            // fotograma. Si no caben en el presupuesto, se procesa como
+            // antes; la caché nunca aborta la creación.
+            List<byte[]> procesados = null;
+            boolean[] repetidosCache = null;
+            boolean crudosEnCache = cache != null && cache.yuv == crudos;
+            if (crudosEnCache && cache.procesados != null
+                    && cache.procEscala == options.scale
+                    && cache.procPaleta == options.paletteBits
+                    && cache.procesados.size() == crudos.size()) {
+                procesados = cache.procesados;
+                if (options.dropSimilarFrames && cache.repetidos != null
+                        && cache.umbralRepetidos == options.similarThreshold
+                        && cache.repetidos.length == crudos.size()) {
+                    repetidosCache = cache.repetidos;
+                }
+            } else {
+                procesados = new ArrayList<>(crudos.size());
+                long bytesProcesados = 0;
+                for (byte[] crudo : crudos) {
+                    byte[] yuv = procesar(crudo, options);
+                    procesados.add(yuv);
+                    if (yuv != crudo) bytesProcesados += yuv.length;
+                }
+                if (crudosEnCache
+                        && cache.reservarProcesados(bytesProcesados)) {
+                    cache.procesados = procesados;
+                    cache.procEscala = options.scale;
+                    cache.procPaleta = options.paletteBits;
+                    cache.repetidos = null;
+                    cache.umbralRepetidos = -1;
+                }
+            }
+            boolean[] repetidosNuevos = options.dropSimilarFrames
+                    && repetidosCache == null
+                    ? new boolean[crudos.size()] : null;
             for (int i = 0; i < crudos.size(); i++) {
                 long relUs = iniciosCrudos.get(i);
-                byte[] yuv = procesar(crudos.get(i), options);
-                boolean repetido = options.dropSimilarFrames && anterior != null
-                        && diferenciaMedia(anterior, yuv) < options.similarThreshold;
+                byte[] yuv = procesados.get(i);
+                boolean repetido;
+                if (!options.dropSimilarFrames) {
+                    repetido = false;
+                } else if (repetidosCache != null) {
+                    repetido = repetidosCache[i];
+                } else {
+                    repetido = anterior != null
+                            && diferenciaMedia(anterior, yuv)
+                                    < options.similarThreshold;
+                    repetidosNuevos[i] = repetido;
+                }
                 if (!repetido) {
                     feedEncoder(encoder, yuv, relUs, encInfo);
                     drainEncoder(encoder, frames, encInfo);
@@ -598,6 +726,11 @@ public final class AnimatedWebpEncoder {
                                     / Math.max(1, crudos.size())),
                             "Creando animación…");
                 }
+            }
+            if (repetidosNuevos != null && crudosEnCache
+                    && cache.procesados == procesados) {
+                cache.repetidos = repetidosNuevos;
+                cache.umbralRepetidos = options.similarThreshold;
             }
             int inIndex;
             long limiteMs = System.currentTimeMillis() + 60_000L;
@@ -954,6 +1087,26 @@ public final class AnimatedWebpEncoder {
             salida[i] = lut[yuv[i] & 0xFF];
         }
         return salida;
+    }
+
+    /**
+     * Complejidad temporal del segmento: diferencia media absoluta
+     * entre fotogramas crudos consecutivos, muestreando como máximo
+     * 24 pares repartidos. Material casi estático ≈ 0; movimiento
+     * continuo complejo supera 6 y ruido continuo pasa de 20
+     * (medido con material sintético y el asset de centrado).
+     */
+    static double medirComplejidad(List<byte[]> crudos) {
+        if (crudos == null || crudos.size() < 2) return 0;
+        int pares = crudos.size() - 1;
+        int paso = Math.max(1, pares / 24);
+        double suma = 0;
+        int cuenta = 0;
+        for (int i = 0; i < pares; i += paso) {
+            suma += diferenciaMedia(crudos.get(i), crudos.get(i + 1));
+            cuenta++;
+        }
+        return cuenta == 0 ? 0 : suma / cuenta;
     }
 
     /** Diferencia media absoluta entre dos fotogramas YUV; sirve para omitir
