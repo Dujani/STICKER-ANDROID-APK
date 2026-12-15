@@ -251,6 +251,16 @@ registrar() {
     printf '%s  %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG" 2>/dev/null
 }
 
+# Rechaza argumentos sobrantes (89): «whatsapp cerrar --help» ya no
+# ejecuta el cierre ignorando el --help.
+sin_argumentos() {
+    if [ $# -gt 0 ]; then
+        error "Argumento no reconocido: $1"
+        printf '       Este comando no acepta argumentos.\n' >&2
+        exit $SALIDA_USO
+    fi
+}
+
 error() {
     printf 'ERROR: %s\n' "$*" >&2
     registrar "ERROR $*"
@@ -2907,6 +2917,9 @@ sp_token() {
 
 sp_enviar() {
     ORDEN="$1"
+    # Nonce de orden (88): el estado válido es el que lleve este id.
+    SP_ORDEN_ID="$(cat /proc/sys/kernel/random/uuid 2>/dev/null)"
+    [ -n "$SP_ORDEN_ID" ] || SP_ORDEN_ID="$(date +%s)$$"
     TOKEN="$(sp_token)"
     if ! command -v am >/dev/null 2>&1; then
         error "El comando «am» de Android no está disponible."
@@ -2917,7 +2930,7 @@ sp_enviar() {
     USUARIO=$(( $(id -u) / 100000 ))
     SALIDA_AM="$(am broadcast --user "$USUARIO" -n "$SP_RECEPTOR" \
         -a com.dujani.soundsticker.WHATSAPP_FONDO_CONTROL \
-        --es accion "$ORDEN" --es token "$TOKEN" 2>&1)"
+        --es accion "$ORDEN" --es token "$TOKEN" --es orden_id "$SP_ORDEN_ID" 2>&1)"
     EST=$?
     case "$SALIDA_AM" in
         *"Broadcast completed"*|*"Broadcast queued"*|*result=0*)
@@ -2976,6 +2989,21 @@ sp_esperar() {
     return 1
 }
 
+sp_orden_actual() {
+    [ -f "$SP_ESTADO" ] || return 0
+    grep '^orden=' "$SP_ESTADO" 2>/dev/null | head -n 1 | cut -d= -f2-
+}
+
+sp_esperar_orden() {
+    I=0
+    while [ "$I" -lt 20 ]; do
+        [ "$(sp_orden_actual)" = "$SP_ORDEN_ID" ] && return 0
+        sleep 0.5 2>/dev/null || sleep 1
+        I=$((I + 1))
+    done
+    [ "$(sp_orden_actual)" = "$SP_ORDEN_ID" ]
+}
+
 sp_estado_actual() {
     [ -f "$SP_ESTADO" ] || return 0
     grep '^estado=' "$SP_ESTADO" 2>/dev/null | head -n 1 | cut -d= -f2-
@@ -2989,6 +3017,12 @@ sp_esperar_final() {
     LIMITE=180   # 180 × 0,5 s = 90 s
     I=0
     while [ "$I" -lt "$LIMITE" ]; do
+        # Solo cuenta el estado de ESTA orden (88), no uno viejo.
+        if [ "$(sp_orden_actual)" != "$SP_ORDEN_ID" ]; then
+            sleep 0.5 2>/dev/null || sleep 1
+            I=$((I + 1))
+            continue
+        fi
         ACTUAL="$(sp_estado_actual)"
         case "$OBJETIVO:$ACTUAL" in
             activar:ACTIVADO|reiniciar:ACTIVADO|detener:DETENIDO)
@@ -3046,13 +3080,18 @@ whatsapp_segundo_plano() {
             esac
             ;;
         estado)
-            # Dar un instante para que la app responda.
-            sp_esperar >/dev/null 2>&1
+            if ! sp_esperar_orden; then
+                error "La aplicación no respondió a esta orden en 10 s; no se muestra un estado viejo."
+                return $SALIDA_OPERACION
+            fi
             sp_leer
             return $SALIDA_OK
             ;;
         diagnostico)
-            sp_esperar >/dev/null 2>&1
+            if ! sp_esperar_orden; then
+                error "La aplicación no respondió a esta orden en 10 s; no se muestra un diagnóstico viejo."
+                return $SALIDA_OPERACION
+            fi
             if [ -f "$SP_DIAGNOSTICO" ]; then
                 cat "$SP_DIAGNOSTICO"
             else
@@ -3072,10 +3111,13 @@ whatsapp_segundo_plano() {
 SHIZUKU_URI="content://com.dujani.soundsticker.shizuku.bridge"
 
 shizuku_puente() {
-    local METODO ARG ARCHIVO I LIMITE
+    local METODO ARG ARCHIVO I LIMITE NONCE
     METODO="$1"
     ARG="${2:-}"
-    ARCHIVO="$REGISTROS/shizuku-$METODO.txt"
+    # Nonce por orden (88): se espera el archivo exacto de esta llamada.
+    NONCE="$(cat /proc/sys/kernel/random/uuid 2>/dev/null)"
+    [ -n "$NONCE" ] || NONCE="$(date +%s)$$"
+    ARCHIVO="$REGISTROS/shizuku-$METODO-$NONCE.txt"
     rm -f "$ARCHIVO" 2>/dev/null
     if ! command -v am >/dev/null 2>&1; then
         error "No está disponible el comando «am» de Android."
@@ -3088,12 +3130,12 @@ shizuku_puente() {
         am broadcast --user 0 -f 0x20 \
             -a com.dujani.soundsticker.SHIZUKU_BRIDGE \
             -n com.dujani.soundsticker/.ShizukuBridgeReceiver \
-            --es metodo "$METODO" --es arg "$ARG" >/dev/null 2>&1
+            --es metodo "$METODO" --es arg "$ARG" --es nonce "$NONCE" >/dev/null 2>&1
     else
         am broadcast --user 0 -f 0x20 \
             -a com.dujani.soundsticker.SHIZUKU_BRIDGE \
             -n com.dujani.soundsticker/.ShizukuBridgeReceiver \
-            --es metodo "$METODO" >/dev/null 2>&1
+            --es metodo "$METODO" --es nonce "$NONCE" >/dev/null 2>&1
     fi
     I=0
     LIMITE=120
@@ -3119,13 +3161,16 @@ shizuku_abrir_panel() {
 }
 
 shizuku_diagnostico() {
-    local DESTINO
+    local DESTINO SALIDA EST
     DESTINO="$REGISTROS/diagnostico-shizuku.txt"
-    shizuku_puente diagnostico
-    if [ -f "$REGISTROS/shizuku-diagnostico.txt" ]; then
-        cp -f "$REGISTROS/shizuku-diagnostico.txt" "$DESTINO" 2>/dev/null
+    SALIDA="$(shizuku_puente diagnostico)"
+    EST=$?
+    printf '%s\n' "$SALIDA"
+    if [ $EST -eq 0 ]; then
+        printf '%s\n' "$SALIDA" > "$DESTINO" 2>/dev/null
         printf '\nGuardado en: %s\n' "$DESTINO"
     fi
+    return $EST
 }
 
 # ---------------------------------------------------------------------------
@@ -3160,6 +3205,7 @@ case "$COMANDO" in
         exit $SALIDA_OK
         ;;
     diagnostico)
+        sin_argumentos "$@"
         diagnostico
         exit $?
         ;;
@@ -3203,26 +3249,34 @@ case "$COMANDO" in
                 exit $EST
                 ;;
             estado)
+                sin_argumentos "$@"
                 ejecutar_whatsapp estado
                 exit $?
                 ;;
             segundo-plano)
+                if [ $# -gt 1 ]; then
+                    error "Argumento no reconocido: $2"
+                    exit $SALIDA_USO
+                fi
                 whatsapp_segundo_plano "${1:-estado}"
                 exit $?
                 ;;
             limpiar)
+                sin_argumentos "$@"
                 ejecutar_whatsapp limpiar
                 EST=$?
                 [ $EST -eq 0 ] && registrar "whatsapp limpiar"
                 exit $EST
                 ;;
             cerrar)
+                sin_argumentos "$@"
                 ejecutar_whatsapp cerrar
                 EST=$?
                 [ $EST -eq 0 ] && registrar "whatsapp cerrado"
                 exit $EST
                 ;;
             grupos)
+                sin_argumentos "$@"
                 ejecutar_whatsapp grupos
                 exit $?
                 ;;
@@ -3282,11 +3336,12 @@ case "$COMANDO" in
         ARCHIVO=""
         FORMATO="texto"
         DESTINO=""
+        SOBRESCRIBIR=""
         while [ $# -gt 0 ]; do
             case "$1" in
                 --formato) FORMATO="$2"; shift 2 ;;
                 --destino) DESTINO="$2"; shift 2 ;;
-                --sobrescribir|--forzar) shift ;;
+                --sobrescribir|--forzar) SOBRESCRIBIR="--sobrescribir"; shift ;;
                 --*)
                     error "Parámetro no reconocido: $1"
                     exit $SALIDA_USO
@@ -3309,10 +3364,10 @@ case "$COMANDO" in
                     exit $SALIDA_USO
                 }
                 if [ -n "$DESTINO" ]; then
-                    ejecutar_textos extraer "$ARCHIVO" --formato "$FORMATO" \
-                        --destino "$DESTINO"
+                    ejecutar_textos extraer "$ARCHIVO" --formato "$FORMATO" $SOBRESCRIBIR \
+                        --destino "$DESTINO" $SOBRESCRIBIR
                 else
-                    ejecutar_textos extraer "$ARCHIVO" --formato "$FORMATO"
+                    ejecutar_textos extraer "$ARCHIVO" --formato "$FORMATO" $SOBRESCRIBIR
                 fi
                 EST=$?
                 [ $EST -eq 0 ] && registrar "texto extraer $ARCHIVO"
@@ -3324,10 +3379,10 @@ case "$COMANDO" in
                     exit $SALIDA_USO
                 }
                 if [ -n "$DESTINO" ]; then
-                    ejecutar_textos lote "$ARCHIVO" --formato "$FORMATO" \
-                        --destino "$DESTINO"
+                    ejecutar_textos lote "$ARCHIVO" --formato "$FORMATO" $SOBRESCRIBIR \
+                        --destino "$DESTINO" $SOBRESCRIBIR
                 else
-                    ejecutar_textos lote "$ARCHIVO" --formato "$FORMATO"
+                    ejecutar_textos lote "$ARCHIVO" --formato "$FORMATO" $SOBRESCRIBIR
                 fi
                 EST=$?
                 [ $EST -eq 0 ] && registrar "texto lote $ARCHIVO"
@@ -3481,9 +3536,9 @@ case "$COMANDO" in
                     "$CALIDAD" "$TAMANO"
                 exit $?
                 ;;
-            previsualizar) audio_previsualizar; exit $? ;;
+            previsualizar) sin_argumentos "$@"; audio_previsualizar; exit $? ;;
             validar) audio_validar "${1:-}"; exit $? ;;
-            informe-calidad) audio_informe_calidad; exit $? ;;
+            informe-calidad) sin_argumentos "$@"; audio_informe_calidad; exit $? ;;
             lote)
                 if [ "$COMANDO" = "video" ]; then
                     error "«sticker video lote» no existe. Usa «sticker audio lote»."
@@ -3506,7 +3561,7 @@ case "$COMANDO" in
                 enviar_audio "$MODALIDAD" "$DESTINO"
                 exit $?
                 ;;
-            estado) audio_estado; exit $? ;;
+            estado) sin_argumentos "$@"; audio_estado; exit $? ;;
             registros) audio_registros "$@"; exit $? ;;
             cancelar) audio_cancelar "$1"; exit $? ;;
             '')
@@ -3525,13 +3580,24 @@ case "$COMANDO" in
         SUB="$1"
         [ $# -gt 0 ] && shift
         case "$SUB" in
-            estado) shizuku_puente estado; exit $? ;;
-            pedir) shizuku_abrir_panel true; exit $? ;;
-            panel) shizuku_abrir_panel false; exit $? ;;
-            props) shizuku_puente props "$1"; exit $? ;;
-            logcat) shizuku_puente logcat "${1:-500}"; exit $? ;;
-            prefs) shizuku_puente prefs; exit $? ;;
-            diagnostico) shizuku_diagnostico; exit $? ;;
+            estado) sin_argumentos "$@"; shizuku_puente estado; exit $? ;;
+            pedir) sin_argumentos "$@"; shizuku_abrir_panel true; exit $? ;;
+            panel) sin_argumentos "$@"; shizuku_abrir_panel false; exit $? ;;
+            props)
+                if [ $# -gt 1 ]; then
+                    error "Argumento no reconocido: $2"; exit $SALIDA_USO
+                fi
+                shizuku_puente props "$1"; exit $? ;;
+            logcat)
+                if [ $# -gt 1 ]; then
+                    error "Argumento no reconocido: $2"; exit $SALIDA_USO
+                fi
+                case "${1:-500}" in
+                    ''|*[!0-9]*) error "Líneas no válidas: $1"; exit $SALIDA_USO ;;
+                esac
+                shizuku_puente logcat "${1:-500}"; exit $? ;;
+            prefs) sin_argumentos "$@"; shizuku_puente prefs; exit $? ;;
+            diagnostico) sin_argumentos "$@"; shizuku_diagnostico; exit $? ;;
             shell)
                 if [ $# -eq 0 ]; then
                     error "Falta el comando de solo lectura."

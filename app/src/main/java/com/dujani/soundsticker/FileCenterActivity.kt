@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,9 +105,11 @@ private fun FileCenterScreen(
     val palette = rememberLabPalette()
     val scope = rememberCoroutineScope()
 
-    var filter by remember { mutableStateOf<String?>(null) }
+    var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by remember { mutableStateOf(StickerSort.DATE) }
-    var pendingSave by remember { mutableStateOf<File?>(null) }
+    // SAF (73): la ruta pendiente sobrevive a recrear la pantalla mientras
+    // el selector del sistema está abierto; un File no es guardable.
+    var pendingSavePath by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingTrash by remember { mutableStateOf<FileCenterItem?>(null) }
     var exportPack by remember { mutableStateOf<StickerPackBuilder.Pack?>(null) }
     var exporting by remember { mutableStateOf(false) }
@@ -114,12 +117,15 @@ private fun FileCenterScreen(
     var addPack by remember { mutableStateOf<StickerPackBuilder.Pack?>(null) }
     var cleanupOpen by remember { mutableStateOf(false) }
     var trashOpen by remember { mutableStateOf(false) }
+    // Confirmación previa a cualquier borrado permanente (73).
+    var confirmDeleteIds by remember { mutableStateOf<Set<String>?>(null) }
+    var confirmEmpty by remember { mutableStateOf(false) }
 
     val saveLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
     ) { uri: Uri? ->
-        val source = pendingSave
-        pendingSave = null
+        val source = pendingSavePath?.let { File(it) }
+        pendingSavePath = null
         if (uri == null || source == null) return@rememberLauncherForActivityResult
         scope.launch {
             val error = withContext(Dispatchers.IO) {
@@ -202,10 +208,15 @@ private fun FileCenterScreen(
                                 color = Color(palette.amber),
                                 fontSize = fsp(9f),
                             )
-                            Text(
-                                "SAF · FILEPROVIDER",
-                                color = Color(palette.muted),
-                                fontSize = fsp(8f),
+                            LabAction(
+                                "ABRIR PAPELERA",
+                                LabActionStyle.OUTLINE_AMBER,
+                                palette,
+                                {
+                                    vm.loadTrash()
+                                    trashOpen = true
+                                },
+                                compact = true
                             )
                         }
                     }
@@ -263,6 +274,12 @@ private fun FileCenterScreen(
                 }
             }
 
+            state.error?.let { error ->
+                item {
+                    LabMessage(error, palette, Color(palette.red)) { vm.refresh() }
+                }
+            }
+
             state.message?.let { message ->
                 item {
                     LabMessage(
@@ -283,8 +300,8 @@ private fun FileCenterScreen(
                     modifier = Modifier.testTag("filesCard")
                 ) {
                     Text(
-                        "${filtered.size} archivo(s) · " +
-                            ShareableFiles.formatSize(totalBytes),
+                        "${filtered.size} de ${state.files.size} archivo(s) · " +
+                            ShareableFiles.formatSize(filtered.sumOf { it.size }),
                         color = Color(palette.muted),
                         fontSize = fsp(9f),
                     )
@@ -330,7 +347,7 @@ private fun FileCenterScreen(
                                         )
                                     },
                                     onSave = {
-                                        pendingSave = item.file
+                                        pendingSavePath = item.file.absolutePath
                                         saveLauncher.launch(item.name)
                                     },
                                     onTrash = { pendingTrash = item }
@@ -443,12 +460,32 @@ private fun FileCenterScreen(
         ) {
             Text(
                 "«${item.name}» se moverá a la papelera de la app. " +
-                    "Podrás restaurarlo desde Opciones avanzadas.",
-                color = Color(palette.muted),
+                    "Podrás restaurarlo desde Opciones avanzadas." +
+                    if (item.esDePack) {
+                        "\n\nAVISO: forma parte de un pack. Mover solo este " +
+                            "archivo deja el pack incompleto y puede impedir " +
+                            "añadirlo a WhatsApp o enviarlo con audio."
+                    } else "",
+                color = if (item.esDePack) Color(palette.amber)
+                else Color(palette.muted),
                 fontSize = fsp(10f),
                 lineHeight = fsp(15f)
             )
             Spacer(Modifier.height(14.dp))
+            if (item.esDePack) {
+                LabAction(
+                    "MOVER PACK COMPLETO A LA PAPELERA",
+                    LabActionStyle.FILLED_RED,
+                    palette,
+                    {
+                        vm.trashPackOf(item)
+                        pendingTrash = null
+                    },
+                    enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             LabActionsRow {
                 LabAction(
                     "CANCELAR",
@@ -458,13 +495,14 @@ private fun FileCenterScreen(
                     modifier = Modifier.weight(1f)
                 )
                 LabAction(
-                    "MOVER",
+                    if (item.esDePack) "SOLO ESTE" else "MOVER",
                     LabActionStyle.FILLED_RED,
                     palette,
                     {
                         vm.trash(item)
                         pendingTrash = null
                     },
+                    enabled = !state.busy,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -637,7 +675,7 @@ private fun FileCenterScreen(
                 LabActionStyle.OUTLINE_GREEN,
                 palette,
                 {
-                    pendingSave = file
+                    pendingSavePath = file.absolutePath
                     saveLauncher.launch(file.name)
                     exportedResult = null
                 },
@@ -783,7 +821,11 @@ private fun FileCenterScreen(
         ) {
             Text(
                 "${selected.size} seleccionados de ${files.size}. Se moverán a " +
-                    "la papelera y podrás restaurarlos.",
+                    "la papelera y podrás restaurarlos." +
+                    if (files.any { it.id in selected && it.esDePack }) {
+                        " AVISO: hay archivos de packs; mover solo parte de " +
+                            "un pack lo deja incompleto."
+                    } else "",
                 color = if (selected.isEmpty()) Color(palette.muted)
                 else Color(palette.red),
                 fontSize = fsp(9.5f),
@@ -918,7 +960,7 @@ private fun FileCenterScreen(
                             vm.restoreEntries(entries.filter { it.id in selected })
                             selected = emptySet()
                         },
-                        enabled = selected.isNotEmpty(),
+                        enabled = selected.isNotEmpty() && !state.busy,
                         modifier = Modifier.weight(1f)
                     )
                     LabAction(
@@ -938,21 +980,16 @@ private fun FileCenterScreen(
                         "ELIMINAR (${selected.size})",
                         LabActionStyle.FILLED_RED,
                         palette,
-                        {
-                            vm.deleteEntries(entries.filter { it.id in selected })
-                            selected = emptySet()
-                        },
-                        enabled = selected.isNotEmpty(),
+                        { confirmDeleteIds = selected },
+                        enabled = selected.isNotEmpty() && !state.busy,
                         modifier = Modifier.weight(1f)
                     )
                     LabAction(
                         "VACIAR PAPELERA",
                         LabActionStyle.OUTLINE_RED,
                         palette,
-                        {
-                            vm.emptyTrash()
-                            selected = emptySet()
-                        },
+                        { confirmEmpty = true },
+                        enabled = !state.busy,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -965,6 +1002,74 @@ private fun FileCenterScreen(
                 { trashOpen = false },
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+
+    confirmDeleteIds?.let { ids ->
+        LabDialog(
+            title = "ELIMINAR DEFINITIVAMENTE",
+            palette = palette,
+            onDismiss = { confirmDeleteIds = null }
+        ) {
+            Text(
+                "Se eliminarán definitivamente ${ids.size} archivo(s) de la " +
+                    "papelera. Esta acción no se puede deshacer.",
+                color = Color(palette.red),
+                fontSize = fsp(10f),
+                lineHeight = fsp(15f)
+            )
+            Spacer(Modifier.height(14.dp))
+            LabActionsRow {
+                LabAction(
+                    "CANCELAR", LabActionStyle.OUTLINE_MUTED, palette,
+                    { confirmDeleteIds = null },
+                    modifier = Modifier.weight(1f)
+                )
+                LabAction(
+                    "ELIMINAR", LabActionStyle.FILLED_RED, palette,
+                    {
+                        vm.deleteEntries(
+                            state.trashEntries.filter { it.id in ids }
+                        )
+                        confirmDeleteIds = null
+                    },
+                    enabled = !state.busy,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+
+    if (confirmEmpty) {
+        LabDialog(
+            title = "VACIAR PAPELERA",
+            palette = palette,
+            onDismiss = { confirmEmpty = false }
+        ) {
+            Text(
+                "Se eliminarán definitivamente los ${state.trashCount} " +
+                    "archivo(s) de la papelera. Esta acción no se puede deshacer.",
+                color = Color(palette.red),
+                fontSize = fsp(10f),
+                lineHeight = fsp(15f)
+            )
+            Spacer(Modifier.height(14.dp))
+            LabActionsRow {
+                LabAction(
+                    "CANCELAR", LabActionStyle.OUTLINE_MUTED, palette,
+                    { confirmEmpty = false },
+                    modifier = Modifier.weight(1f)
+                )
+                LabAction(
+                    "VACIAR", LabActionStyle.FILLED_RED, palette,
+                    {
+                        vm.emptyTrash()
+                        confirmEmpty = false
+                    },
+                    enabled = !state.busy,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }

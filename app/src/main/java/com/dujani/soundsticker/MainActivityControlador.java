@@ -270,6 +270,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
      */
     private static volatile long ultimaComprobacionActualizacion;
     private static volatile boolean comprobandoActualizacion;
+    private static volatile int fallosActualizacion;
+    private static volatile long proximaComprobacionActualizacion;
     // Detección inmediata: al abrir o volver a primer plano se comprueba
     // casi al instante (mínimo 15 s entre automáticas para no martillar) y
     // con la app visible cada 60 s. La petición usa ETag/304, que no
@@ -1105,11 +1107,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
     @Override
     protected void onPause() {
         handlerActualizaciones.removeCallbacks(comprobacionPeriodica);
-        // Al salir de primer plano se olvida el aviso ya mostrado: en la
-        // siguiente apertura la detección vuelve a mostrar el diálogo si
-        // la actualización sigue pendiente (antes quedaba quemado para
-        // toda la vida de la actividad y no reaparecía al reabrir).
-        versionDialogoActualizacionMostrada = null;
+        // El aviso mostrado no se olvida al pausar (80): reaparecer en
+        // cada regreso era el diálogo repetido. Un proceso nuevo vuelve
+        // a avisar al abrir, y «AHORA NO» persiste por versión.
         super.onPause();
     }
 
@@ -2645,6 +2645,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         // 60 s). Al volver a ONLINE se comprueba de inmediato.
         if (ModoOperacion.INSTANCE.esOffline(this)) return;
         long ahora = System.currentTimeMillis();
+        if (ahora < proximaComprobacionActualizacion) return;
         if (!forzar && ahora - ultimaComprobacionActualizacion
                 < INTERVALO_COMPROBACION_MS) return;
         if (comprobandoActualizacion) return;
@@ -2653,8 +2654,19 @@ public abstract class MainActivityControlador extends ComponentActivity {
         new Thread(() -> {
             try {
                 Actualizaciones.Info info = Actualizaciones.INSTANCE.comprobarBloqueante(this);
-                if (info == null) return;
-                if (info.getVersion().equals(prefs.getString(PREF_UPDATE_DISMISSED, ""))) return;
+                fallosActualizacion = 0;
+                proximaComprobacionActualizacion = 0;
+                if (info == null
+                        || info.getVersion().equals(
+                                prefs.getString(PREF_UPDATE_DISMISSED, ""))) {
+                    // Banner obsoleto fuera (80): ya no hay actualización
+                    // pendiente o fue descartada.
+                    runOnUiThread(() -> {
+                        actualizacionInfo = null;
+                        actualizarBannerActualizacion();
+                    });
+                    return;
+                }
                 runOnUiThread(() -> {
                     actualizacionInfo = info;
                     actualizarBannerActualizacion();
@@ -2671,8 +2683,13 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     }
                 });
             } catch (Exception e) {
-                // Permite reintentar en el próximo regreso a primer plano.
-                ultimaComprobacionActualizacion = 0;
+                // Espera creciente ante errores (80): 1, 2, 4… hasta 30 min,
+                // en vez de reintentar cada minuto/regreso.
+                fallosActualizacion = Math.min(fallosActualizacion + 1, 6);
+                long espera = Math.min(
+                        60_000L << (fallosActualizacion - 1), 30L * 60_000L);
+                proximaComprobacionActualizacion =
+                        System.currentTimeMillis() + espera;
                 runOnUiThread(() -> setStatus("ACTUALIZACIONES\n"
                         + "No se pudo consultar GitHub Releases: " + e.getMessage()
                         + "\nLas funciones locales no se ven afectadas."));
@@ -2733,6 +2750,19 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         return null;
                     } catch (Exception e) {
                         return "NO SE INSTALÓ: " + e.getMessage();
+                    }
+                },
+                () -> Actualizaciones.INSTANCE.cancelarDescarga(),
+                () -> {
+                    // «AHORA NO» se recuerda para esta versión (80): no
+                    // reaparece al volver; el banner también se limpia.
+                    prefs.edit().putString(PREF_UPDATE_DISMISSED,
+                            info.getVersion()).apply();
+                    if (actualizacionInfo != null
+                            && actualizacionInfo.getVersion()
+                                    .equals(info.getVersion())) {
+                        actualizacionInfo = null;
+                        actualizarBannerActualizacion();
                     }
                 });
     }
@@ -4662,6 +4692,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
         boolean terminado;
         final java.util.concurrent.atomic.AtomicBoolean cancelado =
                 new java.util.concurrent.atomic.AtomicBoolean(false);
+        // Hilo de trabajo: cancelar lo interrumpe de verdad (83).
+        volatile Thread hilo;
     }
 
     // Caché del último menú preparado: reabrir el mismo pack no regenera
@@ -4677,20 +4709,24 @@ public abstract class MainActivityControlador extends ComponentActivity {
         // Fase 3 Compose: el diálogo «Preparando» lo pinta Compose
         // (MenuEnvioCompose) con el mismo título, indicador, mensaje y
         // CANCELAR; DialogNav sigue retrocediendo una ventana.
-        // El cierre se detecta en onDismiss, que nadie sobrescribe: si
-        // no terminó, la preparación quedó cancelada y preparacionEnCurso
-        // se libera para que el menú pueda volver a abrirse.
+        // El cierre se detecta en onDismiss: si no terminó, se cancela y
+        // se interrumpe el hilo (83). preparacionEnCurso NO se libera
+        // hasta que el hilo acaba: así no se lanza otra preparación
+        // concurrente sobre el mismo pack/ZIP.
         prep.dialog = MenuEnvioCompose.mostrarPreparando(this,
                 () -> prep.mensaje.get(), () -> {
-                    if (!prep.terminado) prep.cancelado.set(true);
-                    if (preparacionEnCurso == prep) preparacionEnCurso = null;
+                    if (!prep.terminado) {
+                        prep.cancelado.set(true);
+                        Thread hilo = prep.hilo;
+                        if (hilo != null) hilo.interrupt();
+                    }
                 });
         return prep;
     }
 
     private void cerrarPreparacion(PreparacionMenu prep) {
         if (prep != null) prep.terminado = true;
-        if (preparacionEnCurso == prep) preparacionEnCurso = null;
+        // preparacionEnCurso lo libera el finally del hilo (83).
         if (prep != null && prep.dialog != null) {
             try {
                 prep.dialog.dismiss();
@@ -4699,9 +4735,30 @@ public abstract class MainActivityControlador extends ComponentActivity {
         }
     }
 
-    private String huellaMenu(StickerPackBuilder.Pack pack, File media) {
+    private String huellaMenu(StickerPackBuilder.Pack pack, File media,
+                              SoundStickerWriter.SoundSticker preferido) {
         StringBuilder huella = new StringBuilder();
-        huella.append(pack.id).append('|').append(pack.stickers.size());
+        // Huella completa (83): identidad, nombre, tipo, vista, orden de
+        // stickers y par preferido; antes un cambio de nombre/preferido
+        // reutilizaba un ZIP obsoleto.
+        huella.append(pack.id).append('|').append(pack.name)
+                .append('|').append(pack.publisher)
+                .append('|').append(pack.animated)
+                .append('|').append(pack.vistaIndividual)
+                .append('|').append(pack.stickers.size());
+        for (StickerPackBuilder.StickerFile sticker : pack.stickers) {
+            huella.append('|').append(sticker.fileName);
+        }
+        if (preferido != null && preferido.webp != null) {
+            huella.append("|preferido:")
+                    .append(preferido.webp.getAbsolutePath())
+                    .append(':').append(preferido.webp.length())
+                    .append(':').append(preferido.webp.lastModified());
+            if (preferido.ogg != null) {
+                huella.append(':').append(preferido.ogg.length())
+                        .append(':').append(preferido.ogg.lastModified());
+            }
+        }
         File dir = StickerPackBuilder.dir(this, pack.id);
         File[] archivos = dir.listFiles();
         if (archivos != null) {
@@ -4739,9 +4796,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                    final StickerPackBuilder.Pack pack,
                                    final SoundStickerWriter.SoundSticker soundPreferido,
                                    final File media) {
-        new Thread(() -> {
+        Thread hilo = new Thread(() -> {
             try {
-                String huella = huellaMenu(pack, media);
+                String huella = huellaMenu(pack, media, soundPreferido);
                 File zip;
                 java.util.List<SoundStickerWriter.SoundSticker> pares;
                 if (huella.equals(menuCacheHuella) && menuCacheZip != null
@@ -4798,9 +4855,12 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         throw new java.io.IOException(
                                 "El ZIP generado no superó la validación");
                     }
-                    menuCacheHuella = huella;
-                    menuCacheZip = zip;
-                    menuCachePares = pares;
+                    if (!prep.cancelado.get()
+                            && !Thread.currentThread().isInterrupted()) {
+                        menuCacheHuella = huella;
+                        menuCacheZip = zip;
+                        menuCachePares = pares;
+                    }
                 }
                 if (prep.cancelado.get()) return;
                 final File zipFinal = zip;
@@ -4826,8 +4886,13 @@ public abstract class MainActivityControlador extends ComponentActivity {
                             Toast.LENGTH_LONG).show();
                     setStatus("MENÚ NO DISPONIBLE\n" + text);
                 });
+            } finally {
+                // Solo ahora puede lanzarse otra preparación (83).
+                if (preparacionEnCurso == prep) preparacionEnCurso = null;
             }
-        }, "menu-sticker-con-audio").start();
+        }, "menu-sticker-con-audio");
+        prep.hilo = hilo;
+        hilo.start();
     }
 
     private boolean showMotionAudioResult(final StickerPackBuilder.Pack pack,

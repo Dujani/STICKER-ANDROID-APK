@@ -43,7 +43,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /**
@@ -206,9 +208,14 @@ internal fun PanelWhatsApp(
         // este diálogo y produce un parpadeo visible al escribir.
         if (panelPerfil || panelPais) return@LaunchedEffect
         while (true) {
-            inspeccion = WhatsAppFondoManager.inspeccionar(context)
-            identidades = WhatsAppIdentidad.leer(context)
-            delay(1500)
+            // E/S fuera del hilo de UI (86).
+            val nueva = withContext(Dispatchers.IO) {
+                WhatsAppFondoManager.inspeccionar(context) to
+                    WhatsAppIdentidad.leer(context)
+            }
+            inspeccion = nueva.first
+            identidades = nueva.second
+            delay(3000)
         }
     }
 
@@ -287,9 +294,11 @@ internal fun PanelWhatsApp(
                     style = LabActionStyle.OUTLINE_AMBER,
                     palette = palette,
                     onClick = {
-                        WhatsAppIdentidad.restaurar(context).onSuccess {
-                            identidades = it
-                        }
+                        WhatsAppIdentidad.restaurar(context)
+                            .onSuccess { identidades = it }
+                            .onFailure {
+                                identidades = WhatsAppIdentidad.leer(context)
+                            }
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -1035,7 +1044,9 @@ private fun PanelPerfil(
                         WhatsAppIdentidad.guardar(context, candidato)
                             .onSuccess { guardado ->
                                 if (eraNueva) {
-                                    WhatsAppIdentidad.seleccionar(context, guardado.id)
+                                    WhatsAppIdentidad.seleccionar(
+                                        context, guardado.id
+                                    ).onFailure { error = it.message }
                                 }
                                 editando = null
                                 error = null
@@ -1354,6 +1365,11 @@ internal fun PanelPermisos(
     val archivos = remember(version) { PermisosApp.todosArchivos(context) }
     val bateria = remember(version) { PermisosApp.bateria(context) }
     val autoarranque = remember(version) { PermisosApp.autoarranqueRecibido(context) }
+    val contactos = remember(version) { PermisosApp.contactos(context) }
+    val instalar = remember(version) { PermisosApp.instalar(context) }
+    val shizuku = remember(version) {
+        ShizukuEngine.instalado(context) && ShizukuEngine.permisoConcedido()
+    }
     val faltantes = remember(version) { PermisosApp.faltantesRuntime(context) }
 
     LaunchedEffect(Unit) {
@@ -1394,6 +1410,9 @@ internal fun PanelPermisos(
             estado("Todos los archivos", archivos)
             estado("Batería sin restricciones", bateria)
             estado("Autoarranque del sistema", autoarranque)
+            estado("Contactos (destinatarios)", contactos)
+            estado("Instalar actualizaciones", instalar)
+            estado("Shizuku", shizuku)
 
             Spacer(Modifier.height(12.dp))
             LabAction(
@@ -1445,6 +1464,40 @@ internal fun PanelPermisos(
                 palette = palette,
                 enabled = !autoarranque,
                 onClick = { PermisosApp.abrirAutoarranque(context) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            LabAction(
+                label = if (instalar) {
+                    "INSTALAR ACTUALIZACIONES CONCEDIDO"
+                } else {
+                    "PERMITIR INSTALAR ACTUALIZACIONES"
+                },
+                style = LabActionStyle.OUTLINE_ACCENT,
+                palette = palette,
+                enabled = !instalar,
+                onClick = { PermisosApp.abrirInstalar(context) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            LabAction(
+                label = if (shizuku) {
+                    "SHIZUKU CONCEDIDO"
+                } else {
+                    "ABRIR SHIZUKU (PERMISO)"
+                },
+                style = LabActionStyle.OUTLINE_AMBER,
+                palette = palette,
+                enabled = !shizuku,
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                context, ShizukuActivity::class.java
+                            )
+                        )
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(8.dp))

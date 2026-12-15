@@ -85,6 +85,12 @@ object WhatsAppFondoStore {
     @Volatile
     private var cache: AjustesFondo? = null
 
+    // Revisiones (85): cada mutación lleva número; una escritura vieja
+    // que llega tarde nunca pisa a una nueva en DataStore/espejo.
+    private val candadoCache = Any()
+    private var revision = 0L
+    private var revisionPersistida = 0L
+
     fun iniciar(context: Context) {
         if (!iniciado.compareAndSet(false, true)) return
         alcance.launch {
@@ -115,9 +121,21 @@ object WhatsAppFondoStore {
     fun recuperacion(context: Context): Boolean = cache?.recuperacion ?: true
 
     suspend fun guardar(context: Context, ajustes: AjustesFondo) {
-        candado.withLock {
+        val miRevision = synchronized(candadoCache) {
             cache = ajustes
             espejo(context, ajustes.deseado)
+            ++revision
+        }
+        persistir(context, ajustes, miRevision)
+    }
+
+    private suspend fun persistir(
+        context: Context,
+        ajustes: AjustesFondo,
+        miRevision: Long
+    ) {
+        candado.withLock {
+            if (miRevision < revisionPersistida) return@withLock
             context.waFondoDataStore.edit { prefs ->
                 prefs[ClavesWaFondo.DESEADO] = ajustes.deseado
                 prefs[ClavesWaFondo.RECUPERACION] = ajustes.recuperacion
@@ -126,18 +144,24 @@ object WhatsAppFondoStore {
                 prefs[ClavesWaFondo.ULTIMA_COMPROBACION] = ajustes.ultimaComprobacion
                 prefs[ClavesWaFondo.ULTIMO_INTENTO] = ajustes.ultimoIntento
             }
+            revisionPersistida = miRevision
         }
     }
 
     fun guardarAsync(context: Context, transformar: (AjustesFondo) -> AjustesFondo) {
-        val base = cache ?: AjustesFondo(
-            deseado = deseado(context),
-            recuperacion = recuperacion(context)
-        )
-        val nuevo = transformar(base)
-        cache = nuevo
-        espejo(context, nuevo.deseado)
-        alcance.launch { guardar(context, nuevo) }
+        // Transformación atómica sobre la caché vigente (85): dos
+        // guardarAsync seguidos ya no parten de la misma foto vieja.
+        val (nuevo, miRevision) = synchronized(candadoCache) {
+            val base = cache ?: AjustesFondo(
+                deseado = deseado(context),
+                recuperacion = recuperacion(context)
+            )
+            val transformado = transformar(base)
+            cache = transformado
+            espejo(context, transformado.deseado)
+            transformado to ++revision
+        }
+        alcance.launch { persistir(context, nuevo, miRevision) }
     }
 
     private suspend fun leer(context: Context): AjustesFondo {
@@ -167,6 +191,16 @@ object WhatsAppFondoStore {
  * estado ni escribe «ACTIVADO» sin comprobar servicio, PID y notificación.
  */
 object WhatsAppFondoManager {
+
+    // Orden de terminal en curso (88): el archivo de estado lleva su
+    // nonce para que la terminal no lea un estado viejo como éxito.
+    @Volatile private var ordenActual: String = ""
+
+    fun registrarOrden(orden: String?) {
+        ordenActual = orden?.takeIf {
+            it.matches(Regex("[A-Za-z0-9-]{8,64}"))
+        } ?: ""
+    }
 
     private const val TAG = "WhatsAppFondo"
     private const val ARCHIVO_ESTADO = "segundo_plano.txt"
@@ -219,9 +253,15 @@ object WhatsAppFondoManager {
                 estado = EstadoSegundoPlano.DETENIDO
                 detalle = "El usuario desactivó el segundo plano."
             }
-            servicio && pid != null && conexion == "conectado" -> {
+            servicio && pid != null && conexion == "conectado" && notificacion -> {
                 estado = EstadoSegundoPlano.ACTIVADO
                 detalle = "Servicio en primer plano y sesión conectada."
+            }
+            servicio && pid != null && conexion == "conectado" -> {
+                // Sin notificación visible no es ACTIVADO (85).
+                estado = EstadoSegundoPlano.PENDIENTE_PERMISOS
+                detalle = "Conectado, pero la notificación del servicio " +
+                    "no es visible: revisa el permiso/canal de notificaciones."
             }
             servicio -> {
                 estado = EstadoSegundoPlano.INICIANDO
@@ -265,8 +305,13 @@ object WhatsAppFondoManager {
         error: String? = null
     ): InspeccionFondo {
         val base = inspeccionar(context)
+        // Nadie fuerza ACTIVADO sin servicio+conexión+notificación (85).
+        val estadoFinal = if (
+            forzarEstado == EstadoSegundoPlano.ACTIVADO &&
+            base.estado != EstadoSegundoPlano.ACTIVADO
+        ) base.estado else forzarEstado ?: base.estado
         val final = base.copy(
-            estado = forzarEstado ?: base.estado,
+            estado = estadoFinal,
             detalle = detalle ?: base.detalle,
             error = error ?: base.error,
             actualizado = System.currentTimeMillis()
@@ -518,13 +563,27 @@ object WhatsAppFondoManager {
             appendLine("conexion=${inspeccion.conexion}")
             appendLine("deseado=${if (inspeccion.deseado) "sí" else "no"}")
             appendLine("actualizado=${fecha(inspeccion.actualizado)}")
+            appendLine("actualizado_ms=${inspeccion.actualizado}")
+            appendLine("orden=$ordenActual")
             appendLine("detalle=${inspeccion.detalle.replace('\n', ' ')}")
             appendLine("error=${inspeccion.error.replace('\n', ' ')}")
         }
         runCatching {
+            // Sustitución atómica (88): nunca un archivo a medias ni
+            // ventana sin estado entre borrar y renombrar.
             temporal.writeText(texto)
-            if (archivo.exists()) archivo.delete()
-            temporal.renameTo(archivo)
+            try {
+                java.nio.file.Files.move(
+                    temporal.toPath(), archivo.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                )
+            } catch (_: Throwable) {
+                java.nio.file.Files.move(
+                    temporal.toPath(), archivo.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            }
         }
     }
 
@@ -556,7 +615,13 @@ object WhatsAppFondoManager {
             appendLine("  Registro de estados: ${File(WhatsAppFondo.almacen(context), "segundo_plano.log").absolutePath}")
         }
         runCatching {
-            File(WhatsAppFondo.almacen(context), ARCHIVO_DIAGNOSTICO).writeText(texto)
+            val destino = File(WhatsAppFondo.almacen(context), ARCHIVO_DIAGNOSTICO)
+            val temporal = File(destino.parentFile, "$ARCHIVO_DIAGNOSTICO.tmp")
+            temporal.writeText(texto)
+            java.nio.file.Files.move(
+                temporal.toPath(), destino.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING
+            )
         }
         return texto
     }

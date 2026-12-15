@@ -31,6 +31,7 @@ class WhatsAppFondoReceiver : BroadcastReceiver() {
             return
         }
 
+        WhatsAppFondoManager.registrarOrden(intent.getStringExtra("orden_id"))
         val pendiente = goAsync()
         Thread({
             try {

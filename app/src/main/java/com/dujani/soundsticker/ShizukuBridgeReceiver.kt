@@ -19,11 +19,12 @@ class ShizukuBridgeReceiver : BroadcastReceiver() {
         // externo ni se confía en extras de identidad.
         val metodo = intent.getStringExtra("metodo") ?: return
         val arg = intent.getStringExtra("arg")
+        val nonce = intent.getStringExtra("nonce")
         Log.i("ShizukuBridge", "onReceive metodo=$metodo")
         val pendiente = goAsync()
         Thread {
             try {
-                ShizukuBridge.ejecutar(context, metodo, arg)
+                ShizukuBridge.ejecutar(context, metodo, arg, nonce)
             } catch (_: Throwable) {
                 // El archivo de salida no se pudo escribir; la terminal agota
                 // su espera y muestra un error explícito.

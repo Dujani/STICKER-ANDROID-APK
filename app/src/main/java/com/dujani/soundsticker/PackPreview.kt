@@ -28,6 +28,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +52,41 @@ import java.util.concurrent.Executors
  */
 object PackPreview {
 
+    /** Clave de identidad de un archivo para vistas previas (84). */
+    fun claveArchivo(file: File?): String =
+        if (file == null) "sin-archivo"
+        else "${file.absolutePath}|${file.length()}|${file.lastModified()}"
+
+    /**
+     * Meta real del pack (84): audio y dimensiones se comprueban en los
+     * archivos, no se afirman «sin audio» ni «512×512» sin mirar.
+     */
+    fun metaPack(dir: File, pack: StickerPackBuilder.Pack): String {
+        val archivos = dir.listFiles()?.filter { it.isFile }.orEmpty()
+        val conAudio = archivos.count {
+            it.name.lowercase().endsWith(".ogg")
+        }
+        val primero = pack.stickers.firstOrNull()
+            ?.let { File(dir, it.fileName) }?.takeIf { it.isFile }
+        val dimensiones = primero?.let {
+            val opciones = BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+            }
+            BitmapFactory.decodeFile(it.absolutePath, opciones)
+            if (opciones.outWidth > 0 && opciones.outHeight > 0) {
+                "${opciones.outWidth}×${opciones.outHeight}"
+            } else null
+        }
+        val tipo = when {
+            pack.animated && conAudio > 0 ->
+                "animados con audio en $conAudio"
+            pack.animated -> "animados sin audio"
+            else -> "imágenes"
+        }
+        return pack.stickers.size.toString() + " stickers · " + tipo +
+            (dimensiones?.let { " · $it" } ?: "") + " · " + pack.publisher
+    }
+
     private val DECODIFICADOR: ExecutorService =
         Executors.newFixedThreadPool(2)
 
@@ -61,7 +98,9 @@ object PackPreview {
     @JvmStatic
     fun bindAsync(view: ImageView?, file: File?, animate: Boolean, sizeDp: Int) {
         if (view == null || file == null || !file.isFile) return
-        val ruta = file.absolutePath
+        // Huella completa (84): mismo path con contenido nuevo no es la
+        // misma imagen.
+        val ruta = claveArchivo(file)
         view.tag = ruta
         DECODIFICADOR.execute {
             val imagen = decode(view, file, animate, sizeDp) ?: return@execute
@@ -173,9 +212,7 @@ object PackPreview {
         texts.addView(name)
 
         val meta = TextView(activity)
-        meta.text = pack.stickers.size.toString() + " stickers · " +
-            (if (pack.animated) "animados sin audio" else "imágenes 512×512") +
-            " · " + pack.publisher
+        meta.text = metaPack(StickerPackBuilder.dir(activity, pack.id), pack)
         meta.textSize = 9f
         meta.typeface = AppearanceStore.fuenteActual(activity)
         meta.setTextColor(palette.muted)
@@ -286,23 +323,36 @@ fun StickerImageCompose(
     modifier: Modifier = Modifier,
     centerCrop: Boolean = false
 ) {
-    AndroidView(
-        factory = { contexto ->
-            ImageView(contexto).apply {
-                scaleType = if (centerCrop) {
-                    ImageView.ScaleType.CENTER_CROP
-                } else {
-                    ImageView.ScaleType.FIT_CENTER
+    // Clave por archivo (84): si cambia el sticker, la vista se recrea;
+    // y update reenlaza si la huella cambió sin recrear.
+    key(PackPreview.claveArchivo(file), animate, sizeDp, centerCrop) {
+        AndroidView(
+            factory = { contexto ->
+                ImageView(contexto).apply {
+                    scaleType = if (centerCrop) {
+                        ImageView.ScaleType.CENTER_CROP
+                    } else {
+                        ImageView.ScaleType.FIT_CENTER
+                    }
+                    if (async) {
+                        PackPreview.bindAsync(this, file, animate, sizeDp)
+                    } else {
+                        PackPreview.bind(this, file, animate, sizeDp)
+                    }
                 }
-                if (async) {
-                    PackPreview.bindAsync(this, file, animate, sizeDp)
-                } else {
-                    PackPreview.bind(this, file, animate, sizeDp)
+            },
+            update = { vista ->
+                if (vista.tag != PackPreview.claveArchivo(file)) {
+                    if (async) {
+                        PackPreview.bindAsync(vista, file, animate, sizeDp)
+                    } else {
+                        PackPreview.bind(vista, file, animate, sizeDp)
+                    }
                 }
-            }
-        },
-        modifier = modifier
-    )
+            },
+            modifier = modifier
+        )
+    }
 }
 
 /**
@@ -353,13 +403,9 @@ fun PackSummaryCompose(
                 )
                 Text(
                     UiText.mayusculas(
-                        pack.stickers.size.toString() + " stickers · " +
-                            (if (pack.animated) {
-                                "animados sin audio"
-                            } else {
-                                "imágenes 512×512"
-                            }) +
-                            " · " + pack.publisher
+                        remember(pack.id, pack.stickers.size) {
+                            PackPreview.metaPack(dir, pack)
+                        }
                     ).toString(),
                     color = Color(palette.muted),
                     fontSize = fsp(9f),

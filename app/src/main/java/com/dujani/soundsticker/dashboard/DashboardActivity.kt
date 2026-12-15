@@ -1245,7 +1245,11 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
     ) {
         val context = LocalContext.current
         Dialog(
-            onDismissRequest = { dialogo = null },
+            onDismissRequest = {
+                // Cerrar cancela la descarga real (78).
+                Actualizaciones.cancelarDescarga()
+                dialogo = null
+            },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             val forma = RoundedCornerShape(scheme.cornerDp(16f).dp)
@@ -1363,7 +1367,10 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                                 interactionSource =
                                     remember { MutableInteractionSource() },
                                 indication = null
-                            ) { dialogo = null }
+                            ) {
+                                Actualizaciones.cancelarDescarga()
+                                dialogo = null
+                            }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1445,6 +1452,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
     }
 
     private fun iniciarDescarga(info: Actualizaciones.Info) {
+        if (Actualizaciones.hayDescargaEnCurso()) return
         dialogo = dialogo?.copy(
             descargarHabilitado = false,
             descargarTexto = "Descargando…",
@@ -1552,8 +1560,9 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                     }
                 }
             } catch (e: Exception) {
-                // Reintentar en el próximo regreso a primer plano.
-                ultimaComprobacionAutomatica = 0
+                // Espera creciente (80): no reintentar en cada regreso.
+                ultimaComprobacionAutomatica =
+                    System.currentTimeMillis() + 5 * 60_000L
             } finally {
                 comprobandoAutomatica = false
             }

@@ -218,6 +218,10 @@ class WhatsAppFondoService : Service() {
     private var hilo: Thread? = null
     private var detenido = false
     private var reintentos = 0
+    // Backoff real (86): instante del próximo reintento permitido e
+    // inicio del proceso actual para medir cuánto vivió.
+    @Volatile private var proximoReintento = 0L
+    @Volatile private var inicioProceso = 0L
     private var ultimoTexto = ""
     private var ultimoEstadoPublicado = ""
     private var receptorApagado: BroadcastReceiver? = null
@@ -321,7 +325,10 @@ class WhatsAppFondoService : Service() {
         }
 
         publicar(EstadoSegundoPlano.INICIANDO, "Servicio en primer plano; preparando el motor.")
-        asegurarProceso()
+        // Arranque expreso: reintentos y backoff desde cero.
+        reintentos = 0
+        proximoReintento = 0L
+        asegurarProceso(forzar = true)
         handler.removeCallbacks(refresco)
         handler.postDelayed(refresco, 1200)
         return START_STICKY
@@ -356,8 +363,10 @@ class WhatsAppFondoService : Service() {
 
     // ------------------------------------------------------------- arranque
 
-    private fun asegurarProceso() {
+    private fun asegurarProceso(forzar: Boolean = false) {
         if (detenido) return
+        // El refresco periódico no salta el backoff (86).
+        if (!forzar && System.currentTimeMillis() < proximoReintento) return
         val actual = proceso
         if (actual != null && actual.isAlive) return
         if (hilo?.isAlive == true) return
@@ -438,7 +447,9 @@ class WhatsAppFondoService : Service() {
             }
             val iniciado = constructor.start()
             proceso = iniciado
-            reintentos = 0
+            inicioProceso = System.currentTimeMillis()
+            // reintentos NO se resetea al arrancar: solo si el proceso
+            // vive lo bastante (ver tras waitFor).
             handler.post {
                 actualizar("Conectando…")
                 publicar(
@@ -448,6 +459,9 @@ class WhatsAppFondoService : Service() {
             }
             val codigo = iniciado.waitFor()
             proceso = null
+            if (System.currentTimeMillis() - inicioProceso > 60_000L) {
+                reintentos = 0
+            }
             if (detenido) return
 
             when (codigo) {
@@ -483,8 +497,25 @@ class WhatsAppFondoService : Service() {
 
     private fun reintentar() {
         if (detenido) return
-        reintentos = (reintentos + 1).coerceAtMost(8)
-        val espera = (2000L shl (reintentos - 1)).coerceAtMost(60000L)
+        reintentos += 1
+        if (reintentos > 10) {
+            // Tope (86): no un bucle cada 2 s para siempre. Queda en
+            // ERROR; reactivar manualmente o el trabajo de arranque
+            // pueden volver a intentarlo.
+            handler.post {
+                publicar(
+                    EstadoSegundoPlano.ERROR,
+                    "El motor falló 10 veces seguidas; se detienen los " +
+                        "reintentos automáticos. Revisa el registro y " +
+                        "reactiva el segundo plano."
+                )
+                detenerTodo(publicarEstado = false)
+            }
+            return
+        }
+        val espera = (2000L shl (reintentos - 1).coerceAtMost(5))
+            .coerceAtMost(60000L)
+        proximoReintento = System.currentTimeMillis() + espera
         handler.post {
             publicar(
                 EstadoSegundoPlano.RECUPERANDO,
@@ -709,7 +740,7 @@ class WhatsAppFondoService : Service() {
             }
 
             if (!vivo) asegurarProceso()
-            handler.postDelayed(this, 2500)
+            handler.postDelayed(this, 5000)
         }
     }
 

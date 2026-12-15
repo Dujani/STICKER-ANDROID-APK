@@ -1111,9 +1111,19 @@ object AyudaModoActualizacionCompose {
         notas: String,
         textoDescargando: String,
         alDescargar: AlDescargar,
-        alAbrirInstalador: AlAbrirInstalador
+        alAbrirInstalador: AlAbrirInstalador,
+        alCancelarDescarga: Runnable = Runnable { },
+        alAhoraNo: Runnable = Runnable { }
     ): Boolean {
-        val dialog = mostrarDialogoCompose(activity) { atras, cerrar ->
+        // Cerrar el diálogo (Atrás, fuera, AHORA NO) cancela la descarga
+        // real (78); AHORA NO además se recuerda para esta versión (80).
+        val descargandoRef = java.util.concurrent.atomic.AtomicBoolean(false)
+        val dialog = mostrarDialogoCompose(
+            activity,
+            alCerrar = {
+                if (descargandoRef.get()) alCancelarDescarga.run()
+            }
+        ) { atras, cerrar ->
             val palette = rememberLabPalette()
             val context = LocalContext.current
             var estado by remember {
@@ -1214,6 +1224,7 @@ object AyudaModoActualizacionCompose {
                                 }
                             } else {
                                 descargando = true
+                                descargandoRef.set(true)
                                 etiquetaDescargar = "DESCARGANDO…"
                                 colorEstado = "accent"
                                 estado = textoDescargando
@@ -1225,6 +1236,7 @@ object AyudaModoActualizacionCompose {
                                         }
 
                                         override fun exito() {
+                                            descargandoRef.set(false)
                                             porcentaje = 100
                                             colorEstado = "green"
                                             estado =
@@ -1239,6 +1251,7 @@ object AyudaModoActualizacionCompose {
                                         override fun error(
                                             mensaje: String
                                         ) {
+                                            descargandoRef.set(false)
                                             colorEstado = "red"
                                             estado = mensaje
                                             etiquetaDescargar =
@@ -1264,11 +1277,15 @@ object AyudaModoActualizacionCompose {
                             palette.text, palette.text, palette
                         ),
                         margenSuperiorDp = 6,
-                        habilitado = !descargando,
+                        habilitado = true,
                         rellenoHorizontal = 14,
                         rellenoVertical = 10,
                         espaciadoLetras = true,
-                        onClick = cerrar
+                        onClick = {
+                            if (descargando) alCancelarDescarga.run()
+                            alAhoraNo.run()
+                            cerrar()
+                        }
                     )
                 }
             }

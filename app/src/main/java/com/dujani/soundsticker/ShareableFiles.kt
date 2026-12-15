@@ -35,7 +35,9 @@ object ShareableFiles {
             }
         }
         unique.sortWith { a, b -> b.lastModified().compareTo(a.lastModified()) }
-        return if (unique.size > 80) ArrayList(unique.subList(0, 80)) else unique
+        // Sin truncar en silencio (72): el centro muestra todos con lista
+        // perezosa; antes solo salían 80 sin avisar.
+        return unique
     }
 
     private fun add(

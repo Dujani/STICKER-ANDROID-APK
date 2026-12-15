@@ -100,11 +100,20 @@ private fun PanelDiagnostico(onBack: () -> Unit) {
     suspend fun ejecutar() {
         cargando = true
         error = null
-        val resultado = withContext(Dispatchers.IO) { recopilarPruebas(context) }
-        DiagnosticoStore.guardar(context, resultado)
-        pruebas = resultado
-        ultima = DiagnosticoStore.ultimaEjecucion(context)
-        cargando = false
+        try {
+            val resultado = withContext(Dispatchers.IO) { recopilarPruebas(context) }
+            DiagnosticoStore.guardar(context, resultado)
+            pruebas = resultado
+            ultima = DiagnosticoStore.ultimaEjecucion(context)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            // Nunca queda «EJECUTANDO» pegado (75): error visible en español.
+            error = "No se pudo completar el diagnóstico: " +
+                (t.message ?: t.javaClass.simpleName)
+        } finally {
+            cargando = false
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -388,9 +397,21 @@ private fun recopilarPruebas(context: Context): List<DiagnosticoStore.Prueba> {
                 )
                 continue
             }
+            val estadoDeclarado = dato.optString(
+                "estado", DiagnosticoStore.Estado.PENDIENTE
+            )
+            val estadosValidos = setOf(
+                DiagnosticoStore.Estado.CORRECTO, DiagnosticoStore.Estado.ERROR,
+                DiagnosticoStore.Estado.ADVERTENCIA,
+                DiagnosticoStore.Estado.PENDIENTE,
+                DiagnosticoStore.Estado.BLOQUEADO,
+                DiagnosticoStore.Estado.NO_VERIFICABLE
+            )
             lista.add(
                 prueba(
-                    clave, nombre, dato.optString("estado", DiagnosticoStore.Estado.PENDIENTE),
+                    clave, nombre,
+                    if (estadoDeclarado in estadosValidos) estadoDeclarado
+                    else DiagnosticoStore.Estado.NO_VERIFICABLE,
                     dato.optString("detalle"),
                     dato.optString("evidencia"),
                     dato.optString("hora", hora),
@@ -407,17 +428,20 @@ private fun recopilarPruebas(context: Context): List<DiagnosticoStore.Prueba> {
     val lib = context.applicationInfo.nativeLibraryDir ?: ""
     val node = File(lib, "libnode.so")
     val ffmpeg = File(lib, "libffmpeg.so")
+    val versionNode = ejecutarVersion(node, listOf("--version"))
+    val versionFfmpeg = ejecutarVersion(ffmpeg, listOf("-version"))
     val motorOk = version == TerminalEnvironment.VERSION &&
-        node.canExecute() && ffmpeg.canExecute() &&
+        versionNode != null && versionFfmpeg != null &&
         File(context.filesDir, "terminal/node/wa-auth.mjs").isFile
     lista.add(
         prueba(
             "motor", "Motor Node y FFmpeg",
             if (motorOk) DiagnosticoStore.Estado.CORRECTO else DiagnosticoStore.Estado.ERROR,
-            if (motorOk) "Entorno extraído y ejecutable."
-            else "El entorno no coincide con la versión esperada.",
-            "versión=$version esperada=${TerminalEnvironment.VERSION} · " +
-                "node=${node.canExecute()} · ffmpeg=${ffmpeg.canExecute()}",
+            if (motorOk) "Node y FFmpeg se ejecutaron y respondieron su versión."
+            else "El motor no respondió al ejecutarlo o la versión no coincide.",
+            "entorno=$version esperada=${TerminalEnvironment.VERSION} · " +
+                "node=${versionNode ?: "sin respuesta"} · " +
+                "ffmpeg=${versionFfmpeg ?: "sin respuesta"}",
             hora,
             if (motorOk) "" else "Reinstala la app o vuelve a abrir la terminal para reextraer node.zip."
         )
@@ -483,6 +507,15 @@ private fun ejecutarAuditoria(context: Context): ContextoAuditoria {
     val salida = File(context.filesDir, "diagnostico-auditoria.json")
     salida.delete()
     val log = File(context.filesDir, "diagnostico.log")
+    // Rotación del registro (75): nunca crece sin límite.
+    runCatching {
+        if (log.length() > 1_000_000L) {
+            val anterior = File(context.filesDir, "diagnostico.anterior.log")
+            anterior.delete()
+            log.renameTo(anterior)
+        }
+    }
+    var proceso: Process? = null
     return try {
         val spec = TerminalEnvironment.prepare(context)
         val comando = listOf(
@@ -501,23 +534,103 @@ private fun ejecutarAuditoria(context: Context): ContextoAuditoria {
             val corte = entrada.indexOf('=')
             if (corte > 0) entorno[entrada.substring(0, corte)] = entrada.substring(corte + 1)
         }
-        val proceso = constructor.start()
-        val termino = proceso.waitFor(60, TimeUnit.SECONDS)
+        proceso = constructor.start()
+        val termino = proceso!!.waitFor(60, TimeUnit.SECONDS)
         if (!termino) {
-            proceso.destroyForcibly()
+            // Árbol completo (75): matar solo «sh» dejaba Node huérfano.
+            matarArbol(proceso!!)
             ContextoAuditoria(null, "La auditoría superó 60 s y se canceló.")
         } else if (!salida.isFile) {
             ContextoAuditoria(
                 null,
-                "Código ${proceso.exitValue()}; no se escribió el resultado. " +
+                "Código ${proceso!!.exitValue()}; no se escribió el resultado. " +
                     "Últimas líneas: " + log.takeLastLines(12)
             )
         } else {
             ContextoAuditoria(JSONObject(salida.readText()), "ok")
         }
     } catch (t: Throwable) {
+        proceso?.let { matarArbol(it) }
         ContextoAuditoria(null, t.message ?: t.javaClass.simpleName)
     }
+}
+
+/** Ejecuta un binario del motor y devuelve su primera línea de versión. */
+private fun ejecutarVersion(binario: File, argumentos: List<String>): String? {
+    if (!binario.canExecute()) return null
+    var proceso: Process? = null
+    return try {
+        proceso = ProcessBuilder(listOf(binario.absolutePath) + argumentos)
+            .redirectErrorStream(true)
+            .start()
+        val salida = StringBuilder()
+        val lector = Thread {
+            runCatching {
+                proceso!!.inputStream.bufferedReader().useLines { lineas ->
+                    for (linea in lineas) {
+                        if (salida.length < 4096) salida.appendLine(linea)
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        if (!proceso.waitFor(10, TimeUnit.SECONDS)) {
+            matarArbol(proceso)
+            return null
+        }
+        lector.join(1000)
+        if (proceso.exitValue() != 0) return null
+        salida.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(80)
+    } catch (_: Throwable) {
+        proceso?.let { matarArbol(it) }
+        null
+    }
+}
+
+/** Mata el proceso y sus descendientes conocidos vía /proc (mismo UID). */
+private fun matarArbol(proceso: Process) {
+    val raiz = pidDe(proceso)
+    if (raiz != null) {
+        // Descendientes primero, raíz después.
+        for (pid in descendientes(raiz).asReversed()) {
+            runCatching { android.os.Process.killProcess(pid) }
+        }
+    }
+    runCatching { proceso.destroy() }
+    runCatching {
+        if (!proceso.waitFor(2, TimeUnit.SECONDS)) proceso.destroyForcibly()
+    }
+    if (raiz != null) runCatching { android.os.Process.killProcess(raiz) }
+}
+
+private fun pidDe(proceso: Process): Int? = runCatching {
+    val campo = proceso.javaClass.getDeclaredField("pid")
+    campo.isAccessible = true
+    (campo.get(proceso) as? Number)?.toInt()?.takeIf { it > 0 }
+}.getOrNull()
+
+private fun descendientes(raiz: Int): List<Int> {
+    val padres = HashMap<Int, Int>()
+    val dirs = File("/proc").listFiles() ?: return emptyList()
+    for (dir in dirs) {
+        val pid = dir.name.toIntOrNull() ?: continue
+        val stat = runCatching { File(dir, "stat").readText() }.getOrNull()
+            ?: continue
+        // stat: pid (comm) estado ppid …; comm puede llevar espacios.
+        val cierre = stat.lastIndexOf(')')
+        if (cierre < 0) continue
+        val resto = stat.substring(cierre + 2).split(' ')
+        val ppid = resto.getOrNull(1)?.toIntOrNull() ?: continue
+        padres[pid] = ppid
+    }
+    val resultado = ArrayList<Int>()
+    var frontera = listOf(raiz)
+    while (frontera.isNotEmpty()) {
+        val hijos = padres.filterValues { it in frontera }.keys.toList()
+        if (hijos.isEmpty()) break
+        resultado.addAll(hijos)
+        frontera = hijos
+    }
+    return resultado
 }
 
 private fun File.takeLastLines(cantidad: Int): String = try {
@@ -540,12 +653,35 @@ private fun pruebaExitInfo(context: Context, hora: String): DiagnosticoStore.Pru
         val razones = am.getHistoricalProcessExitReasons(context.packageName, 0, 8)
         val ultima = razones.maxByOrNull { it.timestamp }
         val motivo = ultima?.let { describirSalida(it.reason) } ?: "sin salidas registradas"
+        // Clasificación real (76): un CRASH/ANR reciente no es «CORRECTO».
+        val estadoSalida = when (ultima?.reason) {
+            null -> DiagnosticoStore.Estado.NO_VERIFICABLE
+            ApplicationExitInfoText.CRASH,
+            ApplicationExitInfoText.CRASH_NATIVE,
+            ApplicationExitInfoText.ANR,
+            ApplicationExitInfoText.INITIALIZATION_FAILURE ->
+                DiagnosticoStore.Estado.ERROR
+            ApplicationExitInfoText.LOW_MEMORY,
+            ApplicationExitInfoText.EXCESSIVE_RESOURCE_USAGE,
+            ApplicationExitInfoText.SIGNALED ->
+                DiagnosticoStore.Estado.ADVERTENCIA
+            else -> DiagnosticoStore.Estado.CORRECTO
+        }
         prueba(
             "exit-info", "Salidas de proceso (ApplicationExitInfo)",
-            DiagnosticoStore.Estado.CORRECTO,
-            "El sistema permite leer el historial de salidas de la app.",
+            estadoSalida,
+            when (estadoSalida) {
+                DiagnosticoStore.Estado.ERROR ->
+                    "La última salida fue un fallo ($motivo)."
+                DiagnosticoStore.Estado.ADVERTENCIA ->
+                    "La última salida merece revisión ($motivo)."
+                DiagnosticoStore.Estado.NO_VERIFICABLE ->
+                    "Sin salidas registradas: no hay evidencia ni de fallo ni de salud."
+                else -> "La última salida fue normal ($motivo)."
+            },
             "${razones.size} salida(s); última: $motivo", hora,
-            ""
+            if (estadoSalida == DiagnosticoStore.Estado.ERROR)
+                "Revisa diagnostico.log y repite la acción que falló." else ""
         )
     } catch (t: Throwable) {
         prueba(

@@ -291,19 +291,35 @@ object WhatsAppIdentidad {
         val prefs = runCatching {
             runBlocking(Dispatchers.IO) { context.identidadWaDataStore.data.first() }
         }.getOrNull()
-        val guardado = deserializar(prefs?.get(ClavesIdentidad.PERFILES))
+        val crudo = prefs?.get(ClavesIdentidad.PERFILES)
+        val guardado = deserializar(crudo)
         if (guardado != null) {
             val seleccion = guardado.seleccionada.takeIf { id ->
                 guardado.perfiles.any { it.id == id }
             } ?: guardado.actual.id
             return guardado.copy(seleccionada = seleccion)
         }
-        // Primer arranque (o almacén corrupto): se siembran los presets sin
-        // borrar perfil.json; la sincronización posterior lo materializa.
         val inicial = EstadoIdentidades(
             perfiles = IdentidadWhatsApp.presets(),
             seleccionada = IdentidadWhatsApp.ID_POR_DEFECTO
         )
+        if (!crudo.isNullOrBlank() || prefs == null) {
+            // Almacén corrupto o ilegible (87): copia de rescate y NO se
+            // sobrescribe; los personalizados no se pierden en silencio.
+            // Solo un guardado expreso del usuario sustituye el almacén.
+            runCatching {
+                val copia = File(
+                    context.filesDir,
+                    "whatsapp_identidad_corrupto-" +
+                        (crudo?.hashCode()?.toUInt()?.toString(16) ?: "ilegible") +
+                        ".json"
+                )
+                if (!copia.exists()) {
+                    copia.writeText(crudo ?: "(almacén ilegible)")
+                }
+            }
+            return inicial
+        }
         escribirEstado(context, inicial)
         return inicial
     }
@@ -311,13 +327,15 @@ object WhatsAppIdentidad {
     /** Estado actual; nunca devuelve una lista vacía. */
     fun leer(context: Context): EstadoIdentidades = leerEstado(context)
 
-    private fun escribirEstado(context: Context, estado: EstadoIdentidades) {
-        runCatching {
-            runBlocking(Dispatchers.IO) {
-                context.identidadWaDataStore.edit { prefs ->
-                    prefs[ClavesIdentidad.PERFILES] = serializar(estado)
-                    prefs[ClavesIdentidad.SELECCIONADA] = estado.seleccionada
-                }
+    /** Devuelve el fallo real en vez de tragarlo (87). */
+    private fun escribirEstado(
+        context: Context,
+        estado: EstadoIdentidades
+    ): Result<Unit> = runCatching {
+        runBlocking(Dispatchers.IO) {
+            context.identidadWaDataStore.edit { prefs ->
+                prefs[ClavesIdentidad.PERFILES] = serializar(estado)
+                prefs[ClavesIdentidad.SELECCIONADA] = estado.seleccionada
             }
         }
     }
@@ -361,8 +379,10 @@ object WhatsAppIdentidad {
             estado.seleccionada
         }
         val nuevo = EstadoIdentidades(perfiles, seleccion)
-        escribirEstado(context, nuevo)
-        if (nuevo.actual.id == id) sincronizar(context)
+        escribirEstado(context, nuevo).getOrElse { return Result.failure(it) }
+        if (nuevo.actual.id == id) {
+            sincronizar(context).getOrElse { return Result.failure(it) }
+        }
         return Result.success(conId)
     }
 
@@ -372,8 +392,8 @@ object WhatsAppIdentidad {
             return Result.failure(IllegalArgumentException("El perfil ya no existe."))
         }
         val nuevo = estado.copy(seleccionada = id)
-        escribirEstado(context, nuevo)
-        sincronizar(context)
+        escribirEstado(context, nuevo).getOrElse { return Result.failure(it) }
+        sincronizar(context).getOrElse { return Result.failure(it) }
         return Result.success(nuevo)
     }
 
@@ -410,8 +430,8 @@ object WhatsAppIdentidad {
         val seleccion = if (estado.seleccionada == id) perfiles.first().id
         else estado.seleccionada
         val nuevo = EstadoIdentidades(perfiles, seleccion)
-        escribirEstado(context, nuevo)
-        sincronizar(context)
+        escribirEstado(context, nuevo).getOrElse { return Result.failure(it) }
+        sincronizar(context).getOrElse { return Result.failure(it) }
         return Result.success(nuevo)
     }
 
@@ -422,7 +442,7 @@ object WhatsAppIdentidad {
         }
         val perfiles = estado.perfiles.map { it.copy(predeterminada = it.id == id) }
         val nuevo = estado.copy(perfiles = perfiles)
-        escribirEstado(context, nuevo)
+        escribirEstado(context, nuevo).getOrElse { return Result.failure(it) }
         return Result.success(nuevo)
     }
 
@@ -443,8 +463,8 @@ object WhatsAppIdentidad {
         val seleccion = perfiles.firstOrNull { it.id == estado.seleccionada }?.id
             ?: IdentidadWhatsApp.ID_POR_DEFECTO
         val nuevo = EstadoIdentidades(perfiles, seleccion)
-        escribirEstado(context, nuevo)
-        sincronizar(context)
+        escribirEstado(context, nuevo).getOrElse { return Result.failure(it) }
+        sincronizar(context).getOrElse { return Result.failure(it) }
         return Result.success(nuevo)
     }
 

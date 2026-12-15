@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import java.lang.ref.WeakReference
 import java.util.ArrayDeque
 import java.util.Deque
 import java.util.WeakHashMap
@@ -33,12 +34,23 @@ object DialogNav {
     /** Ventana para considerar que un diálogo nuevo es hijo del anterior. */
     private const val VENTANA_HIJO_MS = 1500L
 
-    private val PILAS = WeakHashMap<Activity, Deque<Dialog>>()
+    // Referencias débiles (82): la pila nunca retiene actividades ni
+    // diálogos muertos (antes el valor referenciaba la clave débil).
+    private val PILAS = WeakHashMap<Activity, Deque<WeakReference<Dialog>>>()
     private val CERRADO_EN = WeakHashMap<Dialog, Long>()
     private val AL_VOLVER = WeakHashMap<Dialog, Runnable>()
+    private const val MAX_PILA = 32
 
-    private fun pila(activity: Activity): Deque<Dialog> =
+    private fun pila(activity: Activity): Deque<WeakReference<Dialog>> =
         PILAS.getOrPut(activity) { ArrayDeque() }
+
+    private fun limpiar(pila: Deque<WeakReference<Dialog>>) {
+        pila.removeAll { it.get() == null }
+    }
+
+    private fun quitar(pila: Deque<WeakReference<Dialog>>, dialog: Dialog) {
+        pila.removeAll { it.get() == null || it.get() === dialog }
+    }
 
     /**
      * Prepara un diálogo antes de mostrarlo: Atrás/tocar fuera retroceden
@@ -67,34 +79,43 @@ object DialogNav {
     @JvmStatic
     fun mostrado(activity: Activity?, dialog: Dialog?) {
         if (activity == null || dialog == null) return
-        val pila = pila(activity)
-        pila.remove(dialog)
-        val ahora = System.currentTimeMillis()
-        // Descarta padres viejos cerrados por una acción hace rato: un menú
-        // abierto minutos después no debe «volver» a una ventana muerta.
-        while (!pila.isEmpty()) {
-            val padre = pila.peek()
-            if (padre.isShowing) break
-            val cerrado = CERRADO_EN[padre]
-            // Sin marca de cierre el detach aún no llegó: se acaba de
-            // cerrar para abrir este hijo, así que es padre legítimo.
-            if (cerrado == null || ahora - cerrado <= VENTANA_HIJO_MS) break
-            pila.pop()
-        }
-        pila.push(dialog)
-        val decor = dialog.window?.decorView
-        if (decor != null && decor.tag == null) {
-            decor.tag = true
-            decor.addOnAttachStateChangeListener(
-                object : View.OnAttachStateChangeListener {
-                    override fun onViewAttachedToWindow(v: View) {
-                    }
-
-                    override fun onViewDetachedFromWindow(v: View) {
-                        CERRADO_EN[dialog] = System.currentTimeMillis()
-                    }
+        if (activity.isFinishing || activity.isDestroyed) return
+        synchronized(PILAS) {
+            val pila = pila(activity)
+            quitar(pila, dialog)
+            val ahora = System.currentTimeMillis()
+            // Descarta padres viejos cerrados por una acción hace rato: un
+            // menú abierto minutos después no debe «volver» a una ventana
+            // muerta ni resucitarla.
+            while (!pila.isEmpty()) {
+                val padre = pila.peek()?.get()
+                if (padre == null) {
+                    pila.pop()
+                    continue
                 }
-            )
+                if (padre.isShowing) break
+                val cerrado = CERRADO_EN[padre]
+                if (cerrado == null || ahora - cerrado <= VENTANA_HIJO_MS) break
+                pila.pop()
+                AL_VOLVER.remove(padre)
+                CERRADO_EN.remove(padre)
+            }
+            pila.push(WeakReference(dialog))
+            while (pila.size > MAX_PILA) pila.removeLast()
+            val decor = dialog.window?.decorView
+            if (decor != null && decor.tag == null) {
+                decor.tag = true
+                decor.addOnAttachStateChangeListener(
+                    object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(v: View) {
+                        }
+
+                        override fun onViewDetachedFromWindow(v: View) {
+                            CERRADO_EN[dialog] = System.currentTimeMillis()
+                        }
+                    }
+                )
+            }
         }
     }
 
@@ -111,29 +132,56 @@ object DialogNav {
     @JvmStatic
     fun atras(activity: Activity?, dialog: Dialog?) {
         if (activity == null || dialog == null) return
-        val pila = pila(activity)
-        pila.remove(dialog)
+        synchronized(PILAS) {
+            val pila = pila(activity)
+            quitar(pila, dialog)
+            AL_VOLVER.remove(dialog)
+            try {
+                dialog.dismiss()
+            } catch (ignored: RuntimeException) {
+            }
+            if (activity.isFinishing || activity.isDestroyed) {
+                pila.clear()
+                return
+            }
+            // Si reabrir el padre falla no se pierde el camino (82): se
+            // prueba con el siguiente ancestro vivo.
+            while (!pila.isEmpty()) {
+                val padre = pila.peek()?.get()
+                if (padre == null) {
+                    pila.pop()
+                    continue
+                }
+                try {
+                    if (!padre.isShowing) padre.show()
+                } catch (ignored: RuntimeException) {
+                    pila.pop()
+                    AL_VOLVER.remove(padre)
+                    continue
+                }
+                val refresco = AL_VOLVER[padre]
+                if (refresco != null) {
+                    try {
+                        refresco.run()
+                    } catch (ignored: RuntimeException) {
+                    }
+                }
+                return
+            }
+        }
+    }
+
+    /**
+     * Cierre definitivo por acción (82): sale de la pila y se cierra sin
+     * que un hijo posterior lo resucite al retroceder.
+     */
+    @JvmStatic
+    fun cerrarSinVolver(activity: Activity?, dialog: Dialog?) {
+        if (activity == null || dialog == null) return
+        olvidar(activity, dialog)
         try {
             dialog.dismiss()
         } catch (ignored: RuntimeException) {
-        }
-        val padre = pila.peek() ?: return
-        if (activity.isFinishing || activity.isDestroyed) {
-            pila.clear()
-            return
-        }
-        try {
-            if (!padre.isShowing) padre.show()
-        } catch (ignored: RuntimeException) {
-            pila.remove(padre)
-            return
-        }
-        val refresco = AL_VOLVER[padre]
-        if (refresco != null) {
-            try {
-                refresco.run()
-            } catch (ignored: RuntimeException) {
-            }
         }
     }
 
@@ -147,16 +195,22 @@ object DialogNav {
     @JvmStatic
     fun olvidar(activity: Activity?, dialog: Dialog?) {
         if (activity == null || dialog == null) return
-        pila(activity).remove(dialog)
-        AL_VOLVER.remove(dialog)
+        synchronized(PILAS) {
+            quitar(pila(activity), dialog)
+            AL_VOLVER.remove(dialog)
+            CERRADO_EN.remove(dialog)
+        }
     }
 
     /** Cierra toda la pila de diálogos de la actividad (salida completa). */
     @JvmStatic
     fun cerrarTodo(activity: Activity?) {
         if (activity == null) return
-        val pila = PILAS.remove(activity) ?: return
-        for (dialog in pila) {
+        val pila = synchronized(PILAS) { PILAS.remove(activity) } ?: return
+        for (ref in pila) {
+            val dialog = ref.get() ?: continue
+            AL_VOLVER.remove(dialog)
+            CERRADO_EN.remove(dialog)
             try {
                 dialog.dismiss()
             } catch (ignored: RuntimeException) {

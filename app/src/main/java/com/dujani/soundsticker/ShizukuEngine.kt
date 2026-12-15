@@ -151,9 +151,27 @@ object ShizukuEngine {
             vigilante.isDaemon = true
             vigilante.start()
 
-            val texto = ParcelFileDescriptor.AutoCloseInputStream(remoto.inputStream)
-                .bufferedReader()
-                .use { it.readText() }
+            // Salida con tope (91): al superarlo se corta el proceso en
+            // vez de cargar megabytes en memoria.
+            val maxBytes = 512 * 1024
+            val bufer = java.io.ByteArrayOutputStream()
+            var truncada = false
+            ParcelFileDescriptor.AutoCloseInputStream(remoto.inputStream)
+                .use { entrada ->
+                    val trozo = ByteArray(8192)
+                    while (true) {
+                        val n = entrada.read(trozo)
+                        if (n < 0) break
+                        if (bufer.size() + n > maxBytes) {
+                            truncada = true
+                            runCatching { remoto.destroy() }
+                            break
+                        }
+                        bufer.write(trozo, 0, n)
+                    }
+                }
+            val texto = bufer.toString(Charsets.UTF_8.name()) +
+                if (truncada) "\n… salida truncada a 512 KB.\n" else ""
             val codigo = try {
                 remoto.waitFor()
             } catch (_: Throwable) {
@@ -161,7 +179,7 @@ object ShizukuEngine {
             } finally {
                 vigilante.interrupt()
             }
-            Resultado(codigo, texto.ifBlank { "(sin salida)" })
+            Resultado(codigo, redactar(texto.ifBlank { "(sin salida)" }))
         } catch (t: Throwable) {
             Resultado(1, "ERROR: ${t.message ?: t.javaClass.simpleName}")
         }
@@ -277,13 +295,17 @@ object ShizukuEngine {
         }
     }
 
+    /**
+     * Redacción general (91) para toda salida de Shizuku: pares
+     * clave=valor sensibles, cabeceras de autorización y correos.
+     */
     private fun redactar(texto: String): String {
         val sensibles = listOf(
             "number", "phone", "imei", "meid", "serial", "android_id", "mac",
             "ssid", "bluetooth", "account", "token", "secret", "password",
-            "passwd", "pin", "auth", "cookie"
+            "passwd", "pin", "auth", "cookie", "credential", "session"
         )
-        return texto.lineSequence().joinToString("\n") { linea ->
+        val conLineas = texto.lineSequence().joinToString("\n") { linea ->
             val corte = linea.indexOf('=')
             if (corte > 0) {
                 val clave = linea.substring(0, corte)
@@ -296,6 +318,15 @@ object ShizukuEngine {
                 linea
             }
         }
+        return conLineas
+            .replace(
+                Regex("(?i)(bearer|basic)\\s+[A-Za-z0-9._~+/=-]{8,}"),
+                "$1 (oculto)"
+            )
+            .replace(
+                Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"),
+                "(correo oculto)"
+            )
     }
 
     fun diagnostico(context: Context): String {

@@ -17,6 +17,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipFile
 
 /**
@@ -50,7 +51,9 @@ object Actualizaciones {
         val apkNombre: String,
         val apkUrl: String,
         val tamano: Long,
-        val sha256: String
+        val sha256: String,
+        /** Otros APK del mismo release, en orden de preferencia (77). */
+        val alternativas: List<Info> = emptyList()
     )
 
     /**
@@ -111,20 +114,23 @@ object Actualizaciones {
             val etiqueta = release.optString("tag_name").trim()
             val numeros = versionNumerica(etiqueta) ?: continue
             if (comparar(numeros, actualNum) <= 0) continue
-            val apk = elegirApk(release.optJSONArray("assets") ?: JSONArray(), abis)
-                ?: continue
-            val info = Info(
-                version = etiqueta.removePrefix("v").removePrefix("V"),
-                etiqueta = etiqueta,
-                notas = release.optString("body").trim(),
-                publicada = release.optString("published_at").trim(),
-                apkNombre = apk.optString("name"),
-                apkUrl = apk.optString("browser_download_url"),
-                tamano = apk.optLong("size"),
-                sha256 = digestSha256(apk.optString("digest"))
-            )
-            if (info.sha256.isBlank()) continue
-            if (info.tamano <= 0 || info.tamano > MAX_BYTES) continue
+            val candidatos = apksOrdenados(
+                release.optJSONArray("assets") ?: JSONArray(), abis
+            ).map { apk ->
+                Info(
+                    version = etiqueta.removePrefix("v").removePrefix("V"),
+                    etiqueta = etiqueta,
+                    notas = release.optString("body").trim(),
+                    publicada = release.optString("published_at").trim(),
+                    apkNombre = apk.optString("name"),
+                    apkUrl = apk.optString("browser_download_url"),
+                    tamano = apk.optLong("size"),
+                    sha256 = digestSha256(apk.optString("digest"))
+                )
+            }.filter { it.sha256.isNotBlank() && it.tamano in 1..MAX_BYTES }
+            if (candidatos.isEmpty()) continue
+            val info = candidatos.first()
+                .copy(alternativas = candidatos.drop(1))
             if (mejor == null || comparar(numeros, mejor!!.version) > 0) {
                 mejor = Release(info, numeros)
             }
@@ -180,7 +186,59 @@ object Actualizaciones {
         return ((descargados * 100) / total).toInt().coerceIn(0, 100)
     }
 
-    /** Descarga el APK y devuelve solo un archivo que superó todas las pruebas. */    suspend fun descargar(
+    // Estado único de descarga (78): una sola a la vez y cancelable de
+    // verdad cerrando la conexión; cerrar el diálogo ya no deja el hilo
+    // vivo abriendo el instalador por sorpresa.
+    private val descargaEnCurso = AtomicBoolean(false)
+    private val descargaCancelada = AtomicBoolean(false)
+    @Volatile private var conexionActiva: HttpURLConnection? = null
+
+    /** Cancela la descarga en curso, si la hay. */
+    fun cancelarDescarga() {
+        descargaCancelada.set(true)
+        runCatching { conexionActiva?.disconnect() }
+    }
+
+    fun hayDescargaEnCurso(): Boolean = descargaEnCurso.get()
+
+    /**
+     * Descarga el APK probando los candidatos del release en orden (77) y
+     * devuelve solo un archivo que superó todas las pruebas.
+     */
+    suspend fun descargar(
+        context: Context,
+        info: Info,
+        progreso: (Long, Long) -> Unit = { _, _ -> }
+    ): Result<File> = withContext(Dispatchers.IO) {
+        if (!descargaEnCurso.compareAndSet(false, true)) {
+            return@withContext Result.failure(
+                IllegalStateException("Ya hay una descarga de actualización en curso.")
+            )
+        }
+        descargaCancelada.set(false)
+        try {
+            var ultimoError: Throwable? = null
+            for (candidato in listOf(info) + info.alternativas) {
+                if (descargaCancelada.get()) break
+                val resultado = descargarUno(context, candidato, progreso)
+                if (resultado.isSuccess) return@withContext resultado
+                ultimoError = resultado.exceptionOrNull()
+                if (descargaCancelada.get()) break
+            }
+            Result.failure(
+                if (descargaCancelada.get()) {
+                    IllegalStateException("Descarga cancelada.")
+                } else {
+                    ultimoError ?: IllegalStateException("No se pudo descargar el APK.")
+                }
+            )
+        } finally {
+            conexionActiva = null
+            descargaEnCurso.set(false)
+        }
+    }
+
+    private suspend fun descargarUno(
         context: Context,
         info: Info,
         progreso: (Long, Long) -> Unit = { _, _ -> }
@@ -203,7 +261,11 @@ object Actualizaciones {
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "SoundStickerStudio/${BuildConfig.VERSION_NAME}")
             }
+            conexionActiva = conexion
             try {
+                if (descargaCancelada.get()) {
+                    throw IllegalStateException("Descarga cancelada.")
+                }
                 if (conexion.responseCode !in 200..299) {
                     throw IllegalStateException("GitHub respondió ${conexion.responseCode}")
                 }
@@ -217,6 +279,9 @@ object Actualizaciones {
                         var leidos = 0L
                         var ultimoAviso = 0L
                         while (true) {
+                            if (descargaCancelada.get()) {
+                                throw IllegalStateException("Descarga cancelada.")
+                            }
                             val n = entrada.read(buffer)
                             if (n < 0) break
                             salida.write(buffer, 0, n)
@@ -238,7 +303,12 @@ object Actualizaciones {
                     }
                 }
             } finally {
+                if (conexionActiva === conexion) conexionActiva = null
                 conexion.disconnect()
+            }
+            if (descargaCancelada.get()) {
+                parcial.delete()
+                throw IllegalStateException("Descarga cancelada.")
             }
 
             val hash = sha256Archivo(parcial)
@@ -294,26 +364,18 @@ object Actualizaciones {
                     if (!archivo.isFile) continue
                     val nombre = archivo.name.lowercase()
                     if (!nombre.endsWith(".apk") && !nombre.endsWith(".apk.part")) continue
+                    if (!PATRON_ASSET_APK.matches(archivo.name) &&
+                        !nombre.endsWith(".apk.part")
+                    ) continue
                     if (esResiduoApk(context, archivo, instalada)) {
                         val tamano = archivo.length()
                         if (archivo.delete()) { borrados++; bytes += tamano }
                     }
                 }
             }
-            // Descargas públicas: solo el nombre exacto del asset publicado
-            // y solo si su versión ya está instalada o superada.
-            @Suppress("DEPRECATION")
-            val descargas = android.os.Environment.getExternalStoragePublicDirectory(
-                android.os.Environment.DIRECTORY_DOWNLOADS
-            )
-            descargas?.listFiles()?.forEach { archivo ->
-                if (!archivo.isFile) return@forEach
-                if (!PATRON_ASSET_APK.matches(archivo.name)) return@forEach
-                if (esResiduoApk(context, archivo, instalada)) {
-                    val tamano = archivo.length()
-                    if (archivo.delete()) { borrados++; bytes += tamano }
-                }
-            }
+            // Descargas públicas NO se tocan (79): un APK con el mismo
+            // nombre puede ser del usuario; solo se limpia lo descargado
+            // por la app en sus carpetas propias.
         }
         if (borrados > 0) {
             android.util.Log.i(
@@ -441,27 +503,30 @@ object Actualizaciones {
         }
     }
 
-    private fun elegirApk(assets: JSONArray, abis: List<String>): JSONObject? {
-        var mejor: JSONObject? = null
-        var mejorPuntaje = -1
+    /**
+     * APK compatibles ordenados (77): release siempre antes que debug
+     * (un debug ni siquiera se instala: verificarPaquete lo rechaza) y,
+     * a igualdad, la arquitectura más específica primero.
+     */
+    private fun apksOrdenados(assets: JSONArray, abis: List<String>): List<JSONObject> {
+        val lista = ArrayList<Pair<Int, JSONObject>>()
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
             val nombre = asset.optString("name")
             if (!nombre.endsWith(".apk", ignoreCase = true)) continue
             if (!abiCompatibleNombre(nombre, abis)) continue
-            val puntaje = when {
-                nombre.contains("universal", true) -> 3
+            var puntaje = when {
                 nombre.contains("arm64", true) -> 4
+                nombre.contains("universal", true) -> 3
                 !nombre.contains("arm", true) &&
                     !nombre.contains("x86", true) -> 2
                 else -> 1
             }
-            if (puntaje > mejorPuntaje) {
-                mejorPuntaje = puntaje
-                mejor = asset
-            }
+            if (nombre.contains("release", true)) puntaje += 50
+            if (nombre.contains("debug", true)) puntaje -= 100
+            lista.add(puntaje to asset)
         }
-        return mejor
+        return lista.sortedByDescending { it.first }.map { it.second }
     }
 
     private fun abiCompatibleNombre(nombre: String, abis: List<String>): Boolean {
@@ -480,6 +545,13 @@ object Actualizaciones {
             archivo.absolutePath,
             PackageManager.GET_SIGNING_CERTIFICATES
         ) ?: throw IllegalStateException("El archivo descargado no es un APK válido")
+        if ((nuevo.applicationInfo?.flags ?: 0) and
+            android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        ) {
+            throw IllegalStateException(
+                "El APK es de depuración (debuggable); no se instala como actualización."
+            )
+        }
         if (nuevo.packageName != context.packageName) {
             throw IllegalStateException(
                 "El APK pertenece a ${nuevo.packageName}, no a ${context.packageName}."

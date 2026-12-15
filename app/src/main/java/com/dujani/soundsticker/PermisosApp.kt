@@ -38,6 +38,26 @@ object PermisosApp {
     fun todosArchivos(context: Context): Boolean =
         Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
 
+    fun contactos(context: Context): Boolean =
+        context.checkSelfPermission(Manifest.permission.READ_CONTACTS) ==
+            PackageManager.PERMISSION_GRANTED
+
+    /** Instalar la actualización descargada (fuentes desconocidas). */
+    fun instalar(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 26 ||
+            context.packageManager.canRequestPackageInstalls()
+
+    fun abrirInstalar(context: Context) {
+        runCatching {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
     fun bateria(context: Context): Boolean {
         val gestor = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
             ?: return false
@@ -116,6 +136,7 @@ object PermisosApp {
     /** Permisos que aún se pueden pedir con un diálogo del sistema. */
     fun faltantesRuntime(context: Context): Array<String> {
         val lista = mutableListOf<String>()
+        if (!contactos(context)) lista += Manifest.permission.READ_CONTACTS
         if (Build.VERSION.SDK_INT >= 33) {
             if (!notificaciones(context)) lista += Manifest.permission.POST_NOTIFICATIONS
             if (!medios(context)) lista += Manifest.permission.READ_MEDIA_VIDEO
