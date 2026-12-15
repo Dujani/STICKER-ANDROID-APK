@@ -832,11 +832,13 @@ fun LabChip(
     enabled: Boolean = true,
     hint: String? = null,
     modifier: Modifier = Modifier,
+    tamanoEtiqueta: Float? = null,
     onClick: () -> Unit
 ) {
     if (LocalMiuixActive.current) {
         MiuixLabChip(
-            label, selected, palette, color, enabled, hint, modifier, onClick
+            label, selected, palette, color, enabled, hint, modifier,
+            tamanoEtiqueta, onClick
         )
         return
     }
@@ -868,7 +870,8 @@ fun LabChip(
             // un punto más pequeñas para verse completas en su columna,
             // centradas y en hasta dos líneas, sin cortarse.
             fontSize = fsp(
-                if (label.length > 10) 8.5f else UiText.FUNCTION_SP
+                tamanoEtiqueta
+                    ?: if (label.length > 10) 8.5f else UiText.FUNCTION_SP
             ),
             fontFamily = appFontFamily(),
             fontWeight = pesoGlobal(),

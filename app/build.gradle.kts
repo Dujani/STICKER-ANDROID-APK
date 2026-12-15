@@ -12,8 +12,8 @@ android {
         applicationId = "com.dujani.soundsticker"
         minSdk = 31
         targetSdk = 36
-        versionCode = 220
-        versionName = "2.65.81"
+        versionCode = 221
+        versionName = "2.65.82"
         testInstrumentationRunner = "com.dujani.soundsticker.SoundStickerTestRunner"
         // Timeout por prueba instrumentada (residual 138): un cuelgue
         // falla esa prueba a los 120 s en vez de colgar toda la suite.

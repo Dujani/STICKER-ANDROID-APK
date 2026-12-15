@@ -179,8 +179,7 @@ class TelegramWorker(
                             informesEnviadosTotal = total,
                             ultimoEstado = TelegramBot.textoUltimoEnvio(
                                 total, envioMs
-                            ) + " · ÚLTIMO LOTE: " +
-                                "${clavesServicio.size} INFORME(S)",
+                            ),
                             historial = actual.historial +
                                 "$envioMs\tENVIADO\t" +
                                 "${clavesServicio.size} informe(s)"

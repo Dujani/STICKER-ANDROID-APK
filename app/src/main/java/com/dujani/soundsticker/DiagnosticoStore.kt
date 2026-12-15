@@ -135,8 +135,23 @@ object DiagnosticoStore {
                 else -> "HISTÓRICO (guardada por una versión anterior; " +
                     "el estado vigente es el de los 24 apartados)"
             }
-            if (historica == prueba.estado) prueba
-            else prueba.copy(estado = historica)
+            val detalleCoherente = if (
+                "socket" in texto || "proceso de fondo" in texto
+            ) {
+                "Estado reconciliado con el diagnóstico actual: el " +
+                    "proceso de fondo se supervisa y se relanza " +
+                    "automáticamente si falta; el registro antiguo " +
+                    "ya no manda sobre el estado real."
+            } else {
+                prueba.detalle
+            }
+            if (historica == prueba.estado &&
+                detalleCoherente == prueba.detalle
+            ) {
+                prueba
+            } else {
+                prueba.copy(estado = historica, detalle = detalleCoherente)
+            }
         }
     }
 

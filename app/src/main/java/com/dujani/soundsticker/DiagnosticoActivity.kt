@@ -102,7 +102,7 @@ private val SUBSECCIONES = listOf(
     "INTEGRIDAD",
     "EVENTOS DE SEGURIDAD",
     "HISTORIAL DE INFORMES",
-    "CONFIGURACIÓN DE TELEGRAM",
+    "CONFIGURACIÓN",
     "BÓVEDA CRIPTOGRÁFICA",
     "PRUEBA DE CONEXIÓN",
     "ENVÍO DE INFORME MANUAL"
@@ -185,7 +185,8 @@ private fun RejillaFiltros(
             grupo.forEach { opcion ->
                 LabChip(
                     opcion.etiqueta, opcion.seleccionada, palette,
-                    opcion.color, modifier = Modifier.weight(1f)
+                    opcion.color, modifier = Modifier.weight(1f),
+                    tamanoEtiqueta = 9f
                 ) { opcion.alTocar() }
             }
             repeat(3 - grupo.size) { Spacer(Modifier.weight(1f)) }
@@ -214,6 +215,26 @@ internal fun TextoRectangulo(
             modifier = Modifier.fillMaxWidth()
         )
     }
+}
+
+/** Título uniforme del diagnóstico: mismo tamaño que los títulos de
+ * sección (12), centrado y fuera de cualquier contorno. */
+@Composable
+internal fun TituloDiagnostico(
+    palette: ThemeManager.Palette,
+    texto: String,
+    color: Color = Color(palette.accent)
+) {
+    Text(
+        texto,
+        color = color,
+        fontSize = fsp(12f),
+        fontFamily = appFontFamily(),
+        fontWeight = pesoGlobal(),
+        letterSpacing = fsp(2f),
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable
@@ -662,7 +683,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     RectanguloDiagnostico(palette) {
                         Text(
                             "GRAVEDAD",
-                            color = Color(palette.muted), fontSize = fsp(8f),
+                            color = Color(palette.muted), fontSize = fsp(12f),
                             fontWeight = pesoGlobal(),
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
@@ -698,7 +719,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     RectanguloDiagnostico(palette) {
                         Text(
                             "TIPO",
-                            color = Color(palette.muted), fontSize = fsp(8f),
+                            color = Color(palette.muted), fontSize = fsp(12f),
                             fontWeight = pesoGlobal(),
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
@@ -753,12 +774,11 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    TextoRectangulo(
+                    TituloDiagnostico(
                         palette,
-                        "${paginaDatos.total} informe(s) sin enviar · " +
-                            "página ${paginaDatos.pagina + 1}/" +
-                            "${paginaDatos.totalPaginas}",
-                        tamano = 8.5f, centrado = true
+                        "INFORMES SIN ENVIAR · PÁGINA " +
+                            "${paginaDatos.pagina + 1}/" +
+                            "${paginaDatos.totalPaginas}"
                     )
                     Spacer(Modifier.height(8.dp))
                     if (paginaDatos.elementos.isEmpty()) {
@@ -811,18 +831,11 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     }
                     if (pruebasAnteriores.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
-                        RectanguloDiagnostico(palette) {
-                            Text(
-                                "PRUEBAS ANTERIORES GUARDADAS " +
-                                    "(${pruebasAnteriores.size}) · " +
-                                    "HISTÓRICAS, NO SON EL ESTADO ACTUAL",
-                                color = Color(palette.muted),
-                                fontSize = fsp(8.5f),
-                                fontWeight = pesoGlobal(),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                        TituloDiagnostico(
+                            palette,
+                            "PRUEBAS ANTERIORES GUARDADAS · " +
+                                "HISTÓRICAS, NO SON EL ESTADO ACTUAL"
+                        )
                         Spacer(Modifier.height(8.dp))
                         pruebasAnteriores.forEach { prueba ->
                             TextoRectangulo(
@@ -840,7 +853,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             // Validación autónoma, File Guard y recuperación
             item {
                 LabCard(
-                    palette, "", "VALIDACIÓN AUTÓNOMA · FILE GUARD",
+                    palette, "", "VALIDACIÓN AUTÓNOMA",
                     Color(palette.accent), centerTitle = true
                 ) {
                     TextoRectangulo(
@@ -856,13 +869,11 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             "configuración y bases de datos con temporal " +
                             "validado por SHA-256 y reemplazo atómico."
                     )
-                    Spacer(Modifier.height(10.dp))
-                    LabAction(
-                        label = "AUTOPRUEBA LOCAL REAL",
-                        style = LabActionStyle.FILLED_ACCENT,
-                        palette = palette,
-                        onClick = {
-                            scope.launch {
+                    // Autoprueba automática, sin botón: se ejecuta sola
+                    // al abrir el diagnóstico y si encuentra una falla
+                    // se registra el evento, que se envía al bot.
+                    LaunchedEffect(Unit) {
+                        if (autopruebaTexto == null) {
                                 autopruebaTexto = withContext(Dispatchers.IO) {
                                     val carpeta = java.io.File(
                                         context.cacheDir, "diagnostico-tmp"
@@ -931,9 +942,8 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                     }
                                     texto
                                 }
-                            }
                         }
-                    )
+                    }
                     autopruebaTexto?.let {
                         Spacer(Modifier.height(8.dp))
                         TextoRectangulo(

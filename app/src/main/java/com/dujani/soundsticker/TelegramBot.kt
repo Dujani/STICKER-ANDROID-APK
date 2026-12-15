@@ -444,9 +444,9 @@ object TelegramBot {
     /** «ENVIADO AL BOT · N INFORME(S) · fecha hora» (lógica pura). */
     fun textoUltimoEnvio(informes: Int, ahoraMs: Long): String {
         val fecha = java.text.SimpleDateFormat(
-            "yyyy-MM-dd HH:mm", java.util.Locale.getDefault()
+            "yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()
         ).format(java.util.Date(ahoraMs))
-        return "ENVIADO AL BOT · $informes INFORME(S) · $fecha"
+        return "ENVIADO · INFORMES: $fecha · CONFIGURACIÓN: ENVIADO"
     }
 
     /** Trozos de un mensaje según el límite de Telegram (lógica pura). */
@@ -973,8 +973,7 @@ object ReconfiguracionAutomatica {
                             ultimoEnvioMs = envioMs,
                             ultimoEstado = TelegramBot.textoUltimoEnvio(
                                 actual.informesEnviadosTotal, envioMs
-                            ) + " · PRUEBA REAL CONFIRMADA EN EL CHAT " +
-                                "DEL BOT",
+                            ),
                             historial = actual.historial +
                                 "$envioMs\tRECONFIGURADO\tChat directo " +
                                 "verificado con prueba real " +
@@ -1033,7 +1032,7 @@ object ReconfiguracionAutomatica {
                         actual.informesEnviadosTotal,
                         maxOf(actual.ultimoEnvioMs,
                             actual.avisoReconfiguracionMs)
-                    ) + " · AVISO DE RECONFIGURACIÓN ENVIADO"
+                    )
                 )
             }
             return Resultado(true, motivo, rutaServicio = true)
@@ -1061,7 +1060,7 @@ object ReconfiguracionAutomatica {
                     ultimoEnvioMs = envioMs,
                     ultimoEstado = TelegramBot.textoUltimoEnvio(
                         actual.informesEnviadosTotal, envioMs
-                    ) + " · AVISO DE RECONFIGURACIÓN ENVIADO",
+                    ),
                     historial = actual.historial +
                         "$envioMs\tRECONFIGURADO\tRuta principal " +
                         "activa; aviso enviado"

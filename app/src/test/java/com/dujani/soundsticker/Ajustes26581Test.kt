@@ -120,8 +120,9 @@ class Ajustes26581Test {
     }
 
     @Test
-    fun textoUltimoEnvioConConteoYHora() {
+    fun textoUltimoEnvioFormatoExacto() {
         val r = TelegramBot.textoUltimoEnvio(7, 1_700_000_000_000L)
-        assertTrue(r.startsWith("ENVIADO AL BOT · 7 INFORME(S) · "))
+        assertTrue(r.startsWith("ENVIADO · INFORMES: "))
+        assertTrue(r.endsWith(" · CONFIGURACIÓN: ENVIADO"))
     }
 }

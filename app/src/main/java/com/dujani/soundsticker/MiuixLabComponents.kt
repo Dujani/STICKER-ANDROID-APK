@@ -297,6 +297,7 @@ internal fun MiuixLabChip(
     enabled: Boolean,
     hint: String?,
     modifier: Modifier = Modifier,
+    tamanoEtiqueta: Float? = null,
     onClick: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -317,7 +318,8 @@ internal fun MiuixLabChip(
             if (!enabled && hint != null) label + " · N/D" else label,
             modifier = Modifier.fillMaxWidth(),
             fontSize = fsp(
-                if (label.length > 10) 8.5f else UiText.FUNCTION_SP
+                tamanoEtiqueta
+                    ?: if (label.length > 10) 8.5f else UiText.FUNCTION_SP
             ),
             fontFamily = appFontFamily(),
             fontWeight = pesoGlobal(),

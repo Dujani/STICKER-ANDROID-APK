@@ -625,7 +625,10 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                         info.label, 13f, ComposeColor(scheme.text)
                     )
                     TextoDashboard(
-                        info.packageName, 7.5f, ComposeColor(scheme.muted),
+                        // Solo la presentación en mayúsculas; la
+                        // detección sigue usando el paquete real.
+                        info.packageName.uppercase(), 7.5f,
+                        ComposeColor(scheme.muted),
                         modifier = Modifier.padding(top = 1.dp)
                     )
                     val version = if (info.installed) {

@@ -696,6 +696,22 @@ object MotorDiagnostico {
         )
     }
 
+    @Volatile
+    private var ultimoRelanzamientoFondoMs = 0L
+
+    /** Relanza el proceso de fondo como mucho cada 5 minutos. */
+    private fun relanzarFondoSiToca(context: Context): Boolean {
+        val ahora = System.currentTimeMillis()
+        if (ahora - ultimoRelanzamientoFondoMs < 5 * 60 * 1000L) {
+            return false
+        }
+        ultimoRelanzamientoFondoMs = ahora
+        return runCatching {
+            WhatsAppFondo.iniciar(context)
+            true
+        }.getOrDefault(false)
+    }
+
     private fun baileys(context: Context): ResultadoApartado {
         // Estado observable sin leer credenciales: deseo, PID vivo y
         // estado de conexión reconciliado por el administrador.
@@ -707,9 +723,18 @@ object MotorDiagnostico {
         val detalle: String
         when {
             deseado && pid == null -> {
+                // Corrección del proceso de fondo: si está deseado y
+                // no existe, se relanza automáticamente (con espera
+                // entre intentos) en vez de dejar el socket caído y
+                // las pruebas sin poder enviarse.
+                val relanzado = relanzarFondoSiToca(context)
                 estado = EstadoApartado.ADVERTENCIA
                 detalle = "El fondo está deseado pero el proceso no existe; " +
-                    "la recuperación debe relanzarlo."
+                    if (relanzado) {
+                        "recuperación automática relanzada ahora."
+                    } else {
+                        "recuperación automática en curso."
+                    }
                 eventos.add(
                     evento(
                         context, "baileys", "FONDO_DESEADO_AUSENTE",

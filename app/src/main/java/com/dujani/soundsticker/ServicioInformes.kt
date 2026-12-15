@@ -68,10 +68,68 @@ object ServicioInformes {
 
     data class Resultado(val ok: Boolean, val detalle: String)
 
+    /** Una petición ya troceada dentro de los límites del servicio. */
+    data class Peticion(
+        val mensajes: List<String>,
+        val esHtml: List<Boolean>,
+        val claves: List<String>
+    )
+
+    /**
+     * Trocea el lote dentro de los límites que valida el servicio
+     * (máx. 12 mensajes por petición, 4096 caracteres por mensaje,
+     * 50 claves de 128): con 18 informes el lote llevaba hasta 36
+     * mensajes en una sola petición y el servicio respondía HTTP 400
+     * («mensajes no válidos»), dejando la cola bloqueada para siempre.
+     * Lógica pura para poder probarla.
+     */
+    fun prepararPeticiones(
+        mensajes: List<String>,
+        esHtml: List<Boolean>,
+        claves: List<String>
+    ): List<Peticion> {
+        val trozos = mutableListOf<Pair<String, Boolean>>()
+        mensajes.forEachIndexed { i, mensaje ->
+            val html = esHtml.getOrElse(i) { false }
+            val limpio = TelegramBot.filtrarSecretos(mensaje)
+            if (limpio.length <= 3500) {
+                trozos += limpio.ifBlank { " " } to html
+            } else if (html) {
+                // HTML largo: se manda en texto plano troceado para no
+                // romper etiquetas ni superar el límite por mensaje.
+                val plano = limpio.replace(Regex("<[^>]+>"), "")
+                plano.chunked(3500).forEach { trozos += it to false }
+            } else {
+                limpio.chunked(3500).forEach { trozos += it to false }
+            }
+        }
+        if (trozos.isEmpty()) trozos += " " to false
+        val grupos = trozos.chunked(8)
+        return grupos.mapIndexed { indice, grupo ->
+            Peticion(
+                mensajes = grupo.map { it.first },
+                esHtml = grupo.map { it.second },
+                claves = (claves.take(49).map { it.take(120) } +
+                    "lote-${indice + 1}-de-${grupos.size}")
+                    .ifEmpty { listOf("lote-${indice + 1}") }
+            )
+        }
+    }
+
+    /** Nombre de documento válido para el servicio (solo .txt seguro). */
+    fun nombreDocumentoValido(nombre: String): String {
+        val base = nombre.ifBlank { "informe.txt" }
+            .replace(Regex("[^A-Za-z0-9._-]"), "-")
+        val conTxt = if (base.lowercase().endsWith(".txt")) base
+            else "$base.txt"
+        return conTxt.take(80).ifBlank { "informe.txt" }
+    }
+
     /**
      * Envía un lote ya agrupado (resumen con titular y bloque citado
-     * + registro técnico + log completo TXT adjunto) al servicio. Ok solo con
-     * respuesta 2xx y {"ok":true} del servicio.
+     * + registro técnico + log completo TXT adjunto) al servicio,
+     * troceado en peticiones dentro de sus límites. Ok solo si todas
+     * las peticiones responden 2xx con {"ok":true}.
      */
     fun enviar(
         context: Context,
@@ -86,6 +144,27 @@ object ServicioInformes {
         if (!esEndpointValido(destino)) {
             return Resultado(false, "Servicio de informes no configurado.")
         }
+        val peticiones = prepararPeticiones(mensajes, esHtml, claves)
+        peticiones.forEachIndexed { indice, peticion ->
+            val esUltima = indice == peticiones.lastIndex
+            val resultado = enviarPeticion(
+                context, destino, peticion, gravedad,
+                documentoNombre = if (esUltima) documentoNombre else "",
+                documentoTxt = if (esUltima) documentoTxt else ""
+            )
+            if (!resultado.ok) return resultado
+        }
+        return Resultado(true, "Aceptado por el servicio de informes.")
+    }
+
+    private fun enviarPeticion(
+        context: Context,
+        destino: String,
+        peticion: Peticion,
+        gravedad: GravedadDiagnostico,
+        documentoNombre: String,
+        documentoTxt: String
+    ): Resultado {
         var conexion: HttpURLConnection? = null
         return try {
             val cuerpo = JSONObject().apply {
@@ -93,39 +172,33 @@ object ServicioInformes {
                 put("instalacion", instalacionId(context))
                 put("app", Actualizaciones.versionInstalada(context))
                 put("gravedad", gravedad.name)
-                put("claves", org.json.JSONArray(claves))
-                put(
-                    "mensajes",
-                    org.json.JSONArray(
-                        mensajes.map { TelegramBot.filtrarSecretos(it) }
-                    )
-                )
-                // Formato por mensaje: HTML = titular + bloque citado.
+                put("claves", org.json.JSONArray(peticion.claves))
+                put("mensajes", org.json.JSONArray(peticion.mensajes))
                 put(
                     "formatos",
                     org.json.JSONArray(
-                        mensajes.indices.map {
-                            if (esHtml.getOrElse(it) { false }) {
-                                "HTML"
-                            } else {
-                                "TEXTO"
-                            }
+                        peticion.esHtml.map {
+                            if (it) "HTML" else "TEXTO"
                         }
                     )
                 )
-                // Log completo TXT adjunto, filtrado de secretos.
                 if (documentoTxt.isNotBlank()) {
                     put(
                         "documento",
                         JSONObject().apply {
                             put(
                                 "nombre",
-                                documentoNombre.ifBlank { "informe.txt" }
+                                nombreDocumentoValido(documentoNombre)
                             )
                             put(
                                 "contenido",
                                 TelegramBot.filtrarSecretos(documentoTxt)
-                                    .take(FormatoInforme.MAX_LOG_TXT)
+                                    .take(
+                                        minOf(
+                                            FormatoInforme.MAX_LOG_TXT,
+                                            200_000
+                                        )
+                                    )
                             )
                         }
                     )
@@ -147,10 +220,16 @@ object ServicioInformes {
             val ok = codigo in 200..299 &&
                 runCatching { JSONObject(texto).optBoolean("ok") }
                     .getOrDefault(false)
+            val errorServicio = runCatching {
+                JSONObject(texto).optString("error")
+            }.getOrDefault("")
             Resultado(
                 ok,
                 if (ok) "Aceptado por el servicio de informes."
-                else "El servicio respondió HTTP $codigo."
+                else "El servicio respondió HTTP $codigo" +
+                    if (errorServicio.isNotBlank()) {
+                        " ($errorServicio)."
+                    } else "."
             )
         } catch (t: Throwable) {
             Resultado(false, "Sin alcance al servicio: ${t.javaClass.simpleName}")

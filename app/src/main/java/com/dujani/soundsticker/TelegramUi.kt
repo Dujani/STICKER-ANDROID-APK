@@ -138,30 +138,29 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
     // automática solo con el bot.
     val mostrarFormulario = !config.hayToken
     LabCard(
-        palette, "", "CONFIGURACIÓN DE TELEGRAM",
+        palette, "", "CONFIGURACIÓN",
         Color(palette.accent), centerTitle = true
     ) {
         TextoRectangulo(
             palette,
             if (config.hayToken) {
-                "Estado: CONFIGURADO · @${config.botUsername}" +
-                    if (config.chatTitulo.isNotBlank()) {
-                        " → " + config.chatTitulo
+                "ESTADO: CONFIGURADO · ENVÍO PRINCIPAL ACTIVO" +
+                    if (config.ultimoEnvioMs > 0) {
+                        "\nÚLTIMO ENVÍO: " +
+                            TelegramBot.textoUltimoEnvio(
+                                config.informesEnviadosTotal,
+                                config.ultimoEnvioMs
+                            )
                     } else {
-                        " · ENVÍO PRINCIPAL ACTIVO"
-                    } +
-                    "\nÚltimo envío: " + config.ultimoEstado +
-                    if (config.informesEnviadosTotal > 0) {
-                        "\nInformes enviados en total: " +
-                            config.informesEnviadosTotal
-                    } else ""
+                        "\nÚLTIMO ENVÍO: " + config.ultimoEstado
+                    }
             } else {
                 "Estado: NO CONFIGURADO."
             },
             color = Color(
                 when {
                     !config.hayToken -> palette.amber
-                    config.ultimoEstado.contains("ENVIADO AL BOT", true) ->
+                    config.ultimoEstado.contains("ENVIADO", true) ->
                         palette.green
                     config.ultimoEstado.contains("RECONFIGURANDO", true) ||
                         config.ultimoEstado.contains(
@@ -369,15 +368,9 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
         )
         if (config.historial.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
+            TituloDiagnostico(palette, "HISTORIAL DE ENVÍOS")
+            Spacer(Modifier.height(8.dp))
             RectanguloDiagnostico(palette) {
-                Text(
-                    "HISTORIAL DE ENVÍOS",
-                    color = Color(palette.muted), fontSize = fsp(8.5f),
-                    fontWeight = pesoGlobal(),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(4.dp))
                 config.historial.takeLast(10).reversed().forEach { linea ->
                     Text(
                         linea, color = Color(palette.text),
