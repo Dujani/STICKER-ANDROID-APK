@@ -144,15 +144,13 @@ class GlobalBackgroundView(
         super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
         val ahora = SystemClock.elapsedRealtime()
-        // Ritmo visual estable (~30 fps), igual que en Compose:
-        // redibujar a pantalla completa en cada fotograma de
-        // 60/120 Hz con caidas irregulares se leia como parpadeo.
-        if (corriendo && !reducido && ultimoDibujo > 0L &&
-            ahora - ultimoDibujo < 33L
-        ) {
-            postInvalidateDelayed(33L - (ahora - ultimoDibujo))
-            return
-        }
+        // Ritmo visual estable (~30 fps), igual que en Compose, pero
+        // NUNCA se devuelve un fotograma vacio: la version anterior
+        // retornaba sin dibujar cuando aun no tocaba repintar, y a
+        // 60/120 Hz esos fotogramas en blanco alternando con los
+        // dibujados eran el parpadeo de toda la pantalla en la
+        // principal. Ahora siempre se dibuja el fondo completo y el
+        // siguiente repintado se programa con retardo.
         ultimoDibujo = ahora
         // Si se esta dibujando, la vista es visible: no depender de una
         // bandera que pudo quedar en false al adherirse o al actualizar.
@@ -174,7 +172,9 @@ class GlobalBackgroundView(
             resources.displayMetrics.density
         )
         if (corriendo && !reducido) {
-            postInvalidateOnAnimation()
+            // Siguiente fotograma a ~30 fps sin pasar por los
+            // fotogramas intermedios de 60/120 Hz.
+            postInvalidateDelayed(33L)
         }
     }
 }

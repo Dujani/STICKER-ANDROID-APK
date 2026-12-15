@@ -422,7 +422,7 @@ class BackgroundRenderer {
                 val py = cy + ry * h * 1.15f
                 // Titileo suave de rango estrecho: nunca apaga la
                 // estrella ni oscila el brillo de la pantalla.
-                val brillo = 0.82f + 0.18f * sin(t * 0.7f + el.fase)
+                val brillo = 0.70f + 0.30f * sin(t * 0.45f + el.fase)
                 estrella(
                     canvas, px, py,
                     el.tamano * densidadPx * escalaTamano * (0.6f + el.profundidad),
@@ -565,7 +565,7 @@ class BackgroundRenderer {
             if (el.variante != 3 && el.variante != 4) continue
             val px = envolver(el.x + t * 0.0016f * el.velocidad) * w
             val py = el.y * h
-            val titileo = 0.86f + 0.14f * sin(t * 0.55f * el.velocidad + el.fase)
+            val titileo = 0.72f + 0.28f * sin(t * 0.40f * el.velocidad + el.fase)
             val colorEstrella = when (el.color % 3) {
                 0 -> Color.WHITE
                 1 -> 0xFFBBDEFB.toInt()
@@ -618,7 +618,7 @@ class BackgroundRenderer {
         for (el in e.elements) {
             val px = envolver(el.x + sin(t * 0.05f + el.fase) * 0.012f) * w
             val py = envolver(el.y + cos(t * 0.04f + el.fase) * 0.012f) * h
-            val brillo = 0.84f + 0.16f * sin(t * 0.6f * el.velocidad + el.fase)
+            val brillo = 0.70f + 0.30f * sin(t * 0.42f * el.velocidad + el.fase)
             val radio = el.tamano * densidadPx * escalaTamano *
                 (if (el.variante == 1) 1.35f else 0.55f + el.profundidad * 0.4f)
             estrella(canvas, px, py, radio, colorElemento(el.color), 0.55f * brillo)
@@ -723,7 +723,7 @@ class BackgroundRenderer {
             val py = envolver(el.y + t * el.velocidad * 0.0025f * signoY()) * h
             // Titileo suave y continuo (sin saltos de alfa que se lean
             // como parpadeo de pantalla): solo la estrella respira.
-            val onda = sin(t * (0.55f + el.velocidad * 0.45f) + el.fase)
+            val onda = sin(t * (0.38f + el.velocidad * 0.30f) + el.fase)
             val destello = max(0f, onda).let { it * it * it }
             val brillo = 0.52f + 0.20f * onda + 0.28f * destello
             val colorEstrella = when (el.color % 4) {

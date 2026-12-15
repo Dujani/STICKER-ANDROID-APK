@@ -295,8 +295,12 @@ object SeccionesPrincipalesCompose {
                     TextUnit.Unspecified
                 },
                 textAlign = if (centrado) TextAlign.Center else TextAlign.Start,
-                lineHeight = if (espaciadoLineaDp > 0f) {
-                    (fsp(tamanoBase).value + espaciadoLineaDp).sp
+                // El espaciado negativo tambien se honra (antes se
+                // ignoraba y las lineas quedaban con el alto por
+                // defecto): permite acercar «N S» y «N STICKERS».
+                lineHeight = if (espaciadoLineaDp != 0f) {
+                    (fsp(tamanoBase).value + espaciadoLineaDp)
+                        .coerceAtLeast(1f).sp
                 } else {
                     TextUnit.Unspecified
                 },
@@ -1661,10 +1665,11 @@ object SeccionesPrincipalesCompose {
         val factorControles = StyleConfigStore.factorControles(context)
         Column(
             modifier
-                // Altura un 40 % menor que la clasica (64 dp): la
-                // densidad global del tamano de controles la escala
-                // igual que al resto (compacto/normal/amplio y 0-100).
-                .heightIn(min = 38.4.dp)
+                // Altura un 40 % menor que la clasica (64 dp) y un
+                // 10 % mas baja todavia (34.56 dp): la densidad
+                // global del tamano de controles la escala igual
+                // que al resto (compacto/normal/amplio y 0-100).
+                .heightIn(min = 34.56.dp)
                 .clip(forma)
                 .background(fondo)
                 .then(labBorder(borde, forma, 1.dp))
@@ -1675,7 +1680,7 @@ object SeccionesPrincipalesCompose {
                     indication = null,
                     onClick = alPulsar
                 )
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 8.dp, vertical = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -1684,14 +1689,14 @@ object SeccionesPrincipalesCompose {
                 if (opcion.seleccionada) palette.accent else palette.text,
                 tamanoBase = 18f * factorControles,
                 centrado = true,
-                espaciadoLineaDp = -5f
+                espaciadoLineaDp = -8f
             )
             TextoPrincipal(
                 opcion.cantidad.toString() + " stickers",
                 if (opcion.seleccionada) palette.accent else palette.muted,
                 tamanoBase = 10f * factorControles,
                 centrado = true,
-                espaciadoLineaDp = -3f
+                espaciadoLineaDp = -4f
             )
         }
     }
