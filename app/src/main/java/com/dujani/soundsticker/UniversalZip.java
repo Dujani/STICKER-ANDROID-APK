@@ -902,7 +902,7 @@ public final class UniversalZip {
             json.put("sound_stickers", pares);
             json.put("emojis", new JSONArray().put("🔊"));
             json.put("note", "El mensaje nativo audioStickerMessage (campo 134) se envía "
-                    + "desde la app con «AÑADIR CON AUDIO (BAILEYS)», sin comandos ni números.");
+                    + "desde la app con «AÑADIR AUDIO (BAILEYS)», sin comandos ni números.");
         } catch (Exception ignored) {
         }
         return json.toString();

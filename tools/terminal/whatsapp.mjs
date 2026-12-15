@@ -2580,13 +2580,6 @@ async function destinos() {
   // suma (90+15+60+grupos) lo superaba y Node quedaba huérfano.
   const limiteTotal = Date.now() + 100000
   const restanteMs = () => Math.max(0, limiteTotal - Date.now())
-  try {
-    comprobarCupo(pares.length * (modo === 'separado' ? 2 : 1))
-  } catch (e) {
-    escribirResultado({ ok: false, error: e.message })
-    error(e.message)
-    return SALIDA_OPERACION
-  }
   if (!credenciales().vinculado) {
     const mensaje = 'No hay una sesión de WhatsApp vinculada.'
     escribirResultado({ ok: false, error: mensaje })

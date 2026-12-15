@@ -804,7 +804,7 @@ object SeccionesPrincipalesCompose {
         TextoPrincipal(
             "El audio va dentro del MP4 y puedes comprobarlo reproduciendo " +
                 "el archivo exportado. " +
-                "Si WhatsApp crea el sticker sin sonido, usa «AÑADIR CON AUDIO (BAILEYS)»: " +
+                "Si WhatsApp crea el sticker sin sonido, usa «AÑADIR AUDIO (BAILEYS)»: " +
                 "el modo garantizado envía el sticker animado y una nota de voz aparte " +
                 "que sí se reproduce; el modo nativo depende de que Meta haya habilitado " +
                 "los sound stickers en el receptor.",
@@ -1567,7 +1567,7 @@ object SeccionesPrincipalesCompose {
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(3.dp))
             Row(Modifier.fillMaxWidth()) {
                 BotonControlEntrega(
                     "« -5 S", palette.text, palette,
@@ -1591,16 +1591,16 @@ object SeccionesPrincipalesCompose {
                     centrado = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp)
+                        .padding(top = 3.dp)
                 )
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(3.dp))
             Row(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(
                         min = StyleConfigStore
-                            .controlHeightBaseDp(context, 40).dp
+                            .controlHeightBaseDp(context, 30).dp
                     )
                     .clickable(
                         interactionSource = remember {
@@ -1622,7 +1622,7 @@ object SeccionesPrincipalesCompose {
                 )
             }
             if (estado.progresoVisible) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(3.dp))
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -1638,7 +1638,7 @@ object SeccionesPrincipalesCompose {
                         tamanoBase = 11f
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(3.dp))
                 BarraProgresoEntrega(estado.progresoPorcentaje, palette)
             }
         }

@@ -5312,14 +5312,14 @@ public abstract class MainActivityControlador extends ComponentActivity {
         // diálogo tiene muchas opciones y en pantallas altas las últimas
         // quedan fuera del área visible.
         MenuEnvioCompose.OpcionMenu baileys = new MenuEnvioCompose.OpcionMenu(
-                "AÑADIR CON AUDIO (BAILEYS)", true, AMBER, contrastText(AMBER), 6,
+                "AÑADIR AUDIO (BAILEYS)", true, AMBER, contrastText(AMBER), 6,
                 () -> iniciarEnvioSoundSticker(pack, sound, motionMedia));
         if (pares != total || total <= 0) {
             // Nunca enviar un subconjunto: los stickers sin par íntegro
             // llegarían mudos o ni siquiera llegarían.
             baileys.habilitada = false;
             baileys.alfa = 0.35f;
-            baileys.etiquetaDinamica = () -> "AÑADIR CON AUDIO (BAILEYS) · INCOMPLETO "
+            baileys.etiquetaDinamica = () -> "AÑADIR AUDIO (BAILEYS) · INCOMPLETO "
                     + pares + "/" + total;
         }
         if (pares > 0) opciones.add(baileys);
@@ -5411,7 +5411,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
     // ------------------------------------------------------------------
 
     /**
-     * Flujo único del botón «AÑADIR CON AUDIO (BAILEYS)»:
+     * Flujo único del botón «AÑADIR AUDIO (BAILEYS)»:
      *  1. comprueba la sesión vinculada;
      *  2. obtiene chats/grupos reales (JID) desde Baileys;
      *  3. abre la terminal integrada y ejecuta el envío automáticamente;
@@ -8144,7 +8144,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         java.util.List<DialogoPrincipalCompose.Opcion> opciones =
                 new ArrayList<>();
         opciones.add(new DialogoPrincipalCompose.Opcion(
-                "AÑADIR CON AUDIO (BAILEYS) · AUTOMÁTICO", true, "amber", 6,
+                "AÑADIR AUDIO (BAILEYS) · AUTOMÁTICO", true, "amber", 6,
                 () -> iniciarEnvioSoundSticker(pack, sound, media)));
         if (validation.ok) {
             for (final String target : packages) {
