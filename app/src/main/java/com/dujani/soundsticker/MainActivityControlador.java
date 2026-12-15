@@ -1290,8 +1290,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
         });
         datos.setAlDescartarActualizacion(() -> {
             if (actualizacionInfo != null) {
-                prefs.edit().putString(PREF_UPDATE_DISMISSED,
-                        actualizacionInfo.getVersion()).apply();
+                // Descarte solo de esta apertura, nunca persistente.
+                VigilanteActualizacionGlobal.INSTANCE
+                        .marcarDescartada(actualizacionInfo.getVersion());
                 actualizacionInfo = null;
                 actualizarBannerActualizacion();
             }
@@ -2666,9 +2667,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
      * la app esté al día: queda en el registro y se reintenta al volver.
      */
     private void buscarActualizacion(boolean forzar) {
-        // OFFLINE: ninguna consulta automática de red (ni al abrir ni cada
-        // 60 s). Al volver a ONLINE se comprueba de inmediato.
-        if (ModoOperacion.INSTANCE.esOffline(this)) return;
+        // Detectar y anunciar funciona también en OFFLINE: es solo una
+        // consulta de lectura y el diálogo; nada se descarga ni se
+        // instala sin aceptación. La puerta OFFLINE dejaba la detección
+        // muda y la app instalada no avisaba de versiones nuevas.
         long ahora = System.currentTimeMillis();
         if (ahora < proximaComprobacionActualizacion) return;
         if (!forzar && ahora - ultimaComprobacionActualizacion
@@ -2681,11 +2683,12 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 Actualizaciones.Info info = Actualizaciones.INSTANCE.comprobarBloqueante(this);
                 fallosActualizacion = 0;
                 proximaComprobacionActualizacion = 0;
-                if (info == null
-                        || info.getVersion().equals(
-                                prefs.getString(PREF_UPDATE_DISMISSED, ""))) {
-                    // Banner obsoleto fuera (80): ya no hay actualización
-                    // pendiente o fue descartada.
+                // «AHORA NO» solo vale para esta apertura: el descarte
+                // persistido de versiones anteriores ya no bloquea el
+                // aviso y se limpia para que no resucite.
+                prefs.edit().remove(PREF_UPDATE_DISMISSED).apply();
+                if (info == null) {
+                    // Banner obsoleto fuera: ya no hay actualización.
                     VigilanteActualizacionGlobal.INSTANCE.registrarInfo(null);
                     runOnUiThread(() -> {
                         actualizacionInfo = null;
@@ -2716,7 +2719,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 // en vez de reintentar cada minuto/regreso.
                 fallosActualizacion = Math.min(fallosActualizacion + 1, 6);
                 long espera = Math.min(
-                        60_000L << (fallosActualizacion - 1), 30L * 60_000L);
+                        60_000L << (fallosActualizacion - 1), 5L * 60_000L);
                 proximaComprobacionActualizacion =
                         System.currentTimeMillis() + espera;
                 runOnUiThread(() -> setStatus("ACTUALIZACIONES\n"

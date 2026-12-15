@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * · una sola vez por versión y apertura de la app (si se cierra con la
  *   «×» no reaparece en esta apertura; «AHORA NO» se recuerda por
  *   versión en preferencias, como hasta ahora);
- * · en modo OFFLINE no se consulta la red (regla actual);
+ * · detectar y anunciar también en OFFLINE (solo lectura y diálogo);
  * · detectar y avisar no descarga ni instala nada: solo si el usuario
  *   pulsa DESCARGAR E INSTALAR, con progreso 0–100 en el diálogo y
  *   cancelación real al cerrar.
@@ -89,13 +89,12 @@ object VigilanteActualizacionGlobal {
     fun alReanudar(activity: Activity) {
         if (activity is MainActivityControlador) return
         if (dialogoVisible.get()) return
-        if (ModoOperacion.esOffline(activity)) return
         infoConocida?.let { info ->
             if (mostrarSiProcede(activity, info)) return
-            // Ya mostrada o descartada: no insistir en cada pantalla.
-            if (yaMostrada(info.version) ||
-                info.version == versionDescartada(activity)
-            ) {
+            // Ya mostrada en esta apertura: no insistir en cada
+            // pantalla. «AHORA NO» no se persiste: al reabrir la app
+            // el aviso vuelve si la actualización sigue existiendo.
+            if (yaMostrada(info.version)) {
                 return
             }
         }
@@ -134,7 +133,6 @@ object VigilanteActualizacionGlobal {
         info: Actualizaciones.Info
     ): Boolean {
         if (yaMostrada(info.version)) return false
-        if (info.version == versionDescartada(activity)) return false
         if (activity.isFinishing || activity.isDestroyed) return false
         val mostrado =
             AyudaModoActualizacionCompose.mostrarActualizacionInfo(

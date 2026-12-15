@@ -1409,14 +1409,9 @@ object AyudaModoActualizacionCompose {
             },
             Runnable { Actualizaciones.cancelarDescarga() },
             Runnable {
-                activity.getSharedPreferences(
-                    VigilanteActualizacionGlobal.PREFS, Activity.MODE_PRIVATE
-                ).edit {
-                    putString(
-                        VigilanteActualizacionGlobal.PREF_DESCARTADA,
-                        info.version
-                    )
-                }
+                // «AHORA NO» solo cierra en esta apertura; no se
+                // persiste, para que al reabrir la app el diálogo
+                // vuelva a aparecer si hay actualización real.
                 VigilanteActualizacionGlobal.marcarDescartada(info.version)
                 alAhoraNoExtra.run()
             },
