@@ -52,6 +52,78 @@ object ThemeArchive {
         Resultado(false, "No se pudo guardar: ${e.message ?: "error desconocido"}")
     }
 
+    /**
+     * 119: exporta una combinación concreta SIN aplicarla: el ZIP lleva
+     * sus colores/fondo/contornos sobre la base del tema actual, y la
+     * pantalla no cambia aunque el selector se cancele (esto solo se
+     * llama con un destino ya elegido).
+     */
+    fun guardarCombinacion(
+        context: Context,
+        uri: Uri,
+        combinacion: ThemeCombination
+    ): Resultado = try {
+        val salida = context.contentResolver.openOutputStream(uri, "wt")
+            ?: return Resultado(false, "No se pudo abrir el destino del ZIP.")
+        salida.use { escribirCombinacion(context, it, combinacion) }
+        Resultado(true, "Combinación exportada en el ZIP (sin aplicarla).")
+    } catch (e: Exception) {
+        Resultado(false, "No se pudo exportar: ${e.message ?: "error desconocido"}")
+    }
+
+    fun escribirCombinacion(
+        context: Context,
+        salida: OutputStream,
+        combinacion: ThemeCombination
+    ) {
+        val valores = JSONObject()
+        for ((clave, valor) in prefs(context).all) {
+            if (clave == "preset_index") continue
+            when (valor) {
+                is Int -> valores.put(clave, valor)
+                is Long -> valores.put(clave, valor)
+                is Boolean -> valores.put(clave, valor)
+                is Float -> valores.put(clave, valor.toDouble())
+                is String -> valores.put(clave, valor)
+                else -> Unit
+            }
+        }
+        valores.put("theme_mode", ThemeManager.MODE_CUSTOM)
+        valores.put("custom_bg", combinacion.bg)
+        valores.put("custom_card", combinacion.card)
+        valores.put("custom_stroke", combinacion.stroke)
+        valores.put("custom_text", combinacion.text)
+        valores.put("custom_muted", combinacion.muted)
+        valores.put("custom_accent", combinacion.accent)
+        valores.put("custom_green", combinacion.green)
+        valores.put("custom_amber", combinacion.amber)
+        valores.put("custom_red", combinacion.red)
+        valores.put("custom_sec1", combinacion.sec1)
+        valores.put("custom_sec2", combinacion.sec2)
+        valores.put("custom_sec3", combinacion.sec3)
+        valores.put("custom_sec4", combinacion.sec4)
+        valores.put("bg_style", combinacion.bgStyle)
+        valores.put("corner_percent", combinacion.cornerPercent)
+        valores.put("card_opacity", combinacion.cardOpacity)
+        valores.put("glass_blur", combinacion.blur)
+        valores.put("opt_global_mode", combinacion.optionMode)
+        valores.put("ui_style", ThemeManager.getUiStyle(context))
+        val json = JSONObject()
+            .put("formato", FORMATO)
+            .put("version", VERSION)
+            .put("app", context.packageName)
+            .put("creado", System.currentTimeMillis())
+            .put("preferencias", valores)
+        ZipOutputStream(BufferedOutputStream(salida)).use { zip ->
+            zip.putNextEntry(ZipEntry(ENTRY))
+            zip.write(json.toString(2).toByteArray(StandardCharsets.UTF_8))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry(LEEME))
+            zip.write(textoLeeme().toByteArray(StandardCharsets.UTF_8))
+            zip.closeEntry()
+        }
+    }
+
     fun restaurar(context: Context, uri: Uri): Resultado = try {
         val entrada = context.contentResolver.openInputStream(uri)
             ?: return Resultado(false, "No se pudo abrir el ZIP.")

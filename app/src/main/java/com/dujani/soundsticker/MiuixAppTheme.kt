@@ -40,7 +40,14 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -120,14 +127,65 @@ object MiuixStore {
     /** Flujo observable de los ajustes MIUIX ya leídos. */
     val estado: StateFlow<MiuixSettings?> = _estado.asStateFlow()
 
+    // 111/112/113: guardado asíncrono coalescido, «no cargado» distinto
+    // de «cargado con defectos» y error visible.
+    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var pendiente: Pair<MiuixSettings, Boolean>? = null
+    private var trabajoPersistencia: Job? = null
+
+    @Volatile
+    private var cargado = false
+
+    @Volatile
+    private var ultimoIntentoCarga = 0L
+
+    private var baseSinCargar: MiuixSettings? = null
+
+    private val _errorPersistencia = MutableStateFlow<String?>(null)
+    val errorPersistencia: StateFlow<String?> = _errorPersistencia.asStateFlow()
+
+    @Volatile
+    private var ultimoAvisoError = 0L
+
+    private fun avisarError(context: Context, mensaje: String) {
+        _errorPersistencia.value = mensaje
+        val ahora = System.currentTimeMillis()
+        if (ahora - ultimoAvisoError < 5000L) return
+        ultimoAvisoError = ahora
+        Handler(Looper.getMainLooper()).post {
+            runCatching {
+                Toast.makeText(
+                    context.applicationContext, mensaje, Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    fun esperarPersistencia() {
+        val trabajo = synchronized(this) { trabajoPersistencia }
+        if (trabajo != null) runCatching { runBlocking { trabajo.join() } }
+    }
+
     fun load(context: Context): MiuixSettings {
-        _estado.value?.let { return it }
+        if (cargado) _estado.value?.let { return it }
+        // 112: si la lectura falla se devuelve la base provisional pero
+        // NO se marca cargado: se reintenta y no se sobrescribe nada.
+        val ahora = System.currentTimeMillis()
+        if (_estado.value != null && ahora - ultimoIntentoCarga < 5000L) {
+            return _estado.value!!
+        }
+        ultimoIntentoCarga = ahora
         val base = defecto(context)
         val leido = runCatching {
             runBlocking(Dispatchers.IO) {
                 context.miuixDataStore.data.first()
             }
-        }.getOrNull() ?: return base.also { _estado.value = it }
+        }.getOrNull() ?: return (_estado.value ?: base).also {
+            if (_estado.value == null) {
+                _estado.value = it
+                baseSinCargar = base
+            }
+        }
         val ajustes = MiuixSettings(
             enabled = leido[enabled] ?: base.enabled,
             dark = leido[dark] ?: base.dark,
@@ -146,9 +204,53 @@ object MiuixStore {
                 .coerceIn(0, 100),
             previousStyle = (leido[previousStyle] ?: base.previousStyle).coerceIn(0, 2)
         )
-        _estado.value = ajustes
-        return ajustes
+        cargado = true
+        // Cambios hechos mientras no se podía cargar: solo esos campos
+        // pisan lo guardado; el resto conserva el valor del disco.
+        val enMemoria = _estado.value
+        val fusionado = if (enMemoria != null && baseSinCargar != null &&
+            enMemoria != baseSinCargar
+        ) {
+            fusionar(ajustes, baseSinCargar!!, enMemoria)
+        } else {
+            ajustes
+        }
+        _estado.value = fusionado
+        return fusionado
     }
+
+    private fun fusionar(
+        guardado: MiuixSettings,
+        base: MiuixSettings,
+        pendiente: MiuixSettings
+    ): MiuixSettings = MiuixSettings(
+        enabled = if (pendiente.enabled != base.enabled)
+            pendiente.enabled else guardado.enabled,
+        dark = if (pendiente.dark != base.dark) pendiente.dark else guardado.dark,
+        dynamicColor = if (pendiente.dynamicColor != base.dynamicColor)
+            pendiente.dynamicColor else guardado.dynamicColor,
+        variant = if (pendiente.variant != base.variant)
+            pendiente.variant else guardado.variant,
+        seed = if (pendiente.seed != base.seed) pendiente.seed else guardado.seed,
+        cornerPercent = if (pendiente.cornerPercent != base.cornerPercent)
+            pendiente.cornerPercent else guardado.cornerPercent,
+        cardOpacity = if (pendiente.cardOpacity != base.cardOpacity)
+            pendiente.cardOpacity else guardado.cardOpacity,
+        blur = if (pendiente.blur != base.blur) pendiente.blur else guardado.blur,
+        bottomStyle = if (pendiente.bottomStyle != base.bottomStyle)
+            pendiente.bottomStyle else guardado.bottomStyle,
+        smoothRounding = if (pendiente.smoothRounding != base.smoothRounding)
+            pendiente.smoothRounding else guardado.smoothRounding,
+        showPreview = if (pendiente.showPreview != base.showPreview)
+            pendiente.showPreview else guardado.showPreview,
+        controlScale = if (pendiente.controlScale != base.controlScale)
+            pendiente.controlScale else guardado.controlScale,
+        controlSizePercent = if (
+            pendiente.controlSizePercent != base.controlSizePercent
+        ) pendiente.controlSizePercent else guardado.controlSizePercent,
+        previousStyle = if (pendiente.previousStyle != base.previousStyle)
+            pendiente.previousStyle else guardado.previousStyle
+    )
 
     private fun defecto(context: Context): MiuixSettings {
         val palette = ThemeManager.load(context)
@@ -172,8 +274,49 @@ object MiuixStore {
 
     fun save(context: Context, ajustes: MiuixSettings, applied: Boolean = false) {
         _estado.value = ajustes
-        runCatching {
-            runBlocking(Dispatchers.IO) {
+        // 111: en segundo plano y coalescido; arrastrar sliders no
+        // bloquea la UI con runBlocking.
+        val app = context.applicationContext
+        synchronized(this) {
+            val anterior = pendiente
+            pendiente = ajustes to (applied || (anterior?.second == true))
+            if (trabajoPersistencia?.isActive == true) return
+            trabajoPersistencia = alcance.launch { drenarPendiente(app) }
+        }
+    }
+
+    private suspend fun drenarPendiente(context: Context) {
+        var intentosSinCargar = 0
+        while (true) {
+            delay(200L)
+            val lote = synchronized(this) {
+                val actual = pendiente
+                pendiente = null
+                actual
+            } ?: return
+            if (!cargado) {
+                ultimoIntentoCarga = 0L
+                load(context)
+                if (!cargado) {
+                    synchronized(this) {
+                        if (pendiente == null) pendiente = lote
+                    }
+                    if (++intentosSinCargar >= 5) {
+                        avisarError(
+                            context,
+                            "No se pudieron leer los ajustes MIUIX " +
+                                "guardados; el cambio se mantiene en " +
+                                "pantalla y se reintentará al volver."
+                        )
+                        return
+                    }
+                    delay(1000L * intentosSinCargar)
+                    continue
+                }
+            }
+            intentosSinCargar = 0
+            val ajustes = _estado.value ?: lote.first
+            try {
                 context.miuixDataStore.edit { prefs ->
                     prefs[enabled] = ajustes.enabled
                     prefs[dark] = ajustes.dark
@@ -189,10 +332,22 @@ object MiuixStore {
                     prefs[control] = ajustes.controlScale
                     prefs[controlPct] = ajustes.controlSizePercent.coerceIn(0, 100)
                     prefs[previousStyle] = ajustes.previousStyle
-                    if (applied) {
+                    if (lote.second) {
                         prefs[appliedAt] = System.currentTimeMillis().toString()
                     }
                 }
+                _errorPersistencia.value = null
+            } catch (e: Exception) {
+                synchronized(this) {
+                    if (pendiente == null) pendiente = lote
+                }
+                avisarError(
+                    context,
+                    "No se pudieron guardar los ajustes MIUIX; se " +
+                        "reintentará. (" +
+                        (e.message ?: e.javaClass.simpleName) + ")"
+                )
+                delay(1000L)
             }
         }
     }

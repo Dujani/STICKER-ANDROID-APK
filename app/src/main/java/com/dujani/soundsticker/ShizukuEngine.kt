@@ -439,7 +439,17 @@ object ShizukuEngine {
         if (errorArgumentos != null) return "ERROR: $errorArgumentos"
         // Reconstruido solo con tokens validados y citados.
         val reconstruido = tokens.joinToString(" ") { "'$it'" }
-        return ejecutar(reconstruido).salida
+        val resultado = ejecutar(reconstruido)
+        // 123: el código real no se pierde; un fallo no se presenta
+        // como salida buena.
+        return if (resultado.codigo != 0 &&
+            !resultado.salida.startsWith("ERROR:")
+        ) {
+            "ERROR: el comando terminó con código ${resultado.codigo}.\n" +
+                resultado.salida
+        } else {
+            resultado.salida
+        }
     }
 
     fun guardarDiagnostico(context: Context): File {

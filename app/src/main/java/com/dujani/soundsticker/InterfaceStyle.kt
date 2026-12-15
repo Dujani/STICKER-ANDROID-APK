@@ -4,7 +4,12 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +41,18 @@ object InterfaceStyleStore {
     @Volatile
     private var cache: Int? = null
 
+    // 111/112: escritura asíncrona ordenada y «no cargado» distinto de
+    // «sin valor guardado» (un fallo de lectura no migra ni sobrescribe).
+    private val alcance = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO.limitedParallelism(1)
+    )
+
+    @Volatile
+    private var cargado = false
+
+    @Volatile
+    private var ultimoIntentoCarga = 0L
+
     private val _estado = MutableStateFlow(ThemeManager.STYLE_M3)
 
     /** Flujo observable para Compose; emite el estilo activo. */
@@ -43,12 +60,30 @@ object InterfaceStyleStore {
 
     /** Lee DataStore una vez al arrancar (o tras un reinicio del proceso). */
     fun cargarBloqueante(context: Context) {
-        if (cache != null) return
-        val guardado = runCatching {
+        if (cargado) return
+        val ahora = System.currentTimeMillis()
+        if (cache != null && ahora - ultimoIntentoCarga < 5000L) return
+        ultimoIntentoCarga = ahora
+        val lectura = runCatching {
             runBlocking(Dispatchers.IO) {
                 context.estiloDataStore.data.first()[ESTILO]
             }
-        }.getOrNull()
+        }
+        if (lectura.isFailure) {
+            // 112: provisional desde la preferencia antigua, sin marcar
+            // cargado y sin escribir la migración sobre lo guardado.
+            if (cache == null) {
+                val provisional = context
+                    .getSharedPreferences("theme", Context.MODE_PRIVATE)
+                    .getInt("ui_style", ThemeManager.STYLE_M3)
+                    .coerceIn(ThemeManager.STYLE_M3, ThemeManager.STYLE_MIUIX)
+                cache = provisional
+                _estado.value = provisional
+            }
+            return
+        }
+        cargado = true
+        val guardado = lectura.getOrNull()
         // Migración desde la preferencia antigua. Solo se usa cuando DataStore
         // todavía no tiene valor; un `0` guardado es un dato válido.
         val migrado = if (guardado != null) {
@@ -70,8 +105,7 @@ object InterfaceStyleStore {
     }
 
     fun current(context: Context): Int {
-        cache?.let { return it }
-        cargarBloqueante(context)
+        if (!cargado) cargarBloqueante(context)
         return cache ?: ThemeManager.STYLE_M3
     }
 
@@ -112,10 +146,22 @@ object InterfaceStyleStore {
     }
 
     private fun escribir(context: Context, style: Int) {
-        runCatching {
-            runBlocking(Dispatchers.IO) {
-                context.estiloDataStore.edit { prefs ->
-                    prefs[ESTILO] = style
+        // 111: en segundo plano y en orden; la caché ya es optimista.
+        // Elegir estilo es una decisión explícita: se escribe aunque la
+        // primera lectura hubiera fallado.
+        val app = context.applicationContext
+        alcance.launch {
+            var intento = 0
+            while (intento < 3) {
+                try {
+                    app.estiloDataStore.edit { prefs ->
+                        prefs[ESTILO] = style
+                    }
+                    cargado = true
+                    return@launch
+                } catch (_: Exception) {
+                    intento++
+                    if (intento < 3) delay(300L * intento)
                 }
             }
         }

@@ -18,7 +18,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -59,6 +65,13 @@ private fun Mp4ResultScreen(paths: List<String>) {
     val files = remember(paths) {
         paths.map { File(it) }.filter { it.isFile }
     }
+    // 125: códec/resolución reales leídos de cada archivo en IO; nunca se
+    // afirman «H.264 + AAC» ni «512×512» sin comprobarlos.
+    val metadatos by produceState<Map<String, String>>(emptyMap(), files) {
+        value = withContext(Dispatchers.IO) {
+            files.associate { it.absolutePath to describirMp4(it) }
+        }
+    }
 
     Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
         Box(Modifier.fillMaxSize()) {
@@ -80,7 +93,7 @@ private fun Mp4ResultScreen(paths: List<String>) {
                             letterSpacing = fsp(1.3f)
                         )
                         Text(
-                            "${files.size} ARCHIVO(S) · H.264 + AAC",
+                            "${files.size} ARCHIVO(S) MP4",
                             color = Color(palette.amber),
                             fontSize = fsp(7.5f),
                             fontFamily = appFontFamily(),
@@ -95,6 +108,19 @@ private fun Mp4ResultScreen(paths: List<String>) {
                             fontFamily = appFontFamily(),
                     color = Color(palette.muted)
                 )
+                if (files.isEmpty()) {
+                    // 125: lista vacía explícita, sin afirmar resultados.
+                    LabSurface(palette) {
+                        Text(
+                            "No hay MP4 para mostrar: la lista llegó vacía o " +
+                                "los archivos ya no existen. Genera los MP4 " +
+                                "de nuevo desde la pantalla anterior.",
+                            fontSize = fsp(9.5f),
+                            fontFamily = appFontFamily(),
+                            color = Color(palette.amber)
+                        )
+                    }
+                }
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
@@ -113,7 +139,8 @@ private fun Mp4ResultScreen(paths: List<String>) {
                                 Text(
                                     "${ShareableFiles.formatSize(file.length())} · " +
                                         formatDate(file.lastModified()) +
-                                        "\nH.264/AAC · 512×512",
+                                        "\n" + (metadatos[file.absolutePath]
+                                            ?: "Leyendo metadatos…"),
                                     fontSize = fsp(8f),
                             fontFamily = appFontFamily(),
                                     color = Color(palette.muted)
@@ -197,3 +224,46 @@ private fun Mp4ResultScreen(paths: List<String>) {
 private fun formatDate(millis: Long): String =
     if (millis <= 0) "fecha desconocida"
     else SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(millis))
+
+/** Descripción real del MP4 (códecs y resolución) o aviso si no se lee. */
+private fun describirMp4(file: File): String {
+    val extractor = MediaExtractor()
+    return try {
+        extractor.setDataSource(file.absolutePath)
+        var video: String? = null
+        var audio: String? = null
+        for (i in 0 until extractor.trackCount) {
+            val formato = extractor.getTrackFormat(i)
+            val mime = formato.getString(MediaFormat.KEY_MIME) ?: continue
+            when {
+                mime.startsWith("video/") -> {
+                    val ancho = formato.getInteger(MediaFormat.KEY_WIDTH)
+                    val alto = formato.getInteger(MediaFormat.KEY_HEIGHT)
+                    video = "${nombreCodec(mime)} · ${ancho}×$alto"
+                }
+                mime.startsWith("audio/") -> audio = nombreCodec(mime)
+            }
+        }
+        when {
+            video != null && audio != null -> "$video · audio $audio"
+            video != null -> "$video · sin pista de audio"
+            audio != null -> "sin pista de vídeo · audio $audio"
+            else -> "sin pistas legibles"
+        }
+    } catch (e: Exception) {
+        "metadatos no legibles (${e.message ?: "error"})"
+    } finally {
+        extractor.release()
+    }
+}
+
+private fun nombreCodec(mime: String): String = when (mime) {
+    "video/avc" -> "H.264"
+    "video/hevc" -> "H.265"
+    "video/mp4v-es" -> "MPEG-4"
+    "video/av01" -> "AV1"
+    "audio/mp4a-latm" -> "AAC"
+    "audio/opus" -> "Opus"
+    "audio/mpeg" -> "MP3"
+    else -> mime.substringAfter('/')
+}

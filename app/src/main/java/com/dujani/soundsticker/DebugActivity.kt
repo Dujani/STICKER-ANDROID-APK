@@ -52,6 +52,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -107,16 +112,30 @@ private fun PantallaDebug() {
         apariencia.typography.descriptionsSp * escala
     val tamanoFuncion = apariencia.typography.functionsSp * escala
 
-    var informe by remember { mutableStateOf(generarInforme(context)) }
+    // 110: el informe se genera en IO (nunca en composición ni en
+    // onResume en el hilo principal) y una generación nueva cancela la
+    // anterior para que un resultado viejo no tape al nuevo.
+    var informe by remember { mutableStateOf("Generando informe…") }
+    val alcance = rememberCoroutineScope()
+    var trabajoInforme by remember { mutableStateOf<Job?>(null) }
+    fun refrescarInforme() {
+        trabajoInforme?.cancel()
+        trabajoInforme = alcance.launch {
+            informe = withContext(Dispatchers.IO) { generarInforme(context) }
+        }
+    }
     val propietario = LocalLifecycleOwner.current
     DisposableEffect(propietario, context) {
         val observador = LifecycleEventObserver { _, evento ->
             if (evento == Lifecycle.Event.ON_RESUME) {
-                informe = generarInforme(context)
+                refrescarInforme()
             }
         }
         propietario.lifecycle.addObserver(observador)
-        onDispose { propietario.lifecycle.removeObserver(observador) }
+        onDispose {
+            propietario.lifecycle.removeObserver(observador)
+            trabajoInforme?.cancel()
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -184,7 +203,7 @@ private fun PantallaDebug() {
                     texto = "Actualizar informe",
                     palette = palette,
                     tamanoFuncion = tamanoFuncion,
-                    onClick = { informe = generarInforme(context) }
+                    onClick = { refrescarInforme() }
                 )
                 BotonDebug(
                     texto = "Abrir carpeta en la galería",
@@ -282,9 +301,14 @@ private fun generarInforme(context: Context): String {
         sb.append("  (vacía)\n")
     } else {
         files.sortByDescending { it.lastModified() }
-        for (f in files) {
+        // 110: lista acotada; el resto se resume, no se vuelca entero.
+        for (f in files.take(50)) {
             sb.append("  · ").append(f.name)
                 .append(" — ").append(f.length() / 1024).append(" KB\n")
+        }
+        if (files.size > 50) {
+            sb.append("  … y ").append(files.size - 50)
+                .append(" archivo(s) más (lista limitada a 50).\n")
         }
     }
 
@@ -324,9 +348,33 @@ private fun generarInforme(context: Context): String {
     return sb.toString()
 }
 
-private fun volcarPreferencias(context: Context): String =
-    context.getSharedPreferences("sound_sticker", Context.MODE_PRIVATE)
-        .all.toString()
+/**
+ * 110: solo claves permitidas y redactadas. Nunca se vuelcan todas las
+ * preferencias (podían contener rutas, nombres o datos de sesión) ni
+ * valores largos; el resto se resume por cantidad.
+ */
+private fun volcarPreferencias(context: Context): String {
+    val todas = context.getSharedPreferences("sound_sticker", Context.MODE_PRIVATE).all
+    // Claves reales y no sensibles de «sound_sticker» (el resto, p. ej.
+    // rutas de medios, nunca se muestra).
+    val permitidas = setOf("notif_pedido")
+    val visibles = todas.entries
+        .filter { it.key in permitidas }
+        .sortedBy { it.key }
+        .take(20)
+        .joinToString(", ") { (clave, valor) ->
+            val texto = when (valor) {
+                is Boolean, is Number -> valor.toString()
+                else -> "(oculto)"
+            }
+            "$clave=$texto"
+        }
+    val ocultas = todas.size - todas.keys.count { it in permitidas }
+    return buildString {
+        append(if (visibles.isEmpty()) "(sin ajustes visibles)" else visibles)
+        if (ocultas > 0) append(" · +$ocultas clave(s) no mostradas")
+    }
+}
 
 private fun permiso(context: Context, nombre: String): String =
     if (context.checkSelfPermission(nombre) ==

@@ -7,8 +7,16 @@ import android.os.Build
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -114,23 +122,139 @@ object StyleConfigStore {
     /** Flujo observable de las tres configuraciones. */
     val estado: StateFlow<Map<Int, StyleVisuals>> = _estado.asStateFlow()
 
+    // 111/112/113: persistencia asíncrona coalescida y ordenada (nunca
+    // runBlocking en la UI al arrastrar sliders), distinción entre «no
+    // cargado» y «cargado con defectos» y error visible si no se guarda.
+    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pendientes = HashMap<Int, StyleVisuals>()
+    private var trabajoPersistencia: Job? = null
+
+    @Volatile
+    private var cargado = false
+
+    @Volatile
+    private var ultimoIntentoCarga = 0L
+
+    /** Defectos usados si la primera lectura falló (para fusionar). */
+    private val baseSinCargar = HashMap<Int, StyleVisuals>()
+
+    private val _errorPersistencia = MutableStateFlow<String?>(null)
+
+    /** Error de guardado en español; null si todo se guardó. */
+    val errorPersistencia: StateFlow<String?> = _errorPersistencia.asStateFlow()
+
+    @Volatile
+    private var ultimoAvisoError = 0L
+
+    private fun avisarError(context: Context, mensaje: String) {
+        _errorPersistencia.value = mensaje
+        val ahora = System.currentTimeMillis()
+        if (ahora - ultimoAvisoError < 5000L) return
+        ultimoAvisoError = ahora
+        Handler(Looper.getMainLooper()).post {
+            runCatching {
+                Toast.makeText(
+                    context.applicationContext, mensaje, Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
     private fun clave(estilo: Int, campo: String) = intPreferencesKey("s${estilo}_$campo")
 
     /** Solo para pruebas: fuerza a releer DataStore desde cero. */
     fun reiniciarCache() {
+        esperarPersistencia()
+        synchronized(pendientes) { pendientes.clear() }
         cache.clear()
+        baseSinCargar.clear()
+        cargado = false
+        ultimoIntentoCarga = 0L
         _estado.value = HashMap()
     }
 
+    /**
+     * Espera a que termine la escritura pendiente (pruebas y cierre de
+     * pantalla). Acotada: el trabajador reintenta unas veces y para.
+     */
+    fun esperarPersistencia() {
+        val trabajo = synchronized(pendientes) { trabajoPersistencia }
+        if (trabajo != null) runCatching { runBlocking { trabajo.join() } }
+    }
+
     fun cargarBloqueante(context: Context) {
-        if (cache.isNotEmpty()) return
+        if (cargado) return
+        // 112: si la primera lectura falla, los defectos NO se vuelven
+        // «verdad»: se reintenta (con freno para no bloquear cada
+        // fotograma) y nada se sobrescribe hasta leer lo guardado.
+        val ahora = System.currentTimeMillis()
+        if (cache.isNotEmpty() && ahora - ultimoIntentoCarga < 5000L) return
+        ultimoIntentoCarga = ahora
         val leido = runCatching {
             runBlocking(Dispatchers.IO) { context.styleDataStore.data.first() }
         }.getOrNull()
-        for (estilo in ThemeManager.STYLE_M3..ThemeManager.STYLE_MIUIX) {
-            cache[estilo] = leerEstilo(context, estilo, leido)
+        if (leido == null) {
+            if (cache.isEmpty()) {
+                for (estilo in ThemeManager.STYLE_M3..ThemeManager.STYLE_MIUIX) {
+                    val defecto = defecto(context, estilo)
+                    cache[estilo] = defecto
+                    baseSinCargar[estilo] = defecto
+                }
+                _estado.value = HashMap(cache)
+            }
+            return
         }
+        // Leído de verdad: lo guardado manda, salvo cambios ya hechos en
+        // memoria mientras no se había podido cargar (pendientes).
+        for (estilo in ThemeManager.STYLE_M3..ThemeManager.STYLE_MIUIX) {
+            val guardado = leerEstilo(context, estilo, leido)
+            val pendiente = synchronized(pendientes) { pendientes[estilo] }
+            cache[estilo] = if (pendiente != null) {
+                fusionar(guardado, baseSinCargar[estilo], pendiente)
+            } else {
+                guardado
+            }
+        }
+        cargado = true
         _estado.value = HashMap(cache)
+    }
+
+    /** Aplica sobre lo guardado solo los campos cambiados desde la base. */
+    private fun fusionar(
+        guardado: StyleVisuals,
+        base: StyleVisuals?,
+        pendiente: StyleVisuals
+    ): StyleVisuals {
+        if (base == null) return pendiente
+        return StyleVisuals(
+            cornerPercent = if (pendiente.cornerPercent != base.cornerPercent)
+                pendiente.cornerPercent else guardado.cornerPercent,
+            cardOpacity = if (pendiente.cardOpacity != base.cardOpacity)
+                pendiente.cardOpacity else guardado.cardOpacity,
+            blur = if (pendiente.blur != base.blur)
+                pendiente.blur else guardado.blur,
+            bottomStyle = if (pendiente.bottomStyle != base.bottomStyle)
+                pendiente.bottomStyle else guardado.bottomStyle,
+            navBar = if (pendiente.navBar != base.navBar)
+                pendiente.navBar else guardado.navBar,
+            toolbar = if (pendiente.toolbar != base.toolbar)
+                pendiente.toolbar else guardado.toolbar,
+            progress = if (pendiente.progress != base.progress)
+                pendiente.progress else guardado.progress,
+            controls = if (pendiente.controls != base.controls)
+                pendiente.controls else guardado.controls,
+            menus = if (pendiente.menus != base.menus)
+                pendiente.menus else guardado.menus,
+            dialogs = if (pendiente.dialogs != base.dialogs)
+                pendiente.dialogs else guardado.dialogs,
+            surfaces = if (pendiente.surfaces != base.surfaces)
+                pendiente.surfaces else guardado.surfaces,
+            controlScale = if (pendiente.controlScale != base.controlScale)
+                pendiente.controlScale else guardado.controlScale,
+            controlSizePercent = if (
+                pendiente.controlSizePercent != base.controlSizePercent
+            ) pendiente.controlSizePercent else guardado.controlSizePercent
+        )
     }
 
     private fun leerEstilo(
@@ -291,23 +415,94 @@ object StyleConfigStore {
      * MIUIX conserva `enabled` y sus preferencias propias; M3/GLASS escriben
      * los mismos valores en `ThemeManager` para que las vistas Java cambien.
      */
+    /**
+     * 111: guarda en segundo plano, coalesciendo los ticks de los
+     * sliders (solo se escribe el último valor de cada estilo, en
+     * orden). El estado en memoria ya es optimista.
+     */
     private fun persistir(context: Context, estilo: Int, visuales: StyleVisuals) {
-        runCatching {
-            runBlocking(Dispatchers.IO) {
-                context.styleDataStore.edit { prefs ->
-                    prefs[clave(estilo, "corner")] = visuales.cornerPercent
-                    prefs[clave(estilo, "opacity")] = visuales.cardOpacity
-                    prefs[clave(estilo, "blur")] = visuales.blur
-                    prefs[clave(estilo, "bottom")] = visuales.bottomStyle
-                    prefs[clave(estilo, "nav")] = visuales.navBar
-                    prefs[clave(estilo, "toolbar")] = visuales.toolbar
-                    prefs[clave(estilo, "progress")] = visuales.progress
-                    prefs[clave(estilo, "controls")] = visuales.controls
-                    prefs[clave(estilo, "menus")] = visuales.menus
-                    prefs[clave(estilo, "dialogs")] = visuales.dialogs
-                    prefs[clave(estilo, "surfaces")] = visuales.surfaces
-                    prefs[clave(estilo, "control")] = visuales.controlScale
-                    prefs[clave(estilo, "control_pct")] = visuales.controlSizePercent
+        val app = context.applicationContext
+        synchronized(pendientes) {
+            pendientes[estilo] = visuales
+            if (trabajoPersistencia?.isActive == true) return
+            trabajoPersistencia = alcance.launch { drenarPendientes(app) }
+        }
+    }
+
+    private suspend fun drenarPendientes(context: Context) {
+        var intentosSinCargar = 0
+        while (true) {
+            delay(200L)
+            val lote: Map<Int, StyleVisuals>
+            synchronized(pendientes) {
+                if (pendientes.isEmpty()) return
+                lote = HashMap(pendientes)
+                pendientes.clear()
+            }
+            if (!cargado) {
+                // 112: antes de escribir hay que leer lo guardado; si no
+                // se puede, se reencola y se reintenta sin sobrescribir.
+                ultimoIntentoCarga = 0L
+                cargarBloqueante(context)
+                if (!cargado) {
+                    synchronized(pendientes) {
+                        for ((estilo, visuales) in lote) {
+                            if (estilo !in pendientes) {
+                                pendientes[estilo] = visuales
+                            }
+                        }
+                    }
+                    if (++intentosSinCargar >= 5) {
+                        avisarError(
+                            context,
+                            "No se pudieron leer los estilos guardados; " +
+                                "el cambio se mantiene en pantalla y se " +
+                                "reintentará al volver a Temas."
+                        )
+                        return
+                    }
+                    delay(1000L * intentosSinCargar)
+                    continue
+                }
+            }
+            intentosSinCargar = 0
+            for ((estilo, visuales) in lote) {
+                // Si llegó un valor más nuevo mientras se escribía, manda
+                // el nuevo: este lote ya quedó superado para ese estilo.
+                val superado = synchronized(pendientes) {
+                    pendientes[estilo]?.let { it != visuales } == true
+                }
+                if (superado) continue
+                val aEscribir = cache[estilo] ?: visuales
+                try {
+                    context.styleDataStore.edit { prefs ->
+                        prefs[clave(estilo, "corner")] = aEscribir.cornerPercent
+                        prefs[clave(estilo, "opacity")] = aEscribir.cardOpacity
+                        prefs[clave(estilo, "blur")] = aEscribir.blur
+                        prefs[clave(estilo, "bottom")] = aEscribir.bottomStyle
+                        prefs[clave(estilo, "nav")] = aEscribir.navBar
+                        prefs[clave(estilo, "toolbar")] = aEscribir.toolbar
+                        prefs[clave(estilo, "progress")] = aEscribir.progress
+                        prefs[clave(estilo, "controls")] = aEscribir.controls
+                        prefs[clave(estilo, "menus")] = aEscribir.menus
+                        prefs[clave(estilo, "dialogs")] = aEscribir.dialogs
+                        prefs[clave(estilo, "surfaces")] = aEscribir.surfaces
+                        prefs[clave(estilo, "control")] = aEscribir.controlScale
+                        prefs[clave(estilo, "control_pct")] =
+                            aEscribir.controlSizePercent
+                    }
+                    _errorPersistencia.value = null
+                } catch (e: Exception) {
+                    // 113: error visible y reencolado, nunca silencioso.
+                    synchronized(pendientes) {
+                        if (estilo !in pendientes) pendientes[estilo] = aEscribir
+                    }
+                    avisarError(
+                        context,
+                        "No se pudo guardar el estilo; se reintentará. (" +
+                            (e.message ?: e.javaClass.simpleName) + ")"
+                    )
+                    delay(1000L)
                 }
             }
         }
@@ -347,20 +542,8 @@ object StyleConfigStore {
         if (nuevo == actual) return
         cache[estilo] = nuevo
         _estado.value = HashMap(cache)
-        runCatching {
-            runBlocking(Dispatchers.IO) {
-                context.styleDataStore.edit { prefs ->
-                    prefs[clave(estilo, campo)] = when (campo) {
-                        "corner" -> nuevo.cornerPercent
-                        "opacity" -> nuevo.cardOpacity
-                        "blur" -> nuevo.blur
-                        "control" -> nuevo.controlScale
-                        "control_pct" -> nuevo.controlSizePercent
-                        else -> nuevo.bottomStyle
-                    }
-                }
-            }
-        }
+        // 111: mismo guardado asíncrono coalescido que save().
+        persistir(context, estilo, nuevo)
     }
 
     private fun aplicarEnMotores(context: Context, estilo: Int, visuales: StyleVisuals) {

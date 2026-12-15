@@ -4,7 +4,15 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -143,27 +151,106 @@ object InfiniteThemeLab {
     private val _estado = MutableStateFlow<ThemeLabState?>(null)
     val estado: StateFlow<ThemeLabState?> = _estado.asStateFlow()
 
+    // 111/112/113: guardado asíncrono coalescido, «no cargado» distinto
+    // de «vacío» y error visible.
+    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var pendiente: ThemeLabState? = null
+    private var trabajoPersistencia: Job? = null
+
+    @Volatile
+    private var cargado = false
+
+    @Volatile
+    private var ultimoIntentoCarga = 0L
+
+    private val _errorPersistencia = MutableStateFlow<String?>(null)
+    val errorPersistencia: StateFlow<String?> = _errorPersistencia.asStateFlow()
+
+    @Volatile
+    private var ultimoAvisoError = 0L
+
+    private fun avisarError(context: Context, mensaje: String) {
+        _errorPersistencia.value = mensaje
+        val ahora = System.currentTimeMillis()
+        if (ahora - ultimoAvisoError < 5000L) return
+        ultimoAvisoError = ahora
+        Handler(Looper.getMainLooper()).post {
+            runCatching {
+                Toast.makeText(
+                    context.applicationContext, mensaje, Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    fun esperarPersistencia() {
+        val trabajo = synchronized(this) { trabajoPersistencia }
+        if (trabajo != null) runCatching { runBlocking { trabajo.join() } }
+    }
+
     /** Solo para pruebas: fuerza a releer DataStore desde cero. */
     fun reiniciarCache() {
+        esperarPersistencia()
+        synchronized(this) { pendiente = null }
         cache = null
+        cargado = false
+        ultimoIntentoCarga = 0L
         _estado.value = null
     }
 
     fun load(context: Context): ThemeLabState {
-        cache?.let { return it }
-        val leido = runCatching {
+        if (cargado) cache?.let { return it }
+        val ahora = System.currentTimeMillis()
+        if (cache != null && ahora - ultimoIntentoCarga < 5000L) {
+            return cache!!
+        }
+        ultimoIntentoCarga = ahora
+        val lectura = runCatching {
             runBlocking(Dispatchers.IO) { context.labDataStore.data.first() }
-        }.getOrNull()
-        val estado = ThemeLabState(
+        }
+        if (lectura.isFailure) {
+            // 112: provisional vacío sin marcar cargado; al leer de
+            // verdad se fusiona y nada guardado se pierde.
+            val provisional = cache ?: ThemeLabState()
+            cache = provisional
+            _estado.value = provisional
+            return provisional
+        }
+        val leido = lectura.getOrNull()
+        val guardado = ThemeLabState(
             history = decodificarLista(leido?.get(HISTORIAL)),
             favorites = decodificarLista(leido?.get(FAVORITOS)),
             settings = decodificarAjustes(leido?.get(AJUSTES)),
             last = decodificar(leido?.get(ULTIMA))
         )
+        cargado = true
+        val enMemoria = cache
+        val estado = if (enMemoria != null && enMemoria != ThemeLabState()) {
+            fusionar(guardado, enMemoria)
+        } else {
+            guardado
+        }
         cache = estado
         _estado.value = estado
         return estado
     }
+
+    /** Une historial/favoritos por semilla; lo nuevo en memoria manda. */
+    private fun fusionar(
+        guardado: ThemeLabState,
+        enMemoria: ThemeLabState
+    ): ThemeLabState = ThemeLabState(
+        history = (enMemoria.history + guardado.history)
+            .distinctBy { it.seed }.take(MAX_HISTORIAL),
+        favorites = (enMemoria.favorites + guardado.favorites)
+            .distinctBy { it.seed },
+        settings = if (enMemoria.settings != ThemeLabSettings()) {
+            enMemoria.settings
+        } else {
+            guardado.settings
+        },
+        last = enMemoria.last ?: guardado.last
+    )
 
     fun save(context: Context, estado: ThemeLabState) {
         val limpio = estado.copy(
@@ -180,14 +267,66 @@ object InfiniteThemeLab {
         )
         cache = limpio
         _estado.value = limpio
-        runCatching {
-            runBlocking(Dispatchers.IO) {
+        // 111: en segundo plano y coalescido (sliders y generación
+        // automática ya no bloquean la UI con runBlocking).
+        val app = context.applicationContext
+        synchronized(this) {
+            pendiente = limpio
+            if (trabajoPersistencia?.isActive == true) return
+            trabajoPersistencia = alcance.launch { drenarPendiente(app) }
+        }
+    }
+
+    private suspend fun drenarPendiente(context: Context) {
+        var intentosSinCargar = 0
+        while (true) {
+            delay(200L)
+            val lote = synchronized(this) {
+                val actual = pendiente
+                pendiente = null
+                actual
+            } ?: return
+            if (!cargado) {
+                ultimoIntentoCarga = 0L
+                load(context)
+                if (!cargado) {
+                    synchronized(this) {
+                        if (pendiente == null) pendiente = lote
+                    }
+                    if (++intentosSinCargar >= 5) {
+                        avisarError(
+                            context,
+                            "No se pudo leer el laboratorio de temas " +
+                                "guardado; el cambio se mantiene en " +
+                                "pantalla y se reintentará al volver."
+                        )
+                        return
+                    }
+                    delay(1000L * intentosSinCargar)
+                    continue
+                }
+            }
+            intentosSinCargar = 0
+            val limpio = cache ?: lote
+            try {
                 context.labDataStore.edit { prefs ->
                     prefs[HISTORIAL] = codificarLista(limpio.history)
                     prefs[FAVORITOS] = codificarLista(limpio.favorites)
                     prefs[AJUSTES] = codificarAjustes(limpio.settings)
                     prefs[ULTIMA] = limpio.last?.let { codificar(it) } ?: ""
                 }
+                _errorPersistencia.value = null
+            } catch (e: Exception) {
+                synchronized(this) {
+                    if (pendiente == null) pendiente = lote
+                }
+                avisarError(
+                    context,
+                    "No se pudo guardar el laboratorio de temas; se " +
+                        "reintentará. (" +
+                        (e.message ?: e.javaClass.simpleName) + ")"
+                )
+                delay(1000L)
             }
         }
     }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 /**
  * Equivalente Views del motor global. Comparte exactamente el mismo
@@ -39,6 +40,42 @@ class GlobalBackgroundView(
     private var corriendo = false
     private var visible = false
 
+    // 116: una sola cadena de repintado; 114: día para la temporada.
+    private var repintadoProgramado = false
+    private var diaEscena = diaDelAno()
+
+    private fun diaDelAno(): Int {
+        val calendario = Calendar.getInstance()
+        return calendario.get(Calendar.YEAR) * 1000 +
+            calendario.get(Calendar.DAY_OF_YEAR)
+    }
+
+    /** Programa el siguiente fotograma solo si no hay uno en camino. */
+    private fun programarRepintado(retardoMs: Long = 0L) {
+        if (repintadoProgramado || !corriendo || reducido) return
+        repintadoProgramado = true
+        if (retardoMs > 0L) {
+            postInvalidateDelayed(retardoMs)
+        } else {
+            postInvalidateOnAnimation()
+        }
+    }
+
+    /** 114: recalcula el efecto de temporada si cambió el día. */
+    private fun revisarTemporada() {
+        val hoy = diaDelAno()
+        if (hoy == diaEscena) return
+        diaEscena = hoy
+        val nuevoEfectivo = SeasonCalendar.efectoEfectivo(ajustes)
+        if (nuevoEfectivo != efectivo) {
+            efectivo = nuevoEfectivo
+            escena = BackgroundSceneFactory.crear(
+                ajustes.copy(effect = efectivo)
+            )
+        }
+        invalidate()
+    }
+
     init {
         setLayerType(LAYER_TYPE_HARDWARE, null)
         isClickable = false
@@ -56,11 +93,21 @@ class GlobalBackgroundView(
         alcance = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { nuevo ->
             nuevo.launch {
                 BackgroundStore.estado.collect { ajustesNuevos ->
+                    val efectoAnterior = efectivo
+                    val densidadAnterior = ajustes.density
                     ajustes = ajustesNuevos
                     efectivo = SeasonCalendar.efectoEfectivo(ajustesNuevos)
-                    escena = BackgroundSceneFactory.crear(
-                        ajustesNuevos.copy(effect = efectivo)
-                    )
+                    diaEscena = diaDelAno()
+                    // 116: la escena solo se regenera si cambian el
+                    // efecto o la densidad, no en cada emisión (sliders
+                    // de velocidad/opacidad/etc. ya no la recrean).
+                    if (efectivo != efectoAnterior ||
+                        ajustesNuevos.density != densidadAnterior
+                    ) {
+                        escena = BackgroundSceneFactory.crear(
+                            ajustesNuevos.copy(effect = efectivo)
+                        )
+                    }
                     invalidate()
                 }
             }
@@ -73,7 +120,7 @@ class GlobalBackgroundView(
         observadorMovimiento = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
                 reducido = !animacionesActivas(context)
-                if (!reducido && visible) postInvalidateOnAnimation()
+                if (!reducido && visible) programarRepintado()
             }
         }.also { observador ->
             context.contentResolver.registerContentObserver(
@@ -86,18 +133,19 @@ class GlobalBackgroundView(
         corriendo = true
         visible = isShown
         ultimo = SystemClock.elapsedRealtime()
-        if (!reducido) postInvalidateOnAnimation()
+        if (!reducido) programarRepintado()
         // Al adherirse, isShown puede aun ser false; se reintenta cuando la
         // vista ya esta colocada para que la animacion nunca quede detenida.
         post {
             visible = isShown
             ultimo = SystemClock.elapsedRealtime()
-            if (corriendo && visible && !reducido) postInvalidateOnAnimation()
+            if (corriendo && visible && !reducido) programarRepintado()
         }
     }
 
     override fun onDetachedFromWindow() {
         corriendo = false
+        repintadoProgramado = false
         visible = false
         observadorMovimiento?.let {
             runCatching { context.contentResolver.unregisterContentObserver(it) }
@@ -113,8 +161,9 @@ class GlobalBackgroundView(
         visible = visibility == VISIBLE && isShown
         if (visible) {
             reducido = !animacionesActivas(context)
+            revisarTemporada()
             ultimo = SystemClock.elapsedRealtime()
-            if (!reducido) postInvalidateOnAnimation()
+            if (!reducido) programarRepintado()
         }
     }
 
@@ -124,7 +173,7 @@ class GlobalBackgroundView(
         if (visible) {
             reducido = !animacionesActivas(context)
             ultimo = SystemClock.elapsedRealtime()
-            if (!reducido) postInvalidateOnAnimation()
+            if (!reducido) programarRepintado()
         }
     }
 
@@ -134,14 +183,17 @@ class GlobalBackgroundView(
         // ningun aviso de visibilidad haya llegado tras la actualizacion.
         if (hasWindowFocus && corriendo) {
             reducido = !animacionesActivas(context)
+            revisarTemporada()
             visible = isShown
             ultimo = SystemClock.elapsedRealtime()
-            if (visible && !reducido) postInvalidateOnAnimation()
+            if (visible && !reducido) programarRepintado()
         }
     }
 
     override fun onDraw(canvas: Canvas) {
+        repintadoProgramado = false
         super.onDraw(canvas)
+        revisarTemporada()
         if (width <= 0 || height <= 0) return
         val ahora = SystemClock.elapsedRealtime()
         // Ritmo visual estable (~30 fps), igual que en Compose, pero
@@ -157,7 +209,9 @@ class GlobalBackgroundView(
         if (corriendo) visible = true
         if (corriendo && !reducido) {
             if (ultimo > 0L) {
-                tiempo += ((ahora - ultimo) / 1000f).coerceIn(0f, 0.08f)
+                // 115: fase acumulada con la velocidad vigente.
+                tiempo += ((ahora - ultimo) / 1000f).coerceIn(0f, 0.08f) *
+                    ajustes.speed.coerceIn(0.1f, 3f)
             }
             ultimo = ahora
         }
@@ -166,7 +220,8 @@ class GlobalBackgroundView(
             width.toFloat(),
             height.toFloat(),
             if (reducido) 8f else tiempo,
-            ajustes.copy(effect = efectivo),
+            // La fase ya lleva la velocidad aplicada (115).
+            ajustes.copy(effect = efectivo, speed = 1f),
             palette,
             escena,
             resources.displayMetrics.density
@@ -174,7 +229,7 @@ class GlobalBackgroundView(
         if (corriendo && !reducido) {
             // Siguiente fotograma a ~30 fps sin pasar por los
             // fotogramas intermedios de 60/120 Hz.
-            postInvalidateDelayed(33L)
+            programarRepintado(33L)
         }
     }
 }

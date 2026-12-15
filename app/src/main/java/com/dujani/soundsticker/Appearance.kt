@@ -4,7 +4,10 @@ import android.content.Context
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.View
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
+import android.widget.Toast
 import android.widget.EditText
 import android.widget.TextView
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -21,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -144,7 +148,34 @@ object AppearanceStore {
     val FUENTE_PREDETERMINADA: Typeface =
         Typeface.create("sans-serif-medium", Typeface.BOLD)
 
-    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // 113: un solo hilo de escritura: las ediciones de tipografía y
+    // contornos se aplican en el orden en que se hicieron (antes IO
+    // podía reordenarlas y al reiniciar volvía un valor anterior).
+    private val alcance = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO.limitedParallelism(1)
+    )
+
+    private val _errorPersistencia = MutableStateFlow<String?>(null)
+
+    /** Error de guardado en español; null si todo se guardó. */
+    val errorPersistencia: StateFlow<String?> = _errorPersistencia.asStateFlow()
+
+    @Volatile
+    private var ultimoAvisoError = 0L
+
+    private fun avisarError(context: Context, mensaje: String) {
+        _errorPersistencia.value = mensaje
+        val ahora = System.currentTimeMillis()
+        if (ahora - ultimoAvisoError < 5000L) return
+        ultimoAvisoError = ahora
+        Handler(Looper.getMainLooper()).post {
+            runCatching {
+                Toast.makeText(
+                    context.applicationContext, mensaje, Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
     private val iniciado = AtomicBoolean(false)
     private val _estado = MutableStateFlow(AppearanceState())
     val estado: StateFlow<AppearanceState> = _estado.asStateFlow()
@@ -199,10 +230,25 @@ object AppearanceStore {
         // de elegir (carrera observable en las pruebas de escalado).
         if (cargado) return
         alcance.launch {
-            try {
-                aplicarPreferencias(context.aparienciaDataStore.data.first())
-            } catch (_: Exception) {
-                // DataStore corrupto: se mantiene el estado en memoria.
+            // 112: reintentar la primera lectura; si falla, los defectos
+            // no se dan por buenos ni se sobrescribe lo guardado (cada
+            // setter solo edita sus claves).
+            var intento = 0
+            while (!cargado && intento < 5) {
+                try {
+                    aplicarPreferencias(context.aparienciaDataStore.data.first())
+                } catch (_: Exception) {
+                    intento++
+                    if (intento < 5) delay(400L * intento)
+                }
+            }
+            if (!cargado) {
+                iniciado.set(false)
+                avisarError(
+                    context,
+                    "No se pudieron leer la tipografía y los contornos " +
+                        "guardados; se reintentará al volver."
+                )
             }
         }
     }
@@ -472,12 +518,25 @@ object AppearanceStore {
         transformacion: (androidx.datastore.preferences.core.MutablePreferences) -> Unit
     ) {
         alcance.launch {
-            try {
-                context.aparienciaDataStore.edit(transformacion)
-            } catch (_: Exception) {
-                // El estado en memoria ya se actualizó; el siguiente arranque
-                // conserva el último valor válido del disco.
+            // 113: en orden (hilo único) y con reintento + error visible;
+            // nunca silencioso.
+            var ultimoFallo: Exception? = null
+            repeat(3) { intento ->
+                try {
+                    context.aparienciaDataStore.edit(transformacion)
+                    _errorPersistencia.value = null
+                    return@launch
+                } catch (e: Exception) {
+                    ultimoFallo = e
+                    if (intento < 2) delay(300L * (intento + 1))
+                }
             }
+            avisarError(
+                context,
+                "No se pudo guardar la tipografía o el contorno; el " +
+                    "cambio se mantiene en pantalla. (" +
+                    (ultimoFallo?.message ?: "error de escritura") + ")"
+            )
         }
     }
 

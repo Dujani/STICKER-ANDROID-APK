@@ -141,8 +141,16 @@ fun SourceDurationScreen(
                             }
                         },
                         onAdvanced = {
+                            // 126: CLEAR_TOP|SINGLE_TOP reutiliza la
+                            // principal existente en vez de duplicarla
+                            // sobre esta pantalla (singleTop solo evita
+                            // duplicar si ya está arriba del todo).
                             context.startActivity(
                                 Intent(context, MainActivity::class.java)
+                                    .addFlags(
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                    )
                             )
                         }
                     )

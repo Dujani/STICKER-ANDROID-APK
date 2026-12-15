@@ -260,7 +260,7 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
         scanJob = viewModelScope.launch(Dispatchers.IO) {
             val found = LinkedHashMap<String, FoundStickerFile>()
             try {
-                scanFileSystem(app, found, token)
+                val limites = scanFileSystem(app, found, token)
                 ensureActive()
                 if (!vigente(token)) return@launch
                 val withDuplicates = markDuplicates(found.values.toList())
@@ -268,10 +268,17 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                     it.copy(
                         scanning = false,
                         files = withDuplicates,
-                        parcial = false,
-                        message = if (withDuplicates.isEmpty())
-                            str(R.string.finder_empty_all)
-                        else null
+                        // 124: si se alcanzó un límite o se omitió algo,
+                        // el resultado se declara parcial, no completo.
+                        parcial = limites.isNotEmpty(),
+                        message = when {
+                            limites.isNotEmpty() -> str(
+                                R.string.finder_partial_limits, limites
+                            )
+                            withDuplicates.isEmpty() ->
+                                str(R.string.finder_empty_all)
+                            else -> null
+                        }
                     )
                 }
             } catch (e: CancellationException) {
@@ -304,40 +311,77 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
     }
 
     /**
-     * Recorre el almacenamiento externo completo con acceso directo a archivos
-     * (MANAGE_EXTERNAL_STORAGE). Se omiten Android/data y Android/obb, que
-     * contienen datos privados de otras apps y millones de archivos.
+     * Recorre el almacenamiento externo completo con acceso directo a
+     * archivos (MANAGE_EXTERNAL_STORAGE).
+     *
+     * 124: límites declarados y devueltos en texto (vacío = completo):
+     * máximo de elementos examinados y profundidad; solo se omiten
+     * `Android/data` y `Android/obb` de cada raíz (datos privados de
+     * otras apps) y se declara; las carpetas ocultas y cualquier otra
+     * carpeta llamada «Android» sí se recorren. Los enlaces se siguen
+     * una sola vez por ruta canónica (sin ciclos) y el contador cuenta
+     * archivos examinados, igual que en la búsqueda por carpeta.
      */
     private fun scanFileSystem(
         app: Application,
         found: MutableMap<String, FoundStickerFile>,
         token: Long
-    ) {
+    ): String {
+        val maxElementos = 200_000
+        val maxProfundidad = 20
         val queue = ArrayDeque<Pair<File, Int>>()
-        for (root in externalRoots(app)) {
-            if (root.isDirectory) queue.add(root to 0)
-        }
-        var visited = 0
+        val raices = externalRoots(app).filter { it.isDirectory }
+        for (root in raices) queue.add(root to 0)
+        val rutasRaiz = raices.mapNotNull {
+            runCatching { it.canonicalPath }.getOrNull()
+        }.toSet()
+        val directoriosVisitados = HashSet<String>()
+        var examinados = 0
+        var archivos = 0
+        var omitidosPrivados = 0
+        var limiteAlcanzado = false
+        var profundidadAlcanzada = false
         while (queue.isNotEmpty()) {
-            // El token manda: si este escaneo fue cancelado o sustituido
-            // por otro, se detiene (antes miraba el job nuevo y seguía).
             if (!vigente(token) || scanJob?.isActive != true) {
                 throw CancellationException("escaneo sustituido o cancelado")
             }
+            if (examinados >= maxElementos) {
+                limiteAlcanzado = true
+                break
+            }
             val (dir, depth) = queue.removeFirst()
+            val canonica = runCatching { dir.canonicalPath }.getOrNull()
+                ?: dir.absolutePath
+            // Ciclos por enlaces: cada directorio real, una sola vez.
+            if (!directoriosVisitados.add(canonica)) continue
             val children = try {
                 dir.listFiles()
             } catch (_: SecurityException) {
                 null
             } ?: continue
             for (child in children) {
+                if (++examinados > maxElementos) {
+                    limiteAlcanzado = true
+                    break
+                }
                 if (child.isDirectory) {
-                    if (depth >= 14) continue
-                    val name = child.name
-                    if (name.equals("Android", ignoreCase = true)) continue
-                    if (name.startsWith(".")) continue
+                    val rutaHija = runCatching { child.canonicalPath }
+                        .getOrNull() ?: child.absolutePath
+                    val esPrivada = rutasRaiz.any { raiz ->
+                        rutaHija == "$raiz/Android/data" ||
+                            rutaHija == "$raiz/Android/obb"
+                    }
+                    if (esPrivada) {
+                        omitidosPrivados++
+                        continue
+                    }
+                    if (depth >= maxProfundidad) {
+                        profundidadAlcanzada = true
+                        continue
+                    }
                     queue.add(child to depth + 1)
                 } else {
+                    archivos++
                     val lower = child.name.lowercase(Locale.US)
                     val kind = when {
                         lower.endsWith(".zip") -> StickerFileKind.ZIP
@@ -355,16 +399,26 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                     )
                 }
             }
-            visited++
-            if (visited % 15 == 0 && vigente(token)) {
+            if (archivos % 200 < children.size && vigente(token)) {
                 _state.update {
-                    it.copy(scanned = visited, current = dir.name)
+                    it.copy(scanned = archivos, current = dir.name)
                 }
             }
         }
         if (vigente(token)) {
-            _state.update { it.copy(scanned = visited, current = "") }
+            _state.update { it.copy(scanned = archivos, current = "") }
         }
+        val notas = ArrayList<String>()
+        if (limiteAlcanzado) {
+            notas.add("límite de $maxElementos elementos examinados")
+        }
+        if (profundidadAlcanzada) {
+            notas.add("profundidad máxima de $maxProfundidad carpetas")
+        }
+        if (omitidosPrivados > 0) {
+            notas.add("sin Android/data ni Android/obb (privados)")
+        }
+        return notas.joinToString("; ")
     }
 
     private fun externalRoots(app: Application): List<File> {

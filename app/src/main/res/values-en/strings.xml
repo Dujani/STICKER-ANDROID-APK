@@ -37,6 +37,7 @@
     <string name="finder_err_open">Could not open the selected folder</string>
     <string name="finder_err_too_big">The folder is too large (more than 30,000 items)</string>
     <string name="finder_empty_folder">No .zip or .stk files were found in that folder.</string>
+    <string name="finder_partial_limits">Partial search: %1$s. Shown results are those found up to that limit.</string>
     <string name="finder_cancelled_partial">Search cancelled. Partial results are kept.</string>
     <string name="finder_error">Search error: %1$s</string>
     <string name="finder_need_access">To search all folders, grant “All files access” to the app. It is only used to read .zip and .stk on this device.</string>

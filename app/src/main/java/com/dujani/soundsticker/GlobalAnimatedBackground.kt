@@ -16,6 +16,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.delay
+import java.util.Calendar
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -101,11 +105,19 @@ fun GlobalAnimatedBackground(
             if (propietario.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) 1f else 0f
         )
     }
+    // 114: la temporada automática se recalcula al volver a primer
+    // plano y al cruzar medianoche, no queda congelada en la pantalla.
+    var diaActual by remember { mutableIntStateOf(diaDelAno()) }
+    LaunchedEffect(diaActual) {
+        delay(milisHastaMedianoche())
+        diaActual = diaDelAno()
+    }
     DisposableEffect(propietario) {
         val observador = LifecycleEventObserver { _, evento ->
             when (evento) {
                 Lifecycle.Event.ON_RESUME -> {
                     visible = 1f
+                    diaActual = diaDelAno()
                     // Al volver a primer plano se rechequea «reducir
                     // movimiento»: si cambio mientras la app estaba fuera
                     // (o tras actualizar), la animacion se reanuda siempre.
@@ -136,17 +148,20 @@ fun GlobalAnimatedBackground(
     val efectivo = remember(
         ajustes.autoSeason, ajustes.hemisphere, ajustes.region,
         ajustes.customStart, ajustes.customEnd, ajustes.customEffect,
-        ajustes.effect, styleOverride
+        ajustes.effect, styleOverride, diaActual
     ) {
         styleOverride ?: SeasonCalendar.efectoEfectivo(ajustes)
     }
     val ajustesEfectivos = remember(ajustes, efectivo) {
         ajustes.copy(effect = efectivo)
     }
+    // 115: `tiempo` es fase ya multiplicada por la velocidad vigente en
+    // cada fotograma; cambiar VELOCIDAD no hace saltar los elementos.
     var tiempo by remember { mutableFloatStateOf(GlobalBackgroundClock.segundos()) }
+    val velocidadActual by rememberUpdatedState(ajustes.speed)
     val renderizador = remember { BackgroundRenderer() }
 
-    LaunchedEffect(visible, reducido, ajustes.speed) {
+    LaunchedEffect(visible, reducido) {
         if (visible <= 0f || reducido) return@LaunchedEffect
         var anterior = withFrameNanos { it }
         var acumulado = 0f
@@ -154,7 +169,8 @@ fun GlobalAnimatedBackground(
             withFrameNanos { ahora ->
                 val delta = ((ahora - anterior) / 1_000_000_000.0).toFloat()
                 anterior = ahora
-                acumulado += delta.coerceIn(0f, 0.08f)
+                acumulado += delta.coerceIn(0f, 0.08f) *
+                    velocidadActual.coerceIn(0.1f, 3f)
                 // Ritmo visual estable (~30 fps): perseguir cada
                 // fotograma de 60/120 Hz con un Canvas a pantalla
                 // completa (y desenfoque) producia caidas irregulares
@@ -200,7 +216,8 @@ fun GlobalAnimatedBackground(
                     size.width,
                     size.height,
                     tiempoActual,
-                    ajustesEfectivos.copy(effect = efectoVisible),
+                    // La fase ya lleva la velocidad aplicada (115).
+                    ajustesEfectivos.copy(effect = efectoVisible, speed = 1f),
                     palette,
                     escena,
                     densidad
@@ -208,4 +225,22 @@ fun GlobalAnimatedBackground(
             }
         }
     }
+}
+
+private fun diaDelAno(): Int {
+    val calendario = Calendar.getInstance()
+    return calendario.get(Calendar.YEAR) * 1000 +
+        calendario.get(Calendar.DAY_OF_YEAR)
+}
+
+private fun milisHastaMedianoche(): Long {
+    val ahora = Calendar.getInstance()
+    val medianoche = (ahora.clone() as Calendar).apply {
+        add(Calendar.DAY_OF_YEAR, 1)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 1)
+        set(Calendar.MILLISECOND, 0)
+    }
+    return (medianoche.timeInMillis - ahora.timeInMillis).coerceAtLeast(1000L)
 }

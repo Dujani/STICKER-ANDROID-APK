@@ -55,13 +55,28 @@ object ShizukuBridge {
         val texto = if (salida.length > MAX_SALIDA) {
             salida.take(MAX_SALIDA) + "\n… salida truncada a 512 KB.\n"
         } else salida
+        // 123: errores internos como éxito, no. Si alguna sección trae
+        // «ERROR:» el resultado es PARCIAL explícito (código 2) y se
+        // declara en la primera línea; error total = código 1.
+        val lineasError = texto.lineSequence()
+            .count { it.startsWith("ERROR:") }
+        val codigo = when {
+            texto.startsWith("ERROR:") -> 1
+            lineasError > 0 -> 2
+            else -> 0
+        }
+        val textoFinal = if (codigo == 2) {
+            "ESTADO: PARCIAL — $lineasError sección(es) con error " +
+                "interno; el resto es válido.\n\n" + texto
+        } else {
+            texto
+        }
         val temporal = File(carpeta, archivo.name + ".tmp")
-        temporal.writeText(texto)
+        temporal.writeText(textoFinal)
         java.nio.file.Files.move(
             temporal.toPath(), archivo.toPath(),
             java.nio.file.StandardCopyOption.REPLACE_EXISTING
         )
-        val codigo = if (texto.startsWith("ERROR:")) 1 else 0
         return codigo to archivo
     }
 

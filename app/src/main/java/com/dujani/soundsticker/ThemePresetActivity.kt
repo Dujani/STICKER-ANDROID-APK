@@ -44,7 +44,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.rememberCoroutineScope
 
 /**
  * Pantalla global de temas y fondos. Ya no existe una lista de temas
@@ -108,6 +112,15 @@ class ThemePresetActivity : ComponentActivity() {
             var autoActiva by remember { mutableStateOf(false) }
             var autoPausada by remember { mutableStateOf(false) }
             val combinacionActual by rememberUpdatedState(combinacion)
+            // 117: ajustes siempre frescos para el ciclo automático.
+            val labStateActual by rememberUpdatedState(labState)
+            // 118: cursor del historial para «ANTERIOR» (sin alternar).
+            var indiceAnterior by remember { mutableIntStateOf(0) }
+            // 119/120: combinación a exportar y trabajo ZIP en IO.
+            var combinacionAExportar by remember {
+                mutableStateOf<ThemeCombination?>(null)
+            }
+            val alcanceZip = rememberCoroutineScope()
             // La posición de la lista se recuerda FUERA del wrapper de tema:
             // al pasar de Material a MIUIX el subárbol cambia de rama y, si el
             // estado viviera dentro, la sección volvería al principio.
@@ -155,6 +168,7 @@ class ThemePresetActivity : ComponentActivity() {
 
             fun registrar(combinacionNueva: ThemeCombination) {
                 combinacion = combinacionNueva
+                indiceAnterior = 0
                 labState = InfiniteThemeLab.record(activity, combinacionNueva)
                 generation += 1
             }
@@ -243,20 +257,22 @@ class ThemePresetActivity : ComponentActivity() {
 
             // Generación automática real: se detiene al desactivarla o al
             // salir de la pantalla; en pausa no ejecuta ningún ciclo.
-            LaunchedEffect(
-                autoActiva, autoPausada, labState.settings.intervalSec,
-                labState.settings.autoApply
-            ) {
+            LaunchedEffect(autoActiva, autoPausada) {
                 if (!autoActiva || autoPausada) return@LaunchedEffect
                 while (true) {
-                    delay((labState.settings.intervalSec * 1000L).coerceAtLeast(500L))
+                    // 117: cada ciclo lee los ajustes vigentes (intervalo,
+                    // bloqueos, armonía, auto-aplicar…), no los del inicio.
+                    val ajustesVigentes = labStateActual.settings
+                    delay((ajustesVigentes.intervalSec * 1000L).coerceAtLeast(500L))
+                    if (!autoActiva || autoPausada) break
                     val base = combinacionActual
                     val nueva = InfiniteThemeLab.generate(
-                        System.nanoTime(), labState.settings, base, base
+                        System.nanoTime(), labStateActual.settings, base, base
                     )
                     combinacion = nueva
+                    indiceAnterior = 0
                     labState = InfiniteThemeLab.record(activity, nueva)
-                    if (labState.settings.autoApply) {
+                    if (labStateActual.settings.autoApply) {
                         InfiniteThemeLab.apply(activity, nueva)
                         palette = ThemeManager.load(activity)
                         miuix = MiuixStore.load(activity)
@@ -268,16 +284,40 @@ class ThemePresetActivity : ComponentActivity() {
                 }
             }
 
+            // 120: importar/exportar ZIP en IO con aviso de progreso;
+            // nunca en el hilo principal. Cancelar el selector no toca
+            // nada (119: ya no se aplica la combinación antes).
             val guardar = rememberLauncherForActivityResult(
                 ActivityResultContracts.CreateDocument(ThemeArchive.MIME)
             ) { uri ->
+                val aExportar = combinacionAExportar
+                combinacionAExportar = null
                 if (uri != null) {
-                    val resultado = ThemeArchive.guardar(activity, uri)
-                    messageIsError = !resultado.ok
-                    message = if (resultado.ok) {
-                        activity.getString(R.string.theme_save_ok)
-                    } else {
-                        activity.getString(R.string.theme_archive_error, resultado.mensaje)
+                    messageIsError = false
+                    message = "Guardando el tema en el ZIP…"
+                    alcanceZip.launch {
+                        val resultado = withContext(Dispatchers.IO) {
+                            if (aExportar != null) {
+                                ThemeArchive.guardarCombinacion(
+                                    activity, uri, aExportar
+                                )
+                            } else {
+                                ThemeArchive.guardar(activity, uri)
+                            }
+                        }
+                        messageIsError = !resultado.ok
+                        message = if (resultado.ok) {
+                            if (aExportar != null) {
+                                "Combinación exportada en el ZIP " +
+                                    "(sin aplicarla)."
+                            } else {
+                                activity.getString(R.string.theme_save_ok)
+                            }
+                        } else {
+                            activity.getString(
+                                R.string.theme_archive_error, resultado.mensaje
+                            )
+                        }
                     }
                 }
             }
@@ -286,15 +326,23 @@ class ThemePresetActivity : ComponentActivity() {
                 ActivityResultContracts.OpenDocument()
             ) { uri ->
                 if (uri != null) {
-                    val resultado = ThemeArchive.restaurar(activity, uri)
-                    messageIsError = !resultado.ok
-                    message = if (resultado.ok) {
-                        recargarTema()
-                        // MainActivity aplica el tema al volver de esta pantalla.
-                        activity.setResult(RESULT_OK)
-                        activity.getString(R.string.theme_restore_ok)
-                    } else {
-                        activity.getString(R.string.theme_archive_error, resultado.mensaje)
+                    messageIsError = false
+                    message = "Importando el tema desde el ZIP…"
+                    alcanceZip.launch {
+                        val resultado = withContext(Dispatchers.IO) {
+                            ThemeArchive.restaurar(activity, uri)
+                        }
+                        messageIsError = !resultado.ok
+                        message = if (resultado.ok) {
+                            recargarTema()
+                            // MainActivity aplica el tema al volver.
+                            activity.setResult(RESULT_OK)
+                            activity.getString(R.string.theme_restore_ok)
+                        } else {
+                            activity.getString(
+                                R.string.theme_archive_error, resultado.mensaje
+                            )
+                        }
                     }
                 }
             }
@@ -337,15 +385,25 @@ class ThemePresetActivity : ComponentActivity() {
                 },
                 onLabGenerar = { generarCombinacion(System.nanoTime()) },
                 onLabMultiples = {
+                    var ultima: ThemeCombination? = null
                     repeat(labState.settings.multiCount) { indice ->
                         val nueva = InfiniteThemeLab.generate(
                             System.nanoTime() + indice, labState.settings,
                             combinacion, combinacion
                         )
                         registrar(nueva)
+                        ultima = nueva
+                    }
+                    // 118: «múltiples» respeta auto-aplicar con la última.
+                    val aAplicar = ultima
+                    if (aAplicar != null && labState.settings.autoApply) {
+                        aplicarCombinacion(aAplicar, registrarEnHistorial = false)
                     }
                 },
-                onLabAplicar = { c -> aplicarCombinacion(c) },
+                onLabAplicar = { c ->
+                    indiceAnterior = 0
+                    aplicarCombinacion(c)
+                },
                 onLabAutoIniciar = {
                     autoActiva = true
                     autoPausada = false
@@ -379,8 +437,19 @@ class ThemePresetActivity : ComponentActivity() {
                     labState = InfiniteThemeLab.quitarFavorito(activity, semilla)
                 },
                 onLabAnterior = {
-                    val previa = labState.history.getOrNull(1)
-                    if (previa != null) aplicarCombinacion(previa)
+                    // 118: cursor sobre el historial sin re-registrar:
+                    // cada pulsación retrocede una combinación más en
+                    // vez de alternar entre las dos últimas.
+                    val siguiente = indiceAnterior + 1
+                    val previa = labState.history.getOrNull(siguiente)
+                    if (previa != null) {
+                        indiceAnterior = siguiente
+                        aplicarCombinacion(previa, registrarEnHistorial = false)
+                    } else {
+                        messageIsError = false
+                        message = "No hay combinaciones anteriores en " +
+                            "el historial."
+                    }
                 },
                 onLabDuplicar = {
                     combinacion?.let { c ->
@@ -400,11 +469,20 @@ class ThemePresetActivity : ComponentActivity() {
                     aplicarCombinacion(c, registrarEnHistorial = false)
                 },
                 onLabGuardar = {
-                    combinacion?.let { aplicarCombinacion(it) }
-                    guardar.launch(ThemeArchive.nombreSugerido())
+                    // 119: guardar = conservarla en la app como favorita,
+                    // SIN aplicarla y sin abrir el selector de archivos.
+                    val actual = combinacion
+                    if (actual != null) {
+                        labState = InfiniteThemeLab.favorito(activity, actual)
+                        messageIsError = false
+                        message = "Combinación guardada como tema " +
+                            "favorito (sin aplicarla)."
+                    }
                 },
                 onLabExportar = {
-                    combinacion?.let { aplicarCombinacion(it) }
+                    // 119: exportar = ZIP de esa combinación, sin
+                    // aplicarla; cancelar el selector no cambia nada.
+                    combinacionAExportar = combinacion
                     guardar.launch(ThemeArchive.nombreSugerido())
                 },
                 onLabImportar = {
@@ -416,7 +494,10 @@ class ThemePresetActivity : ComponentActivity() {
                         )
                     )
                 },
-                onSave = { guardar.launch(ThemeArchive.nombreSugerido()) },
+                onSave = {
+                    combinacionAExportar = null
+                    guardar.launch(ThemeArchive.nombreSugerido())
+                },
                 onRestore = {
                     restaurar.launch(
                         arrayOf(
@@ -492,18 +573,24 @@ class ThemePresetActivity : ComponentActivity() {
                             LabActionStyle.FILLED_RED,
                             palette,
                             {
-                                val resultado = ThemeArchive.resetear(activity)
                                 confirmReset = false
-                                messageIsError = !resultado.ok
-                                message = if (resultado.ok) {
-                                    recargarTema()
-                                    activity.setResult(RESULT_OK)
-                                    activity.getString(R.string.theme_reset_ok)
-                                } else {
-                                    activity.getString(
-                                        R.string.theme_archive_error,
-                                        resultado.mensaje
-                                    )
+                                messageIsError = false
+                                message = "Restableciendo el tema…"
+                                alcanceZip.launch {
+                                    val resultado = withContext(Dispatchers.IO) {
+                                        ThemeArchive.resetear(activity)
+                                    }
+                                    messageIsError = !resultado.ok
+                                    message = if (resultado.ok) {
+                                        recargarTema()
+                                        activity.setResult(RESULT_OK)
+                                        activity.getString(R.string.theme_reset_ok)
+                                    } else {
+                                        activity.getString(
+                                            R.string.theme_archive_error,
+                                            resultado.mensaje
+                                        )
+                                    }
                                 }
                             },
                             modifier = Modifier.weight(1f)
@@ -519,6 +606,11 @@ class ThemePresetActivity : ComponentActivity() {
         // Cualquier cambio de tipografía o contorno debe reconstruir la
         // pantalla principal al volver, igual que un cambio de tema.
         setResult(RESULT_OK)
+        // 111: vaciar las escrituras coalescidas pendientes al salir de
+        // Temas para no perder el último valor del slider.
+        StyleConfigStore.esperarPersistencia()
+        MiuixStore.esperarPersistencia()
+        InfiniteThemeLab.esperarPersistencia()
         super.onPause()
     }
 }

@@ -44,7 +44,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
@@ -66,6 +68,14 @@ class ShizukuActivity : ComponentActivity() {
 
     private var estadoTexto by mutableStateOf("Comprobando…")
     private var salidaTexto by mutableStateOf("Sin lecturas todavía.")
+
+    // 121: una sola lectura viva; la nueva cancela la anterior y un
+    // resultado viejo nunca tapa al nuevo (token de generación).
+    private var trabajoLectura: Job? = null
+    private var generacionLectura = 0
+    private var leyendo by mutableStateOf(false)
+    private var trabajoEstado: Job? = null
+    private var generacionEstado = 0
 
     private val escuchaPermiso = Shizuku.OnRequestPermissionResultListener { codigo, resultado ->
         if (codigo == ShizukuEngine.CODIGO_PERMISO) {
@@ -106,6 +116,9 @@ class ShizukuActivity : ComponentActivity() {
         // paleta, la tipografía, el contorno y el estilo en tiempo real.
         StyleConfigStore.aplicarBarrasDeEstilo(this)
         AppearanceStore.iniciar(this)
+        // 122: al volver de la app de Shizuku (iniciar/conceder allí) el
+        // estado se refresca solo, sin pulsar «Actualizar estado».
+        actualizarEstado()
     }
 
     override fun onDestroy() {
@@ -184,22 +197,23 @@ class ShizukuActivity : ComponentActivity() {
                     BotonShizuku("Actualizar estado", palette, tamanoFuncion) {
                         actualizarEstado()
                     }
-                    BotonShizuku("Propiedades y A/B", palette, tamanoFuncion) {
+                    BotonShizuku("Propiedades y A/B", palette, tamanoFuncion, !leyendo) {
                         ejecutar("propiedades") { ShizukuEngine.props() }
                     }
-                    BotonShizuku("Logcat de WhatsApp", palette, tamanoFuncion) {
+                    BotonShizuku("Logcat de WhatsApp", palette, tamanoFuncion, !leyendo) {
                         ejecutar("logcat") { ShizukuEngine.logcatWhatsApp(500) }
                     }
-                    BotonShizuku("Preferencias y ajustes", palette, tamanoFuncion) {
+                    BotonShizuku("Preferencias y ajustes", palette, tamanoFuncion, !leyendo) {
                         ejecutar("preferencias") { ShizukuEngine.prefs(this@ShizukuActivity) }
                     }
-                    BotonShizuku("Diagnóstico completo", palette, tamanoFuncion) {
+                    BotonShizuku("Diagnóstico completo", palette, tamanoFuncion, !leyendo) {
                         ejecutar("diagnóstico") { ShizukuEngine.diagnostico(this@ShizukuActivity) }
                     }
                     BotonShizuku(
                         "Guardar diagnóstico en registros",
                         palette,
-                        tamanoFuncion
+                        tamanoFuncion,
+                        !leyendo
                     ) {
                         ejecutar("guardar diagnóstico") {
                             val f = ShizukuEngine.guardarDiagnostico(this@ShizukuActivity)
@@ -260,6 +274,7 @@ class ShizukuActivity : ComponentActivity() {
         texto: String,
         palette: ThemeManager.Palette,
         tamanoFuncion: Float,
+        enabled: Boolean = true,
         onClick: () -> Unit
     ) {
         val context = LocalContext.current
@@ -284,9 +299,10 @@ class ShizukuActivity : ComponentActivity() {
                 .background(
                     Color(
                         StyleConfigStore.conOpacidadTarjeta(context, palette.accent)
-                    )
+                    ).copy(alpha = if (enabled) 1f else 0.45f)
                 )
                 .clickable(
+                    enabled = enabled,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = ripple(color = colorTexto),
                     role = Role.Button,
@@ -319,12 +335,17 @@ class ShizukuActivity : ComponentActivity() {
     )
 
     private fun actualizarEstado() {
-        lifecycleScope.launch {
+        val generacion = ++generacionEstado
+        trabajoEstado?.cancel()
+        trabajoEstado = lifecycleScope.launch {
             val texto = withContext(Dispatchers.IO) {
                 runCatching { ShizukuEngine.estado(this@ShizukuActivity) }
-                    .getOrElse { "ERROR: ${it.message}" }
+                    .getOrElse {
+                        if (it is CancellationException) throw it
+                        "ERROR: ${it.message}"
+                    }
             }
-            estadoTexto = texto
+            if (generacion == generacionEstado) estadoTexto = texto
         }
     }
 
@@ -344,12 +365,24 @@ class ShizukuActivity : ComponentActivity() {
     }
 
     private fun ejecutar(titulo: String, bloque: () -> String) {
+        // 121: cancelar la lectura anterior y descartar su resultado
+        // aunque el motor bloqueante no se interrumpa al instante.
+        val generacion = ++generacionLectura
+        trabajoLectura?.cancel()
+        leyendo = true
         salidaTexto = "Leyendo $titulo…"
-        lifecycleScope.launch {
-            val texto = withContext(Dispatchers.IO) {
-                runCatching(bloque).getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+        trabajoLectura = lifecycleScope.launch {
+            try {
+                val texto = withContext(Dispatchers.IO) {
+                    runCatching(bloque).getOrElse {
+                        if (it is CancellationException) throw it
+                        "ERROR: ${it.message ?: it.javaClass.simpleName}"
+                    }
+                }
+                if (generacion == generacionLectura) salidaTexto = texto
+            } finally {
+                if (generacion == generacionLectura) leyendo = false
             }
-            salidaTexto = texto
         }
     }
 
