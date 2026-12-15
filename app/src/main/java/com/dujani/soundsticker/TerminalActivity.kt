@@ -1159,8 +1159,16 @@ private fun TerminalScreen(
                 onCancelar = {
                     panelWhatsApp = false
                     ocultarTeclado()
-                    session?.write("\u0003")
-                    terminalView?.requestFocus()
+                    // Sin sesión no se traga el toque en silencio: se
+                    // dice, igual que el botón CTRL+C de la terminal.
+                    if (session == null) {
+                        problema = "No hay sesión abierta; no hay " +
+                            "vinculación que cancelar. Pulsa NUEVA " +
+                            "SESIÓN para crear una."
+                    } else {
+                        session?.write("\u0003")
+                        terminalView?.requestFocus()
+                    }
                 }
             )
         }

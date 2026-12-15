@@ -126,10 +126,13 @@ data class IdentidadWhatsApp(
                 sistema = "Android",
                 version = ""
             ),
+            // «WhatsApp Web» no existe en el enum PlatformType de
+            // Baileys y se anunciaba como Chrome (Baileys) sin decirlo:
+            // el preset nombra ya lo que WhatsApp mostrará.
             IdentidadWhatsApp(
                 id = "preset-baileys",
                 tipo = TIPO_BAILEYS,
-                nombre = "WhatsApp Web",
+                nombre = "Chrome",
                 sistema = "Baileys",
                 version = VERSION_BAILEYS
             )
@@ -176,30 +179,28 @@ object WhatsAppIdentidad {
         else -> actual
     }
 
-    private fun sistemaPorTipo(tipo: String, actual: String): String = when (tipo) {
-        IdentidadWhatsApp.TIPO_UBUNTU -> actual.ifBlank { "Ubuntu" }
-        IdentidadWhatsApp.TIPO_WINDOWS -> actual.ifBlank { "Windows" }
-        IdentidadWhatsApp.TIPO_MACOS -> actual.ifBlank { "Mac OS" }
-        IdentidadWhatsApp.TIPO_BAILEYS -> actual.ifBlank { "Baileys" }
-        IdentidadWhatsApp.TIPO_ANDROID -> actual.ifBlank { "Android" }
-        else -> actual
-    }
 
-    private fun nombrePorTipo(tipo: String, actual: String): String = when (tipo) {
-        IdentidadWhatsApp.TIPO_ANDROID -> "Android"
-        IdentidadWhatsApp.TIPO_UBUNTU -> actual.ifBlank { "Chrome" }
-        IdentidadWhatsApp.TIPO_WINDOWS -> actual.ifBlank { "Edge" }
-        IdentidadWhatsApp.TIPO_MACOS -> actual.ifBlank { "Safari" }
-        IdentidadWhatsApp.TIPO_BAILEYS -> actual.ifBlank { "WhatsApp Web" }
-        else -> actual
-    }
 
-    /** Valida y normaliza una identidad antes de persistirla. */
+    /**
+     * Valida y normaliza una identidad antes de persistirla. Aplicación
+     * y sistema vacíos son error visible: antes se rellenaban en
+     * silencio con Chrome/Ubuntu y GUARDAR parecía aceptar lo escrito
+     * cuando guardaba otra cosa. La versión vacía sí toma la del tipo
+     * (es opcional) y en Android el nombre es siempre «Android».
+     */
     fun normalizar(identidad: IdentidadWhatsApp): Result<IdentidadWhatsApp> {
         val tipo = identidad.tipo.takeIf { it in IdentidadWhatsApp.TIPOS }
             ?: IdentidadWhatsApp.TIPO_UBUNTU
-        val nombre = nombrePorTipo(tipo, limpiar(identidad.nombre))
-        val sistema = sistemaPorTipo(tipo, limpiar(identidad.sistema))
+        val nombre = if (tipo == IdentidadWhatsApp.TIPO_ANDROID) {
+            "Android"
+        } else {
+            // Capitalización exacta de las aplicaciones conocidas: el
+            // mapa companion de Baileys distingue «Chrome» de «chrome»
+            // (este último caería en OTHER_WEB_CLIENT en el código).
+            aplicacionConocida(limpiar(identidad.nombre))
+                ?: limpiar(identidad.nombre)
+        }
+        val sistema = limpiar(identidad.sistema)
         val version = versionPorTipo(tipo, limpiar(identidad.version))
         // 102: exceso = error visible, nunca truncado silencioso.
         if (nombre.length > MAX_TEXTO || sistema.length > MAX_TEXTO) {
@@ -412,11 +413,22 @@ object WhatsAppIdentidad {
         val estado = leerEstado(context)
         val original = estado.perfiles.firstOrNull { it.id == id }
             ?: return Result.failure(IllegalArgumentException("El perfil ya no existe."))
-        val copia = original.copy(
-            id = "perfil-${UUID.randomUUID()}",
-            nombre = original.nombre.take(MAX_TEXTO - 8) + " (copia)",
-            predeterminada = false
-        )
+        // En Android el nombre se fuerza a «Android» al normalizar, así
+        // que la copia se distinguía en nada (misma etiqueta que el
+        // original): el «(copia)» va en el nombre del teléfono.
+        val copia = if (original.esAndroid) {
+            original.copy(
+                id = "perfil-${UUID.randomUUID()}",
+                sistema = original.sistema.take(MAX_TEXTO - 8) + " (copia)",
+                predeterminada = false
+            )
+        } else {
+            original.copy(
+                id = "perfil-${UUID.randomUUID()}",
+                nombre = original.nombre.take(MAX_TEXTO - 8) + " (copia)",
+                predeterminada = false
+            )
+        }
         return guardar(context, copia)
     }
 
@@ -438,8 +450,12 @@ object WhatsAppIdentidad {
                 if (indice == 0) perfil.copy(predeterminada = true) else perfil
             }
         }
-        val seleccion = if (estado.seleccionada == id) perfiles.first().id
-        else estado.seleccionada
+        val seleccion = if (estado.seleccionada == id) {
+            perfiles.firstOrNull { it.predeterminada }?.id
+                ?: perfiles.first().id
+        } else {
+            estado.seleccionada
+        }
         val nuevo = EstadoIdentidades(perfiles, seleccion)
         escribirEstado(context, nuevo).getOrElse { return Result.failure(it) }
         sincronizar(context).getOrElse { return Result.failure(it) }
@@ -462,24 +478,72 @@ object WhatsAppIdentidad {
      * que tengan un identificador propio y repara los presets modificados.
      */
     fun restaurar(context: Context): Result<EstadoIdentidades> {
-        val estado = leerEstado(context)
-        val personalizados = estado.perfiles.filter { !it.id.startsWith("preset-") }
-        val presets = IdentidadWhatsApp.presets()
-        val predeterminada = estado.perfiles.firstOrNull { it.predeterminada }
-            ?.takeIf { it.id.startsWith("preset-") }?.id
-            ?: IdentidadWhatsApp.ID_POR_DEFECTO
-        val perfiles = personalizados + presets.map {
-            it.copy(predeterminada = it.id == predeterminada)
-        }
-        val seleccion = perfiles.firstOrNull { it.id == estado.seleccionada }?.id
-            ?: IdentidadWhatsApp.ID_POR_DEFECTO
-        val nuevo = EstadoIdentidades(perfiles, seleccion)
+        val nuevo = fusionarPresets(leerEstado(context))
         escribirEstado(context, nuevo).getOrElse { return Result.failure(it) }
         sincronizar(context).getOrElse { return Result.failure(it) }
         return Result.success(nuevo)
     }
 
-    /** Valida el perfil sin escribir nada; lo usan la vista previa y las pruebas. */
+    /**
+     * Fusión pura de RESTAURAR (comprobable sin Android): presets de
+     * fábrica reparados + personalizados conservados, con UNA sola
+     * predeterminada. Antes, si la predeterminada era un perfil
+     * personalizado, este conservaba su marca y además el preset
+     * Ubuntu recibía la suya: dos «PREDETERMINADA» a la vez. Ahora la
+     * predeterminada anterior se respeta sea preset o personalizada.
+     */
+    internal fun fusionarPresets(estado: EstadoIdentidades): EstadoIdentidades {
+        val personalizados = estado.perfiles
+            .filter { !it.id.startsWith("preset-") }
+        // Si un estado anterior ya traía dos predeterminadas (el fallo
+        // que esto corrige), manda la que está en uso.
+        val marcadas = estado.perfiles.filter { it.predeterminada }
+        val predeterminada = marcadas
+            .firstOrNull { it.id == estado.seleccionada }?.id
+            ?: marcadas.firstOrNull()?.id
+            ?: IdentidadWhatsApp.ID_POR_DEFECTO
+        val perfiles = (personalizados + IdentidadWhatsApp.presets()).map {
+            it.copy(predeterminada = it.id == predeterminada)
+        }
+        val seleccion = perfiles
+            .firstOrNull { it.id == estado.seleccionada }?.id
+            ?: IdentidadWhatsApp.ID_POR_DEFECTO
+        return EstadoIdentidades(perfiles, seleccion)
+    }
+
+    /**
+     * Aplicaciones que el protocolo admite como identidad: son los
+     * valores del enum DeviceProps.PlatformType / companion web
+     * client de Baileys. Otra aplicación inventada se normaliza a
+     * Chrome al anunciar (QR) y puede rechazarse en el código.
+     */
+    val APLICACIONES_CONOCIDAS = listOf(
+        "Chrome", "Edge", "Firefox", "IE", "Opera", "Safari", "Desktop"
+    )
+
+    fun aplicacionConocida(nombre: String): String? =
+        APLICACIONES_CONOCIDAS.firstOrNull {
+            it.equals(nombre.trim(), ignoreCase = true)
+        }
+
+    /**
+     * Identidad que WhatsApp anunciará de verdad en Dispositivos
+     * vinculados para esta configuración: aplicación conocida (o
+     * Chrome si es inventada) y el sistema tal cual entre paréntesis;
+     * en Android, «Android (nombre del teléfono)». La versión no se
+     * envía al vincular con el Baileys empaquetado.
+     */
+    fun identidadAnunciada(identidad: IdentidadWhatsApp): String {
+        val normalizada = normalizar(identidad).getOrNull()
+            ?: return "Perfil no válido"
+        if (normalizada.esAndroid) {
+            return "Android (${normalizada.sistema})"
+        }
+        val aplicacion = aplicacionConocida(normalizada.nombre) ?: "Chrome"
+        return "$aplicacion (${normalizada.sistema})"
+    }
+
+    /** Vista previa de lo anunciado; la usan el editor y las pruebas. */
     fun vistaPrevia(identidad: IdentidadWhatsApp): String =
-        normalizar(identidad).map { it.etiqueta }.getOrElse { "Perfil no válido" }
+        identidadAnunciada(identidad)
 }

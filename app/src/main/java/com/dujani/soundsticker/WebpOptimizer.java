@@ -118,9 +118,80 @@ public final class WebpOptimizer {
                 (anterior, nuevo) -> anterior * 0.5 + nuevo * 0.5);
     }
 
+    /**
+     * Ratio aprendido para este nivel/duración. Antes solo valía la
+     * clave exacta nivel|segundos: lo aprendido en 20 s no ayudaba al
+     * primer sticker de 5, 10 o 30 s (ni al revés) y esos nacían solo
+     * con la complejidad. Ahora, sin clave exacta, se promedia el
+     * mismo nivel en otras duraciones —el sobrepaso del VP8 en VBR es
+     * del nivel/material, no de la duración— y, si tampoco hay, la
+     * misma duración en otros niveles.
+     */
+    static double elegirRatio(java.util.Map<String, Double> ratios,
+                              int nivel, double segundos) {
+        long seg = Math.round(segundos);
+        Double exacto = ratios.get(nivel + "|" + seg);
+        if (exacto != null && exacto > 0) return exacto;
+        double sumaNivel = 0;
+        int cuentaNivel = 0;
+        double sumaDuracion = 0;
+        int cuentaDuracion = 0;
+        for (java.util.Map.Entry<String, Double> entrada
+                : ratios.entrySet()) {
+            String clave = entrada.getKey();
+            int corte = clave.indexOf('|');
+            if (corte <= 0 || entrada.getValue() == null
+                    || entrada.getValue() <= 0) {
+                continue;
+            }
+            try {
+                int nivelClave = Integer.parseInt(clave.substring(0, corte));
+                long segClave = Long.parseLong(clave.substring(corte + 1));
+                if (nivelClave == nivel) {
+                    sumaNivel += entrada.getValue();
+                    cuentaNivel++;
+                } else if (segClave == seg) {
+                    sumaDuracion += entrada.getValue();
+                    cuentaDuracion++;
+                }
+            } catch (NumberFormatException ignored) {
+                // Clave ajena: no aporta ratio.
+            }
+        }
+        if (cuentaNivel > 0) return sumaNivel / cuentaNivel;
+        if (cuentaDuracion > 0) return sumaDuracion / cuentaDuracion;
+        return 0;
+    }
+
     private static double ratioAprendido(int nivel, double segundos) {
-        Double ratio = RATIO_POR_NIVEL.get(nivel + "|" + Math.round(segundos));
-        return ratio == null ? 0 : ratio;
+        return elegirRatio(RATIO_POR_NIVEL, nivel, segundos);
+    }
+
+    /**
+     * Bitrate de semilla ajustado a la complejidad de ESTE segmento.
+     * Antes la semilla saltaba la predicción por completo: en tandas
+     * de 5/10 s (muchos segmentos) el nivel ganador reutilizaba el
+     * bitrate del segmento anterior tal cual, aunque este fuera mucho
+     * más complejo (sobrepasaba y costaba un reintento) o mucho más
+     * quieto (calidad regalada). Se escala con la misma curva de
+     * complejidad de {@link #predecirBitrate}, acotado a 0,60-1,40.
+     * Sin complejidad de semilla (semillas antiguas) no se toca.
+     */
+    static int ajustarBitrateSemilla(double bpsSemilla,
+                                     double complejidadSemilla,
+                                     double complejidadActual) {
+        if (bpsSemilla <= 0 || complejidadSemilla < 0
+                || !Double.isFinite(complejidadSemilla)
+                || !Double.isFinite(complejidadActual)) {
+            return (int) Math.round(Math.max(12_000,
+                    Math.min(1_200_000, bpsSemilla)));
+        }
+        double cs = Math.max(0, Math.min(1.0, complejidadSemilla / 12.0));
+        double ca = Math.max(0, Math.min(1.0, complejidadActual / 12.0));
+        double factor = (1.0 + 0.55 * cs) / (1.0 + 0.55 * ca);
+        factor = Math.max(0.60, Math.min(1.40, factor));
+        return (int) Math.round(Math.max(12_000,
+                Math.min(1_200_000, bpsSemilla * factor)));
     }
 
     private static final java.util.concurrent.ConcurrentLinkedQueue<String>
@@ -218,6 +289,8 @@ public final class WebpOptimizer {
         public boolean calidadSuficiente;
         public long duracionMs;
         public String archivoTemporal;
+        /** Complejidad medida de los crudos (-1 si no se midió). */
+        public double complejidad = -1;
     }
 
     public static final class Resultado {
@@ -432,22 +505,31 @@ public final class WebpOptimizer {
                 opciones.paletteBits = perfil.paletaBits;
                 opciones.dropSimilarFrames = perfil.diferencial;
                 opciones.bitrate = (int) Math.round(bps);
-                // Primer intento sin semilla: el codificador mide la
-                // complejidad de los crudos y predice el bitrate inicial
-                // (relación aprendida o complejidad) para caber en un
-                // intento en material complejo. Los reintentos ajustan
-                // por el tamaño real y no se predicen.
+                // Primer intento de cada nivel, en 5/10/20/30 s por
+                // igual: el codificador mide la complejidad de los
+                // crudos y predice el bitrate inicial (relación
+                // aprendida o complejidad) para caber en un intento en
+                // material complejo. Con semilla ya no se salta la
+                // predicción: el bitrate ganador del segmento anterior
+                // se ajusta a la complejidad de este. Los reintentos
+                // ajustan por el tamaño real y no se predicen.
                 final boolean conSemilla = semilla != null
                         && perfil.nivel == (int) semilla[0] && semilla[1] > 0;
-                if (intento == 0 && !conSemilla) {
+                if (intento == 0) {
                     final double ratio = ratioAprendido(perfil.nivel, segundos);
                     final int objetivoFinal = objetivo;
                     final double segundosFinal = segundos;
                     final double factorFinal = perfil.factorBitrate;
+                    final double bpsSemilla = conSemilla ? semilla[1] : 0;
+                    final double complejidadSemilla = conSemilla
+                            && semilla.length > 2 ? semilla[2] : -1;
                     opciones.bitratePredictor = (complejidad, fps, escala,
-                            paleta) -> predecirBitrate(objetivoFinal,
-                                    segundosFinal, factorFinal, complejidad,
-                                    ratio);
+                            paleta) -> conSemilla
+                                    ? ajustarBitrateSemilla(bpsSemilla,
+                                            complejidadSemilla, complejidad)
+                                    : predecirBitrate(objetivoFinal,
+                                            segundosFinal, factorFinal,
+                                            complejidad, ratio);
                 }
                 // El optimizador necesita ver el tamaño real aunque supere el
                 // límite para poder bajar el bitrate y reintentar.
@@ -476,6 +558,7 @@ public final class WebpOptimizer {
                 registro.bitrate = opciones.bitrate;
                 bps = opciones.bitrate;
                 registro.bytes = (int) temporal.length();
+                registro.complejidad = opciones.complejidadMedida;
                 aprenderRatio(perfil.nivel, segundos, registro.bytes,
                         registro.bitrate);
                 registro.ssim = metricas.ssim();
@@ -598,8 +681,10 @@ public final class WebpOptimizer {
         }
         resultado.duracionMs = mejor.duracionMs;
         resultado.medicionReal = mejor.ssim > 0;
+        // La semilla guarda también la complejidad del segmento
+        // ganador para ajustar su bitrate al siguiente segmento.
         SEMILLA_POR_DURACION.put(claveDuracion,
-                new double[]{mejor.nivel, mejor.bitrate});
+                new double[]{mejor.nivel, mejor.bitrate, mejor.complejidad});
         resultado.informe = construirInforme(resultado);
         guardarInforme(context, resultado.informe);
         return resultado;

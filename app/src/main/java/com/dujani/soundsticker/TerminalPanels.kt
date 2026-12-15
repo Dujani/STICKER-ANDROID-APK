@@ -62,6 +62,9 @@ private class Accion(
     val ejecutar: Boolean = false
 )
 
+// Sin grupo WHATSAPP: vincular, estado, grupos, enviar y cerrar sesión
+// viven solo en el panel WHATSAPP (petición de Dujani, 2026-12-15). Las
+// funciones y comandos siguen existiendo; solo salen de este apartado.
 private val GRUPOS_DE_COMANDOS: List<Pair<String, List<Accion>>> = listOf(
     "AYUDA Y ENTORNO" to listOf(
         Accion("AYUDA GENERAL", "sticker ayuda", true),
@@ -106,25 +109,6 @@ private val GRUPOS_DE_COMANDOS: List<Pair<String, List<Accion>>> = listOf(
         Accion("ESTADO DE AUDIO", "sticker audio estado", true),
         Accion("REGISTROS", "sticker audio registros", true),
         Accion("CANCELAR TAREA", "sticker audio cancelar ")
-    ),
-    "WHATSAPP" to listOf(
-        Accion("VINCULAR CON QR", "sticker whatsapp iniciar", true),
-        Accion("VINCULAR CON CÓDIGO", "sticker whatsapp iniciar --codigo "),
-        Accion("ESTADO DE WHATSAPP", "sticker whatsapp estado", true),
-        Accion("GRUPOS DISPONIBLES", "sticker whatsapp grupos", true),
-        Accion(
-            "ENVIAR ARCHIVO",
-            "sticker whatsapp enviar --chat NUMERO --archivo ARCHIVO.webp"
-        ),
-        Accion(
-            "ENVIAR SOUND STICKER",
-            "sticker whatsapp enviar-audio --video VIDEO.mp4 --chat NUMERO --duracion 5"
-        ),
-        Accion(
-            "ENVIAR LOTE DE SOUND STICKERS",
-            "sticker whatsapp enviar-lote --destino CARPETA --chat NUMERO"
-        ),
-        Accion("CERRAR SESIÓN", "sticker whatsapp cerrar")
     ),
     "TEXTOS" to listOf(
         Accion("EXTRAER TEXTOS DEL PACK", "sticker texto extraer "),
@@ -262,6 +246,17 @@ internal fun PanelWhatsApp(
                 )
             }
 
+            var confirmarVincular by remember { mutableStateOf(false) }
+            var confirmarCerrar by remember { mutableStateOf(false) }
+            var avisoPanel by remember { mutableStateOf<String?>(null) }
+            if (avisoPanel != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    avisoPanel!!,
+                    color = Color(palette.red),
+                    fontSize = fsp(10f)
+                )
+            }
             Spacer(Modifier.height(12.dp))
             LabSectionLabel("IDENTIDAD", palette)
             Spacer(Modifier.height(4.dp))
@@ -270,14 +265,19 @@ internal fun PanelWhatsApp(
                 color = Color(palette.text),
                 fontSize = fsp(11f)
             )
+            Text(
+                "Se anunciará como: " +
+                    WhatsAppIdentidad.identidadAnunciada(identidades.actual),
+                color = Color(palette.accent),
+                fontSize = fsp(10f)
+            )
             Spacer(Modifier.height(4.dp))
             Text(
-                if (identidades.actual.predeterminada)
-                    "Es la identidad predeterminada. Se materializa en perfil.json " +
-                        "al abrir este panel y al vincular con QR."
-                else
-                    "Se materializa en perfil.json al vincular con QR. WhatsApp no " +
-                        "permite renombrar un dispositivo ya vinculado.",
+                "Se materializa en perfil.json al vincular, con QR y con " +
+                    "código. WhatsApp fija el nombre al vincular y no " +
+                    "permite renombrar un dispositivo ya vinculado: la " +
+                    "confirmación final solo se ve en el teléfono → " +
+                    "Dispositivos vinculados.",
                 color = Color(palette.muted),
                 fontSize = fsp(10f)
             )
@@ -296,10 +296,18 @@ internal fun PanelWhatsApp(
                     style = LabActionStyle.OUTLINE_GREEN,
                     palette = palette,
                     onClick = {
-                        runCatchingSeguro {
-                            WhatsAppIdentidad.sincronizar(context)
-                            identidades = WhatsAppIdentidad.leer(context)
-                        }
+                        // sincronizar devuelve Result: antes su fallo se
+                        // tragaba y el panel parecía haber aplicado.
+                        WhatsAppIdentidad.sincronizar(context)
+                            .onSuccess {
+                                identidades = WhatsAppIdentidad.leer(context)
+                                avisoPanel = null
+                            }
+                            .onFailure {
+                                avisoPanel = "No se pudo aplicar la " +
+                                    "identidad: " +
+                                    (it.message ?: it.javaClass.simpleName)
+                            }
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -310,9 +318,14 @@ internal fun PanelWhatsApp(
                     palette = palette,
                     onClick = {
                         WhatsAppIdentidad.restaurar(context)
-                            .onSuccess { identidades = it }
+                            .onSuccess {
+                                identidades = it
+                                avisoPanel = null
+                            }
                             .onFailure {
                                 identidades = WhatsAppIdentidad.leer(context)
+                                avisoPanel = "No se pudo restaurar: " +
+                                    (it.message ?: it.javaClass.simpleName)
                             }
                     },
                     modifier = Modifier.weight(1f)
@@ -322,37 +335,40 @@ internal fun PanelWhatsApp(
             Spacer(Modifier.height(12.dp))
             LabSectionLabel("VINCULAR", palette)
             Spacer(Modifier.height(6.dp))
-            var confirmarVincular by remember { mutableStateOf(false) }
-            var confirmarCerrar by remember { mutableStateOf(false) }
-            var avisoPanel by remember { mutableStateOf<String?>(null) }
-            if (avisoPanel != null) {
-                Text(
-                    avisoPanel!!,
-                    color = Color(palette.red),
-                    fontSize = fsp(10f)
-                )
-                Spacer(Modifier.height(6.dp))
-            }
             LabAction(
                 label = "VINCULAR CON QR",
                 style = LabActionStyle.OUTLINE_ACCENT,
                 palette = palette,
                 enabled = !modoOffline,
                 onClick = {
-                    // Con sesión/fondo activo, vincular de nuevo se confirma.
-                    if (inspeccion.estado == EstadoSegundoPlano.ACTIVADO ||
-                        inspeccion.sesion.contains("vinculad", true)
+                    // Con sesión vinculada, «iniciar» no sustituye nada:
+                    // el motor responde que ya está vinculada. Se dice
+                    // aquí en vez de prometer una sustitución que no
+                    // ocurre; para cambiar de identidad hay que cerrar
+                    // primero la sesión de este dispositivo.
+                    if (inspeccion.sesion.contains("vinculad", true) &&
+                        !inspeccion.sesion.contains("sin", true)
+                    ) {
+                        avisoPanel = "Ya hay una sesión vinculada en este " +
+                            "dispositivo. Para vincular con otra identidad, " +
+                            "cierra primero la sesión (abajo) y vuelve a " +
+                            "vincular."
+                    } else if (inspeccion.estado ==
+                        EstadoSegundoPlano.ACTIVADO
                     ) {
                         confirmarVincular = true
                     } else {
-                        runCatchingSeguro {
-                            WhatsAppIdentidad.sincronizar(context)
-                            identidades = WhatsAppIdentidad.leer(context)
-                        }.onFailure {
-                            avisoPanel = "No se pudo sincronizar la identidad: " +
-                                (it.message ?: it.javaClass.simpleName)
-                        }
-                        onComando("sticker whatsapp iniciar")
+                        WhatsAppIdentidad.sincronizar(context)
+                            .onSuccess {
+                                identidades = WhatsAppIdentidad.leer(context)
+                                avisoPanel = null
+                                onComando("sticker whatsapp iniciar")
+                            }
+                            .onFailure {
+                                avisoPanel = "No se pudo sincronizar la " +
+                                    "identidad: " +
+                                    (it.message ?: it.javaClass.simpleName)
+                            }
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -377,9 +393,13 @@ internal fun PanelWhatsApp(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Con código, el dispositivo se identifica como Chrome (Ubuntu): " +
-                    "WhatsApp rechaza los códigos de perfiles no estándar. El " +
-                    "perfil elegido se usa al vincular con QR.",
+                "Con código también se usa la identidad elegida si su " +
+                    "aplicación es un cliente conocido (Chrome, Edge, " +
+                    "Firefox, IE, Opera, Safari, Desktop), con tu sistema " +
+                    "entre paréntesis. Si la aplicación es inventada o " +
+                    "Android, WhatsApp puede rechazar el código: en ese " +
+                    "caso se anuncia Chrome (Ubuntu) y la consola lo " +
+                    "avisa; con QR, Android sí se anuncia como tal.",
                 color = Color(palette.muted),
                 fontSize = fsp(10f)
             )
@@ -394,15 +414,21 @@ internal fun PanelWhatsApp(
             Spacer(Modifier.height(6.dp))
             CampoTexto(
                 valor = telefono,
-                onCambio = { telefono = it.filter { c -> c.isDigit() || c == '+' } },
+                onCambio = { nuevo ->
+                    // Solo un + inicial: un + en medio producía una
+                    // vista previa distinta del número realmente usado.
+                    telefono = nuevo.filterIndexed { indice, c ->
+                        c.isDigit() || (c == '+' && indice == 0)
+                    }.take(18)
+                },
                 pista = "Número local o internacional (+52…)",
                 palette = palette,
                 tipoTeclado = KeyboardType.Phone
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Se usará ${vistaPreviaNumero(telefono, pais)}. " +
-                    "La CLI confirma el E.164 exacto antes de conectar.",
+                "Se usará ${vistaPreviaNumero(telefono, pais)} " +
+                    "(exactamente ese número E.164).",
                 color = Color(palette.muted),
                 fontSize = fsp(10f)
             )
@@ -411,16 +437,45 @@ internal fun PanelWhatsApp(
                 label = "GENERAR CÓDIGO",
                 style = LabActionStyle.OUTLINE_GREEN,
                 palette = palette,
+                // E.164 real: 8-15 dígitos ya con prefijo de país.
                 enabled = !modoOffline &&
-                    telefono.count { it.isDigit() } >= 6,
+                    vistaPreviaNumero(telefono, pais)
+                        .count { it.isDigit() } in 8..15,
                 onClick = {
-                    val digitos = telefono.filter { it.isDigit() }
-                    val comando = if (telefono.trim().startsWith("+")) {
-                        "sticker whatsapp iniciar --codigo +$digitos"
+                    if (inspeccion.sesion.contains("vinculad", true) &&
+                        !inspeccion.sesion.contains("sin", true)
+                    ) {
+                        avisoPanel = "Ya hay una sesión vinculada en este " +
+                            "dispositivo; no se genera código. Para " +
+                            "vincular de nuevo, cierra primero la sesión " +
+                            "(abajo)."
                     } else {
-                        "sticker whatsapp iniciar --codigo $digitos --pais ${pais.iso}"
+                        // La identidad elegida se materializa en
+                        // perfil.json también para el código (antes solo
+                        // se sincronizaba al vincular con QR y el motor
+                        // podía leer un perfil anterior o el de fábrica).
+                        val sincronizada =
+                            WhatsAppIdentidad.sincronizar(context)
+                        if (sincronizada.isFailure) {
+                            avisoPanel = "No se pudo sincronizar la " +
+                                "identidad: " +
+                                (sincronizada.exceptionOrNull()?.message
+                                    ?: "error desconocido")
+                        } else {
+                            identidades = WhatsAppIdentidad.leer(context)
+                            // Se envía el E.164 exacto de la vista previa.
+                            // Antes se enviaba el local con --pais y el
+                            // motor interpretaba como ya-internacional un
+                            // local que empezara por el código del país
+                            // (p. ej. un mexicano de 10 dígitos que
+                            // empieza por 52): la vista previa decía una
+                            // cosa y se usaba otra.
+                            val e164 = vistaPreviaNumero(telefono, pais)
+                            onComando(
+                                "sticker whatsapp iniciar --codigo $e164"
+                            )
+                        }
                     }
-                    onComando(comando)
                 },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -512,8 +567,15 @@ internal fun PanelWhatsApp(
                     label = "ACTIVAR",
                     style = LabActionStyle.OUTLINE_GREEN,
                     palette = palette,
+                    // También en PENDIENTE DE PERMISOS y RECUPERANDO:
+                    // antes, tras conceder notificaciones, el estado
+                    // pasaba a RECUPERANDO y ACTIVAR quedaba deshabilitado
+                    // sin salida clara (solo REINICIAR).
                     enabled = inspeccion.estado == EstadoSegundoPlano.DETENIDO ||
-                        inspeccion.estado == EstadoSegundoPlano.ERROR,
+                        inspeccion.estado == EstadoSegundoPlano.ERROR ||
+                        inspeccion.estado ==
+                        EstadoSegundoPlano.PENDIENTE_PERMISOS ||
+                        inspeccion.estado == EstadoSegundoPlano.RECUPERANDO,
                     onClick = {
                         if (
                             Build.VERSION.SDK_INT >= 33 &&
@@ -526,9 +588,10 @@ internal fun PanelWhatsApp(
                                 Manifest.permission.POST_NOTIFICATIONS
                             )
                         }
-                        if (!PermisosApp.bateria(context)) {
-                            PermisosApp.pedirBateria(context)
-                        }
+                        // Sin abrir a la vez los ajustes de batería: esa
+                        // actividad tapaba el diálogo de notificaciones
+                        // recién lanzado. La batería se concede en
+                        // PERMISOS, como dice el texto del panel.
                         alcance.launch {
                             inspeccion = WhatsAppFondoManager.activar(context)
                         }
@@ -587,8 +650,8 @@ internal fun PanelWhatsApp(
             if (confirmarVincular) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Ya hay una sesión o el fondo está activo. Vincular de " +
-                        "nuevo puede sustituir la sesión de este dispositivo. " +
+                    "El segundo plano está activo. Al vincular, la CLI " +
+                        "pausa el fondo mientras dura la vinculación. " +
                         "¿Continuar?",
                     color = Color(palette.amber),
                     fontSize = fsp(10f)
@@ -601,15 +664,19 @@ internal fun PanelWhatsApp(
                         palette = palette,
                         onClick = {
                             confirmarVincular = false
-                            runCatchingSeguro {
-                                WhatsAppIdentidad.sincronizar(context)
-                                identidades = WhatsAppIdentidad.leer(context)
-                            }.onFailure {
-                                avisoPanel = "No se pudo sincronizar la " +
-                                    "identidad: " +
-                                    (it.message ?: it.javaClass.simpleName)
-                            }
-                            onComando("sticker whatsapp iniciar")
+                            WhatsAppIdentidad.sincronizar(context)
+                                .onSuccess {
+                                    identidades =
+                                        WhatsAppIdentidad.leer(context)
+                                    avisoPanel = null
+                                    onComando("sticker whatsapp iniciar")
+                                }
+                                .onFailure {
+                                    avisoPanel = "No se pudo sincronizar " +
+                                        "la identidad: " +
+                                        (it.message
+                                            ?: it.javaClass.simpleName)
+                                }
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -695,18 +762,24 @@ internal fun PanelWhatsApp(
 }
 
 /**
- * Vista previa local del número. No sustituye a la validación real de la CLI:
- * solo enseña qué se va a enviar. México y Argentina aplican la misma regla
- * móvil que el motor Node.
+ * Número E.164 exacto que se enviará a la CLI (GENERAR CÓDIGO manda
+ * este mismo valor, no el local con --pais). Acepta + y 00 como
+ * prefijo internacional; sin ellos interpreta el número como local
+ * del país elegido y quita el 0 de troncal. México y Argentina
+ * aplican la misma regla móvil que el motor Node (52 1…, 54 9…).
+ * Antes un «0052…» se previsualizaba como +5252… y un local que
+ * empezaba por el código del país se usaba distinto de lo mostrado.
  */
-private fun vistaPreviaNumero(telefono: String, pais: WhatsAppPaises.Pais): String {
+internal fun vistaPreviaNumero(
+    telefono: String,
+    pais: WhatsAppPaises.Pais
+): String {
     val digitos = telefono.filter { it.isDigit() }
     if (digitos.isEmpty()) return "+${pais.codigo}…"
-    var numero = if (telefono.trim().startsWith("+")) {
-        digitos
-    } else {
-        val local = digitos.trimStart('0')
-        pais.codigo + local
+    var numero = when {
+        telefono.trim().startsWith("+") -> digitos
+        digitos.startsWith("00") -> digitos.drop(2)
+        else -> pais.codigo + digitos.trimStart('0')
     }
     if (numero.startsWith("52") && numero.length == 12) {
         numero = "521" + numero.drop(2)
@@ -838,11 +911,22 @@ private fun PanelPerfil(
                 .verticalScroll(rememberScrollState())
         ) {
             Text(
-                "TRES COSAS DISTINTAS\n" +
-                    "· Configurada: lo que elige esta pantalla.\n" +
-                    "· Enviada al vincular: la tupla real que usó el motor.\n" +
-                    "· Confirmada: solo se ve en el teléfono → Dispositivos " +
-                    "vinculados. Aquí no se simula.",
+                "QUÉ SE VE EN DISPOSITIVOS VINCULADOS\n" +
+                    "· El nombre lo decide la tupla que el motor anuncia " +
+                    "al vincular: aplicación + sistema entre paréntesis.\n" +
+                    "· Aplicación: solo se reflejan las conocidas " +
+                    "(Chrome, Edge, Firefox, IE, Opera, Safari, Desktop; " +
+                    "o Android con el nombre del teléfono). Una " +
+                    "inventada se normaliza a Chrome.\n" +
+                    "· Sistema: texto libre, se refleja tal cual entre " +
+                    "paréntesis (p. ej. Chrome (Mi equipo)).\n" +
+                    "· Versión: se guarda, pero Baileys no la envía al " +
+                    "vincular; no aparece.\n" +
+                    "· QR y código usan la identidad elegida; en código, " +
+                    "si la aplicación no es conocida o es Android, se " +
+                    "anuncia Chrome (Ubuntu) y la consola lo avisa.\n" +
+                    "· Confirmada: solo se ve en el teléfono → " +
+                    "Dispositivos vinculados. Aquí no se simula.",
                 color = Color(palette.muted),
                 fontSize = fsp(9f),
                 lineHeight = fsp(13f)
@@ -859,7 +943,8 @@ private fun PanelPerfil(
                     fontSize = fsp(13f)
                 )
                 Text(
-                    "${estado.actual.tipoLegible} · perfil.json sincronizado",
+                    "${estado.actual.tipoLegible} · se anunciará como " +
+                        WhatsAppIdentidad.identidadAnunciada(estado.actual),
                     color = Color(palette.muted),
                     fontSize = fsp(10f)
                 )
@@ -1056,13 +1141,22 @@ private fun PanelPerfil(
                         val eraNueva = candidato.id.isBlank()
                         WhatsAppIdentidad.guardar(context, candidato)
                             .onSuccess { guardado ->
-                                if (eraNueva) {
-                                    WhatsAppIdentidad.seleccionar(
-                                        context, guardado.id
-                                    ).onFailure { error = it.message }
-                                }
                                 editando = null
                                 error = null
+                                if (eraNueva) {
+                                    // Antes este fallo se asignaba a
+                                    // error y acto seguido error=null lo
+                                    // borraba: la identidad quedaba sin
+                                    // usar y nadie lo decía.
+                                    WhatsAppIdentidad.seleccionar(
+                                        context, guardado.id
+                                    ).onFailure {
+                                        error = "Identidad guardada, pero " +
+                                            "no se pudo poner en uso: " +
+                                            (it.message
+                                                ?: it.javaClass.simpleName)
+                                    }
+                                }
                                 refrescar()
                             }
                             .onFailure { error = it.message }
@@ -1101,11 +1195,24 @@ private fun EditorIdentidad(
     var version by remember { mutableStateOf(inicial.version) }
 
     fun cambiarTipo(nuevo: String) {
+        // Solo se rellenan los campos que aún llevan el valor por
+        // defecto del tipo anterior (o están vacíos): antes tocar un
+        // tipo pisaba la aplicación/sistema/versión escritos a mano y
+        // al volver al tipo original ya no estaban.
+        val anterior = IdentidadWhatsApp.presets()
+            .firstOrNull { it.tipo == tipo }
+        val base = IdentidadWhatsApp.presets()
+            .firstOrNull { it.tipo == nuevo }
+        if (nombre.isBlank() || nombre == anterior?.nombre) {
+            nombre = base?.nombre ?: nombre
+        }
+        if (sistema.isBlank() || sistema == anterior?.sistema) {
+            sistema = base?.sistema ?: sistema
+        }
+        if (version.isBlank() || version == anterior?.version) {
+            version = base?.version ?: version
+        }
         tipo = nuevo
-        val base = IdentidadWhatsApp.presets().firstOrNull { it.tipo == nuevo }
-        nombre = base?.nombre ?: nombre
-        sistema = base?.sistema ?: sistema
-        version = base?.version ?: version
     }
 
     val candidato = inicial.copy(
@@ -1156,7 +1263,7 @@ private fun EditorIdentidad(
         )
     } else {
         Text(
-            "Aplicación (Chrome, Edge, Safari, WhatsApp Web…)",
+            "Aplicación conocida (Chrome, Edge, Firefox, IE, Opera, Safari, Desktop)",
             color = Color(palette.muted),
             fontSize = fsp(9f)
         )
@@ -1171,7 +1278,7 @@ private fun EditorIdentidad(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "Sistema mostrado (Ubuntu, Windows, Mac OS…)",
+            "Sistema entre paréntesis (libre: Ubuntu, Windows, Mac OS, Mi equipo…)",
             color = Color(palette.muted),
             fontSize = fsp(9f)
         )
@@ -1186,7 +1293,7 @@ private fun EditorIdentidad(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "Versión anunciada (opcional)",
+            "Versión guardada (Baileys no la envía al vincular)",
             color = Color(palette.muted),
             fontSize = fsp(9f)
         )
@@ -1203,7 +1310,7 @@ private fun EditorIdentidad(
 
     Spacer(Modifier.height(10.dp))
     Text(
-        "Vista previa: ${WhatsAppIdentidad.vistaPrevia(candidato)}",
+        "Se anunciará como: ${WhatsAppIdentidad.vistaPrevia(candidato)}",
         color = Color(palette.accent),
         fontSize = fsp(11f)
     )
@@ -1375,6 +1482,10 @@ internal fun PanelPermisos(
 
     val notificaciones = remember(version) { PermisosApp.notificaciones(context) }
     val medios = remember(version) { PermisosApp.medios(context) }
+    val mediosParcial = remember(version) {
+        PermisosApp.mediosParcial(context)
+    }
+    var avisoPermisos by remember { mutableStateOf<String?>(null) }
     val archivos = remember(version) { PermisosApp.todosArchivos(context) }
     val bateria = remember(version) { PermisosApp.bateria(context) }
     val autoarranque = remember(version) { PermisosApp.autoarranqueRecibido(context) }
@@ -1392,12 +1503,21 @@ internal fun PanelPermisos(
     }
 
     @Composable
-    fun Estado(nombre: String, concedido: Boolean) {
+    fun EstadoTexto(nombre: String, valor: String, bien: Boolean) {
         Text(
-            "$nombre: ${if (concedido) "CONCEDIDO" else "PENDIENTE"}",
-            color = Color(if (concedido) palette.green else palette.amber),
+            "$nombre: $valor",
+            color = Color(if (bien) palette.green else palette.amber),
             fontSize = fsp(10f),
             modifier = Modifier.padding(vertical = 3.dp)
+        )
+    }
+
+    @Composable
+    fun Estado(nombre: String, concedido: Boolean) {
+        EstadoTexto(
+            nombre,
+            if (concedido) "CONCEDIDO" else "PENDIENTE",
+            concedido
         )
     }
 
@@ -1418,10 +1538,30 @@ internal fun PanelPermisos(
             LabSectionLabel("ESTADO REAL", palette)
             Spacer(Modifier.height(4.dp))
             Estado("Notificaciones", notificaciones)
-            Estado("Vídeos", medios)
+            // Acceso parcial (Android 14+): ni concedido completo ni
+            // pendiente; antes se leía PENDIENTE con vídeos elegidos.
+            EstadoTexto(
+                "Vídeos",
+                when {
+                    medios -> "CONCEDIDO"
+                    mediosParcial -> "PARCIAL (solo los elegidos)"
+                    else -> "PENDIENTE"
+                },
+                medios
+            )
             Estado("Todos los archivos", archivos)
             Estado("Batería sin restricciones", bateria)
-            Estado("Autoarranque del sistema", autoarranque)
+            // No es un permiso concedible aquí: es si el sistema ya
+            // entregó el aviso de arranque en este encendido.
+            EstadoTexto(
+                "Autoarranque del sistema",
+                if (autoarranque) {
+                    "RECIBIDO EN ESTE ARRANQUE"
+                } else {
+                    "AÚN NO RECIBIDO EN ESTE ARRANQUE"
+                },
+                autoarranque
+            )
             Estado("Contactos (destinatarios)", contactos)
             Estado("Instalar actualizaciones", instalar)
 
@@ -1448,7 +1588,14 @@ internal fun PanelPermisos(
                 style = LabActionStyle.OUTLINE_ACCENT,
                 palette = palette,
                 enabled = !archivos,
-                onClick = { PermisosApp.abrirTodosArchivos(context) },
+                onClick = {
+                    if (!PermisosApp.abrirTodosArchivos(context)) {
+                        avisoPermisos = "Este sistema no expuso la " +
+                            "pantalla de acceso a todos los archivos. " +
+                            "Ábrela en Ajustes → Aplicaciones → " +
+                            "SoundStickerStudio → Permisos."
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(6.dp))
@@ -1461,20 +1608,34 @@ internal fun PanelPermisos(
                 style = LabActionStyle.OUTLINE_AMBER,
                 palette = palette,
                 enabled = !bateria,
-                onClick = { PermisosApp.pedirBateria(context) },
+                onClick = {
+                    if (!PermisosApp.pedirBateria(context)) {
+                        avisoPermisos = "Este sistema no expuso la " +
+                            "pantalla de batería. Ábrela en Ajustes → " +
+                            "Batería → SoundStickerStudio."
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(6.dp))
             LabAction(
                 label = if (autoarranque) {
-                    "AUTOARRANQUE DETECTADO"
+                    "AUTOARRANQUE RECIBIDO · ABRIR AJUSTES"
                 } else {
                     "ABRIR AJUSTES DE AUTOARRANQUE"
                 },
                 style = LabActionStyle.OUTLINE_ACCENT,
                 palette = palette,
-                enabled = !autoarranque,
-                onClick = { PermisosApp.abrirAutoarranque(context) },
+                // Siempre abrible: que el aviso llegara en este arranque
+                // no impide revisar/cambiar el ajuste del fabricante.
+                enabled = true,
+                onClick = {
+                    if (!PermisosApp.abrirAutoarranque(context)) {
+                        avisoPermisos = "Este sistema no expuso los " +
+                            "ajustes de autoarranque. Búscalos en Ajustes " +
+                            "→ Aplicaciones → SoundStickerStudio."
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(6.dp))
@@ -1487,9 +1648,19 @@ internal fun PanelPermisos(
                 style = LabActionStyle.OUTLINE_ACCENT,
                 palette = palette,
                 enabled = !instalar,
-                onClick = { PermisosApp.abrirInstalar(context) },
+                onClick = {
+                    if (!PermisosApp.abrirInstalar(context)) {
+                        avisoPermisos = "Este sistema no expuso la " +
+                            "pantalla de instalación. Ábrela en Ajustes " +
+                            "→ Aplicaciones → SoundStickerStudio."
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             )
+            avisoPermisos?.let { texto ->
+                Spacer(Modifier.height(8.dp))
+                Text(texto, color = Color(palette.red), fontSize = fsp(10f))
+            }
             Spacer(Modifier.height(8.dp))
             Text(
                 "El acceso a todos los archivos es necesario para que la " +

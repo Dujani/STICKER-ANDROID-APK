@@ -94,7 +94,11 @@ public class CreacionAnimadaTest {
     public void reservarConcurrenteSinRecursionNiExceso()
             throws Exception {
         int hilos = 64;
-        long bytes = 16L * 1024 * 1024; // presupuesto 128 MB -> caben 8
+        long bytes = 16L * 1024 * 1024;
+        // Presupuesto dinámico (128-256 MiB según el montón, 2.65.95):
+        // caben presupuesto/bytes reservas, ni una más.
+        long presupuesto =
+                AnimatedWebpEncoder.FrameCache.presupuesto();
         AnimatedWebpEncoder.FrameCache[] caches =
                 new AnimatedWebpEncoder.FrameCache[hilos];
         for (int i = 0; i < hilos; i++) {
@@ -122,12 +126,12 @@ public class CreacionAnimadaTest {
             pool.shutdown();
             assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS));
             assertTrue(exitos.get() >= 1);
-            assertTrue(exitos.get() <= 8);
+            assertTrue(exitos.get() <= presupuesto / bytes);
             assertEquals(exitos.get() * bytes,
                     AnimatedWebpEncoder.FrameCache.bytesReservados());
             assertFalse(caches[0].reservar(0));
             assertFalse(caches[0].reservar(-1));
-            assertFalse(caches[0].reservar(129L * 1024 * 1024));
+            assertFalse(caches[0].reservar(presupuesto + 1));
         } finally {
             pool.shutdownNow();
             for (AnimatedWebpEncoder.FrameCache cache : caches) {

@@ -35,6 +35,17 @@ object PermisosApp {
             context.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) ==
             PackageManager.PERMISSION_GRANTED
 
+    /**
+     * Acceso parcial a vídeos (Android 14+): el usuario eligió solo
+     * algunos. No es el permiso completo ni su ausencia; el panel lo
+     * muestra como PARCIAL y los básicos no lo vuelven a pedir.
+     */
+    fun mediosParcial(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= 34 && !medios(context) &&
+            context.checkSelfPermission(
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            ) == PackageManager.PERMISSION_GRANTED
+
     fun todosArchivos(context: Context): Boolean =
         Environment.isExternalStorageManager()
 
@@ -46,7 +57,8 @@ object PermisosApp {
     fun instalar(context: Context): Boolean =
         context.packageManager.canRequestPackageInstalls()
 
-    fun abrirInstalar(context: Context) {
+    /** @return false si el sistema no expuso la pantalla (se avisa). */
+    fun abrirInstalar(context: Context): Boolean =
         runCatchingSeguro {
             context.startActivity(
                 Intent(
@@ -54,8 +66,8 @@ object PermisosApp {
                     "package:${context.packageName}".toUri()
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-        }
-    }
+            true
+        }.getOrDefault(false)
 
     fun bateria(context: Context): Boolean {
         val gestor = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -98,7 +110,8 @@ object PermisosApp {
      * ROM no expone esa pantalla, abre la ficha de la app para que el usuario
      * llegue a «Batería» o «Inicio automático» desde ahí.
      */
-    fun abrirAutoarranque(context: Context) {
+    /** @return false si ninguna pantalla de ajustes se pudo abrir. */
+    fun abrirAutoarranque(context: Context): Boolean {
         val candidatos = listOf(
             ComponentName(
                 "com.zte.powersavemode",
@@ -115,83 +128,113 @@ object PermisosApp {
                     Intent().setComponent(componente)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-                return
+                return true
             } catch (t: Throwable) {
                 if (t.esFatal()) throw t
                 /* el fabricante no expone esta pantalla */
             }
         }
-        try {
+        return try {
             context.startActivity(
                 Intent(
                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     "package:${context.packageName}".toUri()
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
+            true
         } catch (t: Throwable) {
             if (t.esFatal()) throw t
             /* sin actividad de ajustes */
+            false
         }
     }
 
-    /** Permisos que aún se pueden pedir con un diálogo del sistema. */
+    /**
+     * Permisos que aún se pueden pedir con un diálogo del sistema.
+     * Con acceso parcial a vídeos ya concedido no se vuelve a pedir:
+     * antes READ_MEDIA_VISUAL_USER_SELECTED quedaba «faltante» aunque
+     * vídeos y notificaciones estuvieran concedidos, y el botón de
+     * básicos nunca llegaba a «concedidos» en algunos sistemas.
+     */
     fun faltantesRuntime(context: Context): Array<String> {
         val lista = mutableListOf<String>()
         // Contactos NO es permiso «básico»: se pide solo al abrir el
         // selector de destinatarios, en su función.
         if (Build.VERSION.SDK_INT >= 33) {
-            if (!notificaciones(context)) lista += Manifest.permission.POST_NOTIFICATIONS
-            if (!medios(context)) lista += Manifest.permission.READ_MEDIA_VIDEO
-            if (Build.VERSION.SDK_INT >= 34 &&
-                context.checkSelfPermission(
-                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                lista += Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            if (!notificaciones(context)) {
+                lista += Manifest.permission.POST_NOTIFICATIONS
+            }
+            if (!medios(context) && !mediosParcial(context)) {
+                lista += Manifest.permission.READ_MEDIA_VIDEO
+                if (Build.VERSION.SDK_INT >= 34) {
+                    lista +=
+                        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                }
             }
         }
         return lista.toTypedArray()
     }
 
-    /** Abre la pantalla del sistema para conceder acceso a todos los archivos. */
-    fun abrirTodosArchivos(context: Context) {
+    /**
+     * Abre la pantalla del sistema para conceder acceso a todos los
+     * archivos. @return false si el sistema no la expuso (se avisa en
+     * el panel en vez de no hacer nada al tocar).
+     */
+    fun abrirTodosArchivos(context: Context): Boolean {
         val paquete = "package:${context.packageName}".toUri()
         val intento = Intent(
             Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
             paquete
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
+        return try {
             context.startActivity(intento)
+            true
         } catch (_: ActivityNotFoundException) {
             try {
                 context.startActivity(
                     Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
+                true
             } catch (t: Throwable) {
                 if (t.esFatal()) throw t
                 /* el fabricante no expone esta pantalla */
+                false
             }
         } catch (t: Throwable) {
             if (t.esFatal()) throw t
             /* sin actividad de ajustes */
+            false
         }
     }
 
     /**
-     * Abre la lista del sistema de optimización de batería para que la
-     * persona excluya la app manualmente. No se usa
-     * ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: la política de Play
-     * solo lo admite en casos muy concretos y lint lo marca
-     * (BatteryLife); la pantalla general cumple sin pedir la exención
-     * directamente.
+     * Pide la exención de batería para ESTA app con el diálogo directo
+     * del sistema (antes abría la lista general y había que buscar la
+     * app entre todas). Si el fabricante no expone el diálogo, cae a
+     * la lista general. La app se distribuye por GitHub, no por Play,
+     * así que la restricción de política de Play no aplica; el permiso
+     * REQUEST_IGNORE_BATTERY_OPTIMIZATIONS va declarado en el manifiesto.
+     * @return false si ninguna pantalla se pudo abrir.
      */
-    fun pedirBateria(context: Context) {
-        runCatchingSeguro {
+    fun pedirBateria(context: Context): Boolean {
+        val directo = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            "package:${context.packageName}".toUri()
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(directo)
+            return true
+        } catch (t: Throwable) {
+            if (t.esFatal()) throw t
+            /* el fabricante no expone el diálogo directo */
+        }
+        return runCatchingSeguro {
             context.startActivity(
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-        }
+            true
+        }.getOrDefault(false)
     }
 }

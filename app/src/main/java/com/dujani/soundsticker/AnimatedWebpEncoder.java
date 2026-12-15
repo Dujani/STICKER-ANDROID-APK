@@ -115,7 +115,22 @@ public final class AnimatedWebpEncoder {
     public static final class FrameCache {
         private static final java.util.concurrent.atomic.AtomicLong BYTES =
                 new java.util.concurrent.atomic.AtomicLong();
-        private static final long PRESUPUESTO = 128L * 1024 * 1024;
+
+        /**
+         * Presupuesto global de fotogramas retenidos entre intentos.
+         * Antes era fijo (128 MiB): con hasta 4 segmentos en paralelo
+         * los crudos de 5/10/20/30 s lo llenaban y los procesados de
+         * 2.65.94 no cabían casi nunca en tandas (medido: 4×5 s ya
+         * suman 128,5 MiB solo en crudos+referencias). Ahora crece con
+         * el montón real de la app, acotado entre 128 y 256 MiB y sin
+         * pasar de un tercio del montón máximo.
+         */
+        static long presupuesto() {
+            long maximo = Runtime.getRuntime().maxMemory();
+            long tercio = maximo > 0 ? maximo / 3 : 0;
+            return Math.max(128L * 1024 * 1024,
+                    Math.min(256L * 1024 * 1024, tercio));
+        }
         int fps = -1;
         List<byte[]> yuv;
         List<Long> iniciosUs;
@@ -125,9 +140,21 @@ public final class AnimatedWebpEncoder {
         // Fotogramas ya procesados (escala/paleta) del último perfil
         // probado: los reintentos de bitrate del mismo nivel no vuelven
         // a reescalar ni cuantizar (0,2-0,3 s de Java por intento en
-        // 20/30 s medidos en Termux; con caché, ~2 ms). Solo se guarda
-        // un perfil: al cambiar de nivel se sustituye.
+        // 20/30 s medidos en Termux; con caché completa, ~2 ms). Solo
+        // se guarda un perfil: al cambiar de nivel se sustituye. La
+        // clave incluye FPS y número de fotogramas, no la identidad de
+        // los crudos: así la caché actúa también cuando los crudos no
+        // cupieron en el presupuesto (tandas en paralelo de 5/10/30 s)
+        // y el reintento tuvo que re-extraerlos.
         List<byte[]> procesados;
+        // Forma compacta (solo el plano reducido a la escala interna)
+        // cuando la completa no cabe: ocupa el 14-77 % según la escala
+        // (192→14 %, 320→39 %, 448→77 %) y al reutilizarla solo se
+        // repite ampliar+cuantizar, no reducir. Salida byte a byte
+        // idéntica a procesar el crudo.
+        List<byte[]> compactos;
+        int procFps = -1;
+        int procCuenta = -1;
         int procEscala = -1;
         int procPaleta = -1;
         // Decisiones de cuadro diferencial del perfil cacheado: dependen
@@ -137,17 +164,23 @@ public final class AnimatedWebpEncoder {
         private long reservadoProcesados = 0;
         /** Complejidad de los crudos (diferencia media); -1 sin medir. */
         double complejidad = -1;
+        /** FPS al que se midió la complejidad; a otro FPS se remide. */
+        int complejidadFps = -1;
 
         synchronized boolean reservar(long bytes) {
-            liberarInterno();
-            if (bytes <= 0 || bytes > PRESUPUESTO) return false;
+            // Solo se sueltan los crudos anteriores: los procesados y la
+            // complejidad del perfil en curso sobreviven a una
+            // re-extracción (si no, un segmento cuyos crudos no cupieron
+            // perdía también su caché de procesados en cada reintento).
+            liberarCrudosInterno();
+            if (bytes <= 0 || bytes > presupuesto()) return false;
             // Iterativo, nunca recursivo: con varios segmentos en paralelo
             // compitiendo por el presupuesto global, cada CAS perdido antes
             // sumaba un marco de pila (reservar -> reservar -> ...) sin
             // cota, hasta agotar la pila del hilo («stack size 4109KB»).
             while (true) {
                 long actual = BYTES.get();
-                if (actual + bytes > PRESUPUESTO) return false;
+                if (actual + bytes > presupuesto()) return false;
                 if (BYTES.compareAndSet(actual, actual + bytes)) {
                     reservado = bytes;
                     return true;
@@ -166,7 +199,7 @@ public final class AnimatedWebpEncoder {
             if (bytes <= 0) return true;
             while (true) {
                 long actual = BYTES.get();
-                if (actual + bytes > PRESUPUESTO) return false;
+                if (actual + bytes > presupuesto()) return false;
                 if (BYTES.compareAndSet(actual, actual + bytes)) {
                     reservadoProcesados = bytes;
                     return true;
@@ -180,10 +213,29 @@ public final class AnimatedWebpEncoder {
                 reservadoProcesados = 0;
             }
             procesados = null;
+            compactos = null;
+            procFps = -1;
+            procCuenta = -1;
             procEscala = -1;
             procPaleta = -1;
             repetidos = null;
             umbralRepetidos = -1;
+        }
+
+        /** ¿La clave guardada corresponde a este perfil exacto? */
+        boolean claveProcesados(int fpsBuscado, int cuenta, int escala,
+                                int paleta) {
+            return procFps == fpsBuscado && procCuenta == cuenta
+                    && procEscala == escala && procPaleta == paleta;
+        }
+
+        /** Fija la clave del perfil cuyos procesados se acaban de guardar. */
+        synchronized void fijarClaveProcesados(int fpsNuevo, int cuenta,
+                                               int escala, int paleta) {
+            procFps = fpsNuevo;
+            procCuenta = cuenta;
+            procEscala = escala;
+            procPaleta = paleta;
         }
 
         /** Bytes reservados ahora mismo en el presupuesto global. */
@@ -191,9 +243,7 @@ public final class AnimatedWebpEncoder {
             return BYTES.get();
         }
 
-        private void liberarInterno() {
-            liberarProcesadosInterno();
-            complejidad = -1;
+        private void liberarCrudosInterno() {
             if (reservado > 0) {
                 BYTES.addAndGet(-reservado);
                 reservado = 0;
@@ -208,6 +258,13 @@ public final class AnimatedWebpEncoder {
             iniciosUs = null;
             referencias = null;
             posiciones = null;
+        }
+
+        private void liberarInterno() {
+            liberarProcesadosInterno();
+            complejidad = -1;
+            complejidadFps = -1;
+            liberarCrudosInterno();
         }
 
         public synchronized void liberar() {
@@ -630,13 +687,18 @@ public final class AnimatedWebpEncoder {
             }
             // Complejidad del material (diferencia media entre crudos
             // consecutivos, muestreada): se mide una vez por segmento y
-            // queda en la caché para los demás niveles/intentos.
-            double complejidad = cache != null && cache.yuv == crudos
+            // FPS y queda en la caché para los demás niveles/intentos,
+            // también si los crudos no cupieron en el presupuesto (antes
+            // solo se guardaba con los crudos retenidos y en tandas en
+            // paralelo se remedia en cada intento).
+            double complejidad = cache != null
+                    && cache.complejidadFps == fps
                     ? cache.complejidad : -1;
             if (complejidad < 0) {
                 complejidad = medirComplejidad(crudos);
-                if (cache != null && cache.yuv == crudos) {
+                if (cache != null) {
                     cache.complejidad = complejidad;
+                    cache.complejidadFps = fps;
                 }
             }
             options.complejidadMedida = complejidad;
@@ -665,36 +727,88 @@ public final class AnimatedWebpEncoder {
             // Procesados (escala/paleta) cacheados por perfil: un
             // reintento de bitrate del mismo nivel reutiliza los YUV ya
             // reescalados/cuantizados en vez de repetir procesar() por
-            // fotograma. Si no caben en el presupuesto, se procesa como
-            // antes; la caché nunca aborta la creación.
+            // fotograma, en 5/10/20/30 s por igual. La clave es
+            // FPS+cuenta+escala+paleta del segmento (la caché es por
+            // segmento), no que los crudos sigan retenidos: en tandas
+            // en paralelo los crudos pueden no caber y aun así los
+            // procesados —completos o en forma compacta reducida— sí.
+            // Si nada cabe, se procesa como antes; la caché nunca
+            // aborta la creación. El perfil identidad (512/8, niveles
+            // iniciales de 5/10 s) no se cachea: procesar es un no-op
+            // y guardar referencias a los crudos retenía decenas de
+            // MiB sin contabilizar en el presupuesto.
             List<byte[]> procesados = null;
             boolean[] repetidosCache = null;
-            boolean crudosEnCache = cache != null && cache.yuv == crudos;
-            if (crudosEnCache && cache.procesados != null
-                    && cache.procEscala == options.scale
-                    && cache.procPaleta == options.paletteBits
+            boolean claveValida = cache != null && cache.claveProcesados(
+                    fps, crudos.size(), options.scale, options.paletteBits);
+            if (claveValida && options.dropSimilarFrames
+                    && cache.repetidos != null
+                    && cache.umbralRepetidos == options.similarThreshold
+                    && cache.repetidos.length == crudos.size()) {
+                repetidosCache = cache.repetidos;
+            }
+            if (claveValida && cache.procesados != null
                     && cache.procesados.size() == crudos.size()) {
                 procesados = cache.procesados;
-                if (options.dropSimilarFrames && cache.repetidos != null
-                        && cache.umbralRepetidos == options.similarThreshold
-                        && cache.repetidos.length == crudos.size()) {
-                    repetidosCache = cache.repetidos;
+            } else if (claveValida && cache.compactos != null
+                    && cache.compactos.size() == crudos.size()
+                    && options.scale > 0 && options.scale < SIZE) {
+                // Hit compacto: solo ampliar+cuantizar (salida idéntica).
+                procesados = new ArrayList<>(crudos.size());
+                for (byte[] compacto : cache.compactos) {
+                    byte[] yuv = ampliar(compacto, options.scale);
+                    if (options.paletteBits > 0
+                            && options.paletteBits < 8) {
+                        yuv = cuantizar(yuv, options.paletteBits);
+                    }
+                    procesados.add(yuv);
                 }
             } else {
                 procesados = new ArrayList<>(crudos.size());
+                boolean conEscala = options.scale > 0
+                        && options.scale < SIZE;
+                List<byte[]> compactos = conEscala
+                        ? new ArrayList<>(crudos.size()) : null;
                 long bytesProcesados = 0;
+                long bytesCompactos = 0;
                 for (byte[] crudo : crudos) {
-                    byte[] yuv = procesar(crudo, options);
+                    byte[] yuv;
+                    if (conEscala) {
+                        byte[] reducido = reducir(crudo, options.scale);
+                        compactos.add(reducido);
+                        bytesCompactos += reducido.length;
+                        yuv = ampliar(reducido, options.scale);
+                        if (options.paletteBits > 0
+                                && options.paletteBits < 8) {
+                            yuv = cuantizar(yuv, options.paletteBits);
+                        }
+                    } else {
+                        yuv = procesar(crudo, options);
+                    }
                     procesados.add(yuv);
                     if (yuv != crudo) bytesProcesados += yuv.length;
                 }
-                if (crudosEnCache
-                        && cache.reservarProcesados(bytesProcesados)) {
-                    cache.procesados = procesados;
-                    cache.procEscala = options.scale;
-                    cache.procPaleta = options.paletteBits;
-                    cache.repetidos = null;
-                    cache.umbralRepetidos = -1;
+                if (cache != null && bytesProcesados > 0) {
+                    if (cache.reservarProcesados(bytesProcesados)) {
+                        cache.procesados = procesados;
+                        cache.compactos = null;
+                        cache.fijarClaveProcesados(fps, crudos.size(),
+                                options.scale, options.paletteBits);
+                        cache.repetidos = null;
+                        cache.umbralRepetidos = -1;
+                    } else if (compactos != null
+                            && cache.reservarProcesados(bytesCompactos)) {
+                        // La forma completa no cupo (tandas en
+                        // paralelo): la compacta sí y el reintento
+                        // ahorra la reducción, que es ~la mitad del
+                        // coste de procesar medido en Termux.
+                        cache.procesados = null;
+                        cache.compactos = compactos;
+                        cache.fijarClaveProcesados(fps, crudos.size(),
+                                options.scale, options.paletteBits);
+                        cache.repetidos = null;
+                        cache.umbralRepetidos = -1;
+                    }
                 }
             }
             boolean[] repetidosNuevos = options.dropSimilarFrames
@@ -727,8 +841,11 @@ public final class AnimatedWebpEncoder {
                             "Creando animación…");
                 }
             }
-            if (repetidosNuevos != null && crudosEnCache
-                    && cache.procesados == procesados) {
+            if (repetidosNuevos != null && cache != null
+                    && cache.claveProcesados(fps, crudos.size(),
+                            options.scale, options.paletteBits)
+                    && (cache.procesados != null
+                            || cache.compactos != null)) {
                 cache.repetidos = repetidosNuevos;
                 cache.umbralRepetidos = options.similarThreshold;
             }
@@ -962,10 +1079,10 @@ public final class AnimatedWebpEncoder {
     }
 
     /** Aplica resolución interna (con vuelta a 512) y cuantización de paleta. */
-    private static byte[] procesar(byte[] yuv, EncodeOptions options) {
+    static byte[] procesar(byte[] yuv, EncodeOptions options) {
         byte[] salida = yuv;
         if (options.scale > 0 && options.scale < SIZE) {
-            salida = reescalar(salida, options.scale);
+            salida = ampliar(reducir(salida, options.scale), options.scale);
         }
         if (options.paletteBits > 0 && options.paletteBits < 8) {
             salida = cuantizar(salida, options.paletteBits);
@@ -973,109 +1090,194 @@ public final class AnimatedWebpEncoder {
         return salida;
     }
 
-    /** Reduce a N×N y vuelve a 512×512: menos detalle, mismo lienzo oficial. */
-    private static byte[] reescalar(byte[] yuv, int interno) {
-        // Lado real del perfil (96/64/48 incluidos): el mínimo de 128
-        // hacía que esos perfiles no redujeran lo que anunciaban.
+    /**
+     * Tablas por escala interna: rangos de promediado al reducir e
+     * índices/pesos bilineales al ampliar. Antes cada píxel repetía
+     * divisiones e índices (262 144 por fotograma); con tablas el
+     * resultado es byte a byte idéntico (verificado con material
+     * sintético aleatorio en todas las escalas 48-448) y procesar
+     * cuesta un 20-30 % menos en Termux, en el primer intento y en
+     * 5/10/20/30 s por igual.
+     */
+    private static final class TablaEscala {
+        final int lado;
+        final int uvLado;
+        final int[] ini;
+        final int[] fin;
+        final int[] uvIni;
+        final int[] uvFin;
+        final int[] amp0;
+        final int[] amp1;
+        final double[] ampPeso;
+        final int[] ampUv0;
+        final int[] ampUv1;
+        final double[] ampUvPeso;
+
+        TablaEscala(int ladoPedido) {
+            // Lado real del perfil (96/64/48 incluidos): el mínimo de
+            // 128 hacía que esos perfiles no redujeran lo anunciado.
+            lado = Math.max(16, Math.min(SIZE, ladoPedido));
+            uvLado = Math.max(8, lado / 2);
+            ini = new int[lado];
+            fin = new int[lado];
+            for (int d = 0; d < lado; d++) {
+                ini[d] = d * SIZE / lado;
+                fin[d] = Math.max(ini[d] + 1, (d + 1) * SIZE / lado);
+            }
+            uvIni = new int[uvLado];
+            uvFin = new int[uvLado];
+            for (int d = 0; d < uvLado; d++) {
+                uvIni[d] = d * (SIZE / 2) / uvLado;
+                uvFin[d] = Math.max(uvIni[d] + 1,
+                        (d + 1) * (SIZE / 2) / uvLado);
+            }
+            amp0 = new int[SIZE];
+            amp1 = new int[SIZE];
+            ampPeso = new double[SIZE];
+            for (int d = 0; d < SIZE; d++) {
+                double f = d * (lado - 1.0) / (SIZE - 1.0);
+                int i = (int) f;
+                amp0[d] = i;
+                amp1[d] = Math.min(lado - 1, i + 1);
+                ampPeso[d] = f - i;
+            }
+            ampUv0 = new int[SIZE / 2];
+            ampUv1 = new int[SIZE / 2];
+            ampUvPeso = new double[SIZE / 2];
+            for (int d = 0; d < SIZE / 2; d++) {
+                double f = d * (uvLado - 1.0) / (SIZE / 2 - 1.0);
+                int i = (int) f;
+                ampUv0[d] = i;
+                ampUv1[d] = Math.min(uvLado - 1, i + 1);
+                ampUvPeso[d] = f - i;
+            }
+        }
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<Integer,
+            TablaEscala> TABLAS_ESCALA =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static TablaEscala tablaEscala(int interno) {
         int lado = Math.max(16, Math.min(SIZE, interno));
+        return TABLAS_ESCALA.computeIfAbsent(lado, TablaEscala::new);
+    }
+
+    /** Bytes de la forma compacta de un fotograma a esta escala. */
+    static int bytesCompactos(int interno) {
+        TablaEscala tabla = tablaEscala(interno);
+        return tabla.lado * tabla.lado
+                + tabla.uvLado * tabla.uvLado * 2;
+    }
+
+    /**
+     * Reduce 512×512 a la escala interna promediando (Y a lado×lado,
+     * U/V a uvLado×uvLado en el mismo array). Es la forma compacta que
+     * cachea FrameCache cuando la completa no cabe.
+     */
+    static byte[] reducir(byte[] yuv, int interno) {
+        TablaEscala tabla = tablaEscala(interno);
+        int lado = tabla.lado;
+        int uvLado = tabla.uvLado;
         int ySize = SIZE * SIZE;
         int uvSize = (SIZE / 2) * (SIZE / 2);
-        byte[] salida = new byte[ySize + uvSize * 2];
-        byte[] y = new byte[lado * lado];
+        byte[] reducido = new byte[lado * lado + uvLado * uvLado * 2];
         for (int dy = 0; dy < lado; dy++) {
-            int sy0 = dy * SIZE / lado;
-            int sy1 = Math.max(sy0 + 1, (dy + 1) * SIZE / lado);
+            int sy0 = tabla.ini[dy];
+            int sy1 = tabla.fin[dy];
             for (int dx = 0; dx < lado; dx++) {
-                int sx0 = dx * SIZE / lado;
-                int sx1 = Math.max(sx0 + 1, (dx + 1) * SIZE / lado);
+                int sx0 = tabla.ini[dx];
+                int sx1 = tabla.fin[dx];
                 long suma = 0;
-                int cuenta = 0;
                 for (int sy = sy0; sy < sy1; sy++) {
                     int fila = sy * SIZE;
                     for (int sx = sx0; sx < sx1; sx++) {
                         suma += yuv[fila + sx] & 0xFF;
-                        cuenta++;
                     }
                 }
-                y[dy * lado + dx] = (byte) (suma / Math.max(1, cuenta));
-            }
-        }
-        for (int dy = 0; dy < SIZE; dy++) {
-            double fy = dy * (lado - 1.0) / (SIZE - 1.0);
-            int y0 = (int) fy;
-            int y1 = Math.min(lado - 1, y0 + 1);
-            double wy = fy - y0;
-            for (int dx = 0; dx < SIZE; dx++) {
-                double fx = dx * (lado - 1.0) / (SIZE - 1.0);
-                int x0 = (int) fx;
-                int x1 = Math.min(lado - 1, x0 + 1);
-                double wx = fx - x0;
-                double v = (y[y0 * lado + x0] & 0xFF) * (1 - wx) * (1 - wy)
-                        + (y[y0 * lado + x1] & 0xFF) * wx * (1 - wy)
-                        + (y[y1 * lado + x0] & 0xFF) * (1 - wx) * wy
-                        + (y[y1 * lado + x1] & 0xFF) * wx * wy;
-                salida[dy * SIZE + dx] = (byte) Math.max(0, Math.min(255, Math.round(v)));
+                reducido[dy * lado + dx] = (byte) (suma
+                        / ((sy1 - sy0) * (sx1 - sx0)));
             }
         }
         // Crominancia: los planos U/V de origen miden 256x256 y se
-        // indexan con paso 256. Antes se usaba paso uvLado sobre el plano
-        // completo, leyendo una zona desplazada y corrompiendo el color
-        // al bajar la resolución interna. Ahora se reduce cada plano a
-        // uvLado promediando y se vuelve a 256 con interpolación, igual
-        // que la luminancia.
-        int uvLado = Math.max(8, lado / 2);
-        int uvOrigenLado = SIZE / 2;
+        // indexan con paso 256 (antes se usaba paso uvLado sobre el
+        // plano completo, leyendo una zona desplazada y corrompiendo
+        // el color al bajar la resolución interna).
         for (int plano = 0; plano < 2; plano++) {
             int origen = ySize + plano * uvSize;
-            int destino = ySize + plano * uvSize;
-            byte[] reducido = new byte[uvLado * uvLado];
+            int destino = lado * lado + plano * uvLado * uvLado;
             for (int dy = 0; dy < uvLado; dy++) {
-                int sy0 = dy * uvOrigenLado / uvLado;
-                int sy1 = Math.max(sy0 + 1, (dy + 1) * uvOrigenLado / uvLado);
+                int sy0 = tabla.uvIni[dy];
+                int sy1 = tabla.uvFin[dy];
                 for (int dx = 0; dx < uvLado; dx++) {
-                    int sx0 = dx * uvOrigenLado / uvLado;
-                    int sx1 = Math.max(sx0 + 1,
-                            (dx + 1) * uvOrigenLado / uvLado);
+                    int sx0 = tabla.uvIni[dx];
+                    int sx1 = tabla.uvFin[dx];
                     long suma = 0;
-                    int cuenta = 0;
                     for (int sy = sy0; sy < sy1; sy++) {
-                        int fila = origen + sy * uvOrigenLado;
+                        int fila = origen + sy * (SIZE / 2);
                         for (int sx = sx0; sx < sx1; sx++) {
                             suma += yuv[fila + sx] & 0xFF;
-                            cuenta++;
                         }
                     }
-                    reducido[dy * uvLado + dx] =
-                            (byte) (suma / Math.max(1, cuenta));
+                    reducido[destino + dy * uvLado + dx] = (byte) (suma
+                            / ((sy1 - sy0) * (sx1 - sx0)));
                 }
             }
-            for (int dy = 0; dy < uvOrigenLado; dy++) {
-                double fy = dy * (uvLado - 1.0) / (uvOrigenLado - 1.0);
-                int y0 = (int) fy;
-                int y1 = Math.min(uvLado - 1, y0 + 1);
-                double wy = fy - y0;
-                for (int dx = 0; dx < uvOrigenLado; dx++) {
-                    double fx = dx * (uvLado - 1.0) / (uvOrigenLado - 1.0);
-                    int x0 = (int) fx;
-                    int x1 = Math.min(uvLado - 1, x0 + 1);
-                    double wx = fx - x0;
-                    double v = (reducido[y0 * uvLado + x0] & 0xFF)
+        }
+        return reducido;
+    }
+
+    /** Vuelve de la escala interna a 512×512 con interpolación bilineal. */
+    static byte[] ampliar(byte[] reducido, int interno) {
+        TablaEscala tabla = tablaEscala(interno);
+        int lado = tabla.lado;
+        int uvLado = tabla.uvLado;
+        int ySize = SIZE * SIZE;
+        int uvSize = (SIZE / 2) * (SIZE / 2);
+        byte[] salida = new byte[ySize + uvSize * 2];
+        for (int dy = 0; dy < SIZE; dy++) {
+            int fila0 = tabla.amp0[dy] * lado;
+            int fila1 = tabla.amp1[dy] * lado;
+            double wy = tabla.ampPeso[dy];
+            int fila = dy * SIZE;
+            for (int dx = 0; dx < SIZE; dx++) {
+                int x0 = tabla.amp0[dx];
+                int x1 = tabla.amp1[dx];
+                double wx = tabla.ampPeso[dx];
+                double v = (reducido[fila0 + x0] & 0xFF) * (1 - wx) * (1 - wy)
+                        + (reducido[fila0 + x1] & 0xFF) * wx * (1 - wy)
+                        + (reducido[fila1 + x0] & 0xFF) * (1 - wx) * wy
+                        + (reducido[fila1 + x1] & 0xFF) * wx * wy;
+                salida[fila + dx] = (byte) Math.max(0,
+                        Math.min(255, Math.round(v)));
+            }
+        }
+        for (int plano = 0; plano < 2; plano++) {
+            int origen = lado * lado + plano * uvLado * uvLado;
+            int destino = ySize + plano * uvSize;
+            for (int dy = 0; dy < SIZE / 2; dy++) {
+                int fila0 = origen + tabla.ampUv0[dy] * uvLado;
+                int fila1 = origen + tabla.ampUv1[dy] * uvLado;
+                double wy = tabla.ampUvPeso[dy];
+                int fila = destino + dy * (SIZE / 2);
+                for (int dx = 0; dx < SIZE / 2; dx++) {
+                    int x0 = tabla.ampUv0[dx];
+                    int x1 = tabla.ampUv1[dx];
+                    double wx = tabla.ampUvPeso[dx];
+                    double v = (reducido[fila0 + x0] & 0xFF)
                             * (1 - wx) * (1 - wy)
-                            + (reducido[y0 * uvLado + x1] & 0xFF)
-                            * wx * (1 - wy)
-                            + (reducido[y1 * uvLado + x0] & 0xFF)
-                            * (1 - wx) * wy
-                            + (reducido[y1 * uvLado + x1] & 0xFF)
-                            * wx * wy;
-                    salida[destino + dy * uvOrigenLado + dx] =
-                            (byte) Math.max(0, Math.min(255, Math.round(v)));
+                            + (reducido[fila0 + x1] & 0xFF) * wx * (1 - wy)
+                            + (reducido[fila1 + x0] & 0xFF) * (1 - wx) * wy
+                            + (reducido[fila1 + x1] & 0xFF) * wx * wy;
+                    salida[fila + dx] = (byte) Math.max(0,
+                            Math.min(255, Math.round(v)));
                 }
             }
         }
         return salida;
     }
 
-    private static byte[] cuantizar(byte[] yuv, int bits) {
+    static byte[] cuantizar(byte[] yuv, int bits) {
         int niveles = (1 << bits) - 1;
         byte[] lut = new byte[256];
         for (int v = 0; v < 256; v++) {

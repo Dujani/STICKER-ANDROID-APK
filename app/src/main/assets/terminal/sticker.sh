@@ -2409,25 +2409,112 @@ audio_previsualizar() {
 # ---------------------------------------------------------------------------
 
 audio_estado() {
+    # Antes cada tarea terminada salía como «inactiva completada» sin
+    # encabezados y la lista crecía sin límite (decenas de filas).
+    # «Inactiva» solo significaba que el proceso ya no existía, no que
+    # hubiera fallado. Ahora: explicación de columnas, resumen con
+    # conteos, activas siempre visibles, últimas 10 terminadas y poda
+    # de completadas/canceladas antiguas (se conservan las 50 últimas).
+    local IDS ID DIR PID ESTADO ACTIVIDAD INICIO COMANDO
+    local TOTAL ACTIVAS COMPLETADAS CANCELADAS OTRAS MOSTRADAS PODADAS
+    local CONSERVAR=50 MOSTRAR=10
     printf 'TAREAS DEL MOTOR DE AUDIO\n'
     printf '────────────────────────\n'
-    ACTIVAS=0
-    for d in "$TAREAS"/*; do
-        [ -d "$d" ] || continue
-        ID="$(basename "$d")"
-        PID="$(cat "$d/pid" 2>/dev/null)"
-        ESTADO="$(cat "$d/estado" 2>/dev/null)"
-        if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
-            printf '  %-18s activa   pid=%s  %s\n' "$ID" "$PID" "$ESTADO"
+    printf 'Columnas:\n'
+    printf '  ID        Identificador de la tarea (para «sticker audio cancelar <id>»).\n'
+    printf '  ACTIVIDAD «en ejecución» si su proceso sigue vivo; «terminada» si ya no existe.\n'
+    printf '  ESTADO    Resultado registrado: completada, cancelada, interrumpida…\n'
+    printf '  INICIO    Cuándo empezó la tarea.\n'
+    printf '  COMANDO   Qué estaba haciendo.\n\n'
+    IDS="$(ls -t "$TAREAS" 2>/dev/null)"
+    # Poda: solo completadas/canceladas/terminadas más allá de las 50
+    # más recientes. Nunca se toca una en ejecución ni una interrumpida.
+    PODADAS=0
+    MOSTRADAS=0
+    for ID in $IDS; do
+        case "$ID" in t[0-9]*) ;; *) continue ;; esac
+        DIR="$TAREAS/$ID"
+        [ -d "$DIR" ] || continue
+        ESTADO="$(cat "$DIR/estado" 2>/dev/null)"
+        case "$ESTADO" in
+            completada|cancelada|terminada)
+                MOSTRADAS=$((MOSTRADAS + 1))
+                if [ "$MOSTRADAS" -gt "$CONSERVAR" ]; then
+                    rm -rf "$DIR" 2>/dev/null && PODADAS=$((PODADAS + 1))
+                fi
+                ;;
+        esac
+    done
+    TOTAL=0; ACTIVAS=0; COMPLETADAS=0; CANCELADAS=0; OTRAS=0
+    for ID in $IDS; do
+        case "$ID" in t[0-9]*) ;; *) continue ;; esac
+        DIR="$TAREAS/$ID"
+        [ -d "$DIR" ] || continue
+        TOTAL=$((TOTAL + 1))
+        PID="$(cat "$DIR/pid" 2>/dev/null)"
+        ESTADO="$(cat "$DIR/estado" 2>/dev/null)"
+        case "$PID" in ''|*[!0-9]*) PID="" ;; esac
+        if [ "$ESTADO" = "en curso" ] && [ -n "$PID" ] \
+                && kill -0 "$PID" 2>/dev/null; then
             ACTIVAS=$((ACTIVAS + 1))
         else
+            case "$ESTADO" in
+                completada) COMPLETADAS=$((COMPLETADAS + 1)) ;;
+                cancelada) CANCELADAS=$((CANCELADAS + 1)) ;;
+                *) OTRAS=$((OTRAS + 1)) ;;
+            esac
+        fi
+    done
+    printf 'Resumen: %s en ejecución · %s completadas · %s canceladas · %s interrumpidas/otras · %s en total\n' \
+        "$ACTIVAS" "$COMPLETADAS" "$CANCELADAS" "$OTRAS" "$TOTAL"
+    if [ "$PODADAS" -gt 0 ]; then
+        printf 'Se podaron %s tareas terminadas antiguas (se conservan las %s últimas).\n' \
+            "$PODADAS" "$CONSERVAR"
+    fi
+    if [ "$TOTAL" -eq 0 ]; then
+        printf '  No hay tareas registradas.\n'
+        registrar "audio estado"
+        return $SALIDA_OK
+    fi
+    printf '\n  %-18s %-12s %-13s %-19s %s\n' \
+        "ID" "ACTIVIDAD" "ESTADO" "INICIO" "COMANDO"
+    MOSTRADAS=0
+    for ID in $IDS; do
+        case "$ID" in t[0-9]*) ;; *) continue ;; esac
+        DIR="$TAREAS/$ID"
+        [ -d "$DIR" ] || continue
+        PID="$(cat "$DIR/pid" 2>/dev/null)"
+        ESTADO="$(cat "$DIR/estado" 2>/dev/null)"
+        case "$PID" in ''|*[!0-9]*) PID="" ;; esac
+        if [ "$ESTADO" = "en curso" ] && [ -n "$PID" ] \
+                && kill -0 "$PID" 2>/dev/null; then
+            ACTIVIDAD="en ejecución"
+        else
+            ACTIVIDAD="terminada"
             case "$ESTADO" in
                 'en curso') ESTADO="interrumpida" ;;
                 '') ESTADO="sin estado" ;;
             esac
-            printf '  %-18s inactiva %s\n' "$ID" "$ESTADO"
+            MOSTRADAS=$((MOSTRADAS + 1))
+            [ "$MOSTRADAS" -gt "$MOSTRAR" ] && continue
+        fi
+        INICIO="$(cat "$DIR/inicio" 2>/dev/null)"
+        [ -n "$INICIO" ] || INICIO="-"
+        COMANDO="$(cat "$DIR/comando" 2>/dev/null)"
+        [ -n "$COMANDO" ] || COMANDO="-"
+        if [ "$ACTIVIDAD" = "en ejecución" ]; then
+            printf '  %-18s %-12s %-13s %-19s %.40s (pid %s)\n' \
+                "$ID" "$ACTIVIDAD" "$ESTADO" "$INICIO" "$COMANDO" "$PID"
+        else
+            printf '  %-18s %-12s %-13s %-19s %.40s\n' \
+                "$ID" "$ACTIVIDAD" "$ESTADO" "$INICIO" "$COMANDO"
         fi
     done
+    OTRAS=$((COMPLETADAS + CANCELADAS + OTRAS))
+    if [ "$OTRAS" -gt "$MOSTRAR" ]; then
+        printf '  … y %s tareas terminadas más (arriba, las %s más recientes; se conservan las %s últimas).\n' \
+            "$((OTRAS - MOSTRAR))" "$MOSTRAR" "$CONSERVAR"
+    fi
     if [ "$ACTIVAS" -eq 0 ]; then
         printf '  No hay tareas en ejecución.\n'
     fi
@@ -3184,7 +3271,6 @@ case "$COMANDO" in
                     case "$1" in
                         --codigo) TELEFONO="$2"; shift 2 ;;
                         --pais) PAIS="$2"; shift 2 ;;
-                        --forzar) shift ;;
                         *) error "Parámetro no reconocido: $1"; exit $SALIDA_USO ;;
                     esac
                 done
