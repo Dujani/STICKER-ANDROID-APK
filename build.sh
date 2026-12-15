@@ -17,8 +17,8 @@ SDK="${ANDROID_SDK_ROOT:-$HOME/android-sdk}"
 OUT="$ROOT/out"
 DOWNLOAD_DIR="${DOWNLOAD_DIR:-/storage/emulated/0/Download}"
 PKG="com.dujani.soundsticker"
-APK_NAME="SoundStickerStudio-debug.apk"
-GRADLE_APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
+APK_NAME="SoundStickerStudio-release.apk"
+GRADLE_APK="$ROOT/app/build/outputs/apk/release/app-release.apk"
 
 DO_INSTALL=0
 DO_LAUNCH=0
@@ -62,7 +62,7 @@ if [[ $DO_CLEAN -eq 1 ]]; then
 fi
 
 step "Compilando con Gradle + Kotlin + Compose"
-"$ROOT/gradlew" :app:assembleDebug
+"$ROOT/gradlew" :app:assembleRelease
 
 [[ -f "$GRADLE_APK" ]] || fail "Gradle no generó $GRADLE_APK"
 mkdir -p "$OUT"

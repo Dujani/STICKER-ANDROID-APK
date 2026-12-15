@@ -117,6 +117,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
     private static final String PREF_PUBLISHED = "published_uri";
     private static final String PREF_MOTION_SEGMENT = "motion_segment_seconds";
     private static final String PREF_MOTION_DURATIONS = "motion_durations";
+    private static final String PREF_REPETIR_VIDEO = "repetir_video";
 
     private int BG;
     private int CARD;
@@ -209,7 +210,17 @@ public abstract class MainActivityControlador extends ComponentActivity {
     private boolean deleteFrameMode;
 
     private SharedPreferences prefs;
+    /** Bloqueo global de creación: mientras es true no se puede cambiar
+     *  vídeo, fragmento, duraciones ni encuadre, ni lanzar otra creación,
+     *  MP4, optimizador o reenvío. Cada creación trabaja sobre una foto
+     *  inmutable capturada al pulsar. */
     private volatile boolean exporting;
+    /** REPETIR VÍDEO: elección guardada; ENTREGA repite el fragmento y la
+     *  creación repite un fragmento corto hasta la duración elegida. */
+    private boolean repetirVideo = true;
+    /** Token de generación de carga de vídeo: resultados tardíos de una
+     *  carga anterior (o de un vídeo eliminado) se descartan. */
+    private int cargaToken;
     private MediaPlayer player;
     private boolean testMode;
     private boolean autoPack;
@@ -1067,6 +1078,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
         if (motionSelectedDurations.isEmpty()) {
             motionSelectedDurations.add(motionSegmentSeconds);
         }
+        repetirVideo = prefs.getBoolean(PREF_REPETIR_VIDEO, true);
+        estadoEntrega.setRepetir(repetirVideo);
         String published = prefs.getString(PREF_PUBLISHED, null);
         if (published != null && !published.isEmpty()) {
             try {
@@ -1104,6 +1117,20 @@ public abstract class MainActivityControlador extends ComponentActivity {
         // con las vistas clásicas.
         estadoFotogramas.reiniciar();
         estadoEntrega.reiniciar();
+        estadoEntrega.setRepetir(repetirVideo);
+        // Liberar el reproductor anterior: cada reconstrucción por tema
+        // creaba uno nuevo y el viejo solo se pausaba, fugando un
+        // ExoPlayer por cambio de tema hasta onDestroy.
+        if (entregVideoView != null) {
+            if (entregLoop != null) {
+                entregVideoView.removeCallbacks(entregLoop);
+            }
+            try {
+                entregVideoView.release();
+            } catch (RuntimeException ignored) {
+            }
+            entregVideoView = null;
+        }
         // Reproductor nuevo: sin olvidar el URI cargado, el nuevo no
         // cargaría el vídeo al aplicar un tema en vivo y REPRODUCIR no
         // haría nada; applyThemeLive lo recarga con updateEntregPlayer.
@@ -1131,6 +1158,20 @@ public abstract class MainActivityControlador extends ComponentActivity {
             @Override
             public void onCompletion() {
                 if (entregLoop != null) entregVideoView.removeCallbacks(entregLoop);
+                if (repetirVideo && selectedVideo != null) {
+                    // REPETIR VÍDEO activado: el fragmento vuelve a empezar
+                    // y sigue reproduciendo, sin póster intermedio.
+                    entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
+                    estadoEntrega.setPosterVisible(false);
+                    estadoEntrega.setGuiaVisible(false);
+                    entregVideoView.start();
+                    entregPlaying = true;
+                    estadoEntrega.setEtiquetaReproducir("⏸ PAUSA");
+                    if (entregLoop != null) {
+                        entregVideoView.postDelayed(entregLoop, 100);
+                    }
+                    return;
+                }
                 entregPlaying = false;
                 estadoEntrega.setEtiquetaReproducir("▶ REPRODUCIR");
                 entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
@@ -1239,7 +1280,12 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                 entregVideoView.getCurrentPosition() + 5000));
                     }
                 });
-        datos.setAlRepetir(repetir -> estadoEntrega.setRepetir(repetir));
+        datos.setAlRepetir(repetir -> {
+            repetirVideo = repetir;
+            estadoEntrega.setRepetir(repetir);
+            prefs.edit().putBoolean(PREF_REPETIR_VIDEO, repetir).apply();
+            updateMotionCards();
+        });
         datos.setAlMiniatura(indice -> {
                     if (multiSelectMode) {
                         toggleFrameSelection(indice);
@@ -1252,7 +1298,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         datos.setAlModoVideoLargo(this::showVideoMenu);
         datos.setAlLineaEmpezar(this::beginEditDrag);
         datos.setAlLineaArrastrar((esInicio, fraccion) -> {
-                    if (sourceDurationMs <= 0) return;
+                    if (exporting || sourceDurationMs <= 0) return;
                     long t = (long) (fraccion * sourceDurationMs);
                     if (esInicio) {
                         fragmentStartMs = Math.max(0,
@@ -1275,7 +1321,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                             fragmentoUltimoEsInicio);
                 });
         datos.setAlDeslizadorInicio(progreso -> {
-                    if (sourceDurationMs <= 0) return;
+                    if (exporting || sourceDurationMs <= 0) return;
                     fragmentStartMs = sourceDurationMs * progreso / 1000L;
                     if (fragmentStartMs > fragmentEndMs - 300) {
                         fragmentStartMs = Math.max(0, fragmentEndMs - 300);
@@ -1286,7 +1332,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     mostrarVistaPreviaFragmento(true, false);
                 });
         datos.setAlDeslizadorFin(progreso -> {
-                    if (sourceDurationMs <= 0) return;
+                    if (exporting || sourceDurationMs <= 0) return;
                     fragmentEndMs = Math.max(300,
                             sourceDurationMs * progreso / 1000L);
                     if (fragmentEndMs < fragmentStartMs + 300) {
@@ -1312,6 +1358,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 });
         datos.setAlSeleccionCancelar(this::exitFrameSelectionMode);
         datos.setAlCentrar(() -> {
+                    if (bloquearSiOcupada()) return;
                     if (stickerModeVideo) {
                         showCropEditor(true, -1);
                     } else if (selectedFrameIndex >= 0) {
@@ -1545,9 +1592,20 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     if (end <= start) end = Integer.MAX_VALUE;
                     int pos = entregVideoView.getCurrentPosition();
                     if (pos >= end - 80) {
-                        entregVideoView.pause();
-                        entregVideoView.seekTo(start);
-                        estadoEntrega.setPosterVisible(true);
+                        if (repetirVideo) {
+                            // REPETIR VÍDEO: vuelve a INICIO y sigue.
+                            entregVideoView.seekTo(start);
+                            estadoEntrega.setPosterVisible(false);
+                            entregVideoView.postDelayed(this, 100);
+                        } else {
+                            entregVideoView.pause();
+                            entregVideoView.seekTo(start);
+                            entregPlaying = false;
+                            estadoEntrega.setEtiquetaReproducir(
+                                    "▶ REPRODUCIR");
+                            estadoEntrega.setPosterVisible(true);
+                            estadoEntrega.setGuiaVisible(true);
+                        }
                     } else {
                         entregVideoView.postDelayed(this, 100);
                     }
@@ -2192,6 +2250,11 @@ public abstract class MainActivityControlador extends ComponentActivity {
     }
 
     private void removeSelectedVideo() {
+        if (bloquearSiOcupada()) return;
+        // Invalida sonda y extracción en curso: una tardía no resucita
+        // el vídeo eliminado.
+        cargaToken++;
+        probeToken++;
         recordEdit();
         if (fragmentVideoView != null) {
             if (fragmentLoop != null) fragmentVideoView.removeCallbacks(fragmentLoop);
@@ -2837,7 +2900,16 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     // -------------------------------------------------------------- acciones
 
+    /** true si hay una creación en curso y la acción queda bloqueada. */
+    private boolean bloquearSiOcupada() {
+        if (!exporting) return false;
+        uiToast("Espera a que termine la creación en curso",
+                Toast.LENGTH_SHORT).show();
+        return true;
+    }
+
     private void pickVideo() {
+        if (bloquearSiOcupada()) return;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("video/*");
@@ -2949,7 +3021,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
     }
 
     private void useVideoAsSource(Uri uri) {
-        if (uri == null) return;
+        if (uri == null || bloquearSiOcupada()) return;
+        cargaToken++;
         if (!uri.equals(selectedVideo)) recordEdit();
         testMode = false;
         autoPack = false;
@@ -3001,6 +3074,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     private void probeSource(Uri uri) {
         final int token = ++probeToken;
+        final int tokenCarga = cargaToken;
         final String name = displayName(uri);
         final long size = querySize(uri);
         new Thread(() -> {
@@ -3086,7 +3160,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
             final boolean finalHasAudio = hasAudio;
             final long finalDurationMs = probedDurationMs;
             runOnUiThread(() -> {
-                if (token != probeToken) return;
+                if (token != probeToken || tokenCarga != cargaToken
+                        || !uri.equals(selectedVideo)) return;
                 if (finalDurationMs > 0) {
                     // Duración real del vídeo actual; nunca la del vídeo anterior.
                     long previousSource = sourceDurationMs;
@@ -3140,7 +3215,15 @@ public abstract class MainActivityControlador extends ComponentActivity {
     private void exportSticker() {
         if (selectedVideo == null || exporting) return;
 
+        // Foto inmutable de todo lo que usa el hilo.
         final Uri input = selectedVideo;
+        final long fotoFuenteMs = sourceDurationMs;
+        final long fotoInicioMs = fragmentStartMs;
+        final long fotoFinMs = fragmentEndMs;
+        final java.util.LinkedHashSet<Integer> fotoDuraciones =
+                new java.util.LinkedHashSet<>(motionSelectedDurations);
+        final StickerTransformConfig fotoTransform = transformConfig();
+        final boolean fotoRepetir = repetirVideo;
         exporting = true;
         final String progressId = beginProgress("Crear MP4");
         updateUi();
@@ -3152,8 +3235,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
             java.util.List<Uri> published = new ArrayList<>();
             StickerTranscoder.Result lastResult = null;
             try {
-                StickerPlan plan = StickerPlan.build(sourceDurationMs, fragmentStartMs,
-                        fragmentEndMs, motionSelectedDurations);
+                StickerPlan plan = StickerPlan.buildConRepeticion(fotoFuenteMs,
+                        fotoInicioMs, fotoFinMs, fotoDuraciones, fotoRepetir);
                 if (plan.isEmpty()) {
                     throw new IOException("El plan no genera stickers: ajusta el recorte "
                             + "o selecciona duraciones que quepan en el vídeo.");
@@ -3176,9 +3259,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     final int basePercent = 5 + index * 80 / total;
                     final int spanPercent = Math.max(1, 80 / total);
                     StickerTranscoder.Result result = StickerTranscoder.transcode(
-                            this, input, out, false,
+                            this, input, out, plan.repetido,
                             segment.durationSeconds * 1_000_000L,
-                            segment.startMs * 1000L, transformConfig(),
+                            segment.startMs * 1000L, fotoTransform, true,
+                            plan.repetido ? plan.effectiveMs * 1000L : 0L,
                             new StickerTranscoder.Listener() {
                                 @Override
                                 public void onProgress(int percent, String message) {
@@ -3469,6 +3553,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
     }
 
     private void preparePack(boolean addToTray) {
+        if (bloquearSiOcupada()) return;
         if (selectedVideo == null) {
             uiToast( "Elige un vídeo primero", Toast.LENGTH_LONG).show();
             return;
@@ -3484,9 +3569,15 @@ public abstract class MainActivityControlador extends ComponentActivity {
             uiToast( "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
             return;
         }
-        final String name = displayName(selectedVideo);
+        final Uri fotoVideo = selectedVideo;
+        final StickerTransformConfig fotoTransform = transformConfig();
+        final boolean fotoEnviarChat = pendingSendChat;
+        pendingSendChat = false;
+        final String name = displayName(fotoVideo);
         final int count = times.size();
+        exporting = true;
         disablePackButtons(true);
+        updateUi();
         final String progressId = beginProgress("Crear pack de imágenes");
         StickerProgress.INSTANCE.reportar(progressId, 2,
                 "Imágenes · " + count + " fotograma" + (count == 1 ? "" : "s"));
@@ -3496,8 +3587,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
         new Thread(() -> {
             try {
                 final StickerPackBuilder.Pack pack =
-                        StickerPackBuilder.buildFromFrames(this, selectedVideo, times, name,
-                                transformConfig(), (done, total) ->
+                        StickerPackBuilder.buildFromFrames(this, fotoVideo, times, name,
+                                fotoTransform, (done, total) ->
                                         StickerProgress.INSTANCE.etapa(progressId, 5, 85,
                                                 done / (float) Math.max(1, total),
                                                 "Fotograma " + done + "/" + total));
@@ -3513,6 +3604,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 }
                 final boolean packValido = valido;
                 runOnUiThread(() -> {
+                    exporting = false;
                     disablePackButtons(false);
                     pendingPackAnimated = false;
                     if (packValido) {
@@ -3524,8 +3616,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     }
                     if (addToTray) {
                         launchAddPack(pack, pkg);
-                    } else if (pendingSendChat) {
-                        pendingSendChat = false;
+                    } else if (fotoEnviarChat) {
                         new PackSendController(this).show(pack);
                     } else if (packValido) {
                         // Como antes: al terminar la creación normal se abre
@@ -3540,11 +3631,11 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     }
                 });
             } catch (Exception e) {
-                pendingSendChat = false;
                 final String message = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
                 trace("static pack error: " + message);
                 runOnUiThread(() -> {
+                    exporting = false;
                     disablePackButtons(false);
                     StickerProgress.INSTANCE.fallar(progressId, message);
                     setStatus("ERROR AL CREAR EL PACK\n" + message);
@@ -3555,6 +3646,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     /** Tocar una duración de PREPARAR PACKS: selección múltiple. */
     private void alternarDuracion(int seconds) {
+        if (bloquearSiOcupada()) return;
         if (motionSelectedDurations.contains(seconds)) {
             if (motionSelectedDurations.size() == 1) {
                 uiToast( "Selecciona al menos una duración",
@@ -3583,8 +3675,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     motionSelectedDurations.contains(seconds)));
         }
         estadoPreparar.setOpciones(opciones);
-        currentPlan = StickerPlan.build(sourceDurationMs, fragmentStartMs, fragmentEndMs,
-                motionSelectedDurations);
+        currentPlan = StickerPlan.buildConRepeticion(sourceDurationMs,
+                fragmentStartMs, fragmentEndMs, motionSelectedDurations,
+                repetirVideo);
         updatePlanPreview();
     }
 
@@ -3620,9 +3713,17 @@ public abstract class MainActivityControlador extends ComponentActivity {
             text.append("Aviso: WhatsApp exige 3+ para importar un pack; el plan genera ")
                     .append(plan.segments.size()).append(".\n");
         }
+        if (plan.repetido) {
+            text.append("REPETIR VÍDEO: el fragmento (")
+                    .append(StickerPlan.format(plan.effectiveMs))
+                    .append(") se repite en bucle hasta ")
+                    .append(StickerPlan.format(plan.usedMs))
+                    .append(", con su audio repetido.\n");
+        }
         if (plan.segments.isEmpty()) {
             text.append("No hay segmentos: el vídeo/fragmento no alcanza la duración "
-                    + "mínima seleccionada.");
+                    + "mínima seleccionada. Activa REPETIR VÍDEO en ENTREGA "
+                    + "para repetirlo hasta la duración elegida.");
             estadoPreparar.setPlanColorRol("amber");
         } else {
             text.append("Intervalos:\n").append(plan.intervalsText());
@@ -3678,6 +3779,11 @@ public abstract class MainActivityControlador extends ComponentActivity {
     }
 
     private void createAnimatedPack(boolean addToTray) {
+        if (exporting) {
+            uiToast("Espera a que termine la creación en curso",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (selectedVideo == null || sourceDurationMs <= 0) {
             pendingMotionAudio = false;
             uiToast( "Espera a que el vídeo termine de cargar o elige uno",
@@ -3690,26 +3796,36 @@ public abstract class MainActivityControlador extends ComponentActivity {
             uiToast( "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
             return;
         }
+        // Foto inmutable: URI, fragmento, duraciones, encuadre, audio y
+        // repetición quedan fijados al pulsar; cambiar la pantalla a
+        // mitad de creación ya no mezcla estados (y además está bloqueada).
         final Uri original = selectedVideo;
         final String name = displayName(original);
-        currentPlan = StickerPlan.build(sourceDurationMs, fragmentStartMs, fragmentEndMs,
-                motionSelectedDurations);
+        final StickerTransformConfig fotoTransform = transformConfig();
+        final boolean fotoAudio = pendingMotionAudio;
+        final boolean fotoEnviarChat = pendingSendChat;
+        final boolean fotoRepetir = repetirVideo;
+        pendingMotionAudio = false;
+        pendingSendChat = false;
+        currentPlan = StickerPlan.buildConRepeticion(sourceDurationMs,
+                fragmentStartMs, fragmentEndMs, motionSelectedDurations,
+                fotoRepetir);
         final StickerPlan plan = currentPlan;
         if (plan == null || plan.isEmpty()) {
-            pendingMotionAudio = false;
             uiToast( "El plan no genera stickers: ajusta el recorte o "
                     + "selecciona duraciones que quepan en el vídeo.", Toast.LENGTH_LONG).show();
             return;
         }
         final int stickers = plan.segments.size();
         if (addToTray && stickers < 3) {
-            pendingMotionAudio = false;
             uiToast( "WhatsApp exige mínimo 3 stickers; el plan genera "
                     + stickers + ". Ajusta la duración o el recorte.", Toast.LENGTH_LONG).show();
             return;
         }
         final long usedMs = plan.usedMs;
+        exporting = true;
         disablePackButtons(true);
+        updateUi();
         final String progressId = beginProgress("Crear pack animado");
         StickerProgress.INSTANCE.reportar(progressId, 1,
                 "PROCESANDO_MOVIMIENTO · " + stickers + " stickers");
@@ -3732,10 +3848,14 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     intermediate = new File(dir, "motion_30s_" + stamp + "_"
                             + System.currentTimeMillis() + ".mp4");
                     final File temp = intermediate;
-                    StickerTranscoder.transcode(this, original, temp, false,
+                    // REPETIR VÍDEO: fragmento corto repetido en bucle
+                    // (imagen y audio) hasta la duración elegida.
+                    StickerTranscoder.transcode(this, original, temp,
+                            plan.repetido,
                             Math.max(500_000L, usedMs * 1000L),
                             Math.max(0, plan.trimStartMs * 1000L),
-                            transformConfig(), pendingMotionAudio,
+                            fotoTransform, fotoAudio,
+                            plan.repetido ? plan.effectiveMs * 1000L : 0L,
                             new StickerTranscoder.Listener() {
                                 @Override
                                 public void onProgress(int percent, String stageText) {
@@ -3751,7 +3871,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         this, motionSource, name, plan.segments, plan.trimStartMs,
                         (percent, message) -> StickerProgress.INSTANCE.etapa(
                                 progressId, 55, 30, percent / 100f, message));
-                final boolean audioRequested = pendingMotionAudio;
+                final boolean audioRequested = fotoAudio;
                 if (!audioRequested && cleanup != null) cleanup.delete();
                 StickerProgress.INSTANCE.reportar(progressId,
                         audioRequested ? 86 : 97,
@@ -3766,24 +3886,31 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 }
                 final boolean packValido = valido;
                 runOnUiThread(() -> {
-                    disablePackButtons(false);
                     pendingPackAnimated = true;
+                    if (packValido && pack.avisoCalidad != null
+                            && !pack.avisoCalidad.isEmpty()) {
+                        uiToast(pack.avisoCalidad, Toast.LENGTH_LONG).show();
+                        setStatus("⚠ " + pack.avisoCalidad);
+                    }
                     if (packValido) {
                         if (audioRequested) {
-                            pendingMotionAudio = false;
+                            // El bloqueo sigue hasta terminar el audio/ZIP.
                             prepareMotionAudioZip(pack, cleanup, progressId);
                             return;
                         }
+                        exporting = false;
+                        disablePackButtons(false);
                         StickerProgress.INSTANCE.completar(progressId,
                                 "MOVIMIENTO LISTO", true);
                     } else {
                         StickerProgress.INSTANCE.fallar(progressId,
                                 "El pack no superó la validación");
                     }
+                    exporting = false;
+                    disablePackButtons(false);
                     if (audioRequested) {
-                        pendingMotionAudio = false;
-                    } else if (pendingSendChat) {
-                        pendingSendChat = false;
+                        // Ya tratado arriba; aquí solo llega si no validó.
+                    } else if (fotoEnviarChat) {
                         new PackSendController(MainActivityControlador.this).show(pack);
                     } else if (addToTray) {
                         launchAddPack(pack, pkg);
@@ -3801,10 +3928,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 if (intermediate != null) intermediate.delete();
                 final String message = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
-                pendingMotionAudio = false;
-                pendingSendChat = false;
                 trace("animated error: " + message);
                 runOnUiThread(() -> {
+                    exporting = false;
                     disablePackButtons(false);
                     StickerProgress.INSTANCE.fallar(progressId, message);
                     setStatus("ERROR AL CREAR MOVIMIENTO\n" + message);
@@ -4202,6 +4328,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 final SoundStickerWriter.SoundSticker primero =
                         sonidos.isEmpty() ? null : sonidos.get(0);
                 runOnUiThread(() -> {
+                    exporting = false;
+                    updateUi();
                     if (completo) {
                         StickerProgress.INSTANCE.completar(progressId,
                                 "LISTO_PARA_ENVIAR · PACK CON AUDIO VALIDADO · "
@@ -4231,6 +4359,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         ? e.getClass().getSimpleName() : e.getMessage();
                 trace("audio zip error: " + text);
                 runOnUiThread(() -> {
+                    exporting = false;
+                    updateUi();
                     StickerProgress.INSTANCE.fallar(progressId, text);
                     uiToast("No se pudo crear el ZIP: " + text,
                             Toast.LENGTH_LONG).show();
@@ -4689,6 +4819,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     /** Ajustes e informe del optimizador adaptativo de WebP animado (9.3). */
     private void showWebpOptimizerDialog() {
+        if (bloquearSiOcupada()) return;
         // Fase 4 (2.65.37): lo pinta Compose (DialogoPrincipalCompose)
         // con el mismo estado, objetivos y acciones; los ajustes
         // siguen en WebpOptimizer.
@@ -7304,6 +7435,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
      * completado.
      */
     private void resendLastSticker() {
+        if (bloquearSiOcupada()) return;
         if (preparacionEnCurso != null) return;
         // Diálogo inmediato: resolver el último sticker (cargar pack,
         // validar par) y preparar el menú ocurre en segundo plano, sin
@@ -7553,6 +7685,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
     }
 
     private void extractFrames(final Uri uri) {
+        final int tokenCarga = cargaToken;
+        final long inicioAlEmpezar = fragmentStartMs;
+        final long finAlEmpezar = fragmentEndMs;
         pistaFotogramas("Extrayendo fotogramas…", "muted");
         new Thread(() -> {
             try {
@@ -7564,24 +7699,49 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 final long finalDuration = duration > 0 ? duration
                         : (extracted.isEmpty() ? 0 : extracted.get(extracted.size() - 1).timeMs);
                 runOnUiThread(() -> {
+                    if (tokenCarga != cargaToken
+                            || !uri.equals(selectedVideo)) {
+                        for (FrameExtractor.Frame frame : extracted) {
+                            if (frame.bitmap != null) frame.bitmap.recycle();
+                        }
+                        return;
+                    }
                     if (uri.equals(selectedVideo)) {
                         for (FrameExtractor.Frame frame : frames) {
                             if (frame.bitmap != null) frame.bitmap.recycle();
                         }
+                        boolean seleccionTocada = !selectedFrames.isEmpty()
+                                || selectedFrameIndex >= 0;
                         frames.clear();
                         frames.addAll(extracted);
-                        selectedFrames.clear();
-                        multiSelectMode = false;
-                        deleteFrameMode = false;
-                        estadoFotogramas.setSeleccionVisible(false);
+                        if (!seleccionTocada) {
+                            selectedFrames.clear();
+                            multiSelectMode = false;
+                            deleteFrameMode = false;
+                            estadoFotogramas.setSeleccionVisible(false);
+                        }
                         long previousSource = sourceDurationMs;
                         if (finalDuration > 0) {
                             sourceDurationMs = Math.max(sourceDurationMs, finalDuration);
                         }
-                        fragmentStartMs = 0;
-                        if (fragmentEndMs <= 0 || fragmentEndMs > sourceDurationMs
-                                || fragmentEndMs >= previousSource - 250) {
-                            fragmentEndMs = sourceDurationMs;
+                        // No resetear lo que el usuario ya ajustó mientras
+                        // se extraían los fotogramas: solo se inicializa el
+                        // fragmento si sigue como al empezar la carga.
+                        boolean fragmentoTocado =
+                                fragmentStartMs != inicioAlEmpezar
+                                        || fragmentEndMs != finAlEmpezar;
+                        if (!fragmentoTocado) {
+                            fragmentStartMs = 0;
+                            if (fragmentEndMs <= 0
+                                    || fragmentEndMs > sourceDurationMs
+                                    || fragmentEndMs >= previousSource - 250) {
+                                fragmentEndMs = sourceDurationMs;
+                            }
+                        } else {
+                            fragmentStartMs = Math.max(0, Math.min(
+                                    fragmentStartMs, sourceDurationMs));
+                            fragmentEndMs = Math.max(fragmentStartMs + 300,
+                                    Math.min(fragmentEndMs, sourceDurationMs));
                         }
                         updateMotionCards();
                         updateEntregPlayer();
@@ -7592,7 +7752,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
                             pistaFotogramas("Toca un fotograma o mantén pulsado para más opciones.",
                                     estadoFotogramas.getPistaColorRol());
                             populateFrames();
-                            selectSingleFrame(frames.size() / 2);
+                            if (!seleccionTocada
+                                    || selectedFrameIndex >= frames.size()) {
+                                selectSingleFrame(frames.size() / 2);
+                            }
                             updateFragmentUi();
                             updateUi();
                         }
@@ -7600,6 +7763,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
+                    // Un error tardío no pisa el aviso del vídeo nuevo.
+                    if (tokenCarga != cargaToken
+                            || !uri.equals(selectedVideo)) return;
                     pistaFotogramas("No se pudieron extraer fotogramas: " + e.getMessage(), "amber");
                 });
             }
@@ -7717,6 +7883,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
     }
 
     private void showCropEditor(final boolean forVideo, final int frameIndex) {
+        if (bloquearSiOcupada()) return;
         if (selectedVideo == null) {
             uiToast( "Elige un vídeo primero", Toast.LENGTH_SHORT).show();
             return;
@@ -7818,7 +7985,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         }
                         CropSettings at = loaded == null ? null
                                 : (videoTrack.isEmpty()
-                                        ? videoCrop : videoTrack.cropAt(tiempoMs));
+                                        ? videoCrop.copy()
+                                        : videoTrack.cropAt(tiempoMs));
                         alTerminar.terminar(
                                 new EditorRecorteCompose.ResultadoFotograma(
                                         loaded, at, error));
@@ -7886,18 +8054,14 @@ public abstract class MainActivityControlador extends ComponentActivity {
         recordEdit();
         CropSettings value = crop.copy();
         if (all) {
+            // «APLICAR A TODO» aplica de verdad a todo: el encuadre uniforme
+            // sustituye el seguimiento por claves (antes, con claves, el
+            // vídeo seguía usando el seguimiento y el registro anunciaba
+            // valores no aplicados) y cada fotograma recibe ese encuadre.
             videoCrop = value.copy();
-            if (videoTrack.isEmpty()) {
-                for (FrameExtractor.Frame frame : frames) {
-                    frameCrops.put(frame.timeMs, value.copy());
-                }
-            } else {
-                // Con claves, cada fotograma hereda el encuadre del vídeo en
-                // su instante; no se borra el seguimiento ni se aplica dos
-                // veces la misma transformación.
-                for (FrameExtractor.Frame frame : frames) {
-                    frameCrops.put(frame.timeMs, videoTrack.cropAt(frame.timeMs));
-                }
+            videoTrack.clear();
+            for (FrameExtractor.Frame frame : frames) {
+                frameCrops.put(frame.timeMs, value.copy());
             }
         } else if (forVideo) {
             videoCrop = value.copy();
@@ -8143,6 +8307,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
     }
 
     private void addSelectedStickers(boolean usePlan) {
+        if (bloquearSiOcupada()) return;
         if (selectedVideo == null) {
             uiToast( "Elige un vídeo primero", Toast.LENGTH_LONG).show();
             return;
@@ -8165,17 +8330,22 @@ public abstract class MainActivityControlador extends ComponentActivity {
             uiToast( "WhatsApp no está instalado", Toast.LENGTH_LONG).show();
             return;
         }
-        final String name = displayName(selectedVideo);
+        final Uri fotoVideo = selectedVideo;
+        final StickerTransformConfig fotoTransform = transformConfig();
+        final String name = displayName(fotoVideo);
         final int count = times.size();
+        exporting = true;
         disablePackButtons(true);
+        updateUi();
         setStatus("CREANDO PACK DE " + count + " STICKER" + (count == 1 ? "" : "S") + "…\n"
                 + (count < 3 ? "WhatsApp exige mínimo 3: se añaden transparentes de relleno."
                 : "Solo se añadirán los fotogramas seleccionados."));
         new Thread(() -> {
             try {
                 final StickerPackBuilder.Pack pack = StickerPackBuilder.buildFromFrames(
-                        this, selectedVideo, times, name, transformConfig(), null);
+                        this, fotoVideo, times, name, fotoTransform, null);
                 runOnUiThread(() -> {
+                    exporting = false;
                     disablePackButtons(false);
                     pendingPackAnimated = false;
                     launchAddPack(pack, pkg);
@@ -8184,6 +8354,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 final String message = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
                 runOnUiThread(() -> {
+                    exporting = false;
                     disablePackButtons(false);
                     setStatus("ERROR AL AÑADIR STICKERS\n" + message);
                 });
@@ -8299,7 +8470,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     /** Puente temporal para abrir opciones avanzadas que aún viven en Views. */
     private void handleUiIntent(Intent intent) {
-        if (intent == null) return;
+        // Órdenes por extras: solo en build de depuración. En la publicada
+        // ninguna otra app puede abrir centros ni exportar por intent.
+        if (intent == null || !BuildConfig.DEBUG) return;
         if (intent.getBooleanExtra("open_legacy_center", false)) {
             new Handler(Looper.getMainLooper()).postDelayed(this::showShareCenter, 300);
         }
@@ -8323,9 +8496,12 @@ public abstract class MainActivityControlador extends ComponentActivity {
      */
     private void handleTestIntent(Intent intent) {
         if (intent == null) return;
+        // Doble guarda: la build publicada es release (DEBUG=false y sin
+        // FLAG_DEBUGGABLE), así que los ganchos no responden aunque otra
+        // app lance MainActivity con extras de prueba.
         boolean debuggable = (getApplicationInfo().flags
                 & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        if (!debuggable) return;
+        if (!BuildConfig.DEBUG || !debuggable) return;
 
         String testAction = intent.getStringExtra("test_action");
         if (testAction != null && !testAction.isEmpty()) {

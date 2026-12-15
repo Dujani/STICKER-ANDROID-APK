@@ -23,7 +23,7 @@ class ShizukuBridgeProvider : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         val llamante = Binder.getCallingUid()
         val propio = Process.myUid()
-        if (llamante != propio && llamante != 2000 && llamante != 0) {
+        if (llamante != propio) {
             throw SecurityException("UID $llamante no autorizado para el puente Shizuku")
         }
         val contexto = context

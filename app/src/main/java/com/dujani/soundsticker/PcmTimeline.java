@@ -32,6 +32,16 @@ final class PcmTimeline {
         return samples.length - filledCount;
     }
 
+    /** Muestras sin cubrir en [desde, hasta): valida el tramo que se repite. */
+    int missingInRange(int desde, int hasta) {
+        int falta = 0;
+        int fin = Math.min(hasta, samples.length);
+        for (int i = Math.max(0, desde); i < fin; i++) {
+            if (!filled[i]) falta++;
+        }
+        return falta;
+    }
+
     long missingMs() {
         return missingSamples() * 1000L / RATE;
     }

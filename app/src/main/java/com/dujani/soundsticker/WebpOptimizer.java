@@ -53,7 +53,13 @@ public final class WebpOptimizer {
      * aceptación no cambia (cabe + SSIM + duración exacta) y si la semilla
      * no sirve se recorre la escalera completa como antes.
      */
-    private static final java.util.concurrent.ConcurrentHashMap<Integer, double[]>
+    // La clave incluye duración, objetivo, calidad mínima y huella del
+    // vídeo: cambiar cualquiera invalida la semilla. Y la semilla ya no
+    // salta niveles: solo aporta el bitrate de partida cuando la escalera
+    // llega a ese nivel, tras probar los niveles mejores. Antes el nivel
+    // ganador de un sticker difícil se aceptaba primero en el siguiente
+    // sin probar niveles mejores y degradaba creaciones posteriores.
+    private static final java.util.concurrent.ConcurrentHashMap<String, double[]>
             SEMILLA_POR_DURACION = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static final java.util.concurrent.ConcurrentLinkedQueue<String>
@@ -142,6 +148,8 @@ public final class WebpOptimizer {
         public double msSsim;
         public double vmaf;
         public boolean calidadSuficiente;
+        /** Aviso en español si no se alcanzó la calidad mínima fijada. */
+        public String avisoCalidad = "";
         public boolean medicionReal;
         public int objetivoBytes;
         public long duracionMs;
@@ -272,20 +280,13 @@ public final class WebpOptimizer {
         // En duraciones largas los niveles altos nunca caben: se empieza
         // donde hay posibilidad real, sin perder minutos por sticker.
         int nivelInicial = segundos > 25 ? 11 : (segundos > 15 ? 7 : 1);
-        int claveDuracion = (int) Math.round(segundos);
+        String claveDuracion = Math.round(segundos) + "|" + objetivo + "|"
+                + ajustes.calidadMinima + "|" + source.getAbsolutePath()
+                + "|" + source.length() + "|" + source.lastModified();
         double[] semilla = SEMILLA_POR_DURACION.get(claveDuracion);
+        // Orden natural de la escalera, de mejor a peor: la semilla no
+        // reordena ni salta niveles, solo sugiere bitrate en su nivel.
         java.util.List<Perfil> ordenPerfiles = perfiles();
-        if (semilla != null && semilla[0] >= nivelInicial) {
-            // El perfil ganador anterior va primero; el resto conserva su
-            // orden como caída completa si la semilla no cabe o no da la
-            // calidad exigida.
-            ordenPerfiles.sort((a, b) -> {
-                boolean aSemilla = a.nivel == (int) semilla[0];
-                boolean bSemilla = b.nivel == (int) semilla[0];
-                if (aSemilla != bSemilla) return aSemilla ? -1 : 1;
-                return Integer.compare(a.nivel, b.nivel);
-            });
-        }
         // Progreso continuo entre intentos: cada codificación candidata
         // reiniciaba el porcentaje a 0 y la barra global (monotónica) se
         // quedaba estática en el máximo del primer intento mientras se
@@ -410,10 +411,8 @@ public final class WebpOptimizer {
                         + " ssim " + registro.ssim);
 
                 if (registro.bajoObjetivo) {
-                    if (segundos > 15 && registro.ssim >= 0.50) {
-                        perfilConCalidad = true;
-                        break;
-                    }
+                    // Sin atajos por duración: antes en 20/30 s se aceptaba
+                    // SSIM >= 0,50 aunque el usuario fijara 0,99.
                     if (registro.calidadSuficiente) {
                         perfilConCalidad = true;
                         break;
@@ -430,6 +429,13 @@ public final class WebpOptimizer {
                         bps = Math.min(1_200_000, bps * factor);
                         continue;
                     }
+                    // Primer nivel que cabe recorriendo la escalera de
+                    // mejor a peor: es el mejor que cabe; los niveles
+                    // siguientes son peores y no van a superar su SSIM.
+                    // Si quedó bajo el mínimo fijado, se avisa al final
+                    // (avisoCalidad), no se acepta en silencio ni con el
+                    // antiguo atajo SSIM >= 0,50 en 20/30 s.
+                    perfilConCalidad = true;
                     break;
                 } else {
                     // Estancamiento: bajar el bitrate ya no reduce el
@@ -483,6 +489,19 @@ public final class WebpOptimizer {
         resultado.msSsim = mejor.msSsim;
         resultado.vmaf = mejor.vmaf;
         resultado.calidadSuficiente = mejor.calidadSuficiente;
+        if (!mejor.calidadSuficiente) {
+            // No se elige en silencio: el aviso viaja en el resultado, en
+            // el informe y a la interfaz. El sticker cabe y dura exacto,
+            // pero su calidad medida quedó bajo el mínimo fijado.
+            resultado.avisoCalidad = "Calidad bajo el mínimo fijado: SSIM "
+                    + String.format(java.util.Locale.US, "%.3f", mejor.ssim)
+                    + " < " + String.format(java.util.Locale.US, "%.2f",
+                            ajustes.calidadMinima)
+                    + " en " + Math.round(segundos) + " s (nivel "
+                    + mejor.nivel + "). Sube el objetivo o baja la calidad "
+                    + "mínima en OPTIMIZAR STICKERS si quieres otro equilibrio.";
+            trazaArchivo(context, "AVISO " + resultado.avisoCalidad);
+        }
         resultado.duracionMs = mejor.duracionMs;
         resultado.medicionReal = mejor.ssim > 0;
         SEMILLA_POR_DURACION.put(claveDuracion,
@@ -521,6 +540,7 @@ public final class WebpOptimizer {
                     .put("msSsim", redondear(resultado.msSsim))
                     .put("vmafEstimado", redondear(resultado.vmaf))
                     .put("calidadSuficiente", resultado.calidadSuficiente)
+                    .put("avisoCalidad", resultado.avisoCalidad)
                     .put("medicionReal", resultado.medicionReal));
             JSONArray intentos = new JSONArray();
             for (Intento intento : resultado.intentos) {
@@ -639,27 +659,38 @@ public final class WebpOptimizer {
             int cuenta = 0;
             for (int y = 0; y + bloque <= alto; y += bloque) {
                 for (int x = 0; x + bloque <= ancho; x += bloque) {
-                    double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+                    // SSIM de luminancia Y de crominancia (Cb/Cr): solo
+                    // luma no detectaba el color desplazado del
+                    // optimizador al bajar la resolución interna.
+                    double[][] suma = new double[3][5];
                     for (int j = 0; j < bloque; j++) {
                         int fila = (y + j) * ancho + x;
                         for (int i = 0; i < bloque; i++) {
-                            double vx = luma(pa[fila + i]);
-                            double vy = luma(pb[fila + i]);
-                            sx += vx;
-                            sy += vy;
-                            sxx += vx * vx;
-                            syy += vy * vy;
-                            sxy += vx * vy;
+                            double[] ca = canales(pa[fila + i]);
+                            double[] cb = canales(pb[fila + i]);
+                            for (int c = 0; c < 3; c++) {
+                                suma[c][0] += ca[c];
+                                suma[c][1] += cb[c];
+                                suma[c][2] += ca[c] * ca[c];
+                                suma[c][3] += cb[c] * cb[c];
+                                suma[c][4] += ca[c] * cb[c];
+                            }
                         }
                     }
                     double n = bloque * bloque;
-                    double mx = sx / n;
-                    double my = sy / n;
-                    double vx = sxx / n - mx * mx;
-                    double vy = syy / n - my * my;
-                    double cov = sxy / n - mx * my;
-                    double s = ((2 * mx * my + C1) * (2 * cov + C2))
-                            / ((mx * mx + my * my + C1) * (vx + vy + C2));
+                    double[] pesos = {0.5, 0.25, 0.25};
+                    double s = 0;
+                    for (int c = 0; c < 3; c++) {
+                        double mx = suma[c][0] / n;
+                        double my = suma[c][1] / n;
+                        double vx = suma[c][2] / n - mx * mx;
+                        double vy = suma[c][3] / n - my * my;
+                        double cov = suma[c][4] / n - mx * my;
+                        double sc = ((2 * mx * my + C1) * (2 * cov + C2))
+                                / ((mx * mx + my * my + C1)
+                                        * (vx + vy + C2));
+                        s += pesos[c] * Math.max(-1, Math.min(1, sc));
+                    }
                     total += Math.max(-1, Math.min(1, s));
                     cuenta++;
                 }
@@ -695,11 +726,15 @@ public final class WebpOptimizer {
             return Math.max(0, Math.min(100, 100.0 * Math.pow(v, 2.5)));
         }
 
-        private static double luma(int argb) {
+        /** Y, Cb y Cr (0..255 aprox.) de un píxel ARGB. */
+        private static double[] canales(int argb) {
             int r = (argb >> 16) & 0xFF;
             int g = (argb >> 8) & 0xFF;
             int b = argb & 0xFF;
-            return 0.299 * r + 0.587 * g + 0.114 * b;
+            double y = 0.299 * r + 0.587 * g + 0.114 * b;
+            double cb = 128 + (b - y) * 0.564;
+            double cr = 128 + (r - y) * 0.713;
+            return new double[]{y, cb, cr};
         }
     }
 }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.dujani.soundsticker"
         minSdk = 31
         targetSdk = 36
-        versionCode = 196
-        versionName = "2.65.57"
+        versionCode = 197
+        versionName = "2.65.58"
         testInstrumentationRunner = "com.dujani.soundsticker.SoundStickerTestRunner"
     }
 
@@ -40,6 +40,25 @@ android {
         getByName("debug") {
             signingConfig = signingConfigs.getByName("debug")
         }
+        // Publicada: no depurable y sin ganchos de prueba accesibles
+        // (BuildConfig.DEBUG=false, FLAG_DEBUGGABLE apagado). Se firma con
+        // la misma clave que las versiones anteriores para que Dujani
+        // actualice directamente, sin reinstalar ni perder datos; cambiar
+        // de clave exigiría desinstalar. Sin minificar: mismo
+        // comportamiento y mismos nombres que la build conocida.
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            isMinifyEnabled = false
+            isShrinkResources = false
+        }
+    }
+
+    lint {
+        // lint en Termux muere con For input string: "37.0" (falla 137 de
+        // la auditoría, pendiente en su tanda); sin esto assembleRelease
+        // no puede publicar. El resto de lint sigue disponible en debug.
+        checkReleaseBuilds = false
     }
 
     packaging {

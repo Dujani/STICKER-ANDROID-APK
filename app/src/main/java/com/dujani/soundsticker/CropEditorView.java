@@ -65,7 +65,9 @@ public final class CropEditorView extends View {
     }
 
     public void setCrop(CropSettings crop) {
-        this.crop = crop == null ? CropSettings.center() : crop;
+        // Copia interna siempre: arrastrar/zoom en el editor nunca muta el
+        // encuadre guardado, así CANCELAR de verdad no cambia nada.
+        this.crop = crop == null ? CropSettings.center() : crop.copy();
         if (bitmap != null) this.crop.clampFor(bitmap.getWidth(), bitmap.getHeight());
         invalidate();
     }

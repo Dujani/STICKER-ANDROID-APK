@@ -134,7 +134,26 @@ public final class StickerTranscoder {
                 ? StickerTransformConfig.centro() : transform;
         return transcode(context, input, output, loopToFill, maxDurationUs,
                 startUs, config.videoTrack, config.videoCrop, conAudio,
-                listener);
+                0L, listener);
+    }
+
+    /**
+     * Con {@code loopPeriodUs > 0} el bucle repite exactamente el fragmento
+     * [startUs, startUs+loopPeriodUs) hasta llenar maxDurationUs, en vídeo y
+     * en audio, sin silencio inventado: el audio repetido es el PCM real del
+     * fragmento y el vídeo vuelve a INICIO, no al principio del archivo ni
+     * continúa más allá de FINAL.
+     */
+    public static Result transcode(Context context, Uri input, File output,
+                                   boolean loopToFill, long maxDurationUs,
+                                   long startUs, StickerTransformConfig transform,
+                                   boolean conAudio, long loopPeriodUs,
+                                   Listener listener) throws IOException {
+        StickerTransformConfig config = transform == null
+                ? StickerTransformConfig.centro() : transform;
+        return transcode(context, input, output, loopToFill, maxDurationUs,
+                startUs, config.videoTrack, config.videoCrop, conAudio,
+                loopPeriodUs, listener);
     }
 
     /**
@@ -146,12 +165,13 @@ public final class StickerTranscoder {
                                    long maxDurationUs, long startUs, MotionTrack track,
                                    CropSettings crop, Listener listener) throws IOException {
         return transcode(context, input, output, loopToFill, maxDurationUs,
-                startUs, track, crop, true, listener);
+                startUs, track, crop, true, 0L, listener);
     }
 
     public static Result transcode(Context context, Uri input, File output, boolean loopToFill,
                                    long maxDurationUs, long startUs, MotionTrack track,
                                    CropSettings crop, boolean conAudio,
+                                   long loopPeriodUs,
                                    Listener listener) throws IOException {
         final String operation = MediaTrace.newOperation("TX");
         MediaTrace.log(context, operation, "start input=" + input + " output=" + output
@@ -192,7 +212,7 @@ public final class StickerTranscoder {
                 final int pistaAudio = audioTrack;
                 futuroAudio = poolAudio.submit(() -> encodeAudio(audioExtractor,
                         pistaAudio, loopToFill, maxDurationUs, startUs,
-                        listener));
+                        loopPeriodUs, listener));
             }
 
             progress(listener, 25, "Procesando vídeo…");
@@ -200,7 +220,8 @@ public final class StickerTranscoder {
             AudioData audio = null;
             try {
                 video = encodeVideo(videoExtractor, videoTrack, loopToFill,
-                        maxDurationUs, startUs, track, crop, listener);
+                        maxDurationUs, startUs, loopPeriodUs, track, crop,
+                        listener);
                 if (futuroAudio != null) {
                     try {
                         audio = futuroAudio.get();
@@ -280,7 +301,8 @@ public final class StickerTranscoder {
     }
 
     private static AudioData encodeAudio(MediaExtractor extractor, int track, boolean loopToFill,
-                                         long maxUs, long startUs, Listener listener)
+                                         long maxUs, long startUs, long loopPeriodUs,
+                                         Listener listener)
             throws IOException {
         MediaFormat inputFormat = extractor.getTrackFormat(track);
         String mime = inputFormat.getString(MediaFormat.KEY_MIME);
@@ -317,7 +339,10 @@ public final class StickerTranscoder {
             boolean inputDone = false;
             boolean outputDone = false;
             int pcmEncoding = android.media.AudioFormat.ENCODING_PCM_16BIT;
-            long endPts = startUs + maxUs;
+            // Con bucle de fragmento solo se lee el fragmento una vez; el
+            // resto se repite desde el PCM real ya decodificado.
+            long endPts = startUs + (loopToFill && loopPeriodUs > 0
+                    ? Math.min(maxUs, loopPeriodUs) : maxUs);
             long lastProgressMs = System.currentTimeMillis();
 
             while (!outputDone) {
@@ -387,19 +412,29 @@ public final class StickerTranscoder {
                 throw new IOException("No se pudo decodificar el audio del vídeo");
             }
             short[] mono = timeline.samples();
-            if (loopToFill) {
-                int filled = timeline.length() - timeline.missingSamples();
-                if (filled > 0 && timeline.missingSamples() > 0) {
-                    // Solo para el modo bucle explícito: repetir el tramo
-                    // real decodificado, nunca silencio inventado.
-                    int lastFilled = mono.length - 1;
-                    while (lastFilled > 0 && mono[lastFilled] == 0) lastFilled--;
-                    int period = Math.max(1, lastFilled + 1);
-                    for (int i = period; i < mono.length; i++) {
-                        mono[i] = mono[i % period];
-                    }
+            if (loopToFill && timeline.missingSamples() > 0) {
+                // Solo para el modo bucle explícito: repetir el fragmento
+                // real decodificado con su periodo exacto, nunca silencio
+                // inventado ni un periodo deducido del último sample no
+                // nulo (un final en silencio acortaba el periodo).
+                int period = loopPeriodUs > 0
+                        ? (int) Math.min(mono.length,
+                                Math.round(loopPeriodUs * (double) AUDIO_RATE
+                                        / 1_000_000.0))
+                        : mono.length - timeline.missingSamples();
+                if (period <= 0 || period >= mono.length
+                        || timeline.missingInRange(0, period)
+                                > AUDIO_RATE * 150 / 1000) {
+                    throw new IOException("Audio incompleto en el fragmento "
+                            + "que se repite: faltan "
+                            + timeline.missingMs() + " ms; no se rellena "
+                            + "con silencio");
                 }
-            } else if (timeline.missingSamples() > AUDIO_RATE * 150 / 1000) {
+                for (int i = period; i < mono.length; i++) {
+                    mono[i] = mono[i % period];
+                }
+            } else if (!loopToFill
+                    && timeline.missingSamples() > AUDIO_RATE * 150 / 1000) {
                 throw new IOException("Audio incompleto en el intermedio: faltan "
                         + timeline.missingMs() + " ms de " + (maxUs / 1000)
                         + " ms; no se rellena con silencio");
@@ -585,7 +620,8 @@ public final class StickerTranscoder {
     }
 
     private static VideoData encodeVideo(MediaExtractor extractor, int track, boolean loopToFill,
-                                         long maxUs, long startUs, MotionTrack motionTrack,
+                                         long maxUs, long startUs, long loopPeriodUs,
+                                         MotionTrack motionTrack,
                                          CropSettings crop, Listener listener)
             throws IOException {
                 // Un seguimiento sin claves NO debe tapar el centrado uniforme del
@@ -659,6 +695,7 @@ public final class StickerTranscoder {
             long lastRawPts = Long.MIN_VALUE;
             long loopOffsetUs = 0;
             int loops = 0;
+            int inIndexPendiente = -1;
             long inputDurationUs = 0;
             if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) {
                 try {
@@ -669,15 +706,25 @@ public final class StickerTranscoder {
 
             while (!outputDone) {
                 if (!inputDone) {
-                    int inIndex = decoder.dequeueInputBuffer(TIMEOUT_US);
+                    int inIndex = inIndexPendiente >= 0 ? inIndexPendiente
+                            : decoder.dequeueInputBuffer(TIMEOUT_US);
+                    inIndexPendiente = -1;
                     if (inIndex >= 0) {
                         ByteBuffer buffer = decoder.getInputBuffer(inIndex);
                         int size = buffer == null ? -1 : extractor.readSampleData(buffer, 0);
                         long rawPts = extractor.getSampleTime();
-                        if (size >= 0) {
+                        // Fin del fragmento repetible: no se lee más allá
+                        // de FINAL; se vuelve a INICIO con el periodo
+                        // exacto para que imagen y audio repitan lo mismo.
+                        boolean finFragmento = loopToFill && loopPeriodUs > 0
+                                && size >= 0
+                                && rawPts >= startUs + loopPeriodUs;
+                        if (size >= 0 && !finFragmento) {
                             if (firstPts == Long.MIN_VALUE) firstPts = rawPts;
                             long pts = rawPts + loopOffsetUs;
-                            if (pts - firstPts >= maxUs) {
+                            // Corte por INICIO exacto, no por el fotograma
+                            // clave anterior: la presentación es pts-startUs.
+                            if (pts - startUs >= maxUs) {
                                 decoder.queueInputBuffer(inIndex, 0, 0, 0,
                                         MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                                 inputDone = true;
@@ -687,19 +734,25 @@ public final class StickerTranscoder {
                                 extractor.advance();
                             }
                         } else {
-                            // Fin de una pasada: si el vídeo es corto, se repite
-                            // hasta llenar los ~30 s del MP4.
-                            long passUs = inputDurationUs;
-                            if (passUs <= 0 && firstPts != Long.MIN_VALUE
-                                    && lastRawPts != Long.MIN_VALUE) {
-                                passUs = lastRawPts - firstPts + 33_000L;
+                            // Fin de una pasada (EOF o FINAL del fragmento):
+                            // si REPETIR VÍDEO está activo se repite el
+                            // fragmento hasta llenar la duración elegida.
+                            long passUs = loopPeriodUs > 0 ? loopPeriodUs
+                                    : (inputDurationUs > startUs
+                                            ? inputDurationUs - startUs : 0);
+                            if (passUs <= 0 && lastRawPts != Long.MIN_VALUE) {
+                                passUs = lastRawPts - startUs + 33_000L;
                             }
-                            if (loopToFill && firstPts != Long.MIN_VALUE && passUs > 20_000L
-                                    && loops < 6
-                                    && loopOffsetUs + passUs + 120_000L < maxUs) {
+                            if (loopToFill && passUs > 20_000L && loops < 200
+                                    && loopOffsetUs + passUs < maxUs) {
                                 loopOffsetUs += passUs;
                                 loops++;
-                                extractor.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
+                                extractor.seekTo(startUs,
+                                        MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+                                // El búfer de entrada queda pendiente y se
+                                // rellena en la siguiente vuelta ya con la
+                                // nueva pasada; no se encola vacío.
+                                inIndexPendiente = inIndex;
                             } else {
                                 decoder.queueInputBuffer(inIndex, 0, 0, 0,
                                         MediaCodec.BUFFER_FLAG_END_OF_STREAM);
@@ -715,10 +768,21 @@ public final class StickerTranscoder {
                 }
                 if (outIndex >= 0) {
                     boolean eos = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
-                    boolean render = info.size > 0;
-                    long presentationUs = firstPts == Long.MIN_VALUE
-                            ? info.presentationTimeUs
-                            : info.presentationTimeUs - firstPts;
+                    // Sincronía exacta: la presentación es PTS-INICIO.
+                    // Los fotogramas del fotograma clave anterior a INICIO
+                    // se decodifican (hacen falta como referencia) pero no
+                    // se renderizan: antes salían como segundo 0 y el
+                    // sticker empezaba antes que el audio, perdiendo el
+                    // final. El primer fotograma válido se alinea a 0 si
+                    // cae dentro de un intervalo de fotograma, para que
+                    // imagen y audio empiecen a la vez.
+                    long presentationUs = info.presentationTimeUs - startUs;
+                    boolean render = info.size > 0 && presentationUs >= 0
+                            && presentationUs < maxUs;
+                    if (render && lastRenderedPts == Long.MIN_VALUE
+                            && presentationUs <= 100_000L) {
+                        presentationUs = 0;
+                    }
                     if (render) {
                         // Limita a ~30 fps aunque el origen tenga más.
                         if (lastRenderedPts != Long.MIN_VALUE

@@ -214,7 +214,7 @@ object SeccionesPrincipalesCompose {
             posterBitmap = null
             guiaVisible = true
             etiquetaFotograma = ""
-            repetir = true
+            // repetir no se reinicia: es la elección guardada del usuario.
             progresoVisible = false
             progresoPorcentaje = 0
             progresoEtapa = ""

@@ -90,6 +90,10 @@ public final class StickerPackBuilder {
         public String sourceKey;
         public String publicUrl;
         public long createdAt;
+        /** Aviso del optimizador si algún sticker quedó bajo la calidad
+         *  mínima fijada; vacío si todos la alcanzaron. No se persiste:
+         *  es el aviso de esta creación. */
+        public String avisoCalidad = "";
     }
 
     private StickerPackBuilder() {
@@ -600,7 +604,8 @@ public final class StickerPackBuilder {
                     endUs = totalUs;
                 }
                 final int segment = i;
-                WebpOptimizer.optimizar(context, source, startUs, endUs, out,
+                WebpOptimizer.Resultado resultadoOpt = WebpOptimizer.optimizar(
+                        context, source, startUs, endUs, out,
                         WebpOptimizer.leerAjustes(context), (percent, stage) -> {
                             if (listener != null) {
                                 listener.onProgress(
@@ -609,6 +614,10 @@ public final class StickerPackBuilder {
                                                 + " · " + stage);
                             }
                         });
+                if (!resultadoOpt.avisoCalidad.isEmpty()
+                        && pack.avisoCalidad.isEmpty()) {
+                    pack.avisoCalidad = resultadoOpt.avisoCalidad;
+                }
                 validateWebp(out);
                 pack.stickers.add(new StickerFile(fileName, "🎬",
                         "Sticker animado"));
@@ -705,8 +714,9 @@ public final class StickerPackBuilder {
                             (segment.startMs - baseOffsetMs) * 1000L);
                     long endUs = Math.max(startUs + 300_000L,
                             (segment.endMs - baseOffsetMs) * 1000L);
-                    WebpOptimizer.optimizar(context, source, startUs, endUs,
-                            out, ajustes, (percent, stage) -> {
+                    WebpOptimizer.Resultado resultadoOpt =
+                            WebpOptimizer.optimizar(context, source, startUs,
+                            endUs, out, ajustes, (percent, stage) -> {
                                 synchronized (progresoSegmento) {
                                     // Monotónico por segmento y texto estable:
                                     // antes cada hilo en paralelo imponía su
@@ -731,6 +741,13 @@ public final class StickerPackBuilder {
                                     }
                                 }
                             });
+                    if (!resultadoOpt.avisoCalidad.isEmpty()) {
+                        synchronized (pack) {
+                            if (pack.avisoCalidad.isEmpty()) {
+                                pack.avisoCalidad = resultadoOpt.avisoCalidad;
+                            }
+                        }
+                    }
                     validateWebp(out);
                     return null;
                 }));

@@ -45,10 +45,14 @@ public final class StickerPlan {
     public final List<Integer> selectedSeconds;
     public final List<Segment> segments;
     public final Map<Integer, Integer> counts;
+    /** true si el fragmento, más corto que la duración elegida, se repite
+     *  en bucle hasta completarla (REPETIR VÍDEO activado). */
+    public final boolean repetido;
 
     private StickerPlan(long originalMs, long trimStartMs, long trimEndMs, long effectiveMs,
                         long usedMs, long leftoverMs, List<Integer> selectedSeconds,
-                        List<Segment> segments, Map<Integer, Integer> counts) {
+                        List<Segment> segments, Map<Integer, Integer> counts,
+                        boolean repetido) {
         this.originalMs = originalMs;
         this.trimStartMs = trimStartMs;
         this.trimEndMs = trimEndMs;
@@ -58,6 +62,39 @@ public final class StickerPlan {
         this.selectedSeconds = selectedSeconds;
         this.segments = segments;
         this.counts = counts;
+        this.repetido = repetido;
+    }
+
+    /**
+     * Plan con REPETIR VÍDEO: si el fragmento es más corto que la mayor
+     * duración elegida, se genera un sticker de esa duración repitiendo el
+     * fragmento en bucle (imagen y audio, sin silencio inventado). Si el
+     * fragmento ya alcanza esa duración, el plan es el normal.
+     */
+    public static StickerPlan buildConRepeticion(long originalMs, long trimStartMs,
+                                                 long trimEndMs,
+                                                 Collection<Integer> selected,
+                                                 boolean repetir) {
+        StickerPlan normal = build(originalMs, trimStartMs, trimEndMs, selected);
+        if (!repetir || normal.selectedSeconds.isEmpty()
+                || normal.effectiveMs < 300L) {
+            return normal;
+        }
+        int mayor = normal.selectedSeconds.get(0);
+        if (normal.effectiveMs >= mayor * 1000L
+                || normal.usedMs >= mayor * 1000L) {
+            return normal;
+        }
+        List<Segment> segments = new ArrayList<>();
+        segments.add(new Segment(1, mayor, normal.trimStartMs,
+                normal.trimStartMs + mayor * 1000L));
+        Map<Integer, Integer> counts = new LinkedHashMap<>();
+        counts.put(mayor, 1);
+        return new StickerPlan(normal.originalMs, normal.trimStartMs,
+                normal.trimEndMs, normal.effectiveMs, mayor * 1000L, 0L,
+                normal.selectedSeconds,
+                Collections.unmodifiableList(segments),
+                Collections.unmodifiableMap(counts), true);
     }
 
     public static StickerPlan build(long originalMs, long trimStartMs, long trimEndMs,
@@ -124,7 +161,7 @@ public final class StickerPlan {
         return new StickerPlan(original, start, end, effective, used, leftover,
                 Collections.unmodifiableList(chosen),
                 Collections.unmodifiableList(segments),
-                Collections.unmodifiableMap(counts));
+                Collections.unmodifiableMap(counts), false);
     }
 
     public boolean isEmpty() {

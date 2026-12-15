@@ -37,6 +37,7 @@ public class NativeVideoPlayer extends FrameLayout {
     private Uri currentUri;
     private boolean prepared;
     private boolean preparedNotified;
+    private boolean necesitaRepreparar;
     private boolean pendingPlay;
     private long pendingSeekMs = -1;
     private int videoWidth;
@@ -103,6 +104,10 @@ public class NativeVideoPlayer extends FrameLayout {
             @Override
             public void onPlayerError(PlaybackException error) {
                 prepared = false;
+                // Tras un error ExoPlayer no reanuda con play(): hay que
+                // volver a preparar el mismo medio en el próximo start().
+                necesitaRepreparar = true;
+                pendingPlay = false;
                 if (listener != null) listener.onError(error.getErrorCodeName());
             }
         });
@@ -137,6 +142,7 @@ public class NativeVideoPlayer extends FrameLayout {
 
     public void setVideoURI(Uri uri) {
         currentUri = uri;
+        necesitaRepreparar = false;
         prepared = false;
         preparedNotified = false;
         pendingPlay = false;
@@ -153,6 +159,18 @@ public class NativeVideoPlayer extends FrameLayout {
     }
 
     public void start() {
+        if (necesitaRepreparar && currentUri != null) {
+            // Re-preparar tras error: mismo URI, seek pendiente conservado
+            // y reproducción al quedar listo. Sin esto REPRODUCIR quedaba
+            // pegado en PAUSA sin reproducir.
+            necesitaRepreparar = false;
+            prepared = false;
+            preparedNotified = false;
+            pendingPlay = true;
+            player.setMediaItem(MediaItem.fromUri(currentUri));
+            player.prepare();
+            return;
+        }
         if (!prepared) {
             pendingPlay = true;
             return;
@@ -166,6 +184,7 @@ public class NativeVideoPlayer extends FrameLayout {
     }
 
     public void stopPlayback() {
+        necesitaRepreparar = false;
         pendingPlay = false;
         pendingSeekMs = -1;
         prepared = false;

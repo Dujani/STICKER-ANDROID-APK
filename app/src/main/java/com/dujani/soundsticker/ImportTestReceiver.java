@@ -21,7 +21,9 @@ public class ImportTestReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if ((context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
+        if (!BuildConfig.DEBUG
+                || (context.getApplicationInfo().flags
+                        & ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
             return;
         }
         String stkPack = intent.getStringExtra("stk_pack");

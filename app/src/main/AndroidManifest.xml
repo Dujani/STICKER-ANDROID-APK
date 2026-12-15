@@ -263,9 +263,6 @@
                 <action android:name="android.intent.action.USER_UNLOCKED" />
                 <action android:name="android.intent.action.ACTION_SHUTDOWN" />
                 <action android:name="android.intent.action.QUICKBOOT_POWEROFF" />
-                <!-- Solo se atienden en compilaciones de depuración. -->
-                <action android:name="com.dujani.soundsticker.PRUEBA_ARRANQUE" />
-                <action android:name="com.dujani.soundsticker.PRUEBA_TRABAJO" />
             </intent-filter>
         </receiver>
 
@@ -296,10 +293,11 @@
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
-        <!-- Sólo responde en builds debug: prueba de importación desde Termux. -->
+        <!-- Gancho de prueba: no exportado; ninguna otra app puede
+             ordenarle nada y en la build publicada ni siquiera responde. -->
         <receiver
             android:name=".ImportTestReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="com.dujani.soundsticker.TEST_IMPORT" />
             </intent-filter>
@@ -323,13 +321,14 @@
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
-        <!-- Puente de solo lectura para ADB (UID 2000). La comprobación real
-             se hace en Binder.getCallingUid(). -->
+        <!-- Puente interno: no exportado. Antes aceptaba órdenes del
+             shell (UID 2000); la terminal usa ShizukuBridgeReceiver, que
+             tampoco está exportado. -->
         <provider
             android:name=".ShizukuBridgeProvider"
             android:authorities="${applicationId}.shizuku.bridge"
             android:enabled="true"
-            android:exported="true" />
+            android:exported="false" />
 
         <!-- Puente para la terminal, que corre con el UID de la app. No se
              exporta: solo el propio proceso puede enviarle el broadcast. -->

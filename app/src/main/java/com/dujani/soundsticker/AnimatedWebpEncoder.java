@@ -285,11 +285,16 @@ public final class AnimatedWebpEncoder {
                     boolean eos = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
                     if (info.size > 0) {
                         long ptsUs = info.presentationTimeUs;
-                        if (basePtsUs == Long.MIN_VALUE && ptsUs >= startUs) {
-                            basePtsUs = ptsUs;
-                        }
-                        if (basePtsUs != Long.MIN_VALUE) {
-                            long relUs = ptsUs - basePtsUs;
+                        // Sincronía con el audio: el tiempo relativo es
+                        // PTS-INICIO del segmento. Antes se restaba el PTS
+                        // del primer fotograma (>= INICIO), desplazando la
+                        // imagen respecto al audio, que sí empieza exacto
+                        // en INICIO. Los fotogramas anteriores se descartan.
+                        if (ptsUs >= startUs) {
+                            if (basePtsUs == Long.MIN_VALUE) {
+                                basePtsUs = startUs;
+                            }
+                            long relUs = ptsUs - startUs;
                             if (relUs >= segmentDurationUs) {
                                 segmentDone = true;
                             } else if (fed < maxFrames && relUs >= nextRelUs) {
@@ -817,7 +822,9 @@ public final class AnimatedWebpEncoder {
 
     /** Reduce a N×N y vuelve a 512×512: menos detalle, mismo lienzo oficial. */
     private static byte[] reescalar(byte[] yuv, int interno) {
-        int lado = Math.max(128, Math.min(SIZE, interno));
+        // Lado real del perfil (96/64/48 incluidos): el mínimo de 128
+        // hacía que esos perfiles no redujeran lo que anunciaban.
+        int lado = Math.max(16, Math.min(SIZE, interno));
         int ySize = SIZE * SIZE;
         int uvSize = (SIZE / 2) * (SIZE / 2);
         byte[] salida = new byte[ySize + uvSize * 2];
@@ -857,16 +864,58 @@ public final class AnimatedWebpEncoder {
                 salida[dy * SIZE + dx] = (byte) Math.max(0, Math.min(255, Math.round(v)));
             }
         }
-        int uvLado = lado / 2;
+        // Crominancia: los planos U/V de origen miden 256x256 y se
+        // indexan con paso 256. Antes se usaba paso uvLado sobre el plano
+        // completo, leyendo una zona desplazada y corrompiendo el color
+        // al bajar la resolución interna. Ahora se reduce cada plano a
+        // uvLado promediando y se vuelve a 256 con interpolación, igual
+        // que la luminancia.
+        int uvLado = Math.max(8, lado / 2);
+        int uvOrigenLado = SIZE / 2;
         for (int plano = 0; plano < 2; plano++) {
             int origen = ySize + plano * uvSize;
             int destino = ySize + plano * uvSize;
-            for (int dy = 0; dy < SIZE / 2; dy++) {
-                int sy = Math.min(uvLado - 1, dy * uvLado / (SIZE / 2));
-                for (int dx = 0; dx < SIZE / 2; dx++) {
-                    int sx = Math.min(uvLado - 1, dx * uvLado / (SIZE / 2));
-                    salida[destino + dy * (SIZE / 2) + dx] =
-                            yuv[origen + sy * uvLado + sx];
+            byte[] reducido = new byte[uvLado * uvLado];
+            for (int dy = 0; dy < uvLado; dy++) {
+                int sy0 = dy * uvOrigenLado / uvLado;
+                int sy1 = Math.max(sy0 + 1, (dy + 1) * uvOrigenLado / uvLado);
+                for (int dx = 0; dx < uvLado; dx++) {
+                    int sx0 = dx * uvOrigenLado / uvLado;
+                    int sx1 = Math.max(sx0 + 1,
+                            (dx + 1) * uvOrigenLado / uvLado);
+                    long suma = 0;
+                    int cuenta = 0;
+                    for (int sy = sy0; sy < sy1; sy++) {
+                        int fila = origen + sy * uvOrigenLado;
+                        for (int sx = sx0; sx < sx1; sx++) {
+                            suma += yuv[fila + sx] & 0xFF;
+                            cuenta++;
+                        }
+                    }
+                    reducido[dy * uvLado + dx] =
+                            (byte) (suma / Math.max(1, cuenta));
+                }
+            }
+            for (int dy = 0; dy < uvOrigenLado; dy++) {
+                double fy = dy * (uvLado - 1.0) / (uvOrigenLado - 1.0);
+                int y0 = (int) fy;
+                int y1 = Math.min(uvLado - 1, y0 + 1);
+                double wy = fy - y0;
+                for (int dx = 0; dx < uvOrigenLado; dx++) {
+                    double fx = dx * (uvLado - 1.0) / (uvOrigenLado - 1.0);
+                    int x0 = (int) fx;
+                    int x1 = Math.min(uvLado - 1, x0 + 1);
+                    double wx = fx - x0;
+                    double v = (reducido[y0 * uvLado + x0] & 0xFF)
+                            * (1 - wx) * (1 - wy)
+                            + (reducido[y0 * uvLado + x1] & 0xFF)
+                            * wx * (1 - wy)
+                            + (reducido[y1 * uvLado + x0] & 0xFF)
+                            * (1 - wx) * wy
+                            + (reducido[y1 * uvLado + x1] & 0xFF)
+                            * wx * wy;
+                    salida[destino + dy * uvOrigenLado + dx] =
+                            (byte) Math.max(0, Math.min(255, Math.round(v)));
                 }
             }
         }
