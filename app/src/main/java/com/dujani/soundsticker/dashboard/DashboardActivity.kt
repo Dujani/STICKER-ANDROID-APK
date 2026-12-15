@@ -1450,7 +1450,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
             descargarTexto = "Descargando…",
             progresoVisible = true,
             progreso = 0,
-            estado = "Descargando " + info.apkNombre + " (" +
+            estado = "Descargando " + Actualizaciones.nombreVisible(info) + " (" +
                 Actualizaciones.formatoBytes(info.tamano) + ")…"
         )
         fijarEstadoActualizacion(

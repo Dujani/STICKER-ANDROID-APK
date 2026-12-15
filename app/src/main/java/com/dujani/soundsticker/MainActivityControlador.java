@@ -2271,11 +2271,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 info.getVersion(),
                 "Publicada: " + Actualizaciones.INSTANCE.fechaLegible(info.getPublicada())
                         + "\nTamaño: " + Actualizaciones.INSTANCE.formatoBytes(info.getTamano())
-                        + "\nAPK: " + info.getApkNombre()
-                        + "\nSHA-256 del release: " + info.getSha256(),
+                        + "\nAPK: " + Actualizaciones.INSTANCE.nombreVisible(info),
                 info.getNotas().isEmpty()
                         ? "El release no publicó notas." : info.getNotas(),
-                "Descargando " + info.getApkNombre() + " ("
+                "Descargando " + Actualizaciones.INSTANCE.nombreVisible(info) + " ("
                         + Actualizaciones.INSTANCE.formatoBytes(info.getTamano()) + ")…",
                 control -> new Thread(() -> {
                     try {

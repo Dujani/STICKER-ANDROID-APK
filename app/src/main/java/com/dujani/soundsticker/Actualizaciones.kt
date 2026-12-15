@@ -53,6 +53,20 @@ object Actualizaciones {
         val sha256: String
     )
 
+    /**
+     * Nombre legible para la interfaz: «LABORATORIO DE STICKERS -
+     * <version> - DEPURACION/RELEASE». El archivo real descargado
+     * conserva su nombre tecnico en el servidor y en cache.
+     */
+    fun nombreVisible(info: Info): String {
+        val tipo = if (info.apkNombre.contains("debug", ignoreCase = true)) {
+            "DEPURACI\u00d3N"
+        } else {
+            "RELEASE"
+        }
+        return "LABORATORIO DE STICKERS - " + info.version + " - " + tipo
+    }
+
     private data class Release(val info: Info, val version: List<Int>)
 
     fun versionInstalada(context: Context): String = runCatching {
