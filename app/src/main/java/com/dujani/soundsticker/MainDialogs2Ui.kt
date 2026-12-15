@@ -733,16 +733,35 @@ object DialogosInternosCompose {
         alCerrar = { alCerrar.run() }
     ) { atras, cerrar ->
         val palette = rememberLabPalette()
+        // INICIO/FINAL en décimas exactas, las que muestra la
+        // etiqueta: fotograma, segundos y barrita coinciden sin
+        // desfase de redondeo. FINAL al fin del vídeo queda en la
+        // última décima con imagen.
+        fun decimaExacta(ms: Long): Long =
+            maxOf(0L, ((ms + 50) / 100) * 100)
         var fin by remember {
             mutableStateOf(
-                (if (finMs <= 0L) duracionMs else finMs)
-                    .coerceIn(300L, maxOf(300L, duracionMs))
+                run {
+                    val limitado = (if (finMs <= 0L) {
+                        duracionMs
+                    } else {
+                        finMs
+                    }).coerceIn(300L, maxOf(300L, duracionMs))
+                    if (limitado >= duracionMs) {
+                        val ultima = (duracionMs / 100) * 100
+                        if (ultima >= 300L) ultima else duracionMs
+                    } else {
+                        maxOf(300L, decimaExacta(limitado))
+                    }
+                }
             )
         }
         var inicio by remember {
             mutableStateOf(
-                (if (inicioMs < 0) 0L else inicioMs)
-                    .coerceIn(0L, maxOf(0L, fin - 300))
+                decimaExacta(
+                    (if (inicioMs < 0) 0L else inicioMs)
+                        .coerceIn(0L, maxOf(0L, fin - 300))
+                ).coerceIn(0L, maxOf(0L, fin - 300))
             )
         }
         // El estado guardado ya va limitado (inicio ≤ final − 300 y
@@ -785,8 +804,22 @@ object DialogosInternosCompose {
             mutableStateOf<Runnable?>(null)
         }
         var ultimaBusqueda by remember { mutableStateOf(0L) }
+        var generacionBusqueda by remember { mutableStateOf(0) }
         fun buscarVistaPrevia(destinoMs: Long, esInicio: Boolean,
-                             forzar: Boolean) {
+                             forzar: Boolean,
+                             generacionPendiente: Int = -1) {
+            if (generacionPendiente >= 0 &&
+                generacionPendiente != generacionBusqueda
+            ) {
+                // Seek tardío de una posición superada: no pisa la
+                // imagen de la barrita actual.
+                return
+            }
+            val generacion = if (generacionPendiente >= 0) {
+                generacionPendiente
+            } else {
+                ++generacionBusqueda
+            }
             vistaPreviaMs = destinoMs
             vistaPreviaEsInicio = esInicio
             val reproductorActual = reproductor ?: return
@@ -795,7 +828,7 @@ object DialogosInternosCompose {
             if (!forzar && espera > 0L) {
                 busquedaPendiente?.let { manejador.removeCallbacks(it) }
                 val pendiente = Runnable {
-                    buscarVistaPrevia(destinoMs, esInicio, true)
+                    buscarVistaPrevia(destinoMs, esInicio, true, generacion)
                 }
                 busquedaPendiente = pendiente
                 manejador.postDelayed(pendiente, espera)
@@ -805,10 +838,18 @@ object DialogosInternosCompose {
             busquedaPendiente = null
             ultimaBusqueda = ahora
             reproductorActual.pause()
-            reproductorActual.seekTo(destinoMs.toInt())
+            // FINAL pegado al fin: último fotograma real, no el
+            // instante de fin sin imagen; la etiqueta no cambia.
+            val destinoReal = if (destinoMs >= duracionMs) {
+                maxOf(0L, duracionMs - 1)
+            } else {
+                destinoMs
+            }
+            reproductorActual.seekTo(destinoReal.toInt())
         }
         DisposableEffect(reproductor) {
             onDispose {
+                generacionBusqueda++
                 busquedaPendiente?.let { manejador.removeCallbacks(it) }
                 reproductor?.pause()
                 reproductor?.release()
@@ -871,7 +912,7 @@ object DialogosInternosCompose {
                 modifier = Modifier.padding(top = 4.dp)
             )
             ThinSlider(
-                value = (inicioEfectivo * 1000 / duracionMs).toFloat(),
+                value = inicioEfectivo * 1000f / duracionMs,
                 range = 0f..1000f,
                 palette = palette,
                 steps = 999,
@@ -882,8 +923,9 @@ object DialogosInternosCompose {
             ) { valor ->
                 // Limitado al guardarlo: al arrastrar de vuelta el
                 // pulgar responde al instante en todo su recorrido.
-                inicio = (duracionMs * valor.toInt() / 1000L)
-                    .coerceIn(0L, maxOf(0L, fin - 300))
+                inicio = decimaExacta(
+                    duracionMs * valor.toInt() / 1000L
+                ).coerceIn(0L, maxOf(0L, fin - 300))
                 buscarVistaPrevia(inicio, true, false)
             }
             TextoEnvio(
@@ -893,7 +935,7 @@ object DialogosInternosCompose {
                 modifier = Modifier.padding(top = 2.dp)
             )
             ThinSlider(
-                value = (fin * 1000 / duracionMs).toFloat(),
+                value = fin * 1000f / duracionMs,
                 range = 0f..1000f,
                 palette = palette,
                 steps = 999,
@@ -902,11 +944,16 @@ object DialogosInternosCompose {
                     buscarVistaPrevia(fin, false, true)
                 }
             ) { valor ->
-                fin = (duracionMs * valor.toInt() / 1000L)
-                    .coerceIn(
-                        minOf(duracionMs, inicio + 300),
-                        maxOf(300L, duracionMs)
-                    )
+                val bruto = duracionMs * valor.toInt() / 1000L
+                fin = (if (bruto >= duracionMs) {
+                    val ultima = (duracionMs / 100) * 100
+                    if (ultima >= 300L) ultima else duracionMs
+                } else {
+                    decimaExacta(bruto)
+                }).coerceIn(
+                    minOf(duracionMs, inicio + 300),
+                    maxOf(300L, duracionMs)
+                )
                 buscarVistaPrevia(fin, false, false)
             }
             BotonInterno(

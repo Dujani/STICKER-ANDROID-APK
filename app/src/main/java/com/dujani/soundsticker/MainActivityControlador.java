@@ -191,6 +191,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
     private long fragmentoUltimaBusquedaMs;
     private Runnable fragmentoBusquedaPendiente;
     private boolean fragmentoUltimoEsInicio = true;
+    /** Generación de búsqueda: un seek tardío no pisa uno más reciente. */
+    private int fragmentoGeneracionBusqueda;
     private Runnable fragmentLoop;
     private static final int MOTION_TOTAL_SECONDS = 30;
     /** Serializa generaciones de audio: dos a la vez se pisaban los pares. */
@@ -1601,11 +1603,27 @@ public abstract class MainActivityControlador extends ComponentActivity {
      */
     private void mostrarVistaPreviaFragmento(
             boolean esInicio, boolean forzar) {
+        mostrarVistaPreviaFragmento(esInicio, forzar, -1);
+    }
+
+    private void mostrarVistaPreviaFragmento(
+            boolean esInicio, boolean forzar, int generacionPendiente) {
         if (selectedVideo == null || entregVideoView == null) {
             return;
         }
+        if (generacionPendiente >= 0
+                && generacionPendiente != fragmentoGeneracionBusqueda) {
+            // Búsqueda tardía de una posición ya superada: se descarta
+            // para que nunca pise el fotograma de la barrita actual.
+            return;
+        }
+        final int generacion = generacionPendiente >= 0
+                ? generacionPendiente
+                : ++fragmentoGeneracionBusqueda;
         comenzarVistaPreviaFragmento();
         fragmentoUltimoEsInicio = esInicio;
+        // INICIO/FINAL viven en la rejilla de décimas que muestra la
+        // etiqueta: el fotograma buscado es exactamente ese segundo.
         final long destinoMs = esInicio
                 ? fragmentStartMs : fragmentEndMs;
         estadoEntrega.setVistaPreviaFragmento(
@@ -1623,8 +1641,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
             if (fragmentoBusquedaPendiente != null) {
                 entregVideoView.removeCallbacks(fragmentoBusquedaPendiente);
             }
-            fragmentoBusquedaPendiente =
-                    () -> mostrarVistaPreviaFragmento(esInicio, true);
+            fragmentoBusquedaPendiente = () ->
+                    mostrarVistaPreviaFragmento(esInicio, true, generacion);
             entregVideoView.postDelayed(fragmentoBusquedaPendiente, espera);
             return;
         }
@@ -1633,8 +1651,18 @@ public abstract class MainActivityControlador extends ComponentActivity {
             fragmentoBusquedaPendiente = null;
         }
         fragmentoUltimaBusquedaMs = ahora;
+        // En el FINAL pegado al fin del vídeo se busca el último
+        // fotograma real (destino − 1 ms) en vez del instante de fin,
+        // que ya no tiene imagen; la etiqueta sigue en su décima.
+        long destinoReal = destinoMs >= sourceDurationMs
+                ? Math.max(0, sourceDurationMs - 1) : destinoMs;
         entregVideoView.seekTo((int) Math.min(
-                destinoMs, Integer.MAX_VALUE));
+                destinoReal, Integer.MAX_VALUE));
+    }
+
+    /** Décima exacta más cercana: etiqueta y fotograma coinciden. */
+    private static long redondearDecima(long ms) {
+        return Math.max(0, ((ms + 50) / 100) * 100);
     }
 
     /** Al soltar: fotograma final exacto y estado de reproducción previo. */
@@ -1668,17 +1696,34 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     private void updateFragmentBars() {
         if (sourceDurationMs <= 0) return;
-        estadoFotogramas.setInicioProgreso((int) Math.max(0,
-                Math.min(1000, fragmentStartMs * 1000 / sourceDurationMs)));
-        estadoFotogramas.setFinProgreso((int) Math.max(0,
-                Math.min(1000, fragmentEndMs * 1000 / sourceDurationMs)));
+        // Primero la rejilla de décimas y luego el progreso redondeado
+        // al paso más cercano: pulgar, etiqueta y fotograma coinciden.
         updateFragmentText();
+        estadoFotogramas.setInicioProgreso((int) Math.max(0,
+                Math.min(1000, (fragmentStartMs * 1000
+                        + sourceDurationMs / 2) / sourceDurationMs)));
+        estadoFotogramas.setFinProgreso((int) Math.max(0,
+                Math.min(1000, (fragmentEndMs * 1000
+                        + sourceDurationMs / 2) / sourceDurationMs)));
     }
 
     private void updateFragmentText() {
         if (sourceDurationMs <= 0) return;
-        fragmentStartMs = Math.max(0, Math.min(fragmentStartMs, sourceDurationMs));
-        fragmentEndMs = Math.max(300, Math.min(fragmentEndMs, sourceDurationMs));
+        // INICIO/FINAL siempre en décimas exactas, las que enseña
+        // formatTime: sin desfase entre etiqueta, segundos
+        // INICIO/FINAL/FRAGMENTO y el fotograma de la vista previa.
+        fragmentStartMs = redondearDecima(
+                Math.max(0, Math.min(fragmentStartMs, sourceDurationMs)));
+        long finLimitado = Math.max(300,
+                Math.min(fragmentEndMs, sourceDurationMs));
+        if (finLimitado >= sourceDurationMs) {
+            // FINAL al final del vídeo: última décima con imagen.
+            long ultimaDecima = (sourceDurationMs / 100) * 100;
+            fragmentEndMs = ultimaDecima >= 300
+                    ? ultimaDecima : sourceDurationMs;
+        } else {
+            fragmentEndMs = Math.max(300, redondearDecima(finLimitado));
+        }
         if (fragmentStartMs > fragmentEndMs - 300) {
             fragmentStartMs = Math.max(0, fragmentEndMs - 300);
         }
@@ -1718,12 +1763,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
             fragmentStartMs = 0;
             fragmentEndMs = sourceDurationMs;
         }
-        estadoFotogramas.setInicioProgreso((int) Math.max(0,
-                Math.min(1000, fragmentStartMs * 1000 / sourceDurationMs)));
-        estadoFotogramas.setFinProgreso((int) Math.max(0,
-                Math.min(1000, fragmentEndMs * 1000 / sourceDurationMs)));
         updateFragmentStrip();
-        updateFragmentText();
+        updateFragmentBars();
         updateMotionCards();
     }
 
@@ -3313,7 +3354,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
             fragmentVideoView.pause();
             if (fragmentLoop != null) fragmentVideoView.removeCallbacks(fragmentLoop);
         }
-        if (fragmentoBusquedaPendiente != null) {
+        fragmentoGeneracionBusqueda++;
+        if (fragmentoBusquedaPendiente != null
+                && entregVideoView != null) {
             entregVideoView.removeCallbacks(fragmentoBusquedaPendiente);
             fragmentoBusquedaPendiente = null;
         }
