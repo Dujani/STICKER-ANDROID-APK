@@ -194,6 +194,8 @@ object SeccionesPrincipalesCompose {
         var progresoVisible by mutableStateOf(false)
         var progresoPorcentaje by mutableStateOf(0)
         var progresoEtapa by mutableStateOf("")
+        /** Instante mostrado al arrastrar INICIO/FIN del fragmento. */
+        var vistaPreviaFragmento by mutableStateOf("")
 
         /**
          * Como al reconstruir `buildUi`: vistas nuevas, estado inicial.
@@ -212,6 +214,7 @@ object SeccionesPrincipalesCompose {
             progresoVisible = false
             progresoPorcentaje = 0
             progresoEtapa = ""
+            vistaPreviaFragmento = ""
         }
     }
 
@@ -1573,6 +1576,16 @@ object SeccionesPrincipalesCompose {
                     "+5 S »", palette.text, palette,
                     modifier = Modifier.weight(1f)
                 ) { alAdelante.run() }
+            }
+            if (estado.vistaPreviaFragmento.isNotEmpty()) {
+                TextoPrincipal(
+                    estado.vistaPreviaFragmento, palette.accent,
+                    tamanoBase = 9.5f,
+                    centrado = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                )
             }
             // Margen de la fila clásica (8 dp) más su relleno superior
             // (8 dp), con el relleno lateral de la etiqueta.

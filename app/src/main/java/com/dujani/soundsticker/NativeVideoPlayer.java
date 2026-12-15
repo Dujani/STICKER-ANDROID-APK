@@ -9,6 +9,7 @@ import android.widget.FrameLayout;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.exoplayer.SeekParameters;
 import androidx.media3.common.VideoSize;
 import androidx.media3.exoplayer.ExoPlayer;
 
@@ -48,6 +49,10 @@ public class NativeVideoPlayer extends FrameLayout {
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         player = new ExoPlayer.Builder(context).build();
+        // La vista previa del fragmento debe mostrar el instante exacto
+        // elegido al arrastrar INICIO/FIN, no solo el fotograma clave
+        // cercano; el controlador limita la frecuencia de búsqueda.
+        player.setSeekParameters(SeekParameters.EXACT);
         surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override
             public void surfaceCreated(SurfaceHolder holder) {

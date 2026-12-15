@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -81,21 +83,25 @@ object EditorRecorteCompose {
     private class EstadoEditor(var actual: Bitmap?)
 
     /**
-     * «PREPARANDO ENCUADRE»: solo el título, sin botones, mientras se
-     * lee el fotograma. El código clásico pedía no cancelable
-     * (`setCancelable(false)` y no tocar fuera), aunque
-     * `showDialogWindow` reactivaba la cancelación al poner
-     * `setCanceledOnTouchOutside(true)`; como en el progreso de
-     * exportación de 2.65.37 se honra lo escrito: no cancelable.
-     * El llamador lo cierra al terminar, haya podido mostrarse o no.
+     * «PREPARANDO ENCUADRE»: indicador visible y cancelable mientras se
+     * lee el fotograma. Antes era solo el título, sin spinner ni forma
+     * de salir: si la lectura nativa se bloqueaba, quedaba pegado para
+     * siempre. Ahora el llamador pone además un límite de espera y,
+     * si se supera o hay error, muestra [mostrarErrorPreparando] con
+     * reintento. Cancelar (botón, atrás o tocar fuera) avisa por
+     * [alCerrar] y el resultado tardío se descarta.
      */
     @JvmStatic
-    fun mostrarPreparando(activity: Activity): Dialog =
+    fun mostrarPreparando(
+        activity: Activity,
+        alCerrar: Runnable
+    ): Dialog =
         mostrarDialogoCompose(
             activity,
-            cancelable = false,
-            canceledOnTouchOutside = false
-        ) { _, _ ->
+            cancelable = true,
+            canceledOnTouchOutside = true,
+            alCerrar = { alCerrar.run() }
+        ) { atras, _ ->
             val palette = rememberLabPalette()
             PanelEnvio(
                 palette,
@@ -104,8 +110,78 @@ object EditorRecorteCompose {
                 rellenoVertical = 18
             ) {
                 TituloEnvio("PREPARANDO ENCUADRE", palette.green, 12f)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LabSpinner(
+                        palette,
+                        color = Color(palette.green),
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+                TextoEnvio(
+                    "Leyendo el fotograma del vídeo…",
+                    palette.muted,
+                    tamanoBase = 9f,
+                    centrado = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                )
+                BotonEditor(
+                    palette, "CANCELAR", false, palette.stroke,
+                    palette.text, margenSuperiorDp = 12
+                ) { atras() }
             }
         } ?: Dialog(activity)
+
+    /**
+     * Error al preparar el encuadre (incluido el límite de espera):
+     * explica qué pasó en español y permite reintentar o cancelar,
+     * en lugar de dejar «PREPARANDO ENCUADRE» pegado.
+     */
+    @JvmStatic
+    fun mostrarErrorPreparando(
+        activity: Activity,
+        mensaje: String,
+        alReintentar: Runnable
+    ): Dialog? =
+        mostrarDialogoCompose(activity) { atras, cerrar ->
+            val palette = rememberLabPalette()
+            PanelEnvio(
+                palette,
+                variantePrincipal = true,
+                rellenoHorizontal = 20,
+                rellenoVertical = 18
+            ) {
+                TituloEnvio(
+                    "NO SE PUDO PREPARAR EL ENCUADRE",
+                    palette.amber, 12f
+                )
+                TextoEnvio(
+                    mensaje,
+                    palette.muted,
+                    tamanoBase = 9f,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                BotonEditor(
+                    palette, "REINTENTAR", true, palette.green,
+                    AyudaModoActualizacionCompose
+                        .contrastePublico(palette.green),
+                    margenSuperiorDp = 12
+                ) {
+                    cerrar()
+                    alReintentar.run()
+                }
+                BotonEditor(
+                    palette, "CANCELAR", false, palette.stroke,
+                    palette.text, margenSuperiorDp = 6
+                ) { atras() }
+            }
+        }
 
     /** Botón `action(...)` con sus dos colores, como en el clásico. */
     @Composable

@@ -4,6 +4,10 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +30,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -44,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
 import java.util.function.Supplier
 
@@ -717,6 +724,7 @@ object DialogosInternosCompose {
         inicioMs: Long,
         finMs: Long,
         duracionMs: Long,
+        videoUri: Uri?,
         formatear: FormatearTiempo,
         alAplicar: AlAplicarFragmento,
         alCerrar: Runnable
@@ -741,8 +749,107 @@ object DialogosInternosCompose {
         } else {
             inicio
         }
+        // Vista previa real del vídeo dentro del diálogo: reproductor
+        // pausado que salta al instante del extremo que se arrastra,
+        // con la búsqueda limitada a una cada 80 ms y la posición
+        // final siempre aplicada al soltar.
+        val contexto = LocalContext.current
+        var vistaPreviaMs by remember { mutableStateOf(inicioEfectivo) }
+        var vistaPreviaEsInicio by remember { mutableStateOf(true) }
+        var videoAncho by remember { mutableStateOf(0) }
+        var videoAlto by remember { mutableStateOf(0) }
+        val reproductor = remember(videoUri) {
+            if (videoUri == null) {
+                null
+            } else {
+                NativeVideoPlayer(contexto).apply {
+                    setListener(object : NativeVideoPlayer.Listener {
+                        override fun onPrepared(width: Int, height: Int) {
+                            if (width > 0 && height > 0) {
+                                videoAncho = width
+                                videoAlto = height
+                            }
+                        }
+
+                        override fun onCompletion() = Unit
+
+                        override fun onError(message: String?) = Unit
+                    })
+                    setVideoURI(videoUri)
+                    seekTo(inicioEfectivo.toInt())
+                }
+            }
+        }
+        val manejador = remember { Handler(Looper.getMainLooper()) }
+        var busquedaPendiente by remember {
+            mutableStateOf<Runnable?>(null)
+        }
+        var ultimaBusqueda by remember { mutableStateOf(0L) }
+        fun buscarVistaPrevia(destinoMs: Long, esInicio: Boolean,
+                             forzar: Boolean) {
+            vistaPreviaMs = destinoMs
+            vistaPreviaEsInicio = esInicio
+            val reproductorActual = reproductor ?: return
+            val ahora = SystemClock.elapsedRealtime()
+            val espera = 80L - (ahora - ultimaBusqueda)
+            if (!forzar && espera > 0L) {
+                busquedaPendiente?.let { manejador.removeCallbacks(it) }
+                val pendiente = Runnable {
+                    buscarVistaPrevia(destinoMs, esInicio, true)
+                }
+                busquedaPendiente = pendiente
+                manejador.postDelayed(pendiente, espera)
+                return
+            }
+            busquedaPendiente?.let { manejador.removeCallbacks(it) }
+            busquedaPendiente = null
+            ultimaBusqueda = ahora
+            reproductorActual.pause()
+            reproductorActual.seekTo(destinoMs.toInt())
+        }
+        DisposableEffect(reproductor) {
+            onDispose {
+                busquedaPendiente?.let { manejador.removeCallbacks(it) }
+                reproductor?.pause()
+                reproductor?.release()
+            }
+        }
         PanelInterno(palette) {
             TituloEnvio("SELECCIONAR FRAGMENTO", palette.accent)
+            if (reproductor != null) {
+                val relacion = if (videoAncho > 0 && videoAlto > 0) {
+                    (videoAncho.toFloat() / videoAlto.toFloat())
+                        .coerceIn(0.45f, 1.4f)
+                } else {
+                    0.75f
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AndroidView(
+                        factory = { reproductor },
+                        modifier = Modifier
+                            .height(220.dp)
+                            .aspectRatio(relacion)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(palette.card))
+                    )
+                }
+                TextoEnvio(
+                    "VISTA PREVIA · " +
+                        (if (vistaPreviaEsInicio) "INICIO " else "FIN ") +
+                        formatear.formatear(vistaPreviaMs),
+                    palette.accent,
+                    tamanoBase = 9.5f,
+                    centrado = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                )
+            }
             TextoEnvio(
                 "INICIO " + formatear.formatear(inicioEfectivo) +
                     " · FIN " + formatear.formatear(fin) +
@@ -752,22 +859,35 @@ object DialogosInternosCompose {
                 modifier = Modifier.padding(top = 6.dp)
             )
             ThinSlider(
-                value = (inicio * 1000 / duracionMs).toFloat(),
+                value = (inicioEfectivo * 1000 / duracionMs).toFloat(),
                 range = 0f..1000f,
                 palette = palette,
                 steps = 999,
-                modifier = Modifier.padding(top = 4.dp)
+                modifier = Modifier.padding(top = 4.dp),
+                onFinished = {
+                    buscarVistaPrevia(inicioEfectivo, true, true)
+                }
             ) { valor ->
                 inicio = duracionMs * valor.toInt() / 1000L
+                val efectivo = if (inicio > fin - 300) {
+                    maxOf(0L, fin - 300)
+                } else {
+                    inicio
+                }
+                buscarVistaPrevia(efectivo, true, false)
             }
             ThinSlider(
                 value = (fin * 1000 / duracionMs).toFloat(),
                 range = 0f..1000f,
                 palette = palette,
                 steps = 999,
-                modifier = Modifier.padding(top = 2.dp)
+                modifier = Modifier.padding(top = 2.dp),
+                onFinished = {
+                    buscarVistaPrevia(fin, false, true)
+                }
             ) { valor ->
                 fin = maxOf(300L, duracionMs * valor.toInt() / 1000L)
+                buscarVistaPrevia(fin, false, false)
             }
             BotonInterno(
                 palette,

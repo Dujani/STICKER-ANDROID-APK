@@ -29,6 +29,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.text.SpannableStringBuilder;
@@ -184,6 +185,12 @@ public abstract class MainActivityControlador extends ComponentActivity {
     private String entregPosterKey;
     private Runnable entregLoop;
     private boolean entregPlaying;
+    /** Vista previa del fragmento mientras se arrastran INICIO/FIN. */
+    private boolean fragmentoVistaPreviaActiva;
+    private boolean fragmentoEstabaReproduciendo;
+    private long fragmentoUltimaBusquedaMs;
+    private Runnable fragmentoBusquedaPendiente;
+    private boolean fragmentoUltimoEsInicio = true;
     private Runnable fragmentLoop;
     private static final int MOTION_TOTAL_SECONDS = 30;
     /** Serializa generaciones de audio: dos a la vez se pisaban los pares. */
@@ -1253,44 +1260,45 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                 Math.max(t, fragmentStartMs + 300));
                     }
                     updateFragmentBars();
+                    mostrarVistaPreviaFragmento(esInicio, false);
                 });
-        datos.setAlLineaSoltar(() -> {
-                    if (fragmentVideoView != null) {
-                        fragmentVideoView.seekTo(
-                                (int) Math.max(0, fragmentStartMs));
-                        fragmentVideoView.start();
-                    }
-                });
+        datos.setAlLineaSoltar(() -> terminarVistaPreviaFragmento(
+                        fragmentoUltimoEsInicio));
         datos.setAlLineaTocar(this::showVideoMenu);
-        datos.setAlLineaTerminar(this::commitEditDrag);
+        datos.setAlLineaTerminar(() -> {
+                    commitEditDrag();
+                    // Si el gesto se canceló sin soltar, la vista previa
+                    // también se cierra aquí y no queda pausada a medias.
+                    terminarVistaPreviaFragmento(
+                            fragmentoUltimoEsInicio);
+                });
         datos.setAlDeslizadorInicio(progreso -> {
                     if (sourceDurationMs <= 0) return;
-                    estadoFotogramas.setInicioProgreso(progreso);
                     fragmentStartMs = sourceDurationMs * progreso / 1000L;
                     if (fragmentStartMs > fragmentEndMs - 300) {
                         fragmentStartMs = Math.max(0, fragmentEndMs - 300);
                     }
-                    updateFragmentText();
+                    // updateFragmentBars deja el deslizador en el valor
+                    // ya limitado y el texto INICIO/FIN actualizado.
+                    updateFragmentBars();
+                    mostrarVistaPreviaFragmento(true, false);
                 });
         datos.setAlDeslizadorFin(progreso -> {
                     if (sourceDurationMs <= 0) return;
-                    estadoFotogramas.setFinProgreso(progreso);
                     fragmentEndMs = Math.max(300,
                             sourceDurationMs * progreso / 1000L);
                     if (fragmentEndMs < fragmentStartMs + 300) {
                         fragmentEndMs = Math.min(sourceDurationMs,
                                 fragmentStartMs + 300);
                     }
-                    updateFragmentText();
+                    updateFragmentBars();
+                    mostrarVistaPreviaFragmento(false, false);
                 });
         datos.setAlDeslizadorEmpieza(this::beginEditDrag);
         datos.setAlDeslizadorTermina(() -> {
                     commitEditDrag();
-                    if (fragmentVideoView != null && stickerModeVideo) {
-                        fragmentVideoView.seekTo(
-                                (int) Math.max(0, fragmentStartMs));
-                        fragmentVideoView.start();
-                    }
+                    terminarVistaPreviaFragmento(
+                            fragmentoUltimoEsInicio);
                 });
         datos.setAlFragmentoLargo(this::showVideoMenu);
         datos.setAlSeleccionAccion(() -> {
@@ -1479,6 +1487,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
             entregPosterKey = null;
             entregVideoView.setVideoURI(selectedVideo);
         }
+        estadoEntrega.setVistaPreviaFragmento("");
         entregVideoView.seekTo((int) Math.max(0, fragmentStartMs));
         if (entregCropGuide != null) {
             entregCropGuide.setVideoSize(entregVideoWidth, entregVideoHeight);
@@ -1556,6 +1565,105 @@ public abstract class MainActivityControlador extends ComponentActivity {
             }
         }
         estadoFotogramas.setTiraFragmento(tira);
+    }
+
+    /**
+     * Al empezar a arrastrar INICIO/FIN, ENTREGA pasa a mostrar el
+     * instante elegido. Se pausa la reproducción para que el fotograma
+     * no se mueva solo y se recuerda si estaba sonando para reanudarla
+     * al soltar; el centrado guardado no se toca.
+     */
+    private void comenzarVistaPreviaFragmento() {
+        if (fragmentoVistaPreviaActiva || selectedVideo == null
+                || entregVideoView == null) {
+            return;
+        }
+        fragmentoVistaPreviaActiva = true;
+        fragmentoEstabaReproduciendo = entregPlaying;
+        entregPlaying = false;
+        if (entregLoop != null) {
+            entregVideoView.removeCallbacks(entregLoop);
+        }
+        entregVideoView.pause();
+        if (!selectedVideo.equals(entregVideoUri)) {
+            entregVideoUri = selectedVideo;
+            entregVideoView.setVideoURI(selectedVideo);
+        }
+        estadoEntrega.setPosterVisible(false);
+        estadoEntrega.setGuiaVisible(true);
+    }
+
+    /**
+     * Mueve ENTREGA al extremo que se está arrastrando. La búsqueda se
+     * limita a una cada 80 ms (con la última posición siempre aplicada
+     * al soltar) para que el arrastre sea fluido y no se encolen
+     * búsquedas exactas obsoletas.
+     */
+    private void mostrarVistaPreviaFragmento(
+            boolean esInicio, boolean forzar) {
+        if (selectedVideo == null || entregVideoView == null) {
+            return;
+        }
+        comenzarVistaPreviaFragmento();
+        fragmentoUltimoEsInicio = esInicio;
+        final long destinoMs = esInicio
+                ? fragmentStartMs : fragmentEndMs;
+        estadoEntrega.setVistaPreviaFragmento(
+                "VISTA PREVIA · " + (esInicio ? "INICIO " : "FIN ")
+                        + formatTime(destinoMs));
+        // La guía sigue el centrado guardado en ese instante concreto,
+        // incluidos sus fotogramas clave, sin modificarlo.
+        if (entregCropGuide != null) {
+            entregCropGuide.setCrop(
+                    transformConfig().cropVideoAt(destinoMs));
+        }
+        long ahora = SystemClock.elapsedRealtime();
+        long espera = 80L - (ahora - fragmentoUltimaBusquedaMs);
+        if (!forzar && espera > 0L) {
+            if (fragmentoBusquedaPendiente != null) {
+                entregVideoView.removeCallbacks(fragmentoBusquedaPendiente);
+            }
+            fragmentoBusquedaPendiente =
+                    () -> mostrarVistaPreviaFragmento(esInicio, true);
+            entregVideoView.postDelayed(fragmentoBusquedaPendiente, espera);
+            return;
+        }
+        if (fragmentoBusquedaPendiente != null) {
+            entregVideoView.removeCallbacks(fragmentoBusquedaPendiente);
+            fragmentoBusquedaPendiente = null;
+        }
+        fragmentoUltimaBusquedaMs = ahora;
+        entregVideoView.seekTo((int) Math.min(
+                destinoMs, Integer.MAX_VALUE));
+    }
+
+    /** Al soltar: fotograma final exacto y estado de reproducción previo. */
+    private void terminarVistaPreviaFragmento(boolean esInicio) {
+        if (!fragmentoVistaPreviaActiva) {
+            return;
+        }
+        mostrarVistaPreviaFragmento(esInicio, true);
+        boolean reanudar = fragmentoEstabaReproduciendo;
+        fragmentoVistaPreviaActiva = false;
+        fragmentoEstabaReproduciendo = false;
+        if (reanudar && selectedVideo != null && entregVideoView != null) {
+            entregPlaying = true;
+            estadoEntrega.setEtiquetaReproducir("⏸ PAUSA");
+            estadoEntrega.setPosterVisible(false);
+            estadoEntrega.setGuiaVisible(false);
+            entregVideoView.seekTo((int) Math.min(
+                    fragmentStartMs, Integer.MAX_VALUE));
+            entregVideoView.start();
+            if (entregLoop != null) {
+                entregVideoView.removeCallbacks(entregLoop);
+                entregVideoView.postDelayed(entregLoop, 100L);
+            }
+        } else {
+            // Queda pausado en el extremo elegido, visible para revisar
+            // el recorte; la etiqueta se limpia al reproducir o cambiar
+            // de vídeo (updateEntregPlayer).
+            estadoEntrega.setEtiquetaReproducir("▶ REANUDAR");
+        }
     }
 
     private void updateFragmentBars() {
@@ -1898,31 +2006,70 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     private void showFragmentDialog() {
         if (selectedVideo == null || sourceDurationMs <= 0) return;
-        if (fragmentVideoView != null) fragmentVideoView.pause();
-        // Fase 4 (2.65.37): lo pinta Compose con los mismos
-        // deslizadores finos y la misma cuantización; aplicar sigue
-        // aquí y al cerrarse se reanuda la vista previa.
-        DialogosInternosCompose.mostrarFragmento(this,
+        // El diálogo lleva su propio reproductor de vista previa; el de
+        // ENTREGA se pausa y se restaura tal cual si se cancela, o se
+        // reanuda desde el nuevo inicio si se aplica el fragmento.
+        final boolean estabaReproduciendo = entregPlaying;
+        final int posicionPrevia = entregVideoView == null
+                ? (int) Math.max(0, fragmentStartMs)
+                : entregVideoView.getCurrentPosition();
+        final String etiquetaPrevia =
+                estadoEntrega.getEtiquetaReproducir();
+        final boolean[] aplicado = {false};
+        final boolean[] restaurado = {false};
+        entregPlaying = false;
+        if (entregVideoView != null) {
+            if (entregLoop != null) {
+                entregVideoView.removeCallbacks(entregLoop);
+            }
+            entregVideoView.pause();
+        }
+        Runnable restaurar = () -> {
+            if (aplicado[0] || restaurado[0]) return;
+            restaurado[0] = true;
+            if (entregVideoView == null) return;
+            entregVideoView.seekTo(Math.max(0, posicionPrevia));
+            estadoEntrega.setEtiquetaReproducir(etiquetaPrevia);
+            if (estabaReproduciendo) {
+                entregPlaying = true;
+                estadoEntrega.setPosterVisible(false);
+                estadoEntrega.setGuiaVisible(false);
+                entregVideoView.start();
+                if (entregLoop != null) {
+                    entregVideoView.removeCallbacks(entregLoop);
+                    entregVideoView.postDelayed(entregLoop, 100L);
+                }
+            }
+        };
+        android.app.Dialog dialogo =
+                DialogosInternosCompose.mostrarFragmento(this,
                 fragmentStartMs, fragmentEndMs, sourceDurationMs,
+                selectedVideo,
                 this::formatTime,
                 (inicio, fin) -> {
+                    aplicado[0] = true;
                     recordEdit();
                     fragmentStartMs = inicio;
                     fragmentEndMs = fin;
                     updateFragmentUi();
-                    if (fragmentVideoView != null) {
-                        fragmentVideoView.seekTo(
-                                (int) Math.max(0, fragmentStartMs));
-                        fragmentVideoView.start();
-                    }
                     updateEntregPlayer();
-                },
-                () -> {
-                    if (stickerModeVideo && selectedVideo != null
-                            && fragmentVideoView != null) {
-                        fragmentVideoView.start();
+                    if (estabaReproduciendo
+                            && entregVideoView != null) {
+                        entregPlaying = true;
+                        estadoEntrega.setEtiquetaReproducir("⏸ PAUSA");
+                        estadoEntrega.setPosterVisible(false);
+                        estadoEntrega.setGuiaVisible(false);
+                        entregVideoView.start();
+                        if (entregLoop != null) {
+                            entregVideoView.removeCallbacks(entregLoop);
+                            entregVideoView.postDelayed(entregLoop, 100L);
+                        }
                     }
-                });
+                },
+                restaurar);
+        if (dialogo == null) {
+            restaurar.run();
+        }
     }
 
     private void cutToFile(File output, long startMs, long endMs) throws Exception {
@@ -3161,6 +3308,12 @@ public abstract class MainActivityControlador extends ComponentActivity {
             fragmentVideoView.pause();
             if (fragmentLoop != null) fragmentVideoView.removeCallbacks(fragmentLoop);
         }
+        if (fragmentoBusquedaPendiente != null) {
+            entregVideoView.removeCallbacks(fragmentoBusquedaPendiente);
+            fragmentoBusquedaPendiente = null;
+        }
+        fragmentoVistaPreviaActiva = false;
+        fragmentoEstabaReproduciendo = false;
         if (entregVideoView != null) entregVideoView.pause();
         entregPlaying = false;
         estadoEntrega.setEtiquetaReproducir("▶ REPRODUCIR");
@@ -7474,6 +7627,47 @@ public abstract class MainActivityControlador extends ComponentActivity {
         pistaFotogramas("Toca un fotograma o mantén pulsado para más opciones.", "muted");
     }
 
+    /**
+     * Lee un fotograma con límite de espera. La causa de «PREPARANDO
+     * ENCUADRE» pegado era que `MediaMetadataRetriever` puede quedarse
+     * bloqueado en código nativo (códec que no responde) y no había
+     * timeout ni cancelación: el diálogo esperaba para siempre. Aquí
+     * la espera se abandona a los 12 s y se informa en español; el
+     * hilo nativo bloqueado queda como demonio y su resultado tardío
+     * se descarta, sin abrir el editor ni bloquear la interfaz.
+     */
+    private Bitmap rawFrameAtConLimite(
+            Uri uri, long timeMs, int maxSize) throws Exception {
+        java.util.concurrent.ExecutorService executor =
+                java.util.concurrent.Executors.newSingleThreadExecutor(
+                        runnable -> {
+                            Thread thread = new Thread(
+                                    runnable, "crop-frame-limitado");
+                            thread.setDaemon(true);
+                            return thread;
+                        });
+        java.util.concurrent.Future<Bitmap> future = executor.submit(
+                () -> FrameExtractor.rawFrameAt(
+                        this, uri, timeMs, maxSize));
+        try {
+            return future.get(12L, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            future.cancel(true);
+            throw new Exception("la lectura del fotograma tardó más de "
+                    + "12 segundos y se canceló la espera; el vídeo "
+                    + "puede estar dañado o su códec no responde");
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof Exception) {
+                throw (Exception) cause;
+            }
+            throw new Exception(cause == null
+                    ? "error desconocido" : cause.toString());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
     private void showCropEditor(final boolean forVideo, final int frameIndex) {
         if (selectedVideo == null) {
             uiToast( "Elige un vídeo primero", Toast.LENGTH_SHORT).show();
@@ -7495,23 +7689,47 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 ? (videoTrack.isEmpty() ? videoCrop : videoTrack.cropAt(time))
                 : cropFotogramaEfectivo(time)).copy();
         // Fase 4 (2.65.38): preparación y editor los pinta Compose
-        // (EditorRecorteCompose); la lógica sigue aquí.
-        final Dialog progress = EditorRecorteCompose.mostrarPreparando(this);
+        // (EditorRecorteCompose); la lógica sigue aquí. La preparación
+        // es cancelable y la lectura tiene límite de espera: nunca se
+        // queda pegada (ver rawFrameAtConLimite).
+        final java.util.concurrent.atomic.AtomicBoolean terminado =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final java.util.concurrent.atomic.AtomicBoolean cancelado =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final Dialog progress = EditorRecorteCompose.mostrarPreparando(
+                this, () -> {
+                    if (!terminado.get()) {
+                        cancelado.set(true);
+                    }
+                });
         new Thread(() -> {
             Bitmap raw = null;
             String error = null;
             try {
-                raw = FrameExtractor.rawFrameAt(this, selectedVideo, time, 1024);
+                raw = rawFrameAtConLimite(selectedVideo, time, 1024);
             } catch (Exception e) {
                 error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             }
             final Bitmap bitmap = raw;
             final String failure = error;
             runOnUiThread(() -> {
+                if (cancelado.get()) {
+                    // El usuario canceló: el resultado tardío se
+                    // descarta y no se abre el editor.
+                    if (bitmap != null && !bitmap.isRecycled()) {
+                        bitmap.recycle();
+                    }
+                    return;
+                }
+                terminado.set(true);
                 progress.dismiss();
                 if (bitmap == null) {
-                    uiToast( "No se pudo leer el fotograma: " + failure,
-                            Toast.LENGTH_LONG).show();
+                    EditorRecorteCompose.mostrarErrorPreparando(this,
+                            "No se pudo leer el fotograma: " + failure
+                                    + "\n\nPuedes reintentarlo o "
+                                    + "cancelar y elegir otro vídeo o "
+                                    + "fotograma.",
+                            () -> showCropEditor(forVideo, frameIndex));
                     return;
                 }
                 showCropEditorDialog(forVideo, frameIndex, time, bitmap, initial);
@@ -7534,8 +7752,11 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     Bitmap next = null;
                     String failure = null;
                     try {
-                        next = FrameExtractor.rawFrameAt(
-                                MainActivityControlador.this, selectedVideo, tiempoMs, 1024);
+                        // Mismo límite que la preparación inicial: si
+                        // la lectura se bloquea, la línea de tiempo
+                        // muestra el error en vez de cargar para siempre.
+                        next = rawFrameAtConLimite(
+                                selectedVideo, tiempoMs, 1024);
                     } catch (Exception e) {
                         failure = e.getMessage() == null
                                 ? e.getClass().getSimpleName() : e.getMessage();
