@@ -1,11 +1,9 @@
 package com.dujani.soundsticker
 
 import android.content.Context
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -13,12 +11,15 @@ import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 
 /**
- * Diagnóstico automático: los motores detectan advertencias,
- * pendientes, errores, fallos, bugs y vulnerabilidades sin que nadie
- * abra la pantalla ni apriete botones, y cada hallazgo nuevo o que
- * reaparece se encola para su envío automático (también en OFFLINE).
- * Anti-duplicados: lo ya informado sin cambios no se reenvía; lo
+ * Diagnóstico automático COMPLETO cada hora: los motores detectan
+ * advertencias, pendientes, errores, fallos, bugs y vulnerabilidades
+ * en los 24 apartados sin que nadie abra la pantalla ni apriete
+ * botones, y cada hallazgo nuevo, que reaparece o que empeora se
+ * encola para su envío automático al bot con los formatos establecidos
+ * (también en OFFLINE; la cola sale en cuanto hay internet).
+ * Anti-duplicados: lo ya informado sin empeorar no se reenvía; lo
  * resuelto se marca histórico y si reaparece se informa de nuevo.
+ * En la misma pasada se ejecuta la prueba de conexión automática.
  */
 class DiagnosticoAutomaticoWorker(
     context: Context, parametros: WorkerParameters
@@ -26,8 +27,17 @@ class DiagnosticoAutomaticoWorker(
 
     override suspend fun doWork(): Result {
         val context = applicationContext
+        // Si un diagnóstico completo (automático o manual) corrió hace
+        // menos de 50 minutos, esta pasada no lo repite: el completo
+        // queda garantizado cada hora sin duplicar trabajo al reabrir.
+        val ultima = AlmacenDiagnostico.ultimaEjecucion(context)
+        if (ultima != null && ultima.first.contains("completo") &&
+            System.currentTimeMillis() - ultima.second < 50 * 60_000L
+        ) {
+            return Result.success()
+        }
         return runCatching {
-            val resultados = MotorDiagnostico.ejecutar(context, completo = false)
+            val resultados = MotorDiagnostico.ejecutar(context, completo = true)
             val previos = AlmacenDiagnostico.leerEventos(context)
             val detectados =
                 MotorDiagnostico.eventosDeResultados(context, resultados)
@@ -41,7 +51,12 @@ class DiagnosticoAutomaticoWorker(
             LogicaHistorialDiagnostico.eventosParaInformar(previos, detectados)
                 .forEach { ColaInformes.encolarEvento(context, it) }
             AlmacenDiagnostico.guardarUltimaEjecucion(
-                context, "automático", System.currentTimeMillis()
+                context, "automático completo", System.currentTimeMillis()
+            )
+            // Resumen del diagnóstico horario: se informa solo si su
+            // contenido cambió (anti-duplicados).
+            InformesApp.resumenDiagnostico(
+                context, resultados, "automático completo"
             )
             // Alteración de la credencial/firma también se vigila aquí.
             val problemas = SupervisorSeguridad.verificar(context)
@@ -52,6 +67,9 @@ class DiagnosticoAutomaticoWorker(
                     context, "SUPERVISION", problemas.joinToString("; ")
                 )
             }
+            // Prueba de conexión automática en la misma pasada horaria:
+            // si falla, su aviso queda encolado para el bot.
+            PruebaConexionAutomatica.verificar(context, forzar = true)
             TelegramWorker.programarInmediato(context)
             Result.success()
         }.getOrDefault(Result.retry())
@@ -72,20 +90,21 @@ class DiagnosticoAutomaticoWorker(
             }
         }
 
-        /** Pasada periódica cada 6 horas, sin depender de la interfaz. */
+        /**
+         * Pasada periódica COMPLETA cada hora, sin depender de la
+         * interfaz ni de que haya red (el diagnóstico es local; los
+         * informes esperan en cola hasta que haya internet). UPDATE
+         * sustituye la programación anterior de 6 horas al actualizar.
+         */
         fun programarPeriodico(context: Context) {
             runCatching {
                 val peticion =
                     PeriodicWorkRequestBuilder<DiagnosticoAutomaticoWorker>(
-                        6, TimeUnit.HOURS
-                    ).setConstraints(
-                        Constraints.Builder()
-                            .setRequiredNetworkType(NetworkType.CONNECTED)
-                            .build()
+                        1, TimeUnit.HOURS
                     ).build()
                 WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                     NOMBRE,
-                    ExistingPeriodicWorkPolicy.KEEP,
+                    ExistingPeriodicWorkPolicy.UPDATE,
                     peticion
                 )
             }

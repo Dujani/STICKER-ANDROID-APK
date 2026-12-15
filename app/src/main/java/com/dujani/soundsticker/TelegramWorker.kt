@@ -135,6 +135,8 @@ class TelegramWorker(
                 ColaInformes.actualizar(context) {
                     ColaInformes.marcarEnviados(it, clavesServicio)
                 }
+                // Envío confirmado: esos informes salen del historial.
+                AlmacenDiagnostico.marcarEnviados(context, clavesServicio)
                 ColaInformes.borrarPlan(context)
                 Result.success()
             } else {
@@ -177,6 +179,8 @@ class TelegramWorker(
             ColaInformes.actualizar(context) {
                 ColaInformes.marcarEnviados(it, claves)
             }
+            // Envío confirmado: esos informes salen del historial.
+            AlmacenDiagnostico.marcarEnviados(context, claves)
             ColaInformes.borrarPlan(context)
             AlmacenTelegram.actualizar(context) { actual ->
                 actual.copy(

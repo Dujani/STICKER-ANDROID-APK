@@ -125,7 +125,14 @@ data class EventoDiagnostico(
     val verificaciones: String = "",
     val ocurrencias: Int = 1,
     val primeraVezMs: Long = fechaMs,
-    val ultimaVezMs: Long = fechaMs
+    val ultimaVezMs: Long = fechaMs,
+    /**
+     * Cuándo se confirmó el envío de su informe (0 = aún no enviado).
+     * Al confirmarse, el evento sale del historial visible; la marca
+     * queda solo como registro anti-duplicados para no reenviar lo
+     * mismo en cada diagnóstico horario mientras el fallo persista.
+     */
+    val enviadoMs: Long = 0L
 ) {
     val apartado: ApartadoDiagnostico? get() = ApartadosDiagnostico.porId(apartadoId)
 
@@ -231,18 +238,43 @@ object LogicaHistorialDiagnostico {
                     estadoEvento = "ABIERTO",
                     ocurrencias = previo.ocurrencias + 1,
                     primeraVezMs = previo.primeraVezMs,
-                    ultimaVezMs = maxOf(previo.ultimaVezMs, nuevo.ultimaVezMs)
+                    ultimaVezMs = maxOf(previo.ultimaVezMs, nuevo.ultimaVezMs),
+                    // Si ya se envió y no empeoró, sigue marcado como
+                    // enviado (fuera del historial, sin reenvío). Si
+                    // empeora o cambia de tipo, vuelve a estar pendiente
+                    // de envío y reaparece en el historial.
+                    enviadoMs = if (
+                        nuevo.gravedad.ordinal < previo.gravedad.ordinal ||
+                        nuevo.tipo != previo.tipo ||
+                        previo.estadoEvento == "RESUELTO"
+                    ) 0L else previo.enviadoMs
                 )
             }
         }
         val limite = ahoraMs - retencionDias * 24L * 60L * 60L * 1000L
-        return mapa.values
-            .filter { it.ultimaVezMs >= limite }
-            .sortedWith(
-                compareBy<EventoDiagnostico> { it.gravedad.ordinal }
-                    .thenByDescending { it.ultimaVezMs }
-            )
-            .take(maxEventos)
+        // Regla de Dujani: el historial solo se borra automáticamente
+        // cuando el informe ya se envió. Lo abierto y sin enviar NO se
+        // borra por edad ni por tope; la retención y el tope solo
+        // descartan lo ya enviado o resuelto.
+        val conservados = mapa.values.filter { evento ->
+            val descartable = evento.enviadoMs > 0L ||
+                evento.estadoEvento == "RESUELTO"
+            !descartable || evento.ultimaVezMs >= limite
+        }.sortedWith(
+            compareBy<EventoDiagnostico> { it.gravedad.ordinal }
+                .thenByDescending { it.ultimaVezMs }
+        )
+        if (conservados.size <= maxEventos) return conservados
+        val intocables = conservados.filter {
+            it.enviadoMs == 0L && it.estadoEvento != "RESUELTO"
+        }
+        val resto = conservados.filter {
+            it.enviadoMs > 0L || it.estadoEvento == "RESUELTO"
+        }.take((maxEventos - intocables.size).coerceAtLeast(0))
+        return (intocables + resto).sortedWith(
+            compareBy<EventoDiagnostico> { it.gravedad.ordinal }
+                .thenByDescending { it.ultimaVezMs }
+        )
     }
 
     /**
@@ -263,9 +295,10 @@ object LogicaHistorialDiagnostico {
                 (previo.estadoEvento == "RESUELTO" &&
                     nuevo.estadoEvento != "RESUELTO") ||
                 nuevo.gravedad.ordinal < previo.gravedad.ordinal ||
-                nuevo.tipo != previo.tipo ||
-                nuevo.problema != previo.problema ||
-                nuevo.evidencia != previo.evidencia
+                nuevo.tipo != previo.tipo
+            // Anti-duplicados horario: cambios solo de texto/evidencia
+            // (espacio libre, tiempos, valores) no reenvían el mismo
+            // fallo cada hora; lo ya enviado sin empeorar tampoco.
         }
     }
 

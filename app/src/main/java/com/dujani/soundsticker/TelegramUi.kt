@@ -1,12 +1,10 @@
 package com.dujani.soundsticker
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -17,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -51,18 +48,14 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
     var bot by remember { mutableStateOf<TelegramBot.BotInfo?>(null) }
     var chats by remember { mutableStateOf<List<TelegramBot.ChatInfo>>(emptyList()) }
     var chatElegido by remember { mutableStateOf<TelegramBot.ChatInfo?>(null) }
-    var cambiando by remember { mutableStateOf(false) }
     var estado by remember { mutableStateOf<String?>(null) }
     var ocupado by remember { mutableStateOf(false) }
     var colaTexto by remember { mutableStateOf("") }
-    var endpoint by remember { mutableStateOf("") }
-    var endpointTexto by remember { mutableStateOf<String?>(null) }
     var ultimoTokenValidado by remember { mutableStateOf("") }
 
     fun cargar() {
         config = AlmacenTelegram.leer(context)
         colaTexto = ColaInformes.estadoTexto(context)
-        endpoint = ServicioInformes.endpoint(context)
     }
 
     suspend fun detectar(tokenReal: String) {
@@ -116,9 +109,16 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
         ocupado = false
     }
 
-    val mostrarFormulario = !config.configurado || cambiando
-    LabCard(palette, "07", "CONFIGURACIÓN DE TELEGRAM", Color(palette.accent)) {
-        Text(
+    // Los botones CAMBIAR/DESVINCULAR/ELIMINAR y la opción de URL del
+    // servicio están ocultos en la interfaz (no eliminados): la
+    // configuración guardada y el envío siguen funcionando igual.
+    val mostrarFormulario = !config.configurado
+    LabCard(
+        palette, "", "CONFIGURACIÓN DE TELEGRAM",
+        Color(palette.accent), centerTitle = true
+    ) {
+        TextoRectangulo(
+            palette,
             if (config.configurado) {
                 "Estado: CONFIGURADO · @${config.botUsername} → " +
                     "${config.chatTitulo.ifBlank { config.chatId.toString() }} · " +
@@ -126,11 +126,14 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
             } else {
                 "Estado: NO CONFIGURADO."
             },
-            color = Color(if (config.configurado) palette.green else palette.amber),
-            fontSize = fsp(10f), fontWeight = pesoGlobal()
+            color = Color(
+                if (config.configurado) palette.green else palette.amber
+            ),
+            tamano = 10f, negrita = true, centrado = true
         )
-        Spacer(Modifier.height(6.dp))
-        Text(
+        Spacer(Modifier.height(8.dp))
+        TextoRectangulo(
+            palette,
             "Bot directo sin servidor intermediario. Pega el token de tu " +
                 "bot tal cual —suelto, con «bot» delante o la URL completa " +
                 "de la API— en el campo protegido: se extrae, se valida y " +
@@ -141,8 +144,12 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                 "envío automático de informes queda autorizado siempre: " +
                 "cada fallo, vulnerabilidad o error detectado se informa " +
                 "con resumen comprensible + registro técnico, sin " +
-                "casillas ni selectores, con agrupación anti-duplicados.",
-            color = Color(palette.muted), fontSize = fsp(9f)
+                "casillas ni selectores, con agrupación anti-duplicados. " +
+                "También llegan automáticamente todos los informes " +
+                "generados en la app y todo lo relacionado con " +
+                "actualizaciones: versión detectada con sus notas, " +
+                "descarga iniciada/completada/fallida e instalación " +
+                "correcta o fallida."
         )
         if (mostrarFormulario) {
             Spacer(Modifier.height(10.dp))
@@ -168,11 +175,14 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                 modifier = Modifier.fillMaxWidth()
             )
             if (token.isNotEmpty() && !TelegramBot.formatoTokenValido(token)) {
-                Text(
-                    "Aún no se reconoce un token: debe ser el ID numérico " +
-                        "del bot, dos puntos y su parte secreta (puedes " +
-                        "pegar la URL completa de la API).",
-                    color = Color(palette.red), fontSize = fsp(8.5f)
+                Spacer(Modifier.height(6.dp))
+                TextoRectangulo(
+                    palette,
+                    "Aún no se reconoce un token: debe ser el ID " +
+                        "numérico del bot, dos puntos y su parte " +
+                        "secreta (puedes pegar la URL completa de la API).",
+                    color = Color(palette.red), tamano = 8.5f,
+                    accent = Color(palette.red)
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -289,7 +299,6 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                         if (estado?.startsWith("Prueba enviada") == true) {
                             token = ""
                             ultimoTokenValidado = ""
-                            cambiando = false
                             chatElegido = null
                             chats = emptyList()
                         }
@@ -299,101 +308,45 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                 }
             )
         }
-        if (config.configurado) {
-            Spacer(Modifier.height(8.dp))
-            Row {
-                LabAction(
-                    label = "CAMBIAR",
-                    style = LabActionStyle.OUTLINE_MUTED,
-                    palette = palette, compact = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        token = ""; bot = null; chats = emptyList()
-                        chatElegido = null; ultimoTokenValidado = ""
-                        cambiando = true
-                        estado = "Pega el nuevo token: se valida y se " +
-                            "detectan los chats automáticamente. Lo " +
-                            "guardado no cambia hasta que la nueva " +
-                            "prueba se confirme."
-                    }
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row {
-                LabAction(
-                    label = "DESVINCULAR",
-                    style = LabActionStyle.OUTLINE_RED,
-                    palette = palette, compact = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) {
-                                AlmacenTelegram.guardar(
-                                    context, config.copy(
-                                        chatId = 0, chatTitulo = "",
-                                        tokenIv = "", tokenCifrado = "",
-                                        ultimoEstado = "DESVINCULADO"
-                                    )
-                                )
-                                ColaInformes.borrarPlan(context)
-                                TelegramBot.borrarOffset(context)
-                                BovedaSegura.eliminarClave()
-                                cargar()
-                            }
-                            cambiando = false
-                            estado = "Desvinculado: credencial borrada y " +
-                                "envíos detenidos."
-                        }
-                    }
-                )
-                Spacer(Modifier.width(8.dp))
-                LabAction(
-                    label = "ELIMINAR",
-                    style = LabActionStyle.OUTLINE_RED,
-                    palette = palette, compact = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) {
-                                AlmacenTelegram.eliminar(context)
-                                cargar()
-                            }
-                            token = ""; bot = null; cambiando = false
-                            estado = "Configuración y clave eliminadas."
-                        }
-                    }
-                )
-            }
-        }
         estado?.let {
             Spacer(Modifier.height(8.dp))
-            Text(it, color = Color(palette.text), fontSize = fsp(9.5f))
+            TextoRectangulo(
+                palette, it, color = Color(palette.text), tamano = 9.5f
+            )
         }
         Spacer(Modifier.height(8.dp))
-        Text(
+        TextoRectangulo(
+            palette,
             colaTexto + if (config.ultimoEnvioMs > 0) {
                 " · Último envío: " + SimpleDateFormat(
                     "yyyy-MM-dd HH:mm", Locale.getDefault()
                 ).format(Date(config.ultimoEnvioMs))
             } else "",
-            color = Color(palette.muted), fontSize = fsp(8.5f)
+            tamano = 8.5f
         )
         if (config.historial.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "HISTORIAL DE ENVÍOS",
-                color = Color(palette.muted), fontSize = fsp(8.5f)
-            )
-            config.historial.takeLast(10).reversed().forEach { linea ->
+            Spacer(Modifier.height(8.dp))
+            RectanguloDiagnostico(palette) {
                 Text(
-                    linea, color = Color(palette.text),
-                    fontSize = fsp(8.5f),
-                    modifier = Modifier.padding(vertical = 1.dp)
+                    "HISTORIAL DE ENVÍOS",
+                    color = Color(palette.muted), fontSize = fsp(8.5f),
+                    fontWeight = pesoGlobal(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(Modifier.height(4.dp))
+                config.historial.takeLast(10).reversed().forEach { linea ->
+                    Text(
+                        linea, color = Color(palette.text),
+                        fontSize = fsp(8.5f),
+                        modifier = Modifier.padding(vertical = 1.dp)
+                    )
+                }
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
+        Spacer(Modifier.height(8.dp))
+        TextoRectangulo(
+            palette,
             "Envío automático total: cada advertencia, pendiente, error, " +
                 "fallo, bug, vulnerabilidad o alteración de la " +
                 "credencial se envía en cuanto se detecta, sin apretar " +
@@ -406,65 +359,8 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                 "Telegram. Limitación real restante: con la app forzada " +
                 "a detenerse no hay recepción ni envío hasta reabrirla, " +
                 "y Telegram puede limitar la frecuencia (429).",
-            color = Color(palette.muted), fontSize = fsp(8.5f)
+            tamano = 8.5f
         )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "SERVICIO DE INFORMES (OPCIONAL, SIN TOKEN EN LA APP)",
-            color = Color(palette.text), fontSize = fsp(9f),
-            fontWeight = pesoGlobal()
-        )
-        Text(
-            "Otras instalaciones pueden enviar sus informes a un " +
-                "servicio propio que guarda las credenciales del lado " +
-                "del servidor. Aquí solo va su URL pública HTTPS (no " +
-                "es un secreto). Si esta instalación ya tiene su bot " +
-                "directo configurado, manda el envío directo.",
-            color = Color(palette.muted), fontSize = fsp(8.5f)
-        )
-        Spacer(Modifier.height(6.dp))
-        OutlinedTextField(
-            value = endpoint,
-            onValueChange = { endpoint = it.trim() },
-            label = { Text("URL del servicio de informes (HTTPS)") },
-            singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Color(palette.accent),
-                unfocusedBorderColor = Color(palette.stroke),
-                focusedLabelColor = Color(palette.accent),
-                unfocusedLabelColor = Color(palette.muted),
-                focusedTextColor = Color(palette.text),
-                unfocusedTextColor = Color(palette.text),
-                cursorColor = Color(palette.accent)
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(6.dp))
-        LabAction(
-            label = "GUARDAR URL DEL SERVICIO",
-            style = LabActionStyle.OUTLINE_ACCENT,
-            palette = palette, compact = true,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                endpointTexto = if (
-                    ServicioInformes.guardarEndpoint(context, endpoint)
-                ) {
-                    if (endpoint.isBlank()) {
-                        "Servicio desactivado en esta instalación."
-                    } else {
-                        "URL guardada: los informes se enviarán " +
-                            "automáticamente por el servicio."
-                    }
-                } else {
-                    "URL no válida: debe ser HTTPS, sin credenciales " +
-                        "ni token en la dirección."
-                }
-            }
-        )
-        endpointTexto?.let {
-            Spacer(Modifier.height(6.dp))
-            Text(it, color = Color(palette.text), fontSize = fsp(9f))
-        }
     }
 }
 
@@ -477,14 +373,27 @@ fun SeccionBoveda(palette: ThemeManager.Palette) {
         withContext(Dispatchers.IO) {
             descripcion = BovedaSegura.descripcion(context)
             problemas = SupervisorSeguridad.verificar(context)
+            // Sección de bóveda: si detecta un problema, se informa
+            // automáticamente (anti-duplicados en el supervisor).
+            if (problemas.isNotEmpty()) {
+                SupervisorSeguridad.alertar(
+                    context, "BOVEDA",
+                    problemas.joinToString("; ")
+                )
+            }
         }
     }
-    LabCard(palette, "08", "BÓVEDA CRIPTOGRÁFICA", Color(palette.accent)) {
-        Text(
-            descripcion, color = Color(palette.text), fontSize = fsp(9.5f)
+    LabCard(
+        palette, "", "BÓVEDA CRIPTOGRÁFICA",
+        Color(palette.accent), centerTitle = true
+    ) {
+        TextoRectangulo(
+            palette, descripcion,
+            color = Color(palette.text), tamano = 9.5f
         )
-        Spacer(Modifier.height(6.dp))
-        Text(
+        Spacer(Modifier.height(8.dp))
+        TextoRectangulo(
+            palette,
             if (problemas.isEmpty()) {
                 "Supervisor antimanipulación: sin problemas observables " +
                     "(firma/depurabilidad y clave de bóveda). Sin " +
@@ -496,7 +405,9 @@ fun SeccionBoveda(palette: ThemeManager.Palette) {
             color = Color(
                 if (problemas.isEmpty()) palette.muted else palette.red
             ),
-            fontSize = fsp(9f)
+            accent = Color(
+                if (problemas.isEmpty()) palette.accent else palette.red
+            )
         )
     }
 }

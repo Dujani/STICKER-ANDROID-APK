@@ -49,10 +49,63 @@ object AlmacenDiagnostico {
         ColaInformes.encolarEvento(context, evento)
     }
 
+    /**
+     * Marca como enviados los eventos cuyas claves confirmó el envío:
+     * salen del historial visible automáticamente solo entonces. Lo no
+     * enviado permanece siempre.
+     */
+    fun marcarEnviados(context: Context, claves: Set<String>) {
+        if (claves.isEmpty()) return
+        synchronized(candado) {
+            val ahora = System.currentTimeMillis()
+            val eventos = leerEventosSinCandado(context).map { evento ->
+                if (evento.claveDedup() in claves && evento.enviadoMs == 0L) {
+                    evento.copy(enviadoMs = ahora)
+                } else evento
+            }
+            escribirEventos(context, eventos)
+        }
+    }
+
+    /**
+     * Solo descarta lo ya enviado o resuelto; nunca borra un informe
+     * que aún no se ha enviado.
+     */
     fun borrarHistorial(context: Context) {
         synchronized(candado) {
-            File(context.filesDir, ARCHIVO_HISTORIAL).delete()
+            val eventos = leerEventosSinCandado(context).filter {
+                it.enviadoMs == 0L && it.estadoEvento != "RESUELTO"
+            }
+            escribirEventos(context, eventos)
         }
+    }
+
+    // -- Filtros del historial (persistentes) -----------------------------
+    // Por defecto TODAS (gravedad) y TODOS (tipo); la elección queda
+    // guardada y se restaura al volver a abrir el diagnóstico.
+
+    fun leerFiltrosHistorial(
+        context: Context
+    ): Pair<GravedadDiagnostico?, TipoHallazgo?> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val gravedad = prefs.getString("filtro_gravedad", "")
+            ?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { GravedadDiagnostico.valueOf(it) }.getOrNull() }
+        val tipo = prefs.getString("filtro_tipo", "")
+            ?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { TipoHallazgo.valueOf(it) }.getOrNull() }
+        return gravedad to tipo
+    }
+
+    fun guardarFiltrosHistorial(
+        context: Context,
+        gravedad: GravedadDiagnostico?,
+        tipo: TipoHallazgo?
+    ) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("filtro_gravedad", gravedad?.name ?: "")
+            .putString("filtro_tipo", tipo?.name ?: "")
+            .apply()
     }
 
     private fun leerEventosSinCandado(context: Context): List<EventoDiagnostico> {
@@ -98,6 +151,7 @@ object AlmacenDiagnostico {
         put("ocurrencias", e.ocurrencias)
         put("primeraVezMs", e.primeraVezMs)
         put("ultimaVezMs", e.ultimaVezMs)
+        put("enviadoMs", e.enviadoMs)
     }
 
     private fun desdeJson(o: JSONObject): EventoDiagnostico? = runCatching {
@@ -128,7 +182,8 @@ object AlmacenDiagnostico {
             verificaciones = limpio("verificaciones"),
             ocurrencias = o.optInt("ocurrencias", 1),
             primeraVezMs = o.optLong("primeraVezMs", o.optLong("fechaMs")),
-            ultimaVezMs = o.optLong("ultimaVezMs", o.optLong("fechaMs"))
+            ultimaVezMs = o.optLong("ultimaVezMs", o.optLong("fechaMs")),
+            enviadoMs = o.optLong("enviadoMs", 0L)
         )
     }.getOrNull()
 
@@ -176,6 +231,11 @@ object AlmacenDiagnostico {
         if (marca <= 0L) return null
         return (prefs.getString("ultimo_modo", "") ?: "") to marca
     }
+
+    /** Último versionCode registrado por el diagnóstico (-1 si ninguno). */
+    fun versionVista(context: Context): Long =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong("version_vista", -1L)
 
     /** Devuelve la versión vista antes y registra la actual (migración). */
     fun registrarVersionVista(context: Context, versionCode: Long): Long {

@@ -1,6 +1,31 @@
 package com.dujani.soundsticker
 
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Actividad principal de SoundStickerStudio, en Kotlin sobre
@@ -15,6 +40,12 @@ import androidx.activity.compose.setContent
  * secciones de [SeccionesPrincipalesCompose] en una sola
  * composición— con [setContent], conservando exactamente el diseño,
  * el orden, el estado y el repintado en vivo anteriores.
+ *
+ * Además, la prueba de conexión automática se ejecuta sola al abrir
+ * la interfaz principal: si no hay conexión o la prueba falla, el
+ * aviso queda encolado para enviarse automáticamente en cuanto sea
+ * posible y aquí aparece un cuadro de diálogo automático avisándolo
+ * (con enfriamiento para no repetirlo en cada apertura seguida).
  */
 class MainActivity : MainActivityControlador() {
 
@@ -24,8 +55,80 @@ class MainActivity : MainActivityControlador() {
         setContent {
             AppTypographyScope {
                 MiuixAppTheme {
-                    SeccionesPrincipalesCompose.PantallaPrincipal(datos)
+                    Box(Modifier.fillMaxSize()) {
+                        SeccionesPrincipalesCompose.PantallaPrincipal(datos)
+                        AvisoConexionAutomatico()
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AvisoConexionAutomatico() {
+    val context = LocalContext.current
+    val palette = rememberLabPalette()
+    var aviso by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        val resultado = withContext(Dispatchers.IO) {
+            PruebaConexionAutomatica.verificar(context)
+        }
+        if (!resultado.ok &&
+            PruebaConexionAutomatica.debeMostrarDialogo(context, resultado)
+        ) {
+            PruebaConexionAutomatica.marcarDialogoMostrado(context)
+            aviso = resultado.detalle
+        }
+    }
+
+    aviso?.let { detalle ->
+        Dialog(onDismissRequest = { aviso = null }) {
+            val shape = RoundedCornerShape(
+                (20f * ThemeManager.cornerScale(context)).dp
+            )
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(
+                        Color(StyleConfigStore.surfaceColor(context, palette))
+                    )
+                    .then(
+                        labBorder(
+                            Color(palette.red).copy(alpha = 0.55f), shape
+                        )
+                    )
+                    .padding(18.dp)
+            ) {
+                Text(
+                    "SIN CONEXIÓN",
+                    color = Color(palette.red),
+                    fontSize = fsp(13f),
+                    fontFamily = appFontFamily(),
+                    fontWeight = pesoGlobal(),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "No hay conexión a internet o la prueba de " +
+                        "conexión automática falló.\n\n$detalle\n\n" +
+                        "El aviso se enviará automáticamente en cuanto " +
+                        "vuelva la conexión, sin que tengas que hacer " +
+                        "nada.",
+                    color = Color(palette.text),
+                    fontSize = fsp(10f)
+                )
+                Spacer(Modifier.height(14.dp))
+                LabAction(
+                    label = "ENTENDIDO",
+                    style = LabActionStyle.FILLED_ACCENT,
+                    palette = palette,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { aviso = null }
+                )
             }
         }
     }

@@ -90,13 +90,26 @@ object Actualizaciones {
 
     /** Busca la última versión estable más nueva. null = no hay actualización. */
     suspend fun comprobar(context: Context): Result<Info?> = withContext(Dispatchers.IO) {
-        runCatching {
+        val resultado = runCatching {
             analizarReleases(
                 leerUrl(API),
                 versionInstalada(context),
                 Build.SUPPORTED_ABIS.map { it.lowercase() }
             )
         }
+        // Informe automático: versión subida detectada (con notas) o
+        // comprobación fallida, con anti-duplicados.
+        resultado.fold(
+            onSuccess = { info ->
+                if (info != null) {
+                    InformesApp.actualizacionDetectada(context, info)
+                }
+            },
+            onFailure = { error ->
+                InformesApp.comprobacionActualizacionFallida(context, error)
+            }
+        )
+        resultado
     }
 
     /**
@@ -216,22 +229,26 @@ object Actualizaciones {
             )
         }
         descargaCancelada.set(false)
+        InformesApp.descargaIniciada(context, info)
         try {
             var ultimoError: Throwable? = null
             for (candidato in listOf(info) + info.alternativas) {
                 if (descargaCancelada.get()) break
                 val resultado = descargarUno(context, candidato, progreso)
-                if (resultado.isSuccess) return@withContext resultado
+                if (resultado.isSuccess) {
+                    InformesApp.descargaCompletada(context, info)
+                    return@withContext resultado
+                }
                 ultimoError = resultado.exceptionOrNull()
                 if (descargaCancelada.get()) break
             }
-            Result.failure(
-                if (descargaCancelada.get()) {
-                    IllegalStateException("Descarga cancelada.")
-                } else {
-                    ultimoError ?: IllegalStateException("No se pudo descargar el APK.")
-                }
-            )
+            val fallo = if (descargaCancelada.get()) {
+                IllegalStateException("Descarga cancelada.")
+            } else {
+                ultimoError ?: IllegalStateException("No se pudo descargar el APK.")
+            }
+            InformesApp.descargaFallida(context, info, fallo)
+            Result.failure(fallo)
         } finally {
             conexionActiva = null
             descargaEnCurso.set(false)
@@ -435,27 +452,42 @@ object Actualizaciones {
     }
 
     /** Abre el instalador del sistema; los datos se conservan. */
-    fun instalar(context: Context, archivo: File): Result<Unit> = runCatching {
-        if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
-            context.startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    "package:${context.packageName}".toUri()
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun instalar(context: Context, archivo: File): Result<Unit> {
+        val resultado = runCatching {
+            if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        "package:${context.packageName}".toUri()
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                throw IllegalStateException(
+                    "Permite «Instalar apps desconocidas» para SoundStickerStudio y vuelve a intentarlo."
+                )
+            }
+            val uri = FileProvider.getUriForFile(
+                context, SharedFileProvider.AUTHORITY, archivo
             )
-            throw IllegalStateException(
-                "Permite «Instalar apps desconocidas» para SoundStickerStudio y vuelve a intentarlo."
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
             )
         }
-        val uri = FileProvider.getUriForFile(
-            context, SharedFileProvider.AUTHORITY, archivo
-        )
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Informe automático de instalación iniciada o fallida; el
+        // resultado final se confirma al abrir tras actualizar.
+        resultado.fold(
+            onSuccess = {
+                val destino = versionDeArchivoApk(context, archivo)
+                    ?.joinToString(".") ?: ""
+                InformesApp.instalacionIniciada(context, destino)
+            },
+            onFailure = { error ->
+                InformesApp.instalacionFallida(context, error)
             }
         )
+        return resultado
     }
 
     @Throws(Exception::class)

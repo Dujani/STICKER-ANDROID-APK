@@ -8,12 +8,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,35 +37,39 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.KeyStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Centro único INFORMACIÓN → DIAGNÓSTICO DEL SISTEMA (fase 2).
+ * Centro único INFORMACIÓN → DIAGNÓSTICO DEL SISTEMA.
  *
- * Reutiliza el diagnóstico existente (resultados guardados de
- * DiagnosticoStore se muestran como pruebas anteriores) y lo unifica con
- * el motor central de 24 apartados, historial persistente con filtros,
- * búsqueda y paginación, y las subsecciones de seguridad. Telegram y la
- * bóveda quedan como entradas preparadas y honestas hasta su fase: sin
- * estados ficticios. La prueba de conexión y el envío manual (compartir/
- * copiar el informe real) sí funcionan ya.
+ * Diseño de rectángulos con contorno en todo el apartado, como
+ * COLORES/FONDOS/CONTORNOS/GRADIENTES/EFECTOS de Temas: cada menú,
+ * submenú, opción y descripción —un párrafo o varios del mismo tema—
+ * lleva su propio contorno, respetando tema y contornos
+ * personalizados. Sin números en las opciones principales y con el
+ * título principal de cada apartado centrado.
+ *
+ * Historial: filtros persistentes (por defecto TODAS y TODOS) y
+ * borrado automático solo cuando el informe ya se envió; lo no
+ * enviado permanece. Prueba de conexión automática, sin botón.
+ * Envío de informe manual como hasta ahora.
  */
 class DiagnosticoActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
@@ -106,6 +110,71 @@ private val SUBSECCIONES = listOf(
 private fun fechaTexto(ms: Long): String =
     SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(ms))
 
+/**
+ * Rectángulo con contorno del diagnóstico, con el mismo lenguaje que
+ * las tarjetas de Temas: superficie y opacidad de la personalización,
+ * degradado tenue en el color de la sección, redondeo elegido y
+ * contorno global (labBorder respeta los contornos personalizados).
+ */
+@Composable
+internal fun RectanguloDiagnostico(
+    palette: ThemeManager.Palette,
+    accent: Color = Color(palette.accent),
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(
+        (16f * ThemeManager.cornerScale(context)).dp
+    )
+    val superficie = Color(StyleConfigStore.surfaceColor(context, palette))
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        lerp(superficie, accent, 0.05f)
+                            .copy(alpha = superficie.alpha),
+                        superficie
+                    )
+                )
+            )
+            .then(labBorder(accent.copy(alpha = 0.45f), shape))
+            .then(
+                if (onClick != null) Modifier.clickable { onClick() }
+                else Modifier
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        content = content
+    )
+}
+
+/** Descripción (uno o varios párrafos del mismo tema) en su rectángulo. */
+@Composable
+internal fun TextoRectangulo(
+    palette: ThemeManager.Palette,
+    texto: String,
+    color: Color = Color(palette.muted),
+    tamano: Float = 9f,
+    accent: Color = Color(palette.accent),
+    centrado: Boolean = false,
+    negrita: Boolean = false
+) {
+    RectanguloDiagnostico(palette, accent) {
+        Text(
+            texto,
+            color = color,
+            fontSize = fsp(tamano),
+            fontWeight = if (negrita) pesoGlobal() else null,
+            textAlign = if (centrado) TextAlign.Center else null,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
 @Composable
 private fun CentroDiagnostico(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -124,15 +193,25 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
     var ultima by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var trabajo by remember { mutableStateOf<Job?>(null) }
 
-    var filtroGravedad by remember { mutableStateOf<GravedadDiagnostico?>(null) }
-    var filtroTipo by remember { mutableStateOf<TipoHallazgo?>(null) }
+    // Filtros persistentes: por defecto TODAS y TODOS; la elección se
+    // guarda y se restaura al volver a abrir el diagnóstico.
+    var filtroGravedad by remember {
+        mutableStateOf(
+            AlmacenDiagnostico.leerFiltrosHistorial(context).first
+        )
+    }
+    var filtroTipo by remember {
+        mutableStateOf(
+            AlmacenDiagnostico.leerFiltrosHistorial(context).second
+        )
+    }
     var busqueda by remember { mutableStateOf("") }
     var pagina by remember { mutableStateOf(0) }
     var eventoAbierto by remember { mutableStateOf<String?>(null) }
     var tecnicoAbierto by remember { mutableStateOf<String?>(null) }
     var apartadoAbierto by remember { mutableStateOf<String?>(null) }
     var conexionTexto by remember { mutableStateOf<String?>(null) }
-    var probandoConexion by remember { mutableStateOf(false) }
+    var probandoConexion by remember { mutableStateOf(true) }
     var avisoManual by remember { mutableStateOf<String?>(null) }
     var autopruebaTexto by remember { mutableStateOf<String?>(null) }
 
@@ -158,21 +237,24 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     nuevos, detectados
                 )
                 AlmacenDiagnostico.guardarEventos(context, fusion)
-                // El diagnóstico manual también encola informes: cada
-                // fallo/vulnerabilidad nuevo o que empeora se informa
-                // automáticamente, sin repetir lo ya informado.
+                // Cada fallo/vulnerabilidad nuevo o que empeora se
+                // informa automáticamente, sin repetir lo ya informado.
                 LogicaHistorialDiagnostico.eventosParaInformar(
                     previos, detectados
                 ).forEach { ColaInformes.encolarEvento(context, it) }
                 AlmacenDiagnostico.guardarUltimaEjecucion(
-                    context, if (completo) "completo" else "rápido",
+                    context, if (completo) "manual completo" else "manual rápido",
                     System.currentTimeMillis()
                 )
-                fusion
+                // Resumen del informe de diagnóstico: también llega al
+                // bot, solo cuando su contenido cambia.
+                InformesApp.resumenDiagnostico(
+                    context, nuevos,
+                    if (completo) "manual completo" else "manual rápido"
+                )
+                AlmacenDiagnostico.leerEventos(context)
             }
             eventos = fusionados
-            // Pruebas de versiones anteriores: históricas/resueltas,
-            // nunca fallos vigentes.
             pruebasAnteriores = DiagnosticoStore.reconciliar(
                 pruebasAnteriores, nuevos
             )
@@ -198,6 +280,24 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
         trabajo = scope.launch { ejecutar(completo = false) }
     }
 
+    // Prueba de conexión automática al abrir el diagnóstico, sin botón.
+    // Si falla, el aviso queda encolado para enviarse en cuanto sea
+    // posible y se refleja aquí y en el historial.
+    LaunchedEffect(Unit) {
+        val resultado = withContext(Dispatchers.IO) {
+            PruebaConexionAutomatica.verificar(context, forzar = true)
+        }
+        conexionTexto = resultado.detalle + if (!resultado.ok) {
+            " El aviso se enviará automáticamente en cuanto haya " +
+                "conexión y la interfaz principal mostrará el diálogo " +
+                "de aviso."
+        } else ""
+        probandoConexion = false
+        withContext(Dispatchers.IO) {
+            eventos = AlmacenDiagnostico.leerEventos(context)
+        }
+    }
+
     val correctos = resultados.count { it.estado == EstadoApartado.CORRECTO }
     val advertencias = resultados.count { it.estado == EstadoApartado.ADVERTENCIA }
     val errores = resultados.count { it.estado == EstadoApartado.ERROR }
@@ -214,8 +314,11 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
     val eventosSeguridad = eventos.filter {
         it.estadoEvento != "RESUELTO" && it.apartado?.seguridad == true
     }
+    // Historial visible: lo ya enviado sale automáticamente; lo no
+    // enviado permanece siempre.
+    val eventosHistorial = eventos.filter { it.enviadoMs == 0L }
     val filtrados = LogicaHistorialDiagnostico.filtrar(
-        eventos, filtroGravedad, filtroTipo, busqueda = busqueda
+        eventosHistorial, filtroGravedad, filtroTipo, busqueda = busqueda
     )
     val paginaDatos = LogicaHistorialDiagnostico.paginar(filtrados, pagina, 10)
 
@@ -236,73 +339,116 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                 )
             }
             item {
-                LabCard(palette, "§", "SUBSECCIONES", Color(palette.accent)) {
+                LabCard(
+                    palette, "", "SUBSECCIONES", Color(palette.accent),
+                    centerTitle = true
+                ) {
                     SUBSECCIONES.forEachIndexed { indice, nombre ->
-                        Text(
-                            "${indice + 1}. $nombre",
-                            color = Color(palette.text),
-                            fontSize = fsp(10f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    scope.launch {
-                                        listaEstado.animateScrollToItem(indice + 2)
-                                    }
+                        RectanguloDiagnostico(
+                            palette,
+                            onClick = {
+                                scope.launch {
+                                    listaEstado.animateScrollToItem(indice + 2 + if (indice >= 6) 1 else 0)
                                 }
-                                .padding(vertical = 5.dp)
+                            }
+                        ) {
+                            Text(
+                                nombre,
+                                color = Color(palette.text),
+                                fontSize = fsp(10f),
+                                fontWeight = pesoGlobal(),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+            // Estado general
+            item {
+                LabCard(
+                    palette, "", SUBSECCIONES[0], Color(palette.accent),
+                    centerTitle = true
+                ) {
+                    RectanguloDiagnostico(palette) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            ResumenCentro("CORRECTO", correctos, Color(palette.green))
+                            ResumenCentro("AVISO", advertencias, Color(palette.amber))
+                            ResumenCentro("ERROR", errores, Color(palette.red))
+                            ResumenCentro("PENDIENTE", pendientes, Color(palette.muted))
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    RectanguloDiagnostico(palette) {
+                        Text(
+                            "Versión ${Actualizaciones.versionInstalada(context)} · " +
+                                "24 apartados supervisados · " +
+                                "${eventosHistorial.size} informe(s) en el " +
+                                "historial sin enviar",
+                            color = Color(palette.text), fontSize = fsp(9.5f)
+                        )
+                        Text(
+                            ultima?.let {
+                                "Última ejecución: ${fechaTexto(it.second)} (${it.first})"
+                            } ?: "Sin ejecuciones guardadas",
+                            color = Color(palette.muted), fontSize = fsp(8.5f)
+                        )
+                        Text(
+                            "Diagnóstico automático COMPLETO cada hora; " +
+                                "cada vulnerabilidad o error detectado en " +
+                                "cualquier apartado o sección se envía " +
+                                "automáticamente, con anti-duplicados y " +
+                                "también en modo OFFLINE.",
+                            color = Color(palette.muted), fontSize = fsp(8.5f)
+                        )
+                    }
+                    val porGravedad = GravedadDiagnostico.entries.mapNotNull {
+                        gravedad ->
+                        val cantidad = eventosHistorial.count {
+                            it.gravedad == gravedad
+                        }
+                        if (cantidad > 0) gravedad to cantidad else null
+                    }
+                    if (porGravedad.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        RectanguloDiagnostico(palette) {
+                            porGravedad.forEach { (gravedad, cantidad) ->
+                                Text(
+                                    "${gravedad.etiqueta}: $cantidad",
+                                    color = colorGravedad(gravedad, palette),
+                                    fontSize = fsp(9f)
+                                )
+                            }
+                        }
+                    }
+                    error?.let {
+                        Spacer(Modifier.height(8.dp))
+                        TextoRectangulo(
+                            palette, it, color = Color(palette.red),
+                            tamano = 9f, accent = Color(palette.red)
                         )
                     }
                 }
             }
-            // 1 · Estado general
+            // Diagnóstico automático + 24 apartados
             item {
-                LabCard(palette, "01", SUBSECCIONES[0], Color(palette.accent)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        ResumenCentro("CORRECTO", correctos, Color(palette.green))
-                        ResumenCentro("AVISO", advertencias, Color(palette.amber))
-                        ResumenCentro("ERROR", errores, Color(palette.red))
-                        ResumenCentro("PENDIENTE", pendientes, Color(palette.muted))
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Versión ${Actualizaciones.versionInstalada(context)} · " +
-                            "24 apartados supervisados · ${eventos.size} evento(s) " +
-                            "en el historial",
-                        color = Color(palette.text), fontSize = fsp(9.5f)
-                    )
-                    Text(
-                        ultima?.let {
-                            "Última ejecución: ${fechaTexto(it.second)} (${it.first})"
-                        } ?: "Sin ejecuciones guardadas",
-                        color = Color(palette.muted), fontSize = fsp(8.5f)
-                    )
-                    GravedadDiagnostico.entries.forEach { gravedad ->
-                        val cantidad = eventos.count { it.gravedad == gravedad }
-                        if (cantidad > 0) {
-                            Text(
-                                "${gravedad.etiqueta}: $cantidad",
-                                color = colorGravedad(gravedad, palette),
-                                fontSize = fsp(9f)
-                            )
-                        }
-                    }
-                    error?.let {
-                        Spacer(Modifier.height(6.dp))
-                        Text(it, color = Color(palette.red), fontSize = fsp(9f))
-                    }
-                }
-            }
-            // 2 · Diagnóstico automático + 24 apartados
-            item {
-                LabCard(palette, "02", SUBSECCIONES[1], Color(palette.accent)) {
-                    Text(
-                        "Rápido: comprobaciones locales. Completo: además " +
-                            "ejecuta binarios, calcula hashes, prueba WebP real " +
-                            "y comprueba actualización por red. Sin bloquear la interfaz.",
-                        color = Color(palette.muted), fontSize = fsp(9f)
+                LabCard(
+                    palette, "", SUBSECCIONES[1], Color(palette.accent),
+                    centerTitle = true
+                ) {
+                    TextoRectangulo(
+                        palette,
+                        "Automático COMPLETO cada hora sin apretar botones. " +
+                            "Rápido: comprobaciones locales. Completo: " +
+                            "además ejecuta binarios, calcula hashes, " +
+                            "prueba WebP real y comprueba actualización " +
+                            "por red. Sin bloquear la interfaz. Todo " +
+                            "apartado que detecte vulnerabilidad o error " +
+                            "envía su informe automáticamente."
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -329,29 +475,31 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     }
                     if (ejecutando) {
                         Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            LabSpinner(
-                                palette,
-                                modifier = Modifier.height(18.dp).width(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                progreso, color = Color(palette.text),
-                                fontSize = fsp(9f), modifier = Modifier.weight(1f)
-                            )
-                            LabAction(
-                                label = "CANCELAR",
-                                style = LabActionStyle.OUTLINE_RED,
-                                palette = palette,
-                                compact = true,
-                                onClick = { trabajo?.cancel() }
-                            )
+                        RectanguloDiagnostico(palette) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                LabSpinner(
+                                    palette,
+                                    modifier = Modifier.height(18.dp).width(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    progreso, color = Color(palette.text),
+                                    fontSize = fsp(9f),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                LabAction(
+                                    label = "CANCELAR",
+                                    style = LabActionStyle.OUTLINE_RED,
+                                    palette = palette,
+                                    compact = true,
+                                    onClick = { trabajo?.cancel() }
+                                )
+                            }
                         }
                     } else if (progreso.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            progreso, color = Color(palette.muted),
-                            fontSize = fsp(8.5f)
+                        Spacer(Modifier.height(8.dp))
+                        TextoRectangulo(
+                            palette, progreso, tamano = 8.5f
                         )
                     }
                     Spacer(Modifier.height(12.dp))
@@ -370,18 +518,25 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                     else apartado.id
                             }
                         )
+                        Spacer(Modifier.height(8.dp))
                     }
                 }
             }
-            // 3 · Vulnerabilidades
+            // Vulnerabilidades
             item {
-                LabCard(palette, "03", SUBSECCIONES[2], Color(palette.red)) {
+                LabCard(
+                    palette, "", SUBSECCIONES[2], Color(palette.red),
+                    centerTitle = true
+                ) {
                     if (vulnerabilidades.isEmpty()) {
-                        Text(
-                            "Sin vulnerabilidades confirmadas ni sospechas con " +
-                                "evidencia en el historial. No se declara una " +
-                                "vulnerabilidad sin evidencia directa.",
-                            color = Color(palette.text), fontSize = fsp(9.5f)
+                        TextoRectangulo(
+                            palette,
+                            "Sin vulnerabilidades confirmadas ni sospechas " +
+                                "con evidencia en el historial. No se " +
+                                "declara una vulnerabilidad sin evidencia " +
+                                "directa.",
+                            color = Color(palette.text), tamano = 9.5f,
+                            accent = Color(palette.red)
                         )
                     } else {
                         vulnerabilidades.take(10).forEach { evento ->
@@ -403,9 +558,12 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     }
                 }
             }
-            // 4 · Integridad
+            // Integridad
             item {
-                LabCard(palette, "04", SUBSECCIONES[3], Color(palette.amber)) {
+                LabCard(
+                    palette, "", SUBSECCIONES[3], Color(palette.amber),
+                    centerTitle = true
+                ) {
                     listOf(
                         "integridad-app", "integridad-archivos",
                         "componentes", "modificaciones"
@@ -420,16 +578,22 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                     if (apartadoAbierto == "int-$id") null else "int-$id"
                             }
                         )
+                        Spacer(Modifier.height(8.dp))
                     }
                 }
             }
-            // 5 · Eventos de seguridad
+            // Eventos de seguridad
             item {
-                LabCard(palette, "05", SUBSECCIONES[4], Color(palette.amber)) {
+                LabCard(
+                    palette, "", SUBSECCIONES[4], Color(palette.amber),
+                    centerTitle = true
+                ) {
                     if (eventosSeguridad.isEmpty()) {
-                        Text(
+                        TextoRectangulo(
+                            palette,
                             "Sin eventos de seguridad registrados.",
-                            color = Color(palette.text), fontSize = fsp(9.5f)
+                            color = Color(palette.text), tamano = 9.5f,
+                            accent = Color(palette.amber)
                         )
                     } else {
                         eventosSeguridad.take(10).forEach { evento ->
@@ -453,86 +617,133 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     }
                 }
             }
-            // 6 · Historial de informes
+            // Historial de informes
             item {
-                LabCard(palette, "06", SUBSECCIONES[5], Color(palette.accent)) {
-                    Text(
-                        "Retención: ${LogicaHistorialDiagnostico.RETENCION_DIAS} días, " +
-                            "máximo ${LogicaHistorialDiagnostico.MAX_EVENTOS} eventos, " +
-                            "deduplicados por apartado y código.",
-                        color = Color(palette.muted), fontSize = fsp(8.5f)
+                LabCard(
+                    palette, "", SUBSECCIONES[5], Color(palette.accent),
+                    centerTitle = true
+                ) {
+                    TextoRectangulo(
+                        palette,
+                        "Filtros persistentes (por defecto TODAS y TODOS; " +
+                            "tu elección se guarda). El historial se borra " +
+                            "automáticamente solo cuando el informe ya se " +
+                            "envió; si no se ha enviado, no se borra. " +
+                            "Deduplicado por apartado y código.",
+                        tamano = 8.5f
                     )
                     Spacer(Modifier.height(8.dp))
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        LabChip(
-                            "TODAS", filtroGravedad == null, palette,
-                            Color(palette.accent)
-                        ) { filtroGravedad = null; pagina = 0 }
-                        GravedadDiagnostico.entries.forEach { gravedad ->
-                            LabChip(
-                                gravedad.etiqueta, filtroGravedad == gravedad,
-                                palette, colorGravedad(gravedad, palette)
-                            ) { filtroGravedad = gravedad; pagina = 0 }
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        LabChip(
-                            "TODOS", filtroTipo == null, palette,
-                            Color(palette.accent)
-                        ) { filtroTipo = null; pagina = 0 }
-                        TipoHallazgo.entries.forEach { tipo ->
-                            LabChip(
-                                tipo.etiqueta, filtroTipo == tipo, palette,
-                                Color(palette.amber)
-                            ) { filtroTipo = tipo; pagina = 0 }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .then(labBorder(
-                                Color(palette.stroke), RoundedCornerShape(10.dp)
-                            ))
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                    ) {
-                        if (busqueda.isEmpty()) {
-                            Text(
-                                "Buscar en el historial…",
-                                color = Color(palette.muted), fontSize = fsp(9.5f)
-                            )
-                        }
-                        BasicTextField(
-                            value = busqueda,
-                            onValueChange = { busqueda = it; pagina = 0 },
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                color = Color(palette.text),
-                                fontSize = fsp(9.5f)
-                            ),
-                            cursorBrush = SolidColor(Color(palette.accent)),
+                    RectanguloDiagnostico(palette) {
+                        Text(
+                            "GRAVEDAD",
+                            color = Color(palette.muted), fontSize = fsp(8f),
+                            fontWeight = pesoGlobal(),
+                            textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LabChip(
+                                "TODAS", filtroGravedad == null, palette,
+                                Color(palette.accent)
+                            ) {
+                                filtroGravedad = null; pagina = 0
+                                AlmacenDiagnostico.guardarFiltrosHistorial(
+                                    context, null, filtroTipo
+                                )
+                            }
+                            GravedadDiagnostico.entries.forEach { gravedad ->
+                                LabChip(
+                                    gravedad.etiqueta,
+                                    filtroGravedad == gravedad,
+                                    palette, colorGravedad(gravedad, palette)
+                                ) {
+                                    filtroGravedad = gravedad; pagina = 0
+                                    AlmacenDiagnostico.guardarFiltrosHistorial(
+                                        context, gravedad, filtroTipo
+                                    )
+                                }
+                            }
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        "${paginaDatos.total} evento(s) · página " +
-                            "${paginaDatos.pagina + 1}/${paginaDatos.totalPaginas}",
-                        color = Color(palette.muted), fontSize = fsp(8.5f)
+                    RectanguloDiagnostico(palette) {
+                        Text(
+                            "TIPO",
+                            color = Color(palette.muted), fontSize = fsp(8f),
+                            fontWeight = pesoGlobal(),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LabChip(
+                                "TODOS", filtroTipo == null, palette,
+                                Color(palette.accent)
+                            ) {
+                                filtroTipo = null; pagina = 0
+                                AlmacenDiagnostico.guardarFiltrosHistorial(
+                                    context, filtroGravedad, null
+                                )
+                            }
+                            TipoHallazgo.entries.forEach { tipo ->
+                                LabChip(
+                                    tipo.etiqueta, filtroTipo == tipo, palette,
+                                    Color(palette.amber)
+                                ) {
+                                    filtroTipo = tipo; pagina = 0
+                                    AlmacenDiagnostico.guardarFiltrosHistorial(
+                                        context, filtroGravedad, tipo
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    RectanguloDiagnostico(palette) {
+                        Box(Modifier.fillMaxWidth()) {
+                            if (busqueda.isEmpty()) {
+                                Text(
+                                    "Buscar en el historial…",
+                                    color = Color(palette.muted),
+                                    fontSize = fsp(9.5f)
+                                )
+                            }
+                            BasicTextField(
+                                value = busqueda,
+                                onValueChange = { busqueda = it; pagina = 0 },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = Color(palette.text),
+                                    fontSize = fsp(9.5f)
+                                ),
+                                cursorBrush = SolidColor(Color(palette.accent)),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    TextoRectangulo(
+                        palette,
+                        "${paginaDatos.total} informe(s) sin enviar · " +
+                            "página ${paginaDatos.pagina + 1}/" +
+                            "${paginaDatos.totalPaginas}",
+                        tamano = 8.5f, centrado = true
                     )
                     Spacer(Modifier.height(8.dp))
                     if (paginaDatos.elementos.isEmpty()) {
-                        Text(
-                            "Sin eventos con esos filtros.",
-                            color = Color(palette.text), fontSize = fsp(9.5f)
+                        TextoRectangulo(
+                            palette,
+                            "Sin informes pendientes con esos filtros. " +
+                                "Los ya enviados salieron del historial " +
+                                "automáticamente.",
+                            color = Color(palette.text), tamano = 9.5f
                         )
                     } else {
                         paginaDatos.elementos.forEach { evento ->
@@ -574,54 +785,52 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             onClick = { pagina = paginaDatos.pagina + 1 }
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    LabAction(
-                        label = "BORRAR HISTORIAL",
-                        style = LabActionStyle.OUTLINE_RED,
-                        palette = palette,
-                        compact = true,
-                        onClick = {
-                            scope.launch {
-                                withContext(Dispatchers.IO) {
-                                    AlmacenDiagnostico.borrarHistorial(context)
-                                }
-                                eventos = emptyList()
-                                pagina = 0
-                            }
-                        }
-                    )
                     if (pruebasAnteriores.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
-                        Text(
-                            "PRUEBAS ANTERIORES GUARDADAS " +
-                                "(${pruebasAnteriores.size}) · HISTÓRICAS, " +
-                                "NO SON EL ESTADO ACTUAL",
-                            color = Color(palette.muted), fontSize = fsp(8.5f)
-                        )
-                        pruebasAnteriores.forEach { prueba ->
+                        RectanguloDiagnostico(palette) {
                             Text(
-                                "${prueba.nombre}: ${prueba.estado} · ${prueba.detalle}",
-                                color = Color(palette.text), fontSize = fsp(8.5f),
-                                modifier = Modifier.padding(vertical = 2.dp)
+                                "PRUEBAS ANTERIORES GUARDADAS " +
+                                    "(${pruebasAnteriores.size}) · " +
+                                    "HISTÓRICAS, NO SON EL ESTADO ACTUAL",
+                                color = Color(palette.muted),
+                                fontSize = fsp(8.5f),
+                                fontWeight = pesoGlobal(),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
                             )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        pruebasAnteriores.forEach { prueba ->
+                            TextoRectangulo(
+                                palette,
+                                "${prueba.nombre}: ${prueba.estado} · " +
+                                    prueba.detalle,
+                                color = Color(palette.text), tamano = 8.5f
+                            )
+                            Spacer(Modifier.height(8.dp))
                         }
                     }
                 }
             }
 
-            // Validación autónoma, File Guard y recuperación (fase 3)
+            // Validación autónoma, File Guard y recuperación
             item {
-                LabCard(palette, "FG", "VALIDACIÓN AUTÓNOMA · FILE GUARD", Color(palette.accent)) {
-                    Text(
+                LabCard(
+                    palette, "", "VALIDACIÓN AUTÓNOMA · FILE GUARD",
+                    Color(palette.accent), centerTitle = true
+                ) {
+                    TextoRectangulo(
+                        palette,
                         "Cada sticker se valida tras generarse y antes de " +
                             "terminar/enviar (estructura, 512×512, tamaño, " +
-                            "animación, centrado y, con audio, duración exacta " +
-                            "y sincronía). Las etapas de WhatsApp se registran " +
-                            "separadas y ninguna se marca sin evidencia. File " +
-                            "Guard protege registros, configuración y bases de " +
-                            "datos con temporal validado por SHA-256 y " +
-                            "reemplazo atómico.",
-                        color = Color(palette.muted), fontSize = fsp(9f)
+                            "animación, centrado y, con audio, duración " +
+                            "exacta y sincronía). Si un sticker es " +
+                            "rechazado, el error se informa " +
+                            "automáticamente. Las etapas de WhatsApp se " +
+                            "registran separadas y ninguna se marca sin " +
+                            "evidencia. File Guard protege registros, " +
+                            "configuración y bases de datos con temporal " +
+                            "validado por SHA-256 y reemplazo atómico."
                     )
                     Spacer(Modifier.height(10.dp))
                     LabAction(
@@ -644,7 +853,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                     val matriz = MatrizLotes.ejecutar(null)
                                     val ultimas = ValidacionAutonoma
                                         .ultimasValidaciones(context, 5)
-                                    buildString {
+                                    val texto = buildString {
                                         appendLine(
                                             "File Guard: " +
                                                 if (r1.ok && r2.ok) {
@@ -669,59 +878,106 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                             }
                                         )
                                     }
+                                    // La autoprueba es un informe generado
+                                    // en la app: también llega al bot.
+                                    InformesApp.informeGenerado(
+                                        context,
+                                        "Informe de autoprueba local real",
+                                        texto
+                                    )
+                                    if (!r1.ok || !r2.ok) {
+                                        AlmacenDiagnostico.registrarEvento(
+                                            context,
+                                            MotorDiagnostico.evento(
+                                                context = context,
+                                                apartadoId = "integridad-archivos",
+                                                codigo = "FILE_GUARD_AUTOPRUEBA_FALLIDA",
+                                                tipo = TipoHallazgo.ERROR_OPERATIVO,
+                                                gravedad = GravedadDiagnostico.ALTO,
+                                                problema = "File Guard: autoprueba fallida",
+                                                descripcion = "${r1.detalle} ${r2.detalle}",
+                                                causaProbable = "Fallo de escritura atómica en caché.",
+                                                consecuencias = "La protección de archivos podría no aplicar.",
+                                                componente = "File Guard",
+                                                recomendacion = "Revisa espacio y repite la autoprueba.",
+                                                evidencia = texto,
+                                                verificaciones = "Autoprueba local real ejecutada."
+                                            )
+                                        )
+                                    }
+                                    texto
                                 }
                             }
                         }
                     )
                     autopruebaTexto?.let {
                         Spacer(Modifier.height(8.dp))
-                        Text(it, color = Color(palette.text), fontSize = fsp(9f))
+                        TextoRectangulo(
+                            palette, it, color = Color(palette.text)
+                        )
                     }
                 }
             }
-            // 7 · Configuración de Telegram (real, fase 4)
+            // Configuración de Telegram (real)
             item { SeccionTelegram(palette) }
-            // 8 · Bóveda criptográfica (real, fase 4)
+            // Bóveda criptográfica (real)
             item { SeccionBoveda(palette) }
-            // 9 · Prueba de conexión (real, sin token)
+            // Prueba de conexión automática, sin botón
             item {
-                LabCard(palette, "09", SUBSECCIONES[8], Color(palette.accent)) {
-                    Text(
-                        "Comprueba red y alcance HTTPS del servicio de " +
-                            "mensajería sin token y sin enviar ningún dato.",
-                        color = Color(palette.muted), fontSize = fsp(9f)
+                LabCard(
+                    palette, "", SUBSECCIONES[8], Color(palette.accent),
+                    centerTitle = true
+                ) {
+                    TextoRectangulo(
+                        palette,
+                        "Automática, sin botón: se ejecuta sola al abrir " +
+                            "la app, al abrir este diagnóstico y en cada " +
+                            "diagnóstico horario. Comprueba red y alcance " +
+                            "HTTPS sin enviar ningún dato personal. Si no " +
+                            "hay conexión o la prueba falla, el aviso se " +
+                            "envía automáticamente en cuanto sea posible " +
+                            "y la interfaz principal muestra un cuadro de " +
+                            "diálogo avisándolo."
                     )
-                    Spacer(Modifier.height(10.dp))
-                    LabAction(
-                        label = if (probandoConexion) "PROBANDO…" else "PROBAR CONEXIÓN",
-                        style = LabActionStyle.FILLED_ACCENT,
-                        palette = palette,
-                        enabled = !probandoConexion,
-                        onClick = {
-                            probandoConexion = true
-                            conexionTexto = null
-                            scope.launch {
-                                conexionTexto = withContext(Dispatchers.IO) {
-                                    probarConexion(context)
-                                }
-                                probandoConexion = false
+                    Spacer(Modifier.height(8.dp))
+                    if (probandoConexion) {
+                        RectanguloDiagnostico(palette) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                LabSpinner(
+                                    palette,
+                                    modifier = Modifier.height(18.dp).width(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Probando conexión automáticamente…",
+                                    color = Color(palette.text),
+                                    fontSize = fsp(9.5f)
+                                )
                             }
                         }
-                    )
+                    }
                     conexionTexto?.let {
-                        Spacer(Modifier.height(8.dp))
-                        Text(it, color = Color(palette.text), fontSize = fsp(9.5f))
+                        TextoRectangulo(
+                            palette, it, color = Color(palette.text),
+                            tamano = 9.5f
+                        )
                     }
                 }
             }
-            // 10 · Envío de informe manual (compartir/copiar reales)
+            // Envío de informe manual (compartir/copiar reales, como está)
             item {
-                LabCard(palette, "10", SUBSECCIONES[9], Color(palette.green)) {
-                    Text(
-                        "Genera el informe real de esta ejecución y compártelo " +
-                            "o cópialo. El envío automático usa la configuración " +
-                            "de Telegram de esta pantalla.",
-                        color = Color(palette.muted), fontSize = fsp(9f)
+                LabCard(
+                    palette, "", SUBSECCIONES[9], Color(palette.green),
+                    centerTitle = true
+                ) {
+                    TextoRectangulo(
+                        palette,
+                        "Genera el informe real de esta ejecución y " +
+                            "compártelo o cópialo. El envío automático usa " +
+                            "la configuración de esta pantalla; el informe " +
+                            "generado también llega automáticamente al " +
+                            "destino configurado.",
+                        accent = Color(palette.green)
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -734,6 +990,13 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                 val informe = informeManual(
                                     context, resultados, eventos
                                 )
+                                scope.launch(Dispatchers.IO) {
+                                    InformesApp.informeGenerado(
+                                        context,
+                                        "Informe manual de diagnóstico",
+                                        informe
+                                    )
+                                }
                                 val intento = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(
@@ -760,6 +1023,13 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                 val informe = informeManual(
                                     context, resultados, eventos
                                 )
+                                scope.launch(Dispatchers.IO) {
+                                    InformesApp.informeGenerado(
+                                        context,
+                                        "Informe manual de diagnóstico",
+                                        informe
+                                    )
+                                }
                                 val portapapeles = context.getSystemService(
                                     Context.CLIPBOARD_SERVICE
                                 ) as ClipboardManager
@@ -774,7 +1044,10 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     }
                     avisoManual?.let {
                         Spacer(Modifier.height(8.dp))
-                        Text(it, color = Color(palette.green), fontSize = fsp(9f))
+                        TextoRectangulo(
+                            palette, it, color = Color(palette.green),
+                            accent = Color(palette.green)
+                        )
                     }
                 }
             }
@@ -790,7 +1063,7 @@ private fun ResumenCentro(etiqueta: String, valor: Int, color: Color) {
     }
 }
 
-private fun colorGravedad(
+internal fun colorGravedad(
     gravedad: GravedadDiagnostico,
     palette: ThemeManager.Palette
 ): Color = when (gravedad) {
@@ -820,34 +1093,39 @@ private fun FilaApartado(
     onClick: () -> Unit
 ) {
     val color = colorEstado(resultado?.estado, palette)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(vertical = 5.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${apartado.numero}. ${apartado.nombre}",
-                color = Color(palette.text), fontSize = fsp(9.5f),
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                resultado?.estado?.etiqueta ?: "SIN EJECUTAR",
-                color = color, fontSize = fsp(8f), fontWeight = pesoGlobal()
-            )
+    Column {
+        RectanguloDiagnostico(palette, accent = color, onClick = onClick) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    apartado.nombre,
+                    color = Color(palette.text), fontSize = fsp(9.5f),
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    resultado?.estado?.etiqueta ?: "SIN EJECUTAR",
+                    color = color, fontSize = fsp(8f),
+                    fontWeight = pesoGlobal()
+                )
+            }
         }
         if (abierto) {
-            Text(
-                apartado.descripcion,
-                color = Color(palette.muted), fontSize = fsp(8.5f)
+            Spacer(Modifier.height(6.dp))
+            TextoRectangulo(
+                palette, apartado.descripcion, tamano = 8.5f,
+                accent = color
             )
             resultado?.let {
-                Text(it.detalle, color = Color(palette.text), fontSize = fsp(9f))
-                Text(
-                    it.evidencia + " · ${it.duracionMs} ms",
-                    color = Color(palette.muted), fontSize = fsp(8.5f)
-                )
+                Spacer(Modifier.height(6.dp))
+                RectanguloDiagnostico(palette, accent = color) {
+                    Text(
+                        it.detalle, color = Color(palette.text),
+                        fontSize = fsp(9f)
+                    )
+                    Text(
+                        it.evidencia + " · ${it.duracionMs} ms",
+                        color = Color(palette.muted), fontSize = fsp(8.5f)
+                    )
+                }
             }
         }
     }
@@ -863,16 +1141,7 @@ private fun TarjetaEvento(
     onTecnico: () -> Unit
 ) {
     val color = colorGravedad(evento.gravedad, palette)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(color.copy(alpha = 0.08f))
-            .then(labBorder(
-                color.copy(alpha = 0.45f), RoundedCornerShape(12.dp)
-            ))
-            .padding(10.dp)
-    ) {
+    RectanguloDiagnostico(palette, accent = color) {
         Text(
             evento.resumen(), color = Color(palette.text),
             fontSize = fsp(9.5f), fontWeight = pesoGlobal(),
@@ -880,12 +1149,15 @@ private fun TarjetaEvento(
         )
         if (abierto) {
             Spacer(Modifier.height(6.dp))
-            Text(
-                if (tecnico) evento.registroTecnico()
-                else evento.informeComprensible(),
-                color = Color(palette.text), fontSize = fsp(8.5f),
-                fontFamily = if (tecnico) FontFamily.Monospace else FontFamily.Default
-            )
+            RectanguloDiagnostico(palette, accent = color) {
+                Text(
+                    if (tecnico) evento.registroTecnico()
+                    else evento.informeComprensible(),
+                    color = Color(palette.text), fontSize = fsp(8.5f),
+                    fontFamily = if (tecnico) FontFamily.Monospace
+                    else FontFamily.Default
+                )
+            }
             Spacer(Modifier.height(6.dp))
             LabAction(
                 label = if (tecnico) "VER INFORME COMPRENSIBLE"
@@ -896,29 +1168,6 @@ private fun TarjetaEvento(
                 onClick = onTecnico
             )
         }
-    }
-}
-
-private fun probarConexion(context: Context): String {
-    // Exenta del modo OFFLINE, igual que el envío de informes.
-    val inicio = System.currentTimeMillis()
-    var conexion: HttpURLConnection? = null
-    return try {
-        conexion = URL("https://api.telegram.org/").openConnection()
-            as HttpURLConnection
-        conexion.connectTimeout = 8_000
-        conexion.readTimeout = 8_000
-        conexion.requestMethod = "GET"
-        val codigo = conexion.responseCode
-        val ms = System.currentTimeMillis() - inicio
-        "Alcance HTTPS confirmado: el servidor respondió HTTP $codigo en " +
-            "${ms} ms (sin token; un 404 en la raíz es lo esperado). " +
-            "Esto prueba red y TLS, no la configuración del bot."
-    } catch (t: Throwable) {
-        "Sin alcance HTTPS: ${t.message ?: t.javaClass.simpleName}. " +
-            "Revisa la conexión y repite la prueba."
-    } finally {
-        runCatching { conexion?.disconnect() }
     }
 }
 
@@ -937,7 +1186,7 @@ private fun informeManual(
     for (apartado in ApartadosDiagnostico.TODOS) {
         val resultado = resultados.firstOrNull { it.apartadoId == apartado.id }
         appendLine(
-            "${apartado.numero}. ${apartado.nombre}: " +
+            "${apartado.nombre}: " +
                 (resultado?.estado?.etiqueta ?: "SIN EJECUTAR") +
                 (resultado?.let { " — ${it.detalle}" } ?: "")
         )

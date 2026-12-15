@@ -11,6 +11,9 @@ class SoundStickerApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         VigilanteDiagnostico.iniciar(this)
+        // Informe automático al abrir tras actualizar (anterior →
+        // nueva) o si una instalación quedó sin completar.
+        InformesApp.alArrancar(this)
         OrdenesTerminalFondo.iniciar(this)
         // Envío automático total: cola + comandos periódicos y
         // diagnóstico automático, también en modo OFFLINE.

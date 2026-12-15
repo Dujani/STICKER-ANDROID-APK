@@ -389,6 +389,38 @@ object ValidacionAutonoma {
 
     /** Registro persistente acotado de validaciones (para el diagnóstico). */
     fun registrar(context: Context, resultado: ResultadoValidacionSticker) {
+        // Sección de validación autónoma: un sticker rechazado es un
+        // error detectado y se informa automáticamente al bot, con
+        // anti-duplicados por clave (un lote no inunda: se agrupa).
+        if (!resultado.valido) {
+            runCatching {
+                AlmacenDiagnostico.registrarEvento(
+                    context,
+                    MotorDiagnostico.evento(
+                        context = context,
+                        apartadoId = "webp",
+                        codigo = "VALIDACION_STICKER_RECHAZADO",
+                        tipo = TipoHallazgo.ERROR_OPERATIVO,
+                        gravedad = GravedadDiagnostico.ALTO,
+                        problema = "Validación autónoma: sticker rechazado",
+                        descripcion = resultado.motivosRechazo
+                            .joinToString("; "),
+                        causaProbable = "La generación no cumplió alguna " +
+                            "comprobación de estructura, duración, audio " +
+                            "o centrado; el detalle indica cuál.",
+                        consecuencias = "Ese sticker no se entrega ni se " +
+                            "envía como válido.",
+                        componente = "validación autónoma",
+                        recomendacion = "Revisa el motivo en Diagnóstico " +
+                            "del sistema y repite la creación.",
+                        evidencia = "WebP ${resultado.duracionWebpMs} ms · " +
+                            "audio ${resultado.duracionAudioMs} ms",
+                        verificaciones = "Validación tras generar y antes " +
+                            "de terminar/enviar."
+                    )
+                )
+            }
+        }
         runCatching {
             val carpeta = File(context.filesDir, "diagnostico").apply { mkdirs() }
             val archivo = File(carpeta, "validaciones.log")

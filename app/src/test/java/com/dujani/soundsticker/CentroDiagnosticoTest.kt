@@ -53,14 +53,55 @@ class CentroDiagnosticoTest {
     }
 
     @Test
-    fun retencionDescartaAntiguosYRespetaTope() {
+    fun retencionSoloDescartaEnviadosOResueltos() {
         val ahora = 200L * 24 * 3600 * 1000
-        val viejo = evento("VIEJO", fecha = 1_000L)
+        // Sin enviar: nunca se borra por antigüedad.
+        val viejoSinEnviar = evento("VIEJO", fecha = 1_000L)
         val nuevo = evento("NUEVO", fecha = ahora)
         val fusion = LogicaHistorialDiagnostico.fusionar(
-            listOf(viejo), listOf(nuevo), ahora
+            listOf(viejoSinEnviar), listOf(nuevo), ahora
         )
-        assertEquals(listOf("NUEVO"), fusion.map { it.codigo })
+        assertEquals(
+            setOf("VIEJO", "NUEVO"), fusion.map { it.codigo }.toSet()
+        )
+        // Ya enviado y antiguo: la retención sí lo descarta.
+        val viejoEnviado = evento("ENVIADO", fecha = 1_000L)
+            .copy(enviadoMs = 2_000L)
+        val fusion2 = LogicaHistorialDiagnostico.fusionar(
+            listOf(viejoEnviado), listOf(nuevo), ahora
+        )
+        assertEquals(listOf("NUEVO"), fusion2.map { it.codigo })
+    }
+
+    @Test
+    fun enviadoNoSeReenviaSinEmpeorarYReapareceSiEmpeora() {
+        val previo = evento("A", GravedadDiagnostico.MEDIO)
+            .copy(enviadoMs = 5_000L)
+        // Mismo fallo ya enviado: anti-duplicados, no se informa.
+        assertTrue(
+            LogicaHistorialDiagnostico.eventosParaInformar(
+                listOf(previo), listOf(evento("A", GravedadDiagnostico.MEDIO))
+            ).isEmpty()
+        )
+        // Si empeora, se informa de nuevo y vuelve al historial.
+        val peor = evento("A", GravedadDiagnostico.CRITICO)
+        assertEquals(
+            1,
+            LogicaHistorialDiagnostico.eventosParaInformar(
+                listOf(previo), listOf(peor)
+            ).size
+        )
+        val fusion = LogicaHistorialDiagnostico.fusionar(
+            listOf(previo), listOf(peor), 10_000L
+        )
+        assertEquals(0L, fusion.single().enviadoMs)
+        // Sin empeorar, la marca de enviado se conserva en la fusión.
+        val fusionIgual = LogicaHistorialDiagnostico.fusionar(
+            listOf(previo),
+            listOf(evento("A", GravedadDiagnostico.MEDIO)),
+            10_000L
+        )
+        assertEquals(5_000L, fusionIgual.single().enviadoMs)
     }
 
     @Test
