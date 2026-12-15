@@ -653,58 +653,10 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     }
                 }
             }
-            // 7 · Configuración de Telegram (preparada, honesta)
-            item {
-                LabCard(palette, "07", SUBSECCIONES[6], Color(palette.muted)) {
-                    Text(
-                        "Estado: NO CONFIGURADO.",
-                        color = Color(palette.amber), fontSize = fsp(10f),
-                        fontWeight = pesoGlobal()
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "La configuración se completa en la siguiente fase: " +
-                            "introducirás el token una sola vez en un campo " +
-                            "protegido de esta pantalla, se validará con getMe, " +
-                            "se detectará el chat o lo escribirás a mano, se " +
-                            "enviará un mensaje real de prueba y solo entonces " +
-                            "se guardará cifrado. Nunca irá en código, APK, " +
-                            "repositorio ni registros, y no lo pegues en chats.",
-                        color = Color(palette.text), fontSize = fsp(9.5f)
-                    )
-                }
-            }
-            // 8 · Bóveda criptográfica (estado real del Keystore)
-            item {
-                val aliasBoveda = remember {
-                    runCatching {
-                        val ks = KeyStore.getInstance("AndroidKeyStore")
-                        ks.load(null)
-                        ks.aliases().toList()
-                            .filter { it.contains("soundsticker", ignoreCase = true) }
-                    }.getOrDefault(emptyList())
-                }
-                LabCard(palette, "08", SUBSECCIONES[7], Color(palette.muted)) {
-                    Text(
-                        if (aliasBoveda.isEmpty()) {
-                            "Estado: BÓVEDA NO CREADA."
-                        } else {
-                            "Estado: claves en Android Keystore: " +
-                                aliasBoveda.joinToString(", ")
-                        },
-                        color = Color(palette.amber), fontSize = fsp(10f),
-                        fontWeight = pesoGlobal()
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Se creará en la siguiente fase con AES-256-GCM y " +
-                            "Android Keystore al guardar el token validado; " +
-                            "persistirá entre actualizaciones y no se volverá " +
-                            "a pedir salvo revocación o sustitución.",
-                        color = Color(palette.text), fontSize = fsp(9.5f)
-                    )
-                }
-            }
+            // 7 · Configuración de Telegram (real, fase 4)
+            item { SeccionTelegram(palette) }
+            // 8 · Bóveda criptográfica (real, fase 4)
+            item { SeccionBoveda(palette) }
             // 9 · Prueba de conexión (real, sin token)
             item {
                 LabCard(palette, "09", SUBSECCIONES[8], Color(palette.accent)) {
@@ -741,8 +693,8 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                 LabCard(palette, "10", SUBSECCIONES[9], Color(palette.green)) {
                     Text(
                         "Genera el informe real de esta ejecución y compártelo " +
-                            "o cópialo. El envío automático se activa con la " +
-                            "configuración de la siguiente fase.",
+                            "o cópialo. El envío automático usa la configuración " +
+                            "de Telegram de esta pantalla.",
                         color = Color(palette.muted), fontSize = fsp(9f)
                     )
                     Spacer(Modifier.height(10.dp))

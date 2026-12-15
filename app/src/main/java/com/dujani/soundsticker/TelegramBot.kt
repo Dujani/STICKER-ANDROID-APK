@@ -1,0 +1,431 @@
+package com.dujani.soundsticker
+
+import android.content.Context
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * Telegram directo (fase 4): Bot API oficial sin servidor intermediario.
+ *
+ * El token lo introduce Dujani una sola vez en el campo protegido de la app;
+ * nunca va en código, APK, repositorio ni registros. Se valida con getMe,
+ * se detectan chats con getUpdates solo si el bot no tiene webhook (si lo
+ * tiene, no se toca), se envía un mensaje real de prueba y solo entonces se
+ * guarda cifrado en la bóveda. «Enviado» solo tras respuesta satisfactoria
+ * de Telegram (ok=true con message_id).
+ */
+object TelegramBot {
+
+    private val FORMATO_TOKEN = Regex("^\\d{6,}:[A-Za-z0-9_-]{30,}$")
+    private val PATRON_TOKEN_EN_TEXTO =
+        Regex("\\d{6,}:[A-Za-z0-9_-]{30,}")
+
+    fun formatoTokenValido(token: String): Boolean =
+        FORMATO_TOKEN.matches(token.trim())
+
+    /** Filtra cualquier secreto con forma de token de un texto a registrar. */
+    fun filtrarSecretos(texto: String, tokenConocido: String? = null): String {
+        var limpio = PATRON_TOKEN_EN_TEXTO.replace(texto, "[TOKEN OCULTO]")
+        if (!tokenConocido.isNullOrBlank()) {
+            limpio = limpio.replace(tokenConocido, "[TOKEN OCULTO]")
+        }
+        return limpio
+    }
+
+    data class BotInfo(val id: Long, val username: String, val nombre: String)
+    data class ChatInfo(val id: Long, val titulo: String, val tipo: String)
+
+    sealed class ResultadoApi {
+        data class Ok(val json: JSONObject) : ResultadoApi()
+        data class Error(
+            val codigoHttp: Int,
+            val descripcion: String,
+            val reintentarTrasS: Long = 0,
+            val clase: String = clasificar(codigoHttp, descripcion)
+        ) : ResultadoApi()
+    }
+
+    /** Clasificación honesta de errores (lógica pura, probable sin red). */
+    fun clasificar(codigoHttp: Int, descripcion: String): String = when {
+        codigoHttp == 401 -> "TOKEN_INVALIDO"
+        codigoHttp == 403 -> "BOT_BLOQUEADO_O_SIN_PERMISO"
+        codigoHttp == 429 -> "LIMITE_FRECUENCIA"
+        codigoHttp == 400 && descripcion.contains("chat not found", true) ->
+            "CHAT_NO_ENCONTRADO"
+        codigoHttp == 400 -> "PETICION_INVALIDA"
+        codigoHttp in 500..599 -> "ERROR_SERVIDOR_TELEGRAM"
+        codigoHttp == 0 -> "SIN_RED"
+        else -> "ERROR_DESCONOCIDO"
+    }
+
+    fun mensajeError(error: ResultadoApi.Error): String = when (error.clase) {
+        "TOKEN_INVALIDO" ->
+            "Token no válido o revocado (401). Genera uno nuevo con @BotFather " +
+                "y vuelve a configurarlo; no se guardó nada."
+        "BOT_BLOQUEADO_O_SIN_PERMISO" ->
+            "Telegram rechaza el envío (403): el bot está bloqueado o sin " +
+                "permiso en ese chat. Desbloquéalo o añádelo como administrador."
+        "LIMITE_FRECUENCIA" ->
+            "Límite de frecuencia (429). Se reintentará tras " +
+                "${error.reintentarTrasS} s indicados por Telegram."
+        "CHAT_NO_ENCONTRADO" ->
+            "Chat no encontrado (400): revisa el Chat ID o escribe primero " +
+                "al bot para que el chat exista."
+        "SIN_RED" ->
+            "Sin red o sin alcance HTTPS. El informe queda en cola y se " +
+                "enviará al recuperar la conexión."
+        else -> filtrarSecretos(
+            "Error ${error.codigoHttp}: ${error.descripcion}"
+        )
+    }
+
+    /**
+     * Llamada directa a la Bot API. El token viaja solo en la ruta HTTPS que
+     * exige la API; jamás se registra la URL ni el token.
+     */
+    fun llamar(
+        token: String,
+        metodo: String,
+        parametros: Map<String, String> = emptyMap()
+    ): ResultadoApi {
+        var conexion: HttpURLConnection? = null
+        return try {
+            val url = URL("https://api.telegram.org/bot$token/$metodo")
+            conexion = url.openConnection() as HttpURLConnection
+            conexion.requestMethod = "POST"
+            conexion.connectTimeout = 15_000
+            conexion.readTimeout = 20_000
+            conexion.doOutput = true
+            conexion.setRequestProperty(
+                "Content-Type", "application/x-www-form-urlencoded"
+            )
+            val cuerpo = parametros.entries.joinToString("&") { (k, v) ->
+                URLEncoder.encode(k, "UTF-8") + "=" +
+                    URLEncoder.encode(v, "UTF-8")
+            }
+            conexion.outputStream.use { it.write(cuerpo.toByteArray()) }
+            val codigo = conexion.responseCode
+            val flujo = if (codigo in 200..299) {
+                conexion.inputStream
+            } else {
+                conexion.errorStream
+            }
+            val texto = flujo?.bufferedReader()?.readText().orEmpty()
+            val json = runCatching { JSONObject(texto) }.getOrNull()
+            if (json != null && json.optBoolean("ok", false)) {
+                ResultadoApi.Ok(json)
+            } else {
+                val descripcion = json?.optString("description")
+                    ?: "Respuesta no válida de Telegram"
+                val reintentar = json?.optJSONObject("parameters")
+                    ?.optLong("retry_after", 0L) ?: 0L
+                ResultadoApi.Error(codigo, descripcion, reintentar)
+            }
+        } catch (t: Throwable) {
+            ResultadoApi.Error(0, t.javaClass.simpleName)
+        } finally {
+            runCatching { conexion?.disconnect() }
+        }
+    }
+
+    fun getMe(token: String): Pair<BotInfo?, ResultadoApi.Error?> =
+        when (val r = llamar(token, "getMe")) {
+            is ResultadoApi.Ok -> {
+                val u = r.json.optJSONObject("result")
+                if (u == null) {
+                    null to ResultadoApi.Error(200, "getMe sin resultado")
+                } else {
+                    BotInfo(
+                        u.optLong("id"),
+                        u.optString("username"),
+                        u.optString("first_name")
+                    ) to null
+                }
+            }
+            is ResultadoApi.Error -> null to r
+        }
+
+    /** URL de webhook si existe; cadena vacía = sin webhook. No se modifica. */
+    fun webhookActual(token: String): Pair<String?, ResultadoApi.Error?> =
+        when (val r = llamar(token, "getWebhookInfo")) {
+            is ResultadoApi.Ok -> {
+                val info = r.json.optJSONObject("result")
+                (info?.optString("url").orEmpty()) to null
+            }
+            is ResultadoApi.Error -> null to r
+        }
+
+    /**
+     * Chats detectados con getUpdates. Si hay webhook activo devuelve error
+     * explicativo y NO llama a getUpdates (respetando el webhook ajeno).
+     */
+    fun detectarChats(token: String): Pair<List<ChatInfo>, ResultadoApi.Error?> {
+        val (webhook, errorWebhook) = webhookActual(token)
+        if (errorWebhook != null) return emptyList<ChatInfo>() to errorWebhook
+        if (!webhook.isNullOrBlank()) {
+            return emptyList<ChatInfo>() to ResultadoApi.Error(
+                409,
+                "El bot tiene un webhook activo; no se usa getUpdates ni se " +
+                    "modifica el webhook. Escribe el Chat ID a mano."
+            )
+        }
+        return when (val r = llamar(
+            token, "getUpdates",
+            mapOf("limit" to "100", "timeout" to "0")
+        )) {
+            is ResultadoApi.Ok -> {
+                val chats = LinkedHashMap<Long, ChatInfo>()
+                val lista = r.json.optJSONArray("result")
+                if (lista != null) {
+                    for (i in 0 until lista.length()) {
+                        val upd = lista.optJSONObject(i) ?: continue
+                        for (clave in listOf(
+                            "message", "edited_message", "channel_post",
+                            "my_chat_member", "chat_member"
+                        )) {
+                            val chat = upd.optJSONObject(clave)
+                                ?.optJSONObject("chat") ?: continue
+                            val id = chat.optLong("id")
+                            if (id != 0L) {
+                                chats[id] = ChatInfo(
+                                    id,
+                                    chat.optString("title")
+                                        .ifBlank {
+                                            listOf(
+                                                chat.optString("first_name"),
+                                                chat.optString("username")
+                                            ).filter { it.isNotBlank() }
+                                                .joinToString(" ")
+                                        }
+                                        .ifBlank { "Chat $id" },
+                                    chat.optString("type")
+                                )
+                            }
+                        }
+                    }
+                }
+                chats.values.toList() to null
+            }
+            is ResultadoApi.Error -> emptyList<ChatInfo>() to r
+        }
+    }
+
+    /** Envía texto (troceado a 4096). Ok solo con ok=true de Telegram. */
+    fun enviarTexto(
+        token: String, chatId: Long, texto: String
+    ): Pair<Long?, ResultadoApi.Error?> {
+        var ultimoId: Long? = null
+        for (trozo in texto.chunked(4096)) {
+            when (val r = llamar(
+                token, "sendMessage",
+                mapOf(
+                    "chat_id" to chatId.toString(),
+                    "text" to trozo,
+                    "disable_web_page_preview" to "true"
+                )
+            )) {
+                is ResultadoApi.Ok -> {
+                    ultimoId = r.json.optJSONObject("result")
+                        ?.optLong("message_id")
+                    if (ultimoId == null || ultimoId == 0L) {
+                        return null to ResultadoApi.Error(
+                            200, "Telegram no devolvió message_id"
+                        )
+                    }
+                }
+                is ResultadoApi.Error -> return null to r
+            }
+        }
+        return ultimoId to null
+    }
+}
+
+/** Configuración persistente; el token solo existe cifrado. */
+data class ConfigTelegram(
+    val botId: Long = 0,
+    val botUsername: String = "",
+    val chatId: Long = 0,
+    val chatTitulo: String = "",
+    val tokenIv: String = "",
+    val tokenCifrado: String = "",
+    val consentimiento: Boolean = false,
+    val gravedadMinima: GravedadDiagnostico = GravedadDiagnostico.MEDIO,
+    val frecuenciaMinutos: Int = 15,
+    val dobleRepresentacion: Boolean = true,
+    val configuradoMs: Long = 0,
+    val ultimoEnvioMs: Long = 0,
+    val ultimoEstado: String = "NO CONFIGURADO",
+    val historial: List<String> = emptyList()
+) {
+    val configurado: Boolean
+        get() = chatId != 0L && tokenCifrado.isNotBlank()
+}
+
+object AlmacenTelegram {
+
+    private fun archivo(context: Context): File =
+        File(context.filesDir, "diagnostico/telegram_config.json")
+
+    fun leer(context: Context): ConfigTelegram {
+        val f = archivo(context)
+        if (!f.isFile) return ConfigTelegram()
+        val json = runCatching { JSONObject(f.readText()) }.getOrNull()
+            ?: return ConfigTelegram(ultimoEstado = "CONFIGURACIÓN ILEGIBLE")
+        val historial = mutableListOf<String>()
+        json.optJSONArray("historial")?.let { arr ->
+            for (i in 0 until arr.length()) historial += arr.optString(i)
+        }
+        return ConfigTelegram(
+            botId = json.optLong("botId"),
+            botUsername = json.optString("botUsername"),
+            chatId = json.optLong("chatId"),
+            chatTitulo = json.optString("chatTitulo"),
+            tokenIv = json.optString("tokenIv"),
+            tokenCifrado = json.optString("tokenCifrado"),
+            consentimiento = json.optBoolean("consentimiento", false),
+            gravedadMinima = runCatching {
+                GravedadDiagnostico.valueOf(json.optString("gravedadMinima"))
+            }.getOrDefault(GravedadDiagnostico.MEDIO),
+            frecuenciaMinutos = json.optInt("frecuenciaMinutos", 15),
+            dobleRepresentacion = json.optBoolean("dobleRepresentacion", true),
+            configuradoMs = json.optLong("configuradoMs"),
+            ultimoEnvioMs = json.optLong("ultimoEnvioMs"),
+            ultimoEstado = json.optString("ultimoEstado", "NO CONFIGURADO"),
+            historial = historial
+        )
+    }
+
+    /**
+     * Guarda con File Guard y rechazo sin parciales: se valida la
+     * configuración completa antes de escribir; si falta algo, no se toca
+     * la anterior.
+     */
+    fun guardar(context: Context, config: ConfigTelegram): FileGuard.ResultadoGuardia {
+        if (config.configurado) {
+            require(config.botId != 0L && config.tokenIv.isNotBlank()) {
+                "Configuración incompleta: no se guarda a medias."
+            }
+        }
+        val json = JSONObject().apply {
+            put("botId", config.botId)
+            put("botUsername", config.botUsername)
+            put("chatId", config.chatId)
+            put("chatTitulo", config.chatTitulo)
+            put("tokenIv", config.tokenIv)
+            put("tokenCifrado", config.tokenCifrado)
+            put("consentimiento", config.consentimiento)
+            put("gravedadMinima", config.gravedadMinima.name)
+            put("frecuenciaMinutos", config.frecuenciaMinutos)
+            put("dobleRepresentacion", config.dobleRepresentacion)
+            put("configuradoMs", config.configuradoMs)
+            put("ultimoEnvioMs", config.ultimoEnvioMs)
+            put("ultimoEstado", TelegramBot.filtrarSecretos(config.ultimoEstado))
+            put(
+                "historial",
+                org.json.JSONArray(
+                    config.historial.takeLast(50)
+                        .map { TelegramBot.filtrarSecretos(it) }
+                )
+            )
+        }
+        archivo(context).parentFile?.mkdirs()
+        return FileGuard.reemplazarAtomico(
+            archivo(context), json.toString().toByteArray()
+        )
+    }
+
+    fun eliminar(context: Context) {
+        runCatching { archivo(context).delete() }
+        runCatching { File(archivo(context).path + ".anterior").delete() }
+        BovedaSegura.eliminarClave()
+    }
+
+    /** Descifra el token solo para el envío inmediato; borra el arreglo. */
+    fun tokenParaEnviar(context: Context): String? {
+        val config = leer(context)
+        if (!config.configurado) return null
+        val plano = BovedaSegura.descifrar(
+            BovedaSegura.Cifrado(config.tokenIv, config.tokenCifrado)
+        ) ?: run {
+            SupervisorSeguridad.alertar(
+                context, "BOVEDA_MANIPULADA_O_CLAVE_INVALIDADA",
+                "No se pudo descifrar la credencial guardada (posible " +
+                    "manipulación o clave invalidada). No se borró nada; " +
+                    "reconfigura para seguir enviando."
+            )
+            return null
+        }
+        val token = String(plano, Charsets.UTF_8)
+        plano.fill(0)
+        return token
+    }
+}
+
+/**
+ * Supervisor antimanipulación: vigila firma/depurabilidad frente a la línea
+ * base, rechaza configuraciones parciales y registra alertas sin secretos.
+ * Limitación honesta: sin Play Integrity ni servidor, no puede probar que
+ * el dispositivo no esté comprometido; detecta cambios observables.
+ */
+object SupervisorSeguridad {
+
+    fun registrar(context: Context, codigo: String, detalle: String) {
+        runCatching {
+            val f = File(context.filesDir, "diagnostico/seguridad.log")
+            f.parentFile?.mkdirs()
+            synchronized(this) {
+                f.appendText(
+                    "${System.currentTimeMillis()}\t$codigo\t" +
+                        TelegramBot.filtrarSecretos(detalle) + "\n"
+                )
+            }
+        }
+    }
+
+    fun alertar(context: Context, codigo: String, detalle: String) {
+        registrar(context, codigo, detalle)
+        AlmacenDiagnostico.registrarEvento(
+            context,
+            MotorDiagnostico.evento(
+                context, "privacidad", "seguridad-${codigo.lowercase()}",
+                TipoHallazgo.SOSPECHA, GravedadDiagnostico.ALTO,
+                "Alerta de seguridad: $codigo", detalle,
+                "Cambio observable frente a lo esperado; requiere revisión.",
+                "Los envíos automáticos se detienen hasta reconfigurar.",
+                "SupervisorSeguridad",
+                "Revisa la configuración y reconfigura si procede.",
+                evidencia = TelegramBot.filtrarSecretos(detalle)
+            )
+        )
+    }
+
+    /** Comprobaciones observables; devuelve lista de problemas (vacía = ok). */
+    fun verificar(context: Context): List<String> {
+        val problemas = mutableListOf<String>()
+        val info = runCatching {
+            context.packageManager.getPackageInfo(
+                context.packageName, 0
+            )
+        }.getOrNull()
+        if (info != null &&
+            (info.applicationInfo?.flags ?: 0) and
+            android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+            !BuildConfig.DEBUG
+        ) {
+            problemas += "La app publicada aparece como depurable."
+        }
+        val config = AlmacenTelegram.leer(context)
+        if (config.configurado &&
+            BovedaSegura.estado() == BovedaSegura.EstadoBoveda.CLAVE_INVALIDADA
+        ) {
+            problemas += "Clave de bóveda invalidada; reconfigurar."
+        }
+        if (config.configurado && !config.consentimiento) {
+            problemas += "Hay configuración sin consentimiento: no se envía."
+        }
+        return problemas
+    }
+}

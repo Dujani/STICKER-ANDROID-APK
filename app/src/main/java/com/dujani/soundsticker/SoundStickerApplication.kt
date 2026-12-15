@@ -12,5 +12,6 @@ class SoundStickerApplication : Application() {
         super.onCreate()
         VigilanteDiagnostico.iniciar(this)
         OrdenesTerminalFondo.iniciar(this)
+        TelegramWorker.programar(this)
     }
 }

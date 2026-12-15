@@ -1,0 +1,252 @@
+package com.dujani.soundsticker
+
+import android.content.Context
+import java.io.File
+import java.util.Base64
+
+/**
+ * Cola persistente de informes (fase 4): sobrevive a reinicios y a estar
+ * sin conexión. Dedupe por apartado+código, prioridad por gravedad,
+ * reintentos con espera creciente, agrupación por ventana de frecuencia y
+ * doble representación (resumen comprensible + registro técnico). Un
+ * informe solo pasa a ENVIADO tras respuesta satisfactoria de Telegram.
+ * Persistencia con File Guard; textos filtrados de secretos.
+ */
+object ColaInformes {
+
+    enum class EstadoInforme { PENDIENTE, ENVIANDO, ENVIADO, FALLIDO }
+
+    data class InformeEncolado(
+        val clave: String,
+        val gravedad: GravedadDiagnostico,
+        val resumen: String,
+        val informeComprensible: String,
+        val registroTecnico: String,
+        val creadoMs: Long,
+        val intentos: Int = 0,
+        val proximoIntentoMs: Long = creadoMs,
+        val estado: EstadoInforme = EstadoInforme.PENDIENTE,
+        val ocurrencias: Int = 1,
+        val ultimoError: String = ""
+    )
+
+    const val MAX_COLA = 200
+    const val MAX_INTENTOS = 8
+
+    /** Espera entre reintentos: 1, 2, 5, 15, 30, 60, 120, 240 minutos. */
+    fun esperaReintentoMs(intentos: Int): Long {
+        val minutos = listOf(1L, 2L, 5L, 15L, 30L, 60L, 120L, 240L)
+        return minutos[intentos.coerceIn(0, minutos.size - 1)] * 60_000L
+    }
+
+    /** Encola con dedupe: misma clave suma ocurrencias, no duplica. */
+    fun encolarEn(
+        cola: List<InformeEncolado>, nuevo: InformeEncolado
+    ): List<InformeEncolado> {
+        val existente = cola.firstOrNull {
+            it.clave == nuevo.clave && it.estado != EstadoInforme.ENVIADO
+        }
+        val fusionada = if (existente == null) {
+            cola + nuevo
+        } else {
+            cola.map {
+                if (it === existente) {
+                    it.copy(
+                        ocurrencias = it.ocurrencias + 1,
+                        resumen = nuevo.resumen,
+                        informeComprensible = nuevo.informeComprensible,
+                        registroTecnico = nuevo.registroTecnico,
+                        gravedad = minOf(it.gravedad, nuevo.gravedad)
+                    )
+                } else it
+            }
+        }
+        return fusionada
+            .sortedWith(
+                compareBy<InformeEncolado> { it.gravedad.ordinal }
+                    .thenBy { it.creadoMs }
+            )
+            .take(MAX_COLA)
+    }
+
+    /** Pendientes listos para enviar (respeta espera y máximo de intentos). */
+    fun listosParaEnviar(
+        cola: List<InformeEncolado>, ahoraMs: Long
+    ): List<InformeEncolado> = cola.filter {
+        (it.estado == EstadoInforme.PENDIENTE ||
+            it.estado == EstadoInforme.FALLIDO) &&
+            it.proximoIntentoMs <= ahoraMs && it.intentos < MAX_INTENTOS
+    }.sortedWith(
+        compareBy<InformeEncolado> { it.gravedad.ordinal }
+            .thenBy { it.creadoMs }
+    )
+
+    /**
+     * Agrupa informes en mensajes: primero el resumen comprensible de todos
+     * y, si la política pide doble representación, después el registro
+     * técnico de cada uno. Respeta la frecuencia: si el último envío fue
+     * hace menos de la ventana, solo salen los CRÍTICO.
+     */
+    fun agrupar(
+        listos: List<InformeEncolado>,
+        dobleRepresentacion: Boolean,
+        frecuenciaMinutos: Int,
+        ultimoEnvioMs: Long,
+        ahoraMs: Long
+    ): Pair<List<String>, List<InformeEncolado>> {
+        if (listos.isEmpty()) return emptyList<String>() to emptyList()
+        val dentroDeVentana = ahoraMs - ultimoEnvioMs <
+            frecuenciaMinutos.coerceAtLeast(0) * 60_000L
+        val seleccionados = if (dentroDeVentana) {
+            listos.filter { it.gravedad == GravedadDiagnostico.CRITICO }
+        } else listos
+        if (seleccionados.isEmpty()) return emptyList<String>() to emptyList()
+        val mensajes = mutableListOf<String>()
+        mensajes += buildString {
+            appendLine(
+                "SoundStickerStudio · Diagnóstico (${seleccionados.size} informe(s))"
+            )
+            for (informe in seleccionados) {
+                appendLine()
+                appendLine(TelegramBot.filtrarSecretos(informe.resumen))
+                appendLine(
+                    TelegramBot.filtrarSecretos(informe.informeComprensible)
+                )
+                if (informe.ocurrencias > 1) {
+                    appendLine("Ocurrencias agrupadas: ${informe.ocurrencias}")
+                }
+            }
+        }.trim()
+        if (dobleRepresentacion) {
+            for (informe in seleccionados) {
+                mensajes += "REGISTRO TÉCNICO\n" +
+                    TelegramBot.filtrarSecretos(informe.registroTecnico)
+            }
+        }
+        return mensajes to seleccionados
+    }
+
+    fun marcarEnviados(
+        cola: List<InformeEncolado>, claves: Set<String>
+    ): List<InformeEncolado> = cola.filterNot { it.clave in claves }
+
+    fun marcarFallo(
+        cola: List<InformeEncolado>,
+        claves: Set<String>,
+        error: String,
+        ahoraMs: Long,
+        reintentarTrasS: Long = 0
+    ): List<InformeEncolado> = cola.map { informe ->
+        if (informe.clave !in claves) {
+            informe
+        } else {
+            val intentos = informe.intentos + 1
+            informe.copy(
+                intentos = intentos,
+                estado = if (intentos >= MAX_INTENTOS) {
+                    EstadoInforme.FALLIDO
+                } else EstadoInforme.PENDIENTE,
+                proximoIntentoMs = ahoraMs + maxOf(
+                    esperaReintentoMs(intentos), reintentarTrasS * 1000L
+                ),
+                ultimoError = TelegramBot.filtrarSecretos(error)
+            )
+        }
+    }
+
+    // -- Persistencia -------------------------------------------------------
+
+    private fun archivo(context: Context): File =
+        File(context.filesDir, "diagnostico/cola_informes.txt")
+
+    private fun codificar(texto: String): String =
+        Base64.getEncoder().encodeToString(texto.toByteArray())
+
+    private fun decodificar(texto: String): String =
+        runCatching { String(Base64.getDecoder().decode(texto)) }
+            .getOrDefault("")
+
+    fun leer(context: Context): List<InformeEncolado> {
+        val f = archivo(context)
+        if (!f.isFile) return emptyList()
+        return runCatching {
+            f.readLines().mapNotNull { linea ->
+                val p = linea.split('\t')
+                if (p.size < 11) return@mapNotNull null
+                InformeEncolado(
+                    clave = decodificar(p[0]),
+                    gravedad = runCatching {
+                        GravedadDiagnostico.valueOf(p[1])
+                    }.getOrDefault(GravedadDiagnostico.MEDIO),
+                    resumen = decodificar(p[2]),
+                    informeComprensible = decodificar(p[3]),
+                    registroTecnico = decodificar(p[4]),
+                    creadoMs = p[5].toLongOrNull() ?: 0L,
+                    intentos = p[6].toIntOrNull() ?: 0,
+                    proximoIntentoMs = p[7].toLongOrNull() ?: 0L,
+                    estado = runCatching {
+                        EstadoInforme.valueOf(p[8])
+                    }.getOrDefault(EstadoInforme.PENDIENTE),
+                    ocurrencias = p[9].toIntOrNull() ?: 1,
+                    ultimoError = decodificar(p[10])
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun guardar(context: Context, cola: List<InformeEncolado>) {
+        archivo(context).parentFile?.mkdirs()
+        val texto = cola.joinToString("\n") { i ->
+            listOf(
+                codificar(i.clave), i.gravedad.name, codificar(i.resumen),
+                codificar(i.informeComprensible),
+                codificar(i.registroTecnico), i.creadoMs.toString(),
+                i.intentos.toString(), i.proximoIntentoMs.toString(),
+                i.estado.name, i.ocurrencias.toString(),
+                codificar(i.ultimoError)
+            ).joinToString("\t")
+        }
+        FileGuard.reemplazarAtomico(
+            archivo(context),
+            (if (texto.isEmpty()) "" else texto + "\n").toByteArray()
+        )
+    }
+
+    /**
+     * Encola un evento si hay consentimiento y alcanza la gravedad mínima.
+     * Los eventos del propio envío se excluyen para no crear ciclos.
+     */
+    fun encolarEvento(context: Context, evento: EventoDiagnostico) {
+        runCatching {
+            if (evento.codigo.startsWith("seguridad-") ||
+                evento.codigo.startsWith("telegram-")
+            ) return
+            val config = AlmacenTelegram.leer(context)
+            if (!config.configurado || !config.consentimiento) return
+            if (evento.gravedad.ordinal > config.gravedadMinima.ordinal) return
+            synchronized(this) {
+                val nuevo = InformeEncolado(
+                    clave = evento.claveDedup(),
+                    gravedad = evento.gravedad,
+                    resumen = evento.resumen(),
+                    informeComprensible = evento.informeComprensible(),
+                    registroTecnico = evento.registroTecnico(),
+                    creadoMs = System.currentTimeMillis()
+                )
+                guardar(context, encolarEn(leer(context), nuevo))
+            }
+            TelegramWorker.programar(context)
+        }
+    }
+
+    fun estadoTexto(context: Context): String {
+        val cola = leer(context)
+        if (cola.isEmpty()) return "Cola vacía."
+        val pendientes = cola.count {
+            it.estado == EstadoInforme.PENDIENTE
+        }
+        val fallidos = cola.count { it.estado == EstadoInforme.FALLIDO }
+        return "Cola: ${cola.size} informe(s) · $pendientes pendiente(s) · " +
+            "$fallidos fallido(s) tras $MAX_INTENTOS intentos."
+    }
+}

@@ -44,6 +44,9 @@ object AlmacenDiagnostico {
             )
             escribirEventos(context, fusionados)
         }
+        // Cola de informes: solo con consentimiento y gravedad suficiente;
+        // sin red queda persistente y WorkManager la envía al volver.
+        ColaInformes.encolarEvento(context, evento)
     }
 
     fun borrarHistorial(context: Context) {
