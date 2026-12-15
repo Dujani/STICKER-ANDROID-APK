@@ -107,6 +107,22 @@ object PackValidator {
                     )
                 }
             }
+            // Validación autónoma (fase 3): estructura, animación y
+            // centrado del marco tras generar y antes de terminar/enviar.
+            // Se registra siempre; rechaza por motivos estructurales.
+            val autonoma = ValidacionAutonoma.validarArchivos(file, null)
+            ValidacionAutonoma.registrar(context, autonoma)
+            val estructurales = autonoma.motivosRechazo.filter {
+                it.startsWith("Estructura") || it.startsWith("Animación") ||
+                    it.startsWith("Tamaño")
+            }
+            if (estructurales.isNotEmpty()) {
+                return Result(
+                    false,
+                    "«" + sticker.fileName + "» rechazado por validación " +
+                        "autónoma: " + estructurales.joinToString("; ")
+                )
+            }
             val options = BitmapFactory.Options()
             options.inJustDecodeBounds = true
             BitmapFactory.decodeFile(file.absolutePath, options)

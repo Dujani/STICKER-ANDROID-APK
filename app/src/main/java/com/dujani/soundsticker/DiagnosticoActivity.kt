@@ -134,6 +134,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
     var conexionTexto by remember { mutableStateOf<String?>(null) }
     var probandoConexion by remember { mutableStateOf(false) }
     var avisoManual by remember { mutableStateOf<String?>(null) }
+    var autopruebaTexto by remember { mutableStateOf<String?>(null) }
 
     suspend fun ejecutar(completo: Boolean) {
         ejecutando = true
@@ -581,6 +582,74 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                 modifier = Modifier.padding(vertical = 2.dp)
                             )
                         }
+                    }
+                }
+            }
+
+            // Validación autónoma, File Guard y recuperación (fase 3)
+            item {
+                LabCard(palette, "FG", "VALIDACIÓN AUTÓNOMA · FILE GUARD", Color(palette.accent)) {
+                    Text(
+                        "Cada sticker se valida tras generarse y antes de " +
+                            "terminar/enviar (estructura, 512×512, tamaño, " +
+                            "animación, centrado y, con audio, duración exacta " +
+                            "y sincronía). Las etapas de WhatsApp se registran " +
+                            "separadas y ninguna se marca sin evidencia. File " +
+                            "Guard protege registros, configuración y bases de " +
+                            "datos con temporal validado por SHA-256 y " +
+                            "reemplazo atómico.",
+                        color = Color(palette.muted), fontSize = fsp(9f)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    LabAction(
+                        label = "AUTOPRUEBA LOCAL REAL",
+                        style = LabActionStyle.FILLED_ACCENT,
+                        palette = palette,
+                        onClick = {
+                            scope.launch {
+                                autopruebaTexto = withContext(Dispatchers.IO) {
+                                    val carpeta = java.io.File(
+                                        context.cacheDir, "diagnostico-tmp"
+                                    ).apply { mkdirs() }
+                                    val destino = java.io.File(carpeta, "autoprueba.txt")
+                                    val r1 = FileGuard.reemplazarAtomico(
+                                        destino, "uno".toByteArray()
+                                    )
+                                    val r2 = FileGuard.reemplazarAtomico(
+                                        destino, "dos".toByteArray()
+                                    )
+                                    val matriz = MatrizLotes.ejecutar(null)
+                                    val ultimas = ValidacionAutonoma
+                                        .ultimasValidaciones(context, 5)
+                                    buildString {
+                                        appendLine(
+                                            "File Guard: " +
+                                                if (r1.ok && r2.ok) {
+                                                    "CORRECTO (atómico + copia anterior)"
+                                                } else "ERROR ${r1.detalle} ${r2.detalle}"
+                                        )
+                                        appendLine(
+                                            "Matriz de lotes: ${matriz.size} casos " +
+                                                "(1-30 × 5/10/20/30 s); en esta " +
+                                                "autoprueba sin generador quedan " +
+                                                "NO EJECUTADO, no aprobados."
+                                        )
+                                        append(
+                                            if (ultimas.isEmpty()) {
+                                                "Sin validaciones registradas aún."
+                                            } else {
+                                                "Últimas validaciones:\n" +
+                                                    ultimas.joinToString("\n")
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    )
+                    autopruebaTexto?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, color = Color(palette.text), fontSize = fsp(9f))
                     }
                 }
             }

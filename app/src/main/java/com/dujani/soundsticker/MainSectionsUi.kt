@@ -1683,11 +1683,13 @@ object SeccionesPrincipalesCompose {
         val factorControles = StyleConfigStore.factorControles(context)
         Column(
             modifier
-                // Altura base 38.83 dp (otro 6 % mas alta que los
-                // 36.63 dp de la 2.65.52): la densidad global del
-                // tamano de controles la escala igual que al resto
-                // (compacto/normal/amplio y 0-100).
-                .heightIn(min = 38.8316.dp)
+                // Misma altura exacta que el botón STICKER CON AUDIO
+                // (base 46 dp de BotonAccion; la densidad global del
+                // tamaño de controles 0-100 la escala igual en ambos)
+                // y uniforme entre las cuatro opciones.
+                .height(
+                    StyleConfigStore.controlHeightBaseDp(context, 46).dp
+                )
                 .clip(forma)
                 .background(fondo)
                 .then(labBorder(borde, forma, 1.dp))
@@ -1698,23 +1700,29 @@ object SeccionesPrincipalesCompose {
                     indication = null,
                     onClick = alPulsar
                 )
-                .padding(horizontal = 8.dp, vertical = 2.dp),
+                .padding(horizontal = 4.dp, vertical = 0.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
+            // Tiempo y cantidad pegados (espacio reducido) y con el
+            // texto acotado para que con TAMAÑO CONTROLES al 100 %
+            // nunca se corte ni toque los bordes del rectángulo.
+            val factorTexto = factorControles.coerceIn(0.82f, 1.12f)
             TextoPrincipal(
                 opcion.segundos.toString() + " s",
                 if (opcion.seleccionada) palette.accent else palette.text,
-                tamanoBase = 18f * factorControles,
+                tamanoBase = 17f * factorTexto,
                 centrado = true,
-                espaciadoLineaDp = -8f
+                maxLineas = 1,
+                espaciadoLineaDp = -17f * factorTexto * 0.22f
             )
             TextoPrincipal(
                 opcion.cantidad.toString() + " stickers",
                 if (opcion.seleccionada) palette.accent else palette.muted,
-                tamanoBase = 10f * factorControles,
+                tamanoBase = 9.5f * factorTexto,
                 centrado = true,
-                espaciadoLineaDp = -4f
+                maxLineas = 1,
+                espaciadoLineaDp = -9.5f * factorTexto * 0.28f
             )
         }
     }

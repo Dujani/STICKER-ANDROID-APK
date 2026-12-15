@@ -2716,41 +2716,238 @@ class BackgroundRenderer {
         }
     }
 
+    /**
+     * Independencia de México: bandera sin asta ondeándose a pantalla
+     * completa. Tres franjas verticales verde/blanco/rojo dibujadas por
+     * columnas con ondulación de tela (desplazamiento + sombreado según la
+     * pendiente de la onda) y el águila/escudo centrado en la franja
+     * blanca siguiendo la misma ondulación (posición y giro). Sin asta.
+     * Respeta intensidad, opacidad, tamaño y velocidad globales; el
+     * confeti queda tenue sobre la bandera.
+     */
     private fun independencia(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
-        papelPicado(canvas, w, h * 0.04f, 10, 0.032f, t, true)
-        for (el in e.elements) {
-            when (el.variante) {
-                0 -> {
-                    val px = envolver(
-                        el.x + sin(t * 0.5f + el.fase) * 0.035f
-                    ) * w
-                    val py = envolver(el.y + t * el.velocidad * 0.045f * signoY()) * h
-                    canvas.save()
-                    canvas.rotate(el.giro + t * 110f * el.velocidad, px, py)
-                    p.style = Paint.Style.FILL
-                    p.color = conAlfa(colorMexico(el.color), 0.55f + 0.35f * el.profundidad)
-                    rect.set(px - el.tamano * 0.5f, py - el.tamano * 0.22f,
-                        px + el.tamano * 0.5f, py + el.tamano * 0.22f)
-                    canvas.drawRect(rect, p)
-                    canvas.restore()
-                }
-                1 -> {
-                    val px = envolver(el.x + t * 0.008f) * w
-                    p.style = Paint.Style.FILL
-                    p.color = conAlfa(colorMexico(el.color), 0.20f + 0.20f * el.profundidad)
-                    canvas.drawRect(
-                        px - el.tamano * 0.5f, 0f,
-                        px + el.tamano * 0.5f, h * 0.10f, p
-                    )
-                }
-                else -> {
-                    val px = envolver(el.x + t * 0.01f) * w
-                    val py = envolver(el.y + sin(t * 0.6f + el.fase) * 0.02f) * h
-                    p.style = Paint.Style.FILL
-                    p.color = conAlfa(0xFFFFF59D.toInt(), 0.28f + 0.35f * el.profundidad)
-                    canvas.drawCircle(px, py, el.tamano * densidadPx * escalaTamano, p)
-                }
+        fun onda(xNorm: Float): Float {
+            val amp = h * 0.028f
+            return amp * sin((xNorm * 2.2f - t * 0.55f) * 6.2832f) +
+                amp * 0.45f * sin((xNorm * 4.7f - t * 0.9f) * 6.2832f + 1.3f)
+        }
+        fun pendiente(xNorm: Float): Float {
+            val d = 0.01f
+            return (onda(xNorm + d) - onda(xNorm - d)) / (2f * d * w)
+        }
+        val colores = intArrayOf(
+            0xFF006847.toInt(), 0xFFFFFFFF.toInt(), 0xFFCE1126.toInt()
+        )
+        val columnas = 54
+        val anchoCol = w / columnas
+        p.style = Paint.Style.FILL
+        for (i in 0 until columnas) {
+            val x0 = i * anchoCol
+            val x1 = x0 + anchoCol + 1f
+            val centroNorm = (x0 + anchoCol / 2f) / w
+            val franja = (centroNorm * 3f).toInt().coerceIn(0, 2)
+            // Sombreado de tela: la luz sigue la pendiente de la onda.
+            val luz = (pendiente(centroNorm) * 2.4f).coerceIn(-0.38f, 0.38f)
+            val base = colores[franja]
+            val sombreado = if (luz >= 0f) {
+                mezclar(base, 0xFFFFFFFF.toInt(), luz)
+            } else {
+                mezclar(base, 0xFF000000.toInt(), -luz)
             }
+            p.color = conAlfa(sombreado, 0.82f)
+            val y0 = onda(x0 / w)
+            val y1 = onda(x1 / w)
+            camino.reset()
+            camino.moveTo(x0, -h * 0.06f + y0)
+            camino.lineTo(x1, -h * 0.06f + y1)
+            camino.lineTo(x1, h * 1.06f + y1)
+            camino.lineTo(x0, h * 1.06f + y0)
+            camino.close()
+            canvas.drawPath(camino, p)
+        }
+        // Águila centrada en la franja blanca, siguiendo la ondulación.
+        val cx = w * 0.5f
+        val cy = h * 0.5f + onda(0.5f)
+        val giro = Math.toDegrees(
+            kotlin.math.atan(pendiente(0.5f).toDouble())
+        ).toFloat().coerceIn(-14f, 14f)
+        val escala = (minOf(w, h) * 0.30f * escalaTamano)
+            .coerceIn(60f, minOf(w, h) * 0.46f)
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(giro)
+        canvas.scale(escala / 100f, escala / 100f)
+        dibujarAguilaMexicana(canvas)
+        canvas.restore()
+        // Confeti tenue sobre la bandera (elementos de la escena).
+        for (el in e.elements) {
+            if (el.variante != 0) continue
+            val px = envolver(el.x + sin(t * 0.5f + el.fase) * 0.035f) * w
+            val py = envolver(el.y + t * el.velocidad * 0.045f * signoY()) * h
+            canvas.save()
+            canvas.rotate(el.giro + t * 110f * el.velocidad, px, py)
+            p.style = Paint.Style.FILL
+            p.color = conAlfa(colorMexico(el.color), 0.30f + 0.25f * el.profundidad)
+            rect.set(
+                px - el.tamano * 0.5f, py - el.tamano * 0.22f,
+                px + el.tamano * 0.5f, py + el.tamano * 0.22f
+            )
+            canvas.drawRect(rect, p)
+            canvas.restore()
+        }
+    }
+
+    /**
+     * Águila mexicana estilizada en coordenadas locales (-100..100):
+     * alas desplegadas con plumas, cuerpo, cabeza de perfil con pico,
+     * serpiente en el pico/garra y nopal sobre piedra y agua. Es una
+     * representación dibujada por código, no el escudo oficial exacto.
+     */
+    private fun dibujarAguilaMexicana(canvas: Canvas) {
+        val cafe = 0xFF6D4C2F.toInt()
+        val cafeOscuro = 0xFF4E3421.toInt()
+        val dorado = 0xFFC99700.toInt()
+        p.style = Paint.Style.FILL
+        // Alas desplegadas (izquierda y derecha) con borde de plumas.
+        for (lado in intArrayOf(-1, 1)) {
+            camino.reset()
+            camino.moveTo(lado * 8f, -18f)
+            camino.cubicTo(
+                lado * 38f, -52f, lado * 72f, -62f, lado * 96f, -58f
+            )
+            camino.cubicTo(
+                lado * 84f, -38f, lado * 78f, -30f, lado * 88f, -22f
+            )
+            camino.cubicTo(
+                lado * 74f, -18f, lado * 70f, -12f, lado * 78f, -4f
+            )
+            camino.cubicTo(
+                lado * 58f, 0f, lado * 34f, 2f, lado * 14f, 10f
+            )
+            camino.close()
+            p.color = conAlfa(cafe, 0.95f)
+            canvas.drawPath(camino, p)
+            // Líneas de plumas.
+            trazo.color = conAlfa(cafeOscuro, 0.8f)
+            trazo.strokeWidth = 2.2f
+            for (f in 0 until 4) {
+                camino.reset()
+                camino.moveTo(lado * (16f + f * 6f), -14f + f * 5f)
+                camino.cubicTo(
+                    lado * (44f + f * 8f), -34f + f * 6f,
+                    lado * (70f + f * 6f), -40f + f * 8f,
+                    lado * (88f - f * 4f), -34f + f * 9f
+                )
+                canvas.drawPath(camino, trazo)
+            }
+        }
+        // Cola.
+        camino.reset()
+        camino.moveTo(-14f, 26f)
+        camino.lineTo(14f, 26f)
+        camino.lineTo(20f, 52f)
+        camino.lineTo(7f, 46f)
+        camino.lineTo(0f, 54f)
+        camino.lineTo(-7f, 46f)
+        camino.lineTo(-20f, 52f)
+        camino.close()
+        p.color = conAlfa(cafeOscuro, 0.95f)
+        canvas.drawPath(camino, p)
+        // Cuerpo.
+        camino.reset()
+        camino.moveTo(-16f, -26f)
+        camino.cubicTo(-22f, 4f, -14f, 26f, 0f, 34f)
+        camino.cubicTo(14f, 26f, 22f, 4f, 16f, -26f)
+        camino.cubicTo(6f, -34f, -6f, -34f, -16f, -26f)
+        camino.close()
+        p.color = conAlfa(cafe, 0.97f)
+        canvas.drawPath(camino, p)
+        trazo.color = conAlfa(dorado, 0.75f)
+        trazo.strokeWidth = 1.8f
+        for (f in 0 until 3) {
+            camino.reset()
+            camino.moveTo(-10f + f * 2f, -12f + f * 12f)
+            camino.cubicTo(-3f, -6f + f * 12f, 3f, -6f + f * 12f, 10f - f * 2f, -12f + f * 12f)
+            canvas.drawPath(camino, trazo)
+        }
+        // Cabeza de perfil mirando a su derecha, con pico dorado.
+        p.color = conAlfa(0xFFF5EFE0.toInt(), 0.97f)
+        canvas.drawCircle(10f, -42f, 13f, p)
+        camino.reset()
+        camino.moveTo(20f, -48f)
+        camino.lineTo(38f, -40f)
+        camino.lineTo(21f, -34f)
+        camino.close()
+        p.color = conAlfa(dorado, 0.97f)
+        canvas.drawPath(camino, p)
+        p.color = conAlfa(0xFF212121.toInt(), 0.95f)
+        canvas.drawCircle(14f, -45f, 2.6f, p)
+        // Serpiente verde desde el pico, ondulando.
+        trazo.color = conAlfa(0xFF2E7D32.toInt(), 0.95f)
+        trazo.strokeWidth = 5f
+        camino.reset()
+        camino.moveTo(34f, -38f)
+        camino.cubicTo(52f, -26f, 40f, -8f, 56f, 4f)
+        camino.cubicTo(66f, 12f, 58f, 24f, 46f, 26f)
+        canvas.drawPath(camino, trazo)
+        p.color = conAlfa(0xFF2E7D32.toInt(), 0.95f)
+        canvas.drawCircle(36f, -38f, 4.5f, p)
+        // Patas/garras sobre el nopal.
+        trazo.color = conAlfa(dorado, 0.95f)
+        trazo.strokeWidth = 3.4f
+        for (lado in intArrayOf(-1, 1)) {
+            camino.reset()
+            camino.moveTo(lado * 8f, 30f)
+            camino.lineTo(lado * 12f, 44f)
+            canvas.drawPath(camino, trazo)
+            for (g in -1..1) {
+                camino.reset()
+                camino.moveTo(lado * 12f, 44f)
+                camino.lineTo(lado * 12f + g * 6f, 50f)
+                canvas.drawPath(camino, trazo)
+            }
+        }
+        // Nopal: pencas verdes con tunas rojas.
+        p.color = conAlfa(0xFF2E7D32.toInt(), 0.95f)
+        for ((nx, ny, nr) in listOf(
+            Triple(0f, 66f, 17f), Triple(-24f, 60f, 12f),
+            Triple(24f, 60f, 12f), Triple(-13f, 48f, 9f),
+            Triple(13f, 48f, 9f)
+        )) {
+            rect.set(nx - nr * 0.62f, ny - nr, nx + nr * 0.62f, ny + nr)
+            canvas.drawOval(rect, p)
+        }
+        p.color = conAlfa(0xFFCE1126.toInt(), 0.95f)
+        for ((nx, ny) in listOf(
+            -24f to 46f, 24f to 46f, 0f to 48f, -13f to 38f, 13f to 38f
+        )) {
+            canvas.drawCircle(nx, ny, 3.4f, p)
+        }
+        // Piedra y agua.
+        camino.reset()
+        camino.moveTo(-30f, 88f)
+        camino.lineTo(-16f, 76f)
+        camino.lineTo(16f, 76f)
+        camino.lineTo(30f, 88f)
+        camino.close()
+        p.color = conAlfa(0xFF757575.toInt(), 0.95f)
+        canvas.drawPath(camino, p)
+        trazo.color = conAlfa(0xFF1565C0.toInt(), 0.85f)
+        trazo.strokeWidth = 3f
+        for (f in 0 until 2) {
+            camino.reset()
+            camino.moveTo(-42f, 92f + f * 7f)
+            camino.cubicTo(-20f, 86f + f * 7f, 20f, 98f + f * 7f, 42f, 92f + f * 7f)
+            canvas.drawPath(camino, trazo)
+        }
+        // Corona de laurel sencilla a los lados del nopal.
+        trazo.color = conAlfa(0xFF558B2F.toInt(), 0.8f)
+        trazo.strokeWidth = 2.6f
+        for (lado in intArrayOf(-1, 1)) {
+            camino.reset()
+            camino.moveTo(lado * 34f, 90f)
+            camino.cubicTo(lado * 52f, 70f, lado * 54f, 44f, lado * 44f, 24f)
+            canvas.drawPath(camino, trazo)
         }
     }
 
