@@ -26,7 +26,7 @@ object ServicioInformes {
      * prioridad; esta vía es para instalaciones sin configuración.
      */
     const val ENDPOINT_POR_DEFECTO =
-        "https://laboratoriodestickers.workers.dev/informe"
+        "https://informes.laboratoriodestickers.workers.dev/informe"
 
     private const val PREFS = "servicio_informes"
 
