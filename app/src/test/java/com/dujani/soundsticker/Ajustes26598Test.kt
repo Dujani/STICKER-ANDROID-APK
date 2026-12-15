@@ -44,17 +44,17 @@ class Ajustes26598Test {
         // El caso de la captura: «Sistema (Oficial)».
         val oficial = identidad("Sistema", "Oficial")
         assertEquals(
-            "Chrome (Sistema (Oficial))",
+            "Sistema (Oficial)",
             WhatsAppIdentidad.identidadAnunciada(oficial)
         )
         assertEquals(
-            listOf("Sistema (Oficial)", "Chrome", "1.0"),
+            listOf("Sistema (Oficial)", "Desktop", "1.0"),
             WhatsAppIdentidad.tuplaAnunciada(oficial)
         )
         assertEquals("Personalizada", oficial.tipoVisible)
         // Solo nombre personalizado, sistema genérico sin tocar.
         assertEquals(
-            "Chrome (Mi nombre)",
+            "Mi nombre",
             WhatsAppIdentidad.identidadAnunciada(
                 identidad("Mi nombre", "Ubuntu")
             )
@@ -95,7 +95,7 @@ class Ajustes26598Test {
         assertTrue(nuevo.actual.predeterminada)
         // La anunciada tras USAR/HACER PREDETERMINADA es la propia.
         assertEquals(
-            "Chrome (Sistema (Oficial))",
+            "Sistema (Oficial)",
             WhatsAppIdentidad.identidadAnunciada(nuevo.actual)
         )
     }

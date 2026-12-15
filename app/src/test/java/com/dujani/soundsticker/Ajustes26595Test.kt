@@ -201,24 +201,24 @@ class Ajustes26595Test {
                 identidad("chrome", "Ubuntu")
             )
         )
-        // Nombre personalizado con sistema genérico sin tocar: el
-        // nombre viaja tal cual en el paréntesis libre, sin Ubuntu.
+        // Nombre personalizado con sistema genérico sin tocar: se
+        // anuncia solo, sin navegador delante ni Ubuntu.
         assertEquals(
-            "Chrome (Mi app)",
+            "Mi app",
             WhatsAppIdentidad.identidadAnunciada(
                 identidad("Mi app", "Ubuntu")
             )
         )
         assertEquals(
-            "Chrome (WhatsApp Web)",
+            "WhatsApp Web",
             WhatsAppIdentidad.identidadAnunciada(
                 identidad("WhatsApp Web", "Baileys",
                     IdentidadWhatsApp.TIPO_BAILEYS)
             )
         )
-        // Android: nombre del teléfono entre paréntesis.
+        // Android: se ve solo el nombre del teléfono.
         assertEquals(
-            "Android (Mi teléfono)",
+            "Mi teléfono",
             WhatsAppIdentidad.identidadAnunciada(
                 identidad("Android", "Mi teléfono",
                     IdentidadWhatsApp.TIPO_ANDROID)

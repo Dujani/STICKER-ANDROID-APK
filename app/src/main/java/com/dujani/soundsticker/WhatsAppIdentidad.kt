@@ -15,7 +15,9 @@ import java.util.UUID
 /**
  * Identidad (perfil de dispositivo) que se anuncia a WhatsApp al vincular.
  *
- * WhatsApp muestra el dispositivo como `aplicación (sistema)`. El «tipo»
+ * WhatsApp muestra el dispositivo como `aplicación (sistema)` para
+ * navegadores, y solo el texto de `os` para DESKTOP/ANDROID_PHONE.
+ * El «tipo»
  * decide qué tupla de Baileys se usa y, sobre todo, qué tipo de plataforma
  * recibe el servidor:
  *
@@ -69,8 +71,9 @@ data class IdentidadWhatsApp(
 
     /**
      * Tupla [sistema, aplicación, versión] que consume Baileys: la
-     * anunciada de verdad, con el nombre personalizado dentro del
-     * sistema (texto libre) si la aplicación no es una conocida.
+     * anunciada de verdad. Con nombre personalizado la aplicación
+     * es Desktop (platformType DESKTOP) y el sistema es la etiqueta
+     * tal como se escribió, para que se vea solo esa etiqueta.
      */
     fun navegador(): List<String> = WhatsAppIdentidad.tuplaAnunciada(this)
 
@@ -545,8 +548,9 @@ object WhatsAppIdentidad {
     /**
      * Aplicaciones que el protocolo admite como identidad: son los
      * valores del enum DeviceProps.PlatformType / companion web
-     * client de Baileys. Otra aplicación inventada se normaliza a
-     * Chrome al anunciar (QR) y puede rechazarse en el código.
+     * client de Baileys. Otra aplicación inventada se anuncia como
+     * DESKTOP con la etiqueta escrita en `os`, que WhatsApp
+     * muestra sola, sin navegador delante.
      */
     val APLICACIONES_CONOCIDAS = listOf(
         "Chrome", "Edge", "Firefox", "IE", "Opera", "Safari", "Desktop"
@@ -606,9 +610,13 @@ object WhatsAppIdentidad {
 
     /**
      * Tupla [sistema, aplicación, versión] que el motor envía al
-     * vincular (QR y registro con código): aplicación conocida del
-     * enum —Chrome si el nombre es personalizado— y el nombre
-     * personalizado íntegro dentro del sistema libre.
+     * vincular (QR y registro con código). Aplicación conocida:
+     * esa aplicación y el sistema libre. Nombre personalizado:
+     * Desktop (platformType DESKTOP, que WhatsApp muestra como
+     * solo el texto de `os`) y la etiqueta tal como se escribió
+     * en `os`, sin «Chrome» ni ningún nombre delante. En el
+     * flujo con código, companion_hello se valida aparte con la
+     * combinación canónica; el registro conserva esta tupla.
      */
     fun tuplaAnunciada(identidad: IdentidadWhatsApp): List<String> {
         val normalizada = normalizar(identidad).getOrNull()
@@ -616,7 +624,7 @@ object WhatsAppIdentidad {
         if (normalizada.esAndroid) {
             return listOf(normalizada.sistema, "Android", "")
         }
-        val aplicacion = aplicacionConocida(normalizada.nombre) ?: "Chrome"
+        val aplicacion = aplicacionConocida(normalizada.nombre) ?: "Desktop"
         return listOf(
             sistemaAnunciado(normalizada), aplicacion, normalizada.version
         )
@@ -624,15 +632,19 @@ object WhatsAppIdentidad {
 
     /**
      * Identidad que WhatsApp anunciará de verdad en Dispositivos
-     * vinculados para esta configuración: aplicación conocida del
-     * enum y, entre paréntesis, el sistema libre con el nombre
-     * personalizado tal como se escribió; en Android, «Android
-     * (nombre del teléfono)».
+     * vinculados: navegador conocido como «Aplicación (sistema)»;
+     * DESKTOP y ANDROID_PHONE muestran solo el texto de `os`, así
+     * que el nombre personalizado se ve tal como se escribió,
+     * sin ningún nombre delante.
      */
     fun identidadAnunciada(identidad: IdentidadWhatsApp): String {
         if (normalizar(identidad).isFailure) return "Perfil no válido"
         val tupla = tuplaAnunciada(identidad)
-        return "${tupla[1]} (${tupla[0]})"
+        return if (tupla[1] == "Desktop" || tupla[1] == "Android") {
+            tupla[0]
+        } else {
+            "${tupla[1]} (${tupla[0]})"
+        }
     }
 
     /** Vista previa de lo anunciado; la usan el editor y las pruebas. */

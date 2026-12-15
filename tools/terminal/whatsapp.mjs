@@ -1616,11 +1616,14 @@ function navegadorPerfil() {
   const p = perfilActual()
   // Solo las tuplas que Baileys entiende. Para Android, el nombre del equipo
   // va en la posición del sistema y la aplicación debe ser «Android» para que
-  // el servidor reciba PlatformType.ANDROID_PHONE. La aplicación es un
-  // enum: una personalizada se anuncia Chrome y el nombre escrito
-  // viaja íntegro dentro del sistema, que es texto libre.
+  // el servidor reciba PlatformType.ANDROID_PHONE, que muestra solo ese
+  // nombre. Con nombre personalizado se usa «Desktop»
+  // (PlatformType.DESKTOP): WhatsApp muestra solo el texto de `os` —la
+  // etiqueta tal como se escribió— sin «Chrome» ni otro nombre delante.
+  // syncFullHistory va en false al vincular, así que Desktop no deriva a
+  // DARWIN/WIN_HYBRID: webSubPlatform queda WEB_BROWSER.
   if (p.tipo === 'android') return [p.sistema, 'Android', '']
-  return [sistemaAnunciado(p), aplicacionConocida(p.nombre) || 'Chrome', p.version]
+  return [sistemaAnunciado(p), aplicacionConocida(p.nombre) || 'Desktop', p.version]
 }
 
 /**
@@ -1653,10 +1656,13 @@ function registrarIdentidadEnviada(navegador, vinculacion) {
  *
  * · Registro (QR y código): deviceProps { os: browser[0],
  *   platformType: getPlatformType(browser[1]), version: browser[2] }.
- *   El sistema es texto libre y se refleja entre paréntesis
- *   («Chrome (Mi equipo)», «Firefox (Mi equipo)»); la aplicación es
- *   un enum (CHROME, FIREFOX, EDGE, SAFARI, OPERA, ANDROID_PHONE…)
- *   y una inventada se normaliza a CHROME. La versión viaja de
+ *   El sistema es texto libre: con navegador se refleja entre
+ *   paréntesis («Chrome (Mi equipo)», «Firefox (Mi equipo)»); con
+ *   DESKTOP o ANDROID_PHONE WhatsApp muestra solo ese texto, sin
+ *   nombre delante. La aplicación es un enum (CHROME, FIREFOX,
+ *   EDGE, SAFARI, OPERA, DESKTOP, ANDROID_PHONE…): un nombre
+ *   personalizado se anuncia DESKTOP con la etiqueta escrita en
+ *   `os`. La versión viaja de
  *   verdad gracias al parche de tools/package-whatsapp-runtime.sh.
  * · companion_hello (solo código): companion_platform_display NO
  *   es el nombre del dispositivo, es un campo de validación con
@@ -1758,11 +1764,13 @@ function sistemaParaCodigo(perfil) {
 function identidadAnunciada(navegador) {
   const sistema = navegador[0]
   const aplicacion = navegador[1]
-  if (String(aplicacion).toLowerCase() === 'android') {
-    return `Android (${sistema})`
+  // DESKTOP y ANDROID_PHONE: WhatsApp muestra solo el texto de `os`.
+  if (['android', 'desktop'].includes(
+    String(aplicacion).trim().toLowerCase())) {
+    return sistema
   }
   const conocida = aplicacionConocida(aplicacion)
-  return `${conocida || 'Chrome'} (${sistema})`
+  return conocida ? `${conocida} (${sistema})` : sistema
 }
 
 function navegadorCanonico() {
@@ -1811,7 +1819,7 @@ function identidadParaCodigo() {
 }
 
 function describirNavegador(navegador) {
-  return `${navegador[1]} (${navegador[0]})`
+  return identidadAnunciada(navegador)
 }
 
 async function perfil() {
@@ -2292,12 +2300,10 @@ async function iniciar() {
     `${navegadorAnunciado[2] ? ' · versión ' + navegadorAnunciado[2] : ''} ` +
     `(${numero ? 'código' : 'QR'})\n`
   )
-  if (describirNavegador(navegadorAnunciado)
-      !== identidadAnunciada(navegadorAnunciado)) {
+  if (String(navegadorAnunciado[1]).toLowerCase() === 'desktop') {
     process.stdout.write(
-      `              Configurada «${describirNavegador(navegadorAnunciado)}»: ` +
-      'WhatsApp normaliza la aplicación a Chrome porque no es un ' +
-      'cliente conocido; el sistema sí se refleja entre paréntesis.\n'
+      '              Nombre personalizado: se anuncia solo, tal ' +
+      'como se escribió, sin navegador delante.\n'
     )
   }
   if (paraCodigo && paraCodigo.aviso) {

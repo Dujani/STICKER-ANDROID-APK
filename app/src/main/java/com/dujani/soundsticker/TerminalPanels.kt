@@ -392,12 +392,12 @@ internal fun PanelWhatsApp(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Con código se intenta primero tu identidad tal cual " +
-                    "(aplicación, sistema y versión). Si WhatsApp la " +
-                    "rechaza (400, p. ej. aplicación inventada o " +
-                    "Android), se reintenta ajustada a lo que admite y " +
-                    "la consola lo dice; el código anterior no vale. " +
-                    "Con QR, Android sí se anuncia como tal.",
+                "Con código, la solicitud se valida con la " +
+                    "combinación canónica que el servidor acepta " +
+                    "(sin rechazo 400) y el registro conserva tu " +
+                    "identidad tal cual: el nombre personalizado se " +
+                    "anuncia solo, como se escribió, con QR y con " +
+                    "código.",
                 color = Color(palette.muted),
                 fontSize = fsp(10f)
             )
@@ -926,13 +926,15 @@ private fun PanelPerfil(
                     "conocidas (Chrome, Edge, Firefox, IE, Opera, " +
                     "Safari, Desktop; o Android con el nombre del " +
                     "teléfono).\n" +
-                    "· Nombre personalizado: viaja tal cual dentro " +
-                    "del paréntesis, que es texto libre (p. ej. " +
-                    "«Sistema (Oficial)» se anuncia Chrome (Sistema " +
-                    "(Oficial)) y «Mi app» con sistema Ubuntu se " +
-                    "anuncia Chrome (Mi app), sin Ubuntu/Linux).\n" +
-                    "· Sistema: texto libre, se refleja tal cual entre " +
-                    "paréntesis (p. ej. Chrome (Mi equipo)).\n" +
+                    "· Nombre personalizado: se anuncia solo, tal " +
+                    "como se escribió, sin Chrome ni ningún nombre " +
+                    "delante (p. ej. «Sistema (Oficial)» se ve " +
+                    "«Sistema (Oficial)» y «Mi app» con sistema " +
+                    "Ubuntu se ve «Mi app», sin Ubuntu/Linux).\n" +
+                    "· Sistema: texto libre; con navegador conocido " +
+                    "se refleja entre paréntesis (p. ej. Chrome (Mi " +
+                    "equipo)) y en Android se ve solo el nombre del " +
+                    "teléfono.\n" +
                     "· Versión: viaja de verdad al vincular " +
                     "(deviceProps); que WhatsApp la muestre junto al " +
                     "nombre lo decide el servidor y de serie no la " +

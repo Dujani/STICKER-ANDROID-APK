@@ -21,7 +21,7 @@ class Ajustes26597Test {
         // Nombre y sistema personalizados: la etiqueta completa tal
         // como se escribió, dentro del paréntesis libre.
         assertEquals(
-            "Chrome (Mi app (Mi equipo))",
+            "Mi app (Mi equipo)",
             WhatsAppIdentidad.identidadAnunciada(
                 identidad("Mi app", "Mi equipo", IdentidadWhatsApp.TIPO_UBUNTU)
             )
@@ -33,7 +33,7 @@ class Ajustes26597Test {
             )
         )
         assertEquals(
-            "Android (Mi teléfono)",
+            "Mi teléfono",
             WhatsAppIdentidad.identidadAnunciada(
                 identidad("Android", "Mi teléfono", IdentidadWhatsApp.TIPO_ANDROID)
             )
