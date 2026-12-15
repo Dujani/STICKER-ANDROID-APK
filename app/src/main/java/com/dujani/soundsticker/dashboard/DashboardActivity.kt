@@ -277,7 +277,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             // La única barra de progreso de la app vive bajo
-                            // «Repetir vídeo corto». Aquí la lectura del
+                            // «Repetir vídeo». Aquí la lectura del
                             // dispositivo se indica solo con texto.
                             TextoDashboard(
                                 "LEYENDO EL DISPOSITIVO…", 10f,

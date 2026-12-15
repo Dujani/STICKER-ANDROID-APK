@@ -1456,7 +1456,7 @@ object SeccionesPrincipalesCompose {
      * siempre, creadas por MainActivity), póster sobre el reproductor,
      * controles «« -5 S» / REPRODUCIR (pausa y reanuda en el mismo
      * botón) / «+5 S »» uniformes y centrados, interruptor REPETIR
-     * VÍDEO CORTO y barra/porcentaje/etapa del progreso de creación,
+     * VÍDEO y barra/porcentaje/etapa del progreso de creación,
      * en el mismo orden y con los mismos márgenes, colores y
      * acciones que la tarjeta clásica. El cuadro del vídeo es un
      * 60 % menos alto que el de la 2.65.55 (altura resultante: el
@@ -1619,7 +1619,7 @@ object SeccionesPrincipalesCompose {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextoPrincipal(
-                    "REPETIR VÍDEO CORTO", palette.muted,
+                    "REPETIR VÍDEO", palette.muted,
                     descripcion = true,
                     modifier = Modifier.weight(1f)
                 )
