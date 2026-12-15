@@ -176,6 +176,7 @@ private fun StickerFinderScreen(
                             LabActionStyle.FILLED_ACCENT,
                             palette,
                             { folderLauncher.launch(null) },
+                            enabled = !state.importing,
                             modifier = Modifier.weight(1f)
                         )
                         LabAction(
@@ -183,6 +184,7 @@ private fun StickerFinderScreen(
                             LabActionStyle.OUTLINE_WHITE,
                             palette,
                             { vm.scanAll() },
+                            enabled = !state.importing,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -284,7 +286,7 @@ private fun StickerFinderScreen(
                             R.string.finder_results_count,
                             filtered.size,
                             state.selected.size
-                        ),
+                        ) + if (state.parcial) " · PARCIAL" else "",
                         color = Color(palette.muted),
                         fontSize = fsp(9f),
                     )
@@ -367,7 +369,7 @@ private fun StickerFinderScreen(
                             LabActionStyle.FILLED_GREEN,
                             palette,
                             { vm.importSelected() },
-                            enabled = state.selected.isNotEmpty() && !state.importing,
+                            enabled = state.selected.isNotEmpty() && !state.importing && !state.scanning,
                             modifier = Modifier.weight(1f)
                         )
                     }

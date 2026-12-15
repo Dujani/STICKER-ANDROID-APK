@@ -1,7 +1,10 @@
 package com.dujani.soundsticker
 
 import android.content.Context
+import androidx.datastore.core.CorruptionException
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -14,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -140,7 +144,12 @@ data class BackgroundSettings(
     }
 }
 
-private val Context.fondoDataStore by preferencesDataStore(name = "fondo_animado")
+// Un archivo corrupto no debe cerrar pantallas: DataStore lo sustituye
+// por preferencias vacías (valores seguros) y la lectura sigue.
+private val Context.fondoDataStore by preferencesDataStore(
+    name = "fondo_animado",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 private object ClavesFondo {
     val HABILITADO = booleanPreferencesKey("habilitado")
@@ -172,6 +181,10 @@ object BackgroundStore {
     private val _estado = MutableStateFlow(BackgroundSettings())
     val estado: StateFlow<BackgroundSettings> = _estado.asStateFlow()
 
+    private val _error = MutableStateFlow<String?>(null)
+    /** Error de lectura/escritura en español; null si todo va bien. */
+    val error: StateFlow<String?> = _error.asStateFlow()
+
     @Volatile
     private var cargado = false
 
@@ -180,22 +193,34 @@ object BackgroundStore {
     fun iniciar(context: Context) {
         if (!iniciado.compareAndSet(false, true)) return
         alcance.launch {
-            candado.withLock {
-                if (!cargado) {
-                    _estado.value = leer(context)
-                    cargado = true
-                }
-            }
+            candado.withLock { cargarSiHaceFalta(context) }
+            // Si la lectura falló, permitir reintentar en la próxima
+            // entrada en vez de quedarse con los valores por defecto.
+            if (!cargado) iniciado.set(false)
         }
     }
 
     suspend fun preparar(context: Context) {
-        candado.withLock {
-            if (!cargado) {
-                _estado.value = leer(context)
-                cargado = true
-            }
+        candado.withLock { cargarSiHaceFalta(context) }
+    }
+
+    /** Lee una vez; ante un fallo deja valores seguros y reintentable. */
+    private suspend fun cargarSiHaceFalta(context: Context) {
+        if (cargado) return
+        val leido = leerSeguro(context)
+        if (leido != null) {
+            _estado.value = leido
+            cargado = true
+            _error.value = null
         }
+        // Sin marcar cargado: la siguiente pantalla reintenta la lectura
+        // en lugar de dar por buenos los valores por defecto.
+    }
+
+    /** Reintenta leer tras un error (p. ej. al volver a Temas). */
+    fun reintentar(context: Context) {
+        iniciado.set(false)
+        iniciar(context)
     }
 
     fun actualizar(context: Context, transformar: (BackgroundSettings) -> BackgroundSettings) {
@@ -204,11 +229,16 @@ object BackgroundStore {
         alcance.launch {
             candado.withLock {
                 if (!cargado) {
-                    val guardado = leer(context)
+                    val guardado = leerSeguro(context)
+                    if (guardado == null) {
+                        // No sobrescribir lo guardado con valores por
+                        // defecto si no se pudo leer: se reintentará.
+                        return@withLock
+                    }
                     _estado.value = transformar(guardado)
                     cargado = true
                 }
-                guardar(context, _estado.value)
+                guardarSeguro(context, _estado.value)
             }
         }
     }
@@ -219,12 +249,14 @@ object BackgroundStore {
     ) {
         candado.withLock {
             if (!cargado) {
-                _estado.value = leer(context)
+                val guardado = leerSeguro(context)
+                if (guardado == null) return@withLock
+                _estado.value = guardado
                 cargado = true
             }
             val nuevo = transformar(_estado.value)
             _estado.value = nuevo
-            guardar(context, nuevo)
+            guardarSeguro(context, nuevo)
         }
     }
 
@@ -237,7 +269,46 @@ object BackgroundStore {
             )
             _estado.value = nuevo
             cargado = true
-            guardar(context, nuevo)
+            guardarSeguro(context, nuevo)
+        }
+    }
+
+    private suspend fun leerSeguro(context: Context): BackgroundSettings? {
+        var ultimoFallo: Exception? = null
+        repeat(3) { intento ->
+            try {
+                return leer(context)
+            } catch (e: CorruptionException) {
+                // El corruptionHandler ya sustituye el archivo; si aun
+                // así llega, valores seguros sin cerrar la pantalla.
+                _error.value = "Los ajustes de fondo estaban dañados y " +
+                    "se restablecieron a valores seguros."
+                return BackgroundSettings(
+                    effect = BackgroundCatalog.desdeLegado(
+                        ThemeManager.getBackgroundStyle(context)
+                    )
+                )
+            } catch (e: Exception) {
+                ultimoFallo = e
+                if (intento < 2) delay(150L * (intento + 1))
+            }
+        }
+        _error.value = "No se pudieron leer los ajustes de fondo; se " +
+            "usan valores seguros y se reintentará al volver. (" +
+            (ultimoFallo?.message ?: "error de lectura") + ")"
+        return null
+    }
+
+    private suspend fun guardarSeguro(context: Context, valor: BackgroundSettings) {
+        try {
+            guardar(context, valor)
+            _error.value = null
+        } catch (e: Exception) {
+            _error.value = "No se pudieron guardar los ajustes de fondo; " +
+                "el cambio se mantiene en pantalla y se reintentará. (" +
+                (e.message ?: e.javaClass.simpleName) + ")"
+            // cargado sigue true: el próximo cambio vuelve a guardar
+            // el estado completo en pantalla.
         }
     }
 

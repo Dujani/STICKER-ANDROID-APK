@@ -71,8 +71,9 @@ class PackSendController(private val activity: Activity) {
         if (pack == null) {
             message(
                 "NO HAY PACK PARA ENVIAR",
-                "Primero crea un pack con «CREAR PACK IMAGEN PARA COMPARTIR» o " +
-                    "«CREAR PACK MOVIMIENTO PARA COMPARTIR»."
+                "Primero crea stickers desde la pantalla principal con " +
+                    "«STICKER CON AUDIO» o importa un pack ZIP/.STK " +
+                    "desde el buscador de stickers."
             )
             return
         }

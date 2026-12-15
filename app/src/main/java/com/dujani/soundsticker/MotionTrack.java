@@ -74,6 +74,14 @@ public final class MotionTrack {
         keyframes.sort(ORDER);
     }
 
+    /** ¿Existe clave en ese instante (tolerancia de 1 ms)? */
+    public boolean tieneClave(long timeMs) {
+        for (Keyframe keyframe : keyframes) {
+            if (Math.abs(keyframe.timeMs - timeMs) <= 1L) return true;
+        }
+        return false;
+    }
+
     /** Elimina la clave de ese instante. Devuelve true si existía. */
     public boolean remove(long timeMs) {
         for (int i = 0; i < keyframes.size(); i++) {

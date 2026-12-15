@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 enum class StickerFileKind { ZIP, STK }
 
@@ -60,7 +61,9 @@ data class StickerFinderState(
     val importing: Boolean = false,
     val message: String? = null,
     val outcomes: List<StickerImportOutcome> = emptyList(),
-    val needsAllFilesAccess: Boolean = false
+    val needsAllFilesAccess: Boolean = false,
+    /** Resultados de un escaneo cancelado: parciales, no completos. */
+    val parcial: Boolean = false
 )
 
 /**
@@ -74,6 +77,11 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
     val state: StateFlow<StickerFinderState> = _state.asStateFlow()
 
     private var scanJob: Job? = null
+    private var importJob: Job? = null
+    // Token por trabajo: escaneos e importación son excluyentes y un
+    // trabajo antiguo (cancelado o sustituido) nunca pisa al nuevo.
+    private val generacion = AtomicLong(0)
+    private fun vigente(token: Long) = token == generacion.get()
 
     private fun str(id: Int, vararg args: Any): String =
         getApplication<Application>().getString(id, *args)
@@ -87,6 +95,7 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun toggle(file: FoundStickerFile) {
+        if (_state.value.importing) return
         _state.update {
             val selected = if (file.id in it.selected) it.selected - file.id
             else it.selected + file.id
@@ -95,10 +104,13 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun selectAll(files: List<FoundStickerFile>) {
-        _state.update { it.copy(selected = files.map { f -> f.id }.toSet()) }
+        if (_state.value.importing) return
+        // Une con la selección previa (también la oculta por filtro).
+        _state.update { it.copy(selected = it.selected + files.map { f -> f.id }) }
     }
 
     fun clearSelection() {
+        if (_state.value.importing) return
         _state.update { it.copy(selected = emptySet()) }
     }
 
@@ -107,17 +119,25 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun scanTree(treeUri: Uri) {
+        if (_state.value.importing) {
+            _state.update { it.copy(message =
+                "Espera a que termine la importación antes de buscar.") }
+            return
+        }
         scanJob?.cancel()
-        _state.value = StickerFinderState(scanning = true)
+        val token = generacion.incrementAndGet()
+        val previos = _state.value
+        _state.value = StickerFinderState(
+            scanning = true, filter = previos.filter, sort = previos.sort)
         scanJob = viewModelScope.launch(Dispatchers.IO) {
+            val found = ArrayList<FoundStickerFile>()
+            var scanned = 0
             try {
                 val root = DocumentFile.fromTreeUri(getApplication(), treeUri)
                     ?: throw IllegalArgumentException(str(R.string.finder_err_open))
                 val queue = ArrayDeque<Pair<DocumentFile, String>>()
                 queue.add(root to (root.name ?: str(R.string.finder_root_folder)))
-                val found = ArrayList<FoundStickerFile>()
                 var visited = 0
-                var scanned = 0
                 while (queue.isNotEmpty()) {
                     ensureActive()
                     val (dir, relative) = queue.removeFirst()
@@ -154,13 +174,14 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                                 kind = kind
                             )
                         )
-                        if (found.size % 8 == 0) {
+                        if (found.size % 8 == 0 && vigente(token)) {
                             _state.update {
                                 it.copy(scanned = scanned, current = name)
                             }
                         }
                     }
                 }
+                if (!vigente(token)) return@launch
                 val withDuplicates = markDuplicates(found)
                 _state.update {
                     it.copy(
@@ -168,21 +189,32 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                         scanned = scanned,
                         current = "",
                         files = withDuplicates,
+                        parcial = false,
                         message = if (withDuplicates.isEmpty())
                             str(R.string.finder_empty_folder)
                         else null
                     )
                 }
             } catch (e: CancellationException) {
-                _state.update {
-                    it.copy(
-                        scanning = false,
-                        message = str(R.string.finder_cancelled_partial)
-                    )
+                // Parciales conservados de verdad y marcados como tales,
+                // salvo que un escaneo nuevo ya haya tomado el relevo.
+                if (vigente(token)) {
+                    val parciales = markDuplicates(found)
+                    _state.update {
+                        it.copy(
+                            scanning = false,
+                            scanned = scanned,
+                            current = "",
+                            files = parciales,
+                            parcial = true,
+                            message = str(R.string.finder_cancelled_partial) +
+                                " (" + parciales.size + ")"
+                        )
+                    }
                 }
                 throw e
             } catch (e: Exception) {
-                _state.update {
+                if (vigente(token)) _state.update {
                     it.copy(
                         scanning = false,
                         message = str(
@@ -207,7 +239,13 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
     fun hasAllFilesAccess(): Boolean = Environment.isExternalStorageManager()
 
     fun scanAll() {
+        if (_state.value.importing) {
+            _state.update { it.copy(message =
+                "Espera a que termine la importación antes de buscar.") }
+            return
+        }
         scanJob?.cancel()
+        val token = generacion.incrementAndGet()
         val app = getApplication<Application>()
         if (!Environment.isExternalStorageManager()) {
             _state.value = StickerFinderState(
@@ -216,28 +254,43 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
             )
             return
         }
-        _state.value = StickerFinderState(scanning = true)
+        val previos = _state.value
+        _state.value = StickerFinderState(
+            scanning = true, filter = previos.filter, sort = previos.sort)
         scanJob = viewModelScope.launch(Dispatchers.IO) {
+            val found = LinkedHashMap<String, FoundStickerFile>()
             try {
-                val found = LinkedHashMap<String, FoundStickerFile>()
-                scanFileSystem(app, found)
+                scanFileSystem(app, found, token)
+                ensureActive()
+                if (!vigente(token)) return@launch
                 val withDuplicates = markDuplicates(found.values.toList())
                 _state.update {
                     it.copy(
                         scanning = false,
                         files = withDuplicates,
+                        parcial = false,
                         message = if (withDuplicates.isEmpty())
                             str(R.string.finder_empty_all)
                         else null
                     )
                 }
             } catch (e: CancellationException) {
-                _state.update {
-                    it.copy(scanning = false, message = str(R.string.finder_cancelled))
+                if (vigente(token)) {
+                    val parciales = markDuplicates(found.values.toList())
+                    _state.update {
+                        it.copy(
+                            scanning = false,
+                            current = "",
+                            files = parciales,
+                            parcial = true,
+                            message = str(R.string.finder_cancelled_partial) +
+                                " (" + parciales.size + ")"
+                        )
+                    }
                 }
                 throw e
             } catch (e: Exception) {
-                _state.update {
+                if (vigente(token)) _state.update {
                     it.copy(
                         scanning = false,
                         message = str(
@@ -257,7 +310,8 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
      */
     private fun scanFileSystem(
         app: Application,
-        found: MutableMap<String, FoundStickerFile>
+        found: MutableMap<String, FoundStickerFile>,
+        token: Long
     ) {
         val queue = ArrayDeque<Pair<File, Int>>()
         for (root in externalRoots(app)) {
@@ -265,7 +319,11 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
         }
         var visited = 0
         while (queue.isNotEmpty()) {
-            if (scanJob?.isActive != true) return
+            // El token manda: si este escaneo fue cancelado o sustituido
+            // por otro, se detiene (antes miraba el job nuevo y seguía).
+            if (!vigente(token) || scanJob?.isActive != true) {
+                throw CancellationException("escaneo sustituido o cancelado")
+            }
             val (dir, depth) = queue.removeFirst()
             val children = try {
                 dir.listFiles()
@@ -298,13 +356,15 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                 }
             }
             visited++
-            if (visited % 15 == 0) {
+            if (visited % 15 == 0 && vigente(token)) {
                 _state.update {
                     it.copy(scanned = visited, current = dir.name)
                 }
             }
         }
-        _state.update { it.copy(scanned = visited, current = "") }
+        if (vigente(token)) {
+            _state.update { it.copy(scanned = visited, current = "") }
+        }
     }
 
     private fun externalRoots(app: Application): List<File> {
@@ -322,12 +382,19 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
 
     fun importSelected() {
         val snapshot = _state.value
+        if (snapshot.scanning) {
+            _state.update { it.copy(message =
+                "Espera a que termine la búsqueda (o cancélala) " +
+                    "antes de importar.") }
+            return
+        }
         val files = snapshot.files.filter { it.id in snapshot.selected }
         if (files.isEmpty() || snapshot.importing) return
+        val token = generacion.incrementAndGet()
         _state.update {
             it.copy(importing = true, outcomes = emptyList(), message = null)
         }
-        viewModelScope.launch(Dispatchers.IO) {
+        importJob = viewModelScope.launch(Dispatchers.IO) {
             val outcomes = ArrayList<StickerImportOutcome>()
             for (file in files) {
                 ensureActive()
@@ -375,6 +442,7 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                     )
                 }
             }
+            if (!vigente(token)) return@launch
             _state.update {
                 it.copy(
                     importing = false,

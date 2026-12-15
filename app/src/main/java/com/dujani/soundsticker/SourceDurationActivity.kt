@@ -222,11 +222,13 @@ private fun SourceCard(
                     LabAction(
                         "CAMBIAR", LabActionStyle.OUTLINE_ACCENT, palette,
                         onClick = onPick, compact = true,
+                        enabled = !state.exporting,
                         modifier = Modifier.weight(1f)
                     )
                     LabAction(
                         "QUITAR", LabActionStyle.OUTLINE_RED, palette,
                         onClick = onRemove, compact = true,
+                        enabled = !state.exporting,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -261,7 +263,8 @@ private fun DurationCard(
                         label = "$seconds s" + if (count > 0) " · $count" else "",
                         selected = seconds in state.durations,
                         palette = palette,
-                        color = Color(palette.accent)
+                        color = Color(palette.accent),
+                        enabled = !state.exporting
                     ) { onToggle(seconds) }
                 }
             }

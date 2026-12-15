@@ -71,6 +71,21 @@ public final class WebpOptimizer {
         TRAZAS_PENDIENTES.add(texto);
     }
 
+    /** Rota webp-intentos.log a .1 al pasar de 512 KB (sin fuga). */
+    private static File archivoTrazas(Context context) {
+        File f = archivoTrazas(context);
+        try {
+            if (f.isFile() && f.length() > 512 * 1024) {
+                File rotado = new File(context.getFilesDir(),
+                        "webp-intentos.log.1");
+                if (rotado.exists()) rotado.delete();
+                f.renameTo(rotado);
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return f;
+    }
+
     private static void volcarTrazas(Context context) {
         String texto;
         StringBuilder sb = new StringBuilder();
@@ -80,7 +95,7 @@ public final class WebpOptimizer {
         if (sb.length() == 0) return;
         synchronized (CANDADO_ARCHIVOS) {
             try {
-                File f = new File(context.getFilesDir(), "webp-intentos.log");
+                File f = archivoTrazas(context);
                 try (FileOutputStream out = new FileOutputStream(f, true)) {
                     out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
                 }
@@ -91,7 +106,7 @@ public final class WebpOptimizer {
 
     private static void trazaArchivoInterno(Context context, String texto) {
         try {
-            File f = new File(context.getFilesDir(), "webp-intentos.log");
+            File f = archivoTrazas(context);
             try (FileOutputStream out = new FileOutputStream(f, true)) {
                 out.write((texto + "\n").getBytes(StandardCharsets.UTF_8));
             }
@@ -585,9 +600,17 @@ public final class WebpOptimizer {
         try {
             File dir = carpetaInformes(context);
             String texto = informe.toString(2);
-            File unico = new File(dir, "webp-93-" + System.currentTimeMillis() + ".json");
-            try (FileOutputStream out = new FileOutputStream(unico)) {
-                out.write(texto.getBytes(StandardCharsets.UTF_8));
+            // Solo el último informe: antes cada sticker dejaba un
+            // JSON nuevo para siempre (fuga de disco progresiva).
+            File[] viejos = dir.listFiles();
+            if (viejos != null) {
+                for (File viejo : viejos) {
+                    if (viejo.isFile()
+                            && viejo.getName().startsWith("webp-93-")
+                            && viejo.getName().endsWith(".json")) {
+                        viejo.delete();
+                    }
+                }
             }
             File ultimo = new File(dir, "ultimo.json");
             try (FileOutputStream out = new FileOutputStream(ultimo)) {

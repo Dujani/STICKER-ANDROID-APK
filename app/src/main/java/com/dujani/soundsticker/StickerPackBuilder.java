@@ -386,7 +386,7 @@ public final class StickerPackBuilder {
         void onProgress(int done, int total);
     }
 
-    /** Crea un pack solo con los fotogramas elegidos (rellena a 3 con transparentes). */
+    /** Crea un pack solo con los fotogramas elegidos (mínimo 3 de WhatsApp). */
     public static Pack buildFromFrames(Context context, android.net.Uri videoUri,
                                        java.util.List<Long> times, String sourceName)
             throws IOException {
@@ -447,6 +447,18 @@ public final class StickerPackBuilder {
         for (int i = 0; i < count; i++) wanted.add(times.get(i));
         java.util.List<FrameExtractor.Frame> extracted =
                 FrameExtractor.extractAt(context, videoUri, wanted, STICKER_SIZE, crops);
+        // Fotogramas fallidos NO se rellenan con transparentes en
+        // silencio: si falta alguno, error claro y sin pack a medias.
+        if (extracted.size() != count) {
+            for (FrameExtractor.Frame frame : extracted) {
+                if (frame.bitmap != null) frame.bitmap.recycle();
+            }
+            borrarDir(dir);
+            throw new IOException("No se pudieron extraer "
+                    + (count - extracted.size()) + " de " + count
+                    + " fotogramas seleccionados; elige otros instantes "
+                    + "o vuelve a cargar el vídeo.");
+        }
 
         // La portada se obtiene del primer fotograma ya extraído, sin volver a
         // decodificarlo por separado.
@@ -504,16 +516,51 @@ public final class StickerPackBuilder {
                     "Relleno: WhatsApp exige al menos 3 stickers por pack"));
         }
 
-        if (tray != null) {
-            try (FileOutputStream out = new FileOutputStream(new File(dir, "tray.png"))) {
-                tray.compress(Bitmap.CompressFormat.PNG, 100, out);
+        // Portada obligatoria y validada: sin tray.png el pack falla
+        // al añadirlo a WhatsApp, así que no se guarda sin ella.
+        if (tray == null) {
+            borrarDir(dir);
+            throw new IOException("No se pudo crear la portada (tray.png) "
+                    + "del pack; vuelve a intentarlo.");
+        }
+        try (FileOutputStream out = new FileOutputStream(new File(dir, "tray.png"))) {
+            tray.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+        tray.recycle();
+        File trayFile = new File(dir, "tray.png");
+        if (!trayFile.isFile() || trayFile.length() <= 0
+                || pack.stickers.size() < 3 || pack.stickers.size() > 30) {
+            borrarDir(dir);
+            throw new IOException("El pack no superó la validación "
+                    + "(portada o cantidad de stickers).");
+        }
+        for (StickerFile sticker : pack.stickers) {
+            File file = new File(dir, sticker.fileName);
+            if (!file.isFile() || file.length() <= 0) {
+                borrarDir(dir);
+                throw new IOException("Falta el sticker " + sticker.fileName
+                        + " del pack; no se guarda incompleto.");
             }
-            tray.recycle();
         }
 
         save(context, pack);
         cleanupOld(context, pack.id);
         return pack;
+    }
+
+    /** Borra una carpeta de pack recién creada que no se va a guardar. */
+    private static void borrarDir(File dir) {
+        try {
+            File[] hijos = dir.listFiles();
+            if (hijos != null) {
+                for (File hijo : hijos) {
+                    if (hijo.isDirectory()) borrarDir(hijo);
+                    else hijo.delete();
+                }
+            }
+            dir.delete();
+        } catch (RuntimeException ignored) {
+        }
     }
 
     /** Crea un pack animado: 3 fragmentos VP8/WebP de la misma duración. */

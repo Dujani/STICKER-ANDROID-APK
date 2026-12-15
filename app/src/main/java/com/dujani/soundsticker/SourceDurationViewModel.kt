@@ -14,7 +14,10 @@ import com.dujani.soundsticker.MediaItem
 import com.dujani.soundsticker.StickerPlan
 import com.dujani.soundsticker.StickerTranscoder
 import com.dujani.soundsticker.CropSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +28,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 data class SourceDurationState(
     val uri: Uri? = null,
@@ -53,18 +57,35 @@ class SourceDurationViewModel(application: Application) : AndroidViewModel(appli
     private val _state = MutableStateFlow(SourceDurationState())
     val state: StateFlow<SourceDurationState> = _state.asStateFlow()
 
+    // Token por operación: una sonda/exportación antigua nunca pisa el
+    // estado de la nueva (cambiar/quitar vídeo o duraciones a mitad).
+    private val generacionCarga = AtomicLong(0)
+    private val generacionExportacion = AtomicLong(0)
+    private var trabajoCarga: Job? = null
+    private var trabajoExportacion: Job? = null
+
     fun loadVideo(uri: Uri) {
+        if (_state.value.exporting) {
+            _state.update {
+                it.copy(message = "Espera a que termine la exportación " +
+                    "antes de cambiar de vídeo.")
+            }
+            return
+        }
+        val token = generacionCarga.incrementAndGet()
+        trabajoCarga?.cancel()
         _state.update {
             it.copy(uri = uri, name = "", durationMs = 0L, sizeBytes = 0L,
                 results = emptyList(), message = null, progress = 0)
         }
-        viewModelScope.launch {
+        trabajoCarga = viewModelScope.launch {
             val info = withContext(Dispatchers.IO) {
                 val name = queryName(uri)
                 val size = querySize(uri)
                 val duration = FrameExtractor.durationMs(getApplication(), uri)
                 Triple(name, size, duration)
             }
+            if (token != generacionCarga.get()) return@launch
             _state.update {
                 it.copy(
                     name = info.first.ifEmpty { "vídeo.mp4" },
@@ -78,10 +99,26 @@ class SourceDurationViewModel(application: Application) : AndroidViewModel(appli
     }
 
     fun removeVideo() {
+        if (_state.value.exporting) {
+            _state.update {
+                it.copy(message = "Espera a que termine la exportación " +
+                    "antes de quitar el vídeo.")
+            }
+            return
+        }
+        generacionCarga.incrementAndGet()
+        trabajoCarga?.cancel()
         _state.value = SourceDurationState()
     }
 
     fun toggleDuration(seconds: Int) {
+        if (_state.value.exporting) {
+            _state.update {
+                it.copy(message = "Espera a que termine la exportación " +
+                    "antes de cambiar las duraciones.")
+            }
+            return
+        }
         _state.update {
             val selected = if (seconds in it.durations) it.durations - seconds
             else it.durations + seconds
@@ -100,6 +137,7 @@ class SourceDurationViewModel(application: Application) : AndroidViewModel(appli
             return
         }
         if (snapshot.exporting) return
+        val token = generacionExportacion.incrementAndGet()
         _state.update {
             it.copy(
                 exporting = true,
@@ -109,7 +147,7 @@ class SourceDurationViewModel(application: Application) : AndroidViewModel(appli
                 message = null
             )
         }
-        viewModelScope.launch {
+        trabajoExportacion = viewModelScope.launch {
             val generated = ArrayList<File>()
             var publishError: String? = null
             try {
@@ -122,9 +160,10 @@ class SourceDurationViewModel(application: Application) : AndroidViewModel(appli
                         throw IllegalStateException("No se pudo crear la carpeta de salida")
                     }
                     val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
-                        .format(Date())
+                        .format(Date()) + "_" + System.currentTimeMillis()
                     val segments = plan.segments
                     for ((index, segment) in segments.withIndex()) {
+                        ensureActive()
                         val out = File(
                             dir,
                             "compose_${segment.durationSeconds}s_${index + 1}_$stamp.mp4"
@@ -143,6 +182,7 @@ class SourceDurationViewModel(application: Application) : AndroidViewModel(appli
                             StickerTransformConfig.centro(),
                             object : StickerTranscoder.Listener {
                                 override fun onProgress(percent: Int, stage: String) {
+                                    if (token != generacionExportacion.get()) return
                                     _state.update {
                                         it.copy(
                                             progress = minOf(
@@ -172,6 +212,7 @@ class SourceDurationViewModel(application: Application) : AndroidViewModel(appli
                         }
                     }
                 }
+                if (token != generacionExportacion.get()) return@launch
                 _state.update {
                     it.copy(
                         exporting = false,
@@ -186,7 +227,16 @@ class SourceDurationViewModel(application: Application) : AndroidViewModel(appli
                         }
                     )
                 }
+            } catch (e: CancellationException) {
+                if (token == generacionExportacion.get()) {
+                    _state.update {
+                        it.copy(exporting = false, stage = "CANCELADO",
+                            message = "Exportación cancelada.")
+                    }
+                }
+                throw e
             } catch (e: Exception) {
+                if (token != generacionExportacion.get()) return@launch
                 _state.update {
                     it.copy(
                         exporting = false,
