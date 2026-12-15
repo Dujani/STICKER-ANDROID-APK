@@ -1460,10 +1460,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     private void fitEntregVideo() {
         if (entregVideoWidth <= 0 || entregVideoHeight <= 0) return;
-        // El reproductor de ENTREGA ocupa un 40 % menos que antes: 180 dp
-        // frente a los 300 dp originales, conservando la proporción. El
-        // ajuste lo hace Compose con este tamaño; la guía del encuadre
-        // ocupa exactamente el área del vídeo, como antes.
+        // El reproductor de ENTREGA ocupa todo el ancho disponible
+        // conservando la proporción (vertical: alto hasta 1,5× el
+        // ancho). El ajuste lo hace Compose con este tamaño; la guía
+        // del encuadre ocupa exactamente el área del vídeo.
         estadoEntrega.setVideoAncho(entregVideoWidth);
         estadoEntrega.setVideoAlto(entregVideoHeight);
         if (entregCropGuide != null) {
@@ -1609,7 +1609,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         final long destinoMs = esInicio
                 ? fragmentStartMs : fragmentEndMs;
         estadoEntrega.setVistaPreviaFragmento(
-                "VISTA PREVIA · " + (esInicio ? "INICIO " : "FIN ")
+                "VISTA PREVIA · " + (esInicio ? "INICIO " : "FINAL ")
                         + formatTime(destinoMs));
         // La guía sigue el centrado guardado en ese instante concreto,
         // incluidos sus fotogramas clave, sin modificarlo.
@@ -1683,8 +1683,13 @@ public abstract class MainActivityControlador extends ComponentActivity {
             fragmentStartMs = Math.max(0, fragmentEndMs - 300);
         }
         estadoFotogramas.setFragmentoInfo("INICIO " + formatTime(fragmentStartMs)
-                + " · FIN " + formatTime(fragmentEndMs) + " · FRAGMENTO "
+                + " · FINAL " + formatTime(fragmentEndMs) + " · FRAGMENTO "
                 + formatTime(fragmentEndMs - fragmentStartMs));
+        // Cada barrita se identifica con sus segundos en tiempo real.
+        estadoFotogramas.setInicioEtiqueta(
+                "INICIO " + formatTime(fragmentStartMs));
+        estadoFotogramas.setFinalEtiqueta(
+                "FINAL " + formatTime(fragmentEndMs));
         estadoFotogramas.setInicioFraccion(
                 fragmentStartMs / (float) sourceDurationMs);
         estadoFotogramas.setFinFraccion(
@@ -8031,19 +8036,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
     }
 
     private void updateEntregFramePreview() {
-        if (selectedFrame512 == null || selectedFrame512.isRecycled()) {
-            estadoEntrega.setEtiquetaFotograma("FOTOGRAMA ELEGIDO\n"
-                    + "Selecciona una imagen en FOTOGRAMAS.");
-        } else {
-            CropSettings fc = cropFotogramaEfectivo(selectedFrameMs);
-            estadoEntrega.setEtiquetaFotograma("FOTOGRAMA ELEGIDO · " + formatTime(selectedFrameMs)
-                    + "\nImagen  X " + Math.round(fc.centerX * 100) + "% · Y "
-                    + Math.round(fc.centerY * 100) + "% · "
-                    + String.format(Locale.US, "%.1f×", fc.zoom)
-                    + "\nVídeo   X " + Math.round(videoCrop.centerX * 100) + "% · Y "
-                    + Math.round(videoCrop.centerY * 100) + "% · "
-                    + String.format(Locale.US, "%.1f×", videoCrop.zoom));
-        }
+        // Sin leyendas «FOTOGRAMA ELEGIDO · …» ni «IMAGEN/VÍDEO X … %»:
+        // el vídeo de ENTREGA ocupa ese espacio de forma uniforme y la
+        // guía de centrado sigue visible sobre él.
+        estadoEntrega.setEtiquetaFotograma("");
         if (entregCropGuide != null) {
             entregCropGuide.setVideoSize(entregVideoWidth, entregVideoHeight);
             entregCropGuide.setCrop(videoCrop);

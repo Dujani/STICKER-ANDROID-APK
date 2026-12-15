@@ -124,6 +124,10 @@ fun mostrarDialogoCompose(
     cancelable: Boolean = true,
     canceledOnTouchOutside: Boolean = true,
     alturaFraccion: Float? = null,
+    // Ventana transitoria (preparación/error que se sustituye por la
+    // ventana real): al cerrarse sale de la pila de DialogNav para
+    // que retroceder desde la ventana real no la reabra terminada.
+    noVolver: Boolean = false,
     alCerrar: (() -> Unit)? = null,
     contenido: @Composable (atras: () -> Unit, cerrar: () -> Unit) -> Unit
 ): Dialog? {
@@ -151,6 +155,7 @@ fun mostrarDialogoCompose(
         }
     }
     dialog.setOnDismissListener {
+        if (noVolver) DialogNav.olvidar(activity, dialog)
         propietario.pausar()
         alCerrar?.invoke()
     }

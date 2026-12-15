@@ -143,6 +143,8 @@ object SeccionesPrincipalesCompose {
         var tiraFragmento by mutableStateOf<List<Bitmap>>(emptyList())
         var fragmentoVisible by mutableStateOf(false)
         var fragmentoInfo by mutableStateOf("")
+        var inicioEtiqueta by mutableStateOf("INICIO")
+        var finalEtiqueta by mutableStateOf("FINAL")
         var inicioProgreso by mutableStateOf(0)
         var finProgreso by mutableStateOf(1000)
         var inicioFraccion by mutableStateOf(0f)
@@ -162,6 +164,8 @@ object SeccionesPrincipalesCompose {
             tiraFragmento = emptyList()
             fragmentoVisible = false
             fragmentoInfo = ""
+            inicioEtiqueta = "INICIO"
+            finalEtiqueta = "FINAL"
             inicioProgreso = 0
             finProgreso = 1000
             inicioFraccion = 0f
@@ -187,9 +191,10 @@ object SeccionesPrincipalesCompose {
         var guiaVisible by mutableStateOf(true)
         var videoAncho by mutableStateOf(0)
         var videoAlto by mutableStateOf(0)
-        var etiquetaFotograma by mutableStateOf(
-            "FOTOGRAMA ELEGIDO\nSelecciona una imagen en FOTOGRAMAS."
-        )
+        // Sin texto: las leyendas «FOTOGRAMA ELEGIDO · …» e
+        // «IMAGEN/VÍDEO X … % · Y … %» se retiraron de ENTREGA para
+        // que el vídeo ocupe ese espacio.
+        var etiquetaFotograma by mutableStateOf("")
         var repetir by mutableStateOf(true)
         var progresoVisible by mutableStateOf(false)
         var progresoPorcentaje by mutableStateOf(0)
@@ -208,8 +213,7 @@ object SeccionesPrincipalesCompose {
             posterVisible = true
             posterBitmap = null
             guiaVisible = true
-            etiquetaFotograma =
-                "FOTOGRAMA ELEGIDO\nSelecciona una imagen en FOTOGRAMAS."
+            etiquetaFotograma = ""
             repetir = true
             progresoVisible = false
             progresoPorcentaje = 0
@@ -1149,7 +1153,7 @@ object SeccionesPrincipalesCompose {
                     onLongClick = { alFragmentoLargo.run() }
                 )
                 TextoPrincipal(
-                    "INICIO", palette.red,
+                    estado.inicioEtiqueta, palette.red,
                     tamanoBase = 8f,
                     modifier = Modifier
                         .padding(top = 4.dp)
@@ -1176,7 +1180,7 @@ object SeccionesPrincipalesCompose {
                     alDeslizadorInicio.accept(valor.toInt())
                 }
                 TextoPrincipal(
-                    "FIN", palette.red,
+                    estado.finalEtiqueta, palette.red,
                     tamanoBase = 8f,
                     modifier = Modifier
                         .padding(top = 2.dp)
@@ -1451,12 +1455,16 @@ object SeccionesPrincipalesCompose {
      * persistente incrustados con AndroidView (las mismas vistas de
      * siempre, creadas por MainActivity), póster sobre el reproductor,
      * controles «« -5 S» / REPRODUCIR (pausa y reanuda en el mismo
-     * botón) / «+5 S »» uniformes y centrados, etiqueta del fotograma
-     * elegido, interruptor REPETIR VÍDEO CORTO y barra/porcentaje/
-     * etapa del progreso de creación, en el mismo orden y con los
-     * mismos márgenes, colores y acciones que la tarjeta clásica. El
-     * área del vídeo conserva la proporción con el alto máximo de
-     * 180 dp que aplicaba `fitEntregVideo`.
+     * botón) / «+5 S »» uniformes y centrados, interruptor REPETIR
+     * VÍDEO CORTO y barra/porcentaje/etapa del progreso de creación,
+     * en el mismo orden y con los mismos márgenes, colores y
+     * acciones que la tarjeta clásica. El vídeo ocupa todo el ancho
+     * disponible sin deformarse: si es horizontal abarca todo lo
+     * horizontal y si es vertical crece en alto (hasta 1,5 veces el
+     * ancho de la tarjeta) en vez de quedar pequeño en el centro con
+     * márgenes enormes. Sin leyendas de fotograma/encuadre bajo el
+     * vídeo: ese espacio lo ocupa la propia vista previa, con la
+     * guía de centrado visible y persistente sobre ella.
      */
     @Composable
     fun TarjetaEntrega(
@@ -1474,7 +1482,10 @@ object SeccionesPrincipalesCompose {
         TarjetaPrincipal(palette) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val anchoMaximo = maxWidth
-                val altoMaximo = 180.dp
+                // Alto máximo proporcional al ancho: un vertical 9:16
+                // llega a ~1,5× el ancho de alto y casi todo el ancho
+                // de la tarjeta, sin deformarse ni quedar pequeño.
+                val altoMaximo = anchoMaximo * 1.5f
                 var anchoVideo = anchoMaximo
                 var altoVideo = altoMaximo
                 if (estado.videoAncho > 0 && estado.videoAlto > 0) {
@@ -1587,15 +1598,6 @@ object SeccionesPrincipalesCompose {
                         .padding(top = 8.dp)
                 )
             }
-            // Margen de la fila clásica (8 dp) más su relleno superior
-            // (8 dp), con el relleno lateral de la etiqueta.
-            TextoPrincipal(
-                estado.etiquetaFotograma, palette.muted,
-                tamanoBase = 8.5f,
-                modifier = Modifier.padding(
-                    start = 10.dp, top = 16.dp, end = 8.dp
-                )
-            )
             Spacer(Modifier.height(8.dp))
             Row(
                 Modifier

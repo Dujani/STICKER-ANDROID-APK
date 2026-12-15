@@ -12,10 +12,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -733,22 +733,22 @@ object DialogosInternosCompose {
         alCerrar = { alCerrar.run() }
     ) { atras, cerrar ->
         val palette = rememberLabPalette()
+        var fin by remember {
+            mutableStateOf(
+                (if (finMs <= 0L) duracionMs else finMs)
+                    .coerceIn(300L, maxOf(300L, duracionMs))
+            )
+        }
         var inicio by remember {
             mutableStateOf(
                 (if (inicioMs < 0) 0L else inicioMs)
+                    .coerceIn(0L, maxOf(0L, fin - 300))
             )
         }
-        var fin by remember {
-            mutableStateOf(
-                if (finMs <= inicio) duracionMs else finMs
-            )
-        }
-        // refresh() clásico: el inicio nunca pasa de fin − 300.
-        val inicioEfectivo = if (inicio > fin - 300) {
-            maxOf(0L, fin - 300)
-        } else {
-            inicio
-        }
+        // El estado guardado ya va limitado (inicio ≤ final − 300 y
+        // final ≥ inicio + 300): ninguna barrita se queda en una zona
+        // muerta al arrastrarla de vuelta en sentido contrario.
+        val inicioEfectivo = inicio
         // Vista previa real del vídeo dentro del diálogo: reproductor
         // pausado que salta al instante del extremo que se arrastra,
         // con la búsqueda limitada a una cada 80 ms y la posición
@@ -817,30 +817,36 @@ object DialogosInternosCompose {
         PanelInterno(palette) {
             TituloEnvio("SELECCIONAR FRAGMENTO", palette.accent)
             if (reproductor != null) {
-                val relacion = if (videoAncho > 0 && videoAlto > 0) {
-                    (videoAncho.toFloat() / videoAlto.toFloat())
-                        .coerceIn(0.45f, 1.4f)
-                } else {
-                    0.75f
-                }
-                Box(
+                // Proporción real sin deformar: horizontal abarca todo
+                // el ancho; vertical crece en alto hasta 320 dp.
+                BoxWithConstraints(
                     Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
+                    val relacion = if (videoAncho > 0 && videoAlto > 0) {
+                        videoAncho.toFloat() / videoAlto.toFloat()
+                    } else {
+                        0.75f
+                    }
+                    var anchoPrevia = maxWidth
+                    var altoPrevia = anchoPrevia / relacion
+                    if (altoPrevia > 320.dp) {
+                        altoPrevia = 320.dp
+                        anchoPrevia = altoPrevia * relacion
+                    }
                     AndroidView(
                         factory = { reproductor },
                         modifier = Modifier
-                            .height(220.dp)
-                            .aspectRatio(relacion)
+                            .size(anchoPrevia, altoPrevia)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(palette.card))
                     )
                 }
                 TextoEnvio(
                     "VISTA PREVIA · " +
-                        (if (vistaPreviaEsInicio) "INICIO " else "FIN ") +
+                        (if (vistaPreviaEsInicio) "INICIO " else "FINAL ") +
                         formatear.formatear(vistaPreviaMs),
                     palette.accent,
                     tamanoBase = 9.5f,
@@ -852,11 +858,17 @@ object DialogosInternosCompose {
             }
             TextoEnvio(
                 "INICIO " + formatear.formatear(inicioEfectivo) +
-                    " · FIN " + formatear.formatear(fin) +
+                    " · FINAL " + formatear.formatear(fin) +
                     " · FRAGMENTO " + formatear.formatear(fin - inicioEfectivo),
                 palette.muted,
                 tamanoBase = 9f,
                 modifier = Modifier.padding(top = 6.dp)
+            )
+            TextoEnvio(
+                "INICIO " + formatear.formatear(inicioEfectivo),
+                palette.red,
+                tamanoBase = 8f,
+                modifier = Modifier.padding(top = 4.dp)
             )
             ThinSlider(
                 value = (inicioEfectivo * 1000 / duracionMs).toFloat(),
@@ -868,14 +880,18 @@ object DialogosInternosCompose {
                     buscarVistaPrevia(inicioEfectivo, true, true)
                 }
             ) { valor ->
-                inicio = duracionMs * valor.toInt() / 1000L
-                val efectivo = if (inicio > fin - 300) {
-                    maxOf(0L, fin - 300)
-                } else {
-                    inicio
-                }
-                buscarVistaPrevia(efectivo, true, false)
+                // Limitado al guardarlo: al arrastrar de vuelta el
+                // pulgar responde al instante en todo su recorrido.
+                inicio = (duracionMs * valor.toInt() / 1000L)
+                    .coerceIn(0L, maxOf(0L, fin - 300))
+                buscarVistaPrevia(inicio, true, false)
             }
+            TextoEnvio(
+                "FINAL " + formatear.formatear(fin),
+                palette.red,
+                tamanoBase = 8f,
+                modifier = Modifier.padding(top = 2.dp)
+            )
             ThinSlider(
                 value = (fin * 1000 / duracionMs).toFloat(),
                 range = 0f..1000f,
@@ -886,7 +902,11 @@ object DialogosInternosCompose {
                     buscarVistaPrevia(fin, false, true)
                 }
             ) { valor ->
-                fin = maxOf(300L, duracionMs * valor.toInt() / 1000L)
+                fin = (duracionMs * valor.toInt() / 1000L)
+                    .coerceIn(
+                        minOf(duracionMs, inicio + 300),
+                        maxOf(300L, duracionMs)
+                    )
                 buscarVistaPrevia(fin, false, false)
             }
             BotonInterno(

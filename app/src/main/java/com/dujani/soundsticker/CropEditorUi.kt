@@ -100,6 +100,13 @@ object EditorRecorteCompose {
             activity,
             cancelable = true,
             canceledOnTouchOutside = true,
+            // Transitorio: al terminar se descarta y abre el editor;
+            // retroceder desde el editor sin aplicar vuelve a la
+            // ventana anterior a la preparación, nunca a este cuadro.
+            // Si el usuario retrocede durante la preparación, atras()
+            // lo cierra, avisa por alCerrar y el resultado tardío se
+            // descarta en el llamador.
+            noVolver = true,
             alCerrar = { alCerrar.run() }
         ) { atras, _ ->
             val palette = rememberLabPalette()
@@ -149,7 +156,10 @@ object EditorRecorteCompose {
         mensaje: String,
         alReintentar: Runnable
     ): Dialog? =
-        mostrarDialogoCompose(activity) { atras, cerrar ->
+        // Transitorio igual que la preparación: ni CANCELAR ni
+        // REINTENTAR deben dejarlo como padre que resucite al
+        // retroceder desde el editor.
+        mostrarDialogoCompose(activity, noVolver = true) { atras, cerrar ->
             val palette = rememberLabPalette()
             PanelEnvio(
                 palette,

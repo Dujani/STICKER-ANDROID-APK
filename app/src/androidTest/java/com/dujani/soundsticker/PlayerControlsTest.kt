@@ -93,9 +93,10 @@ class PlayerControlsTest {
             val textos = textosVentana().map { it.trim().uppercase() }
             assertTrue("PAUSAR debe seguir retirado: $textos",
                 textos.none { it.contains("PAUSAR") })
-            // La etiqueta del fotograma y REPETIR siguen en ENTREGA.
-            assertTrue("Falta la etiqueta del fotograma: $textos",
-                textos.any { it.startsWith("FOTOGRAMA ELEGIDO") })
+            // Sin leyendas de fotograma/encuadre bajo el vídeo de
+            // ENTREGA; REPETIR sigue en su sitio.
+            assertTrue("Sobra la leyenda del fotograma: $textos",
+                textos.none { it.startsWith("FOTOGRAMA ELEGIDO") })
             assertTrue("Falta REPETIR VÍDEO CORTO: $textos",
                 textos.contains("REPETIR VÍDEO CORTO"))
             assertEquals(3, controles.size)

@@ -137,6 +137,20 @@ object DialogNav {
         }
     }
 
+    /**
+     * Retira un diálogo de la pila sin reabrir nada: es para ventanas
+     * transitorias (p. ej. «PREPARANDO ENCUADRE») que se descartan al
+     * abrir la ventana real. Sin esto quedaban como padre en la pila y
+     * al retroceder desde el editor sin aplicar, [atras] las reabría ya
+     * terminadas, pegadas en pantalla hasta pulsar su CANCELAR.
+     */
+    @JvmStatic
+    fun olvidar(activity: Activity?, dialog: Dialog?) {
+        if (activity == null || dialog == null) return
+        pila(activity).remove(dialog)
+        AL_VOLVER.remove(dialog)
+    }
+
     /** Cierra toda la pila de diálogos de la actividad (salida completa). */
     @JvmStatic
     fun cerrarTodo(activity: Activity?) {
