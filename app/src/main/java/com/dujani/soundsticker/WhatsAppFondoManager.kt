@@ -89,7 +89,7 @@ object WhatsAppFondoStore {
     private const val ESPEJO = "whatsapp_fondo"
     private const val CLAVE_ESPEJO = "habilitado"
     private const val CLAVE_ESPEJO_EXPRESA = "eleccion_expresa"
-    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO + manejadorErroresAlcance("fondo-manager"))
     private val candado = Mutex()
     private val iniciado = AtomicBoolean(false)
 
@@ -246,7 +246,9 @@ object WhatsAppFondoManager {
         val archivo = File(carpeta, ARCHIVO_TOKEN)
         synchronized(this) {
             if (archivo.isFile) {
-                val existente = runCatching { archivo.readText().trim() }.getOrDefault("")
+                val existente = runCatchingSeguro {
+                archivo.leerTextoConTope(65_536)?.trim().orEmpty()
+            }.getOrDefault("")
                 if (existente.isNotEmpty()) return existente
             }
             val nuevo = UUID.randomUUID().toString().replace("-", "")
@@ -375,7 +377,7 @@ object WhatsAppFondoManager {
     fun registrarArranque(context: Context, linea: String) = registrar(context, linea)
 
     private fun registrar(context: Context, linea: String) {
-        runCatching {
+        runCatchingSeguro {
             val carpeta = WhatsAppFondo.almacen(context)
             carpeta.mkdirs()
             val archivo = File(carpeta, "segundo_plano.log")
@@ -465,6 +467,7 @@ object WhatsAppFondoManager {
         try {
             ContextCompat.startForegroundService(context, intent)
         } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             val mensaje = "No se pudo iniciar el servicio: ${t.message}"
             Log.w(TAG, mensaje, t)
             registrar(context, "ACTIVAR: $mensaje")
@@ -511,15 +514,16 @@ object WhatsAppFondoManager {
             .setAction(WhatsAppFondoService.ACCION_DETENER)
         try {
             context.startService(intent)
-        } catch (_: Throwable) {
-            runCatching { context.stopService(Intent(context, WhatsAppFondoService::class.java)) }
+        } catch (t: Throwable) {
+            if (t.esFatal()) throw t
+            runCatchingSeguro { context.stopService(Intent(context, WhatsAppFondoService::class.java)) }
         }
 
         // Si el servicio ya no existe, el PID puede quedar huérfano. Se
         // termina explícitamente y se confirma con /proc.
         val pid = WhatsAppFondo.pid(context)
         if (pid != null) {
-            runCatching { android.os.Process.sendSignal(pid.toInt(), 15) }
+            runCatchingSeguro { android.os.Process.sendSignal(pid.toInt(), 15) }
         }
         val fin = System.currentTimeMillis() + 8_000L
         while (System.currentTimeMillis() < fin) {
@@ -527,14 +531,14 @@ object WhatsAppFondoManager {
             delay(180)
         }
         if (servicioActivo(context)) {
-            runCatching { context.stopService(Intent(context, WhatsAppFondoService::class.java)) }
+            runCatchingSeguro { context.stopService(Intent(context, WhatsAppFondoService::class.java)) }
             val fin2 = System.currentTimeMillis() + 4_000L
             while (System.currentTimeMillis() < fin2 && servicioActivo(context)) delay(150)
         }
         WhatsAppFondo.pid(context)?.let { restante ->
-            runCatching { android.os.Process.sendSignal(restante.toInt(), 9) }
+            runCatchingSeguro { android.os.Process.sendSignal(restante.toInt(), 9) }
         }
-        runCatching {
+        runCatchingSeguro {
             val gestor = context.getSystemService(NotificationManager::class.java)
             gestor?.cancel(WhatsAppFondoService.ID)
         }
@@ -605,7 +609,7 @@ object WhatsAppFondoManager {
             appendLine("detalle=${inspeccion.detalle.replace('\n', ' ')}")
             appendLine("error=${inspeccion.error.replace('\n', ' ')}")
         }
-        runCatching {
+        runCatchingSeguro {
             // Sustitución atómica (88): nunca un archivo a medias ni
             // ventana sin estado entre borrar y renombrar.
             temporal.writeText(texto)
@@ -615,7 +619,8 @@ object WhatsAppFondoManager {
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                     java.nio.file.StandardCopyOption.ATOMIC_MOVE
                 )
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                if (t.esFatal()) throw t
                 java.nio.file.Files.move(
                     temporal.toPath(), archivo.toPath(),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING
@@ -651,7 +656,7 @@ object WhatsAppFondoManager {
             appendLine("  Registro: ${File(WhatsAppFondo.almacen(context), "fondo.log").absolutePath}")
             appendLine("  Registro de estados: ${File(WhatsAppFondo.almacen(context), "segundo_plano.log").absolutePath}")
         }
-        runCatching {
+        runCatchingSeguro {
             val destino = File(WhatsAppFondo.almacen(context), ARCHIVO_DIAGNOSTICO)
             val temporal = File(destino.parentFile, "$ARCHIVO_DIAGNOSTICO.tmp")
             temporal.writeText(texto)
@@ -668,7 +673,7 @@ object WhatsAppFondoManager {
         @Suppress("DEPRECATION")
         val gestor = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             ?: return false
-        return runCatching {
+        return runCatchingSeguro {
             gestor.getRunningServices(Int.MAX_VALUE)
                 .any { it.service.className == WhatsAppFondoService::class.java.name }
         }.getOrDefault(false)
@@ -679,7 +684,7 @@ object WhatsAppFondoManager {
         val gestor = context.getSystemService(NotificationManager::class.java) ?: return false
         val canal = gestor.getNotificationChannel(WhatsAppFondoService.CANAL) ?: return false
         if (canal.importance == NotificationManager.IMPORTANCE_NONE) return false
-        return runCatching {
+        return runCatchingSeguro {
             gestor.activeNotifications.any { it.id == WhatsAppFondoService.ID }
         }.getOrDefault(false)
     }
@@ -687,7 +692,9 @@ object WhatsAppFondoManager {
     fun leerConexion(context: Context): String {
         val archivo = File(WhatsAppFondo.almacen(context), "conexion.json")
         if (!archivo.isFile) return ""
-        val datos = runCatching { JSONObject(archivo.readText()) }.getOrNull() ?: return ""
+        val datos = runCatchingSeguro {
+            JSONObject(archivo.leerTextoConTope(262_144) ?: "")
+        }.getOrNull() ?: return ""
         val estado = datos.optString("estado")
         val latido = datos.optLong("latido", 0L)
         val edad = if (latido > 0L) {
@@ -708,7 +715,7 @@ object WhatsAppFondoManager {
         if (estado in activos && edad >= 45_000L &&
             WhatsAppFondo.pid(context) == null
         ) {
-            runCatching {
+            runCatchingSeguro {
                 val reconciliado = JSONObject(datos.toString()).apply {
                     put("estado", "detenido")
                     put("pid", 0)
@@ -740,7 +747,7 @@ object WhatsAppFondoManager {
      * pausa huérfana que pudo quedar al apagar el teléfono.
      */
     fun marcarConexionIniciando(context: Context) {
-        runCatching {
+        runCatchingSeguro {
             val carpeta = WhatsAppFondo.almacen(context)
             carpeta.mkdirs()
             val archivo = File(carpeta, "conexion.json")

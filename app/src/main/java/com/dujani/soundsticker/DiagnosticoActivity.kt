@@ -326,6 +326,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             progreso = "Diagnóstico automático interrumpido."
             throw e
         } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             error = "No se pudo completar el diagnóstico: " +
                 (t.message ?: t.javaClass.simpleName)
         } finally {
@@ -1039,7 +1040,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                     )
                                     putExtra(Intent.EXTRA_TEXT, informe)
                                 }
-                                runCatching {
+                                runCatchingSeguro {
                                     context.startActivity(
                                         Intent.createChooser(intento, "Compartir informe")
                                     )

@@ -351,8 +351,10 @@ object ValidacionAutonoma {
         cajaContenido: IntArray? = null
     ): ResultadoValidacionSticker = validar(
         webp.name,
-        if (webp.isFile) webp.readBytes() else ByteArray(0),
-        ogg?.takeIf { it.isFile }?.readBytes(),
+        // B2: topes antes de cargar en memoria (WebP válido ≤ 510976 B;
+        // un archivo mayor se valida como rechazado, no como OOM).
+        webp.leerBytesConTope(2_097_152) ?: ByteArray(0),
+        ogg?.leerBytesConTope(4_194_304),
         duracionEsperadaMs,
         cajaContenido
     )
@@ -393,7 +395,7 @@ object ValidacionAutonoma {
         // error detectado y se informa automáticamente al bot, con
         // anti-duplicados por clave (un lote no inunda: se agrupa).
         if (!resultado.valido) {
-            runCatching {
+            runCatchingSeguro {
                 AlmacenDiagnostico.registrarEvento(
                     context,
                     MotorDiagnostico.evento(
@@ -421,7 +423,7 @@ object ValidacionAutonoma {
                 )
             }
         }
-        runCatching {
+        runCatchingSeguro {
             val carpeta = File(context.filesDir, "diagnostico").apply { mkdirs() }
             val archivo = File(carpeta, "validaciones.log")
             synchronized(this) {
@@ -441,7 +443,7 @@ object ValidacionAutonoma {
     }
 
     fun ultimasValidaciones(context: Context, maximo: Int = 20): List<String> =
-        runCatching {
+        runCatchingSeguro {
             File(context.filesDir, "diagnostico/validaciones.log")
                 .takeIf { it.isFile }?.readLines()?.takeLast(maximo)
                 ?.reversed() ?: emptyList()
@@ -546,7 +548,7 @@ object AlmacenEtapas {
             .encodeToString(texto.toByteArray(Charsets.UTF_8))
 
     private fun decodificar(texto: String): String =
-        runCatching {
+        runCatchingSeguro {
             String(java.util.Base64.getDecoder().decode(texto), Charsets.UTF_8)
         }.getOrDefault("")
 
@@ -557,14 +559,14 @@ object AlmacenEtapas {
     private fun leerSinCandado(context: Context): List<RegistroEtapas> {
         val f = archivo(context)
         if (!f.isFile) return emptyList()
-        return runCatching {
+        return runCatchingSeguro {
             f.readLines().mapNotNull { linea ->
                 val p = linea.split('\t')
                 if (p.size < 3) return@mapNotNull null
                 val evidencias = p.drop(2).mapNotNull { parte ->
                     val corte = parte.indexOf(':')
                     if (corte <= 0) null else {
-                        val etapa = runCatching {
+                        val etapa = runCatchingSeguro {
                             EtapaWhatsApp.valueOf(parte.substring(0, corte))
                         }.getOrNull() ?: return@mapNotNull null
                         etapa to decodificar(parte.substring(corte + 1))
@@ -572,7 +574,7 @@ object AlmacenEtapas {
                 }.toMap()
                 RegistroEtapas(
                     sticker = decodificar(p[0]),
-                    etapa = runCatching { EtapaWhatsApp.valueOf(p[1]) }
+                    etapa = runCatchingSeguro { EtapaWhatsApp.valueOf(p[1]) }
                         .getOrDefault(EtapaWhatsApp.GENERADO),
                     evidencias = evidencias
                 )

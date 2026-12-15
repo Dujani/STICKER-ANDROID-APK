@@ -46,8 +46,9 @@ object WhatsAppFondo {
     fun vinculado(context: Context): Boolean {
         val archivo = credenciales(context)
         if (!archivo.isFile || archivo.length() == 0L) return false
-        return runCatching {
-            JSONObject(archivo.readText()).optBoolean("registered", false)
+        return runCatchingSeguro {
+            JSONObject(archivo.leerTextoConTope(65_536) ?: return@runCatchingSeguro false)
+                .optBoolean("registered", false)
         }.getOrDefault(false)
     }
 
@@ -62,12 +63,13 @@ object WhatsAppFondo {
     fun pid(context: Context): Long? {
         val archivo = File(almacen(context), "daemon.pid")
         if (!archivo.isFile) return null
-        val numero = archivo.readText().trim().toLongOrNull() ?: return null
+        val numero = archivo.leerTextoConTope(4096)?.trim()?.toLongOrNull()
+            ?: return null
         if (numero <= 0) return null
         if (!File("/proc/$numero").exists()) return null
         // Tras un reinicio el PID guardado puede pertenecer a otro proceso.
         // Se comprueba la línea de comandos real, igual que hace el motor.
-        val linea = runCatching {
+        val linea = runCatchingSeguro {
             File("/proc/$numero/cmdline").readText()
                 .replace('\u0000', ' ')
                 .trim()
@@ -128,6 +130,7 @@ object WhatsAppFondo {
         try {
             ContextCompat.startForegroundService(context, intent)
         } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             Log.w("WhatsAppFondo", "No se pudo iniciar el servicio: ${t.message}", t)
             WhatsAppFondoManager.marcarError(
                 context,
@@ -157,15 +160,16 @@ object WhatsAppFondo {
             .setAction(WhatsAppFondoService.ACCION_DETENER)
         try {
             context.startService(intent)
-        } catch (_: Throwable) {
-            runCatching {
+        } catch (t: Throwable) {
+            if (t.esFatal()) throw t
+            runCatchingSeguro {
                 context.stopService(Intent(context, WhatsAppFondoService::class.java))
             }
         }
         pid(context)?.let { numero ->
-            runCatching { android.os.Process.sendSignal(numero.toInt(), 15) }
+            runCatchingSeguro { android.os.Process.sendSignal(numero.toInt(), 15) }
         }
-        runCatching {
+        runCatchingSeguro {
             val gestor = context.getSystemService(NotificationManager::class.java)
             gestor?.cancel(WhatsAppFondoService.ID)
         }
@@ -214,7 +218,7 @@ class WhatsAppFondoService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val arrancando = AtomicBoolean(false)
-    private val persistencia = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val persistencia = CoroutineScope(SupervisorJob() + Dispatchers.IO + manejadorErroresAlcance("fondo-persistencia"))
     private var proceso: Process? = null
     private var hilo: Thread? = null
     private var detenido = false
@@ -257,7 +261,7 @@ class WhatsAppFondoService : Service() {
                 )
             }
         }
-        runCatching {
+        runCatchingSeguro {
             ContextCompat.registerReceiver(
                 this,
                 receptorApagado,
@@ -368,7 +372,7 @@ class WhatsAppFondoService : Service() {
 
     override fun onDestroy() {
         activa = false
-        receptorApagado?.let { runCatching { unregisterReceiver(it) } }
+        receptorApagado?.let { runCatchingSeguro { unregisterReceiver(it) } }
         receptorApagado = null
         persistencia.cancel()
         val deseado = WhatsAppFondo.deseado(this)
@@ -418,6 +422,7 @@ class WhatsAppFondoService : Service() {
         val spec = try {
             TerminalEnvironment.prepare(applicationContext)
         } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             aviso("No se pudo preparar el entorno: ${t.message}")
             reintentar()
             return
@@ -478,7 +483,7 @@ class WhatsAppFondoService : Service() {
                 if (!vigente()) {
                     // Detención durante el lanzamiento: no queda
                     // proceso huérfano de una generación vieja.
-                    runCatching { iniciado.destroy() }
+                    runCatchingSeguro { iniciado.destroy() }
                     return
                 }
                 proceso = iniciado
@@ -528,6 +533,7 @@ class WhatsAppFondoService : Service() {
                 else -> reintentar()
             }
         } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             proceso = null
             aviso("No se pudo iniciar el motor: ${t.message}")
             reintentar()
@@ -571,13 +577,15 @@ class WhatsAppFondoService : Service() {
         proceso = null
         try {
             actual?.destroy()
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             /* el proceso ya había terminado */
         }
         if (registrado != null) {
             try {
                 android.os.Process.sendSignal(registrado.toInt(), 15)
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                if (t.esFatal()) throw t
                 /* sin permiso o ya terminó */
             }
         }
@@ -588,16 +596,19 @@ class WhatsAppFondoService : Service() {
                     if (!actual.waitFor(2500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                         actual.destroyForcibly()
                     }
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t.esFatal()) throw t
                     actual.destroyForcibly()
                 }
             }
             hiloEspera.start()
             hiloEspera.join(3000)
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             try {
                 actual.destroyForcibly()
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                if (t.esFatal()) throw t
                 /* ya había terminado */
             }
         }
@@ -612,7 +623,7 @@ class WhatsAppFondoService : Service() {
             // Si el PID registrado sigue vivo (Node puede ignorar SIGTERM),
             // se escala para que el botón DETENER no deje un proceso huérfano.
             WhatsAppFondo.pid(this@WhatsAppFondoService)?.let { restante ->
-                runCatching {
+                runCatchingSeguro {
                     android.os.Process.sendSignal(restante.toInt(), 9)
                 }
             }
@@ -625,7 +636,7 @@ class WhatsAppFondoService : Service() {
                 // startId de esta generación de parada).
                 if (genParada == generacion.get() && detenido) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
-                    runCatching {
+                    runCatchingSeguro {
                         getSystemService(NotificationManager::class.java)
                             ?.cancel(ID)
                     }
@@ -692,6 +703,7 @@ class WhatsAppFondoService : Service() {
                 )
                 return
             } catch (t: Throwable) {
+                if (t.esFatal()) throw t
                 Log.w(TAG, "remoteMessaging no disponible: ${t.message}")
             }
         } else {
@@ -807,15 +819,18 @@ class WhatsAppFondoService : Service() {
     private fun latidoConexionMs(): Long {
         val archivo = File(WhatsAppFondo.almacen(this), "conexion.json")
         if (!archivo.isFile) return 0L
-        val datos = runCatching { JSONObject(archivo.readText()) }
-            .getOrNull() ?: return 0L
+        val datos = runCatchingSeguro {
+            JSONObject(archivo.leerTextoConTope(262_144) ?: "")
+        }.getOrNull() ?: return 0L
         return datos.optLong("latido", datos.optLong("tiempo", 0L))
     }
 
     private fun leerEstado(): String {
         val archivo = File(WhatsAppFondo.almacen(this), "conexion.json")
         if (!archivo.isFile) return "Conectando…"
-        val datos = runCatching { JSONObject(archivo.readText()) }.getOrNull()
+        val datos = runCatchingSeguro {
+            JSONObject(archivo.leerTextoConTope(262_144) ?: "")
+        }.getOrNull()
             ?: return "Conectando…"
         return when (datos.optString("estado")) {
             "conectado" -> {

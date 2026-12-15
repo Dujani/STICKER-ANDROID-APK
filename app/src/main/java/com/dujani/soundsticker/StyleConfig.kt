@@ -125,7 +125,7 @@ object StyleConfigStore {
     // 111/112/113: persistencia asíncrona coalescida y ordenada (nunca
     // runBlocking en la UI al arrastrar sliders), distinción entre «no
     // cargado» y «cargado con defectos» y error visible si no se guarda.
-    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO + manejadorErroresAlcance("estilo"))
     private val pendientes = HashMap<Int, StyleVisuals>()
     private var trabajoPersistencia: Job? = null
 
@@ -152,7 +152,7 @@ object StyleConfigStore {
         if (ahora - ultimoAvisoError < 5000L) return
         ultimoAvisoError = ahora
         Handler(Looper.getMainLooper()).post {
-            runCatching {
+            runCatchingSeguro {
                 Toast.makeText(
                     context.applicationContext, mensaje, Toast.LENGTH_LONG
                 ).show()
@@ -179,7 +179,7 @@ object StyleConfigStore {
      */
     fun esperarPersistencia() {
         val trabajo = synchronized(pendientes) { trabajoPersistencia }
-        if (trabajo != null) runCatching { runBlocking { trabajo.join() } }
+        if (trabajo != null) runCatchingSeguro { runBlocking { trabajo.join() } }
     }
 
     fun cargarBloqueante(context: Context) {
@@ -190,7 +190,7 @@ object StyleConfigStore {
         val ahora = System.currentTimeMillis()
         if (cache.isNotEmpty() && ahora - ultimoIntentoCarga < 5000L) return
         ultimoIntentoCarga = ahora
-        val leido = runCatching {
+        val leido = runCatchingSeguro {
             runBlocking(Dispatchers.IO) { context.styleDataStore.data.first() }
         }.getOrNull()
         if (leido == null) {
@@ -759,7 +759,7 @@ object StyleConfigStore {
     fun aplicarDesenfoqueVentana(window: android.view.Window?, context: Context) {
         if (window == null) return
         val blur = blurDp(context)
-        runCatching {
+        runCatchingSeguro {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val px = (blur * context.resources.displayMetrics.density).toInt()
                 window.setBackgroundBlurRadius(px)
@@ -784,7 +784,7 @@ object StyleConfigStore {
         val nav = navBarColor(activity, palette)
         val transparente = estilo.bottomStyle == ThemeManager.BOTTOM_MINIMAL
         val color = if (transparente) Color.TRANSPARENT else nav
-        runCatching {
+        runCatchingSeguro {
             activity.window.navigationBarColor = color
             activity.window.statusBarColor = palette.bg
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

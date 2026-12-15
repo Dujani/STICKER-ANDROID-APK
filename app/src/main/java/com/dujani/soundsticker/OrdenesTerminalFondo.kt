@@ -37,7 +37,7 @@ object OrdenesTerminalFondo {
         val app = context.applicationContext
         Thread({
             while (true) {
-                runCatching { recoger(app) }
+                runCatchingSeguro { recoger(app) }
                 try {
                     Thread.sleep(700)
                 } catch (_: InterruptedException) {
@@ -76,7 +76,7 @@ object OrdenesTerminalFondo {
             Log.w(TAG, "Orden de terminal rechazada: demasiado grande")
             return
         }
-        val texto = runCatching {
+        val texto = runCatchingSeguro {
             archivo.inputStream().use { entrada ->
                 val datos = LecturaLimitada.leerHasta(
                     entrada, MAX_BYTES_ORDEN + 1
@@ -124,8 +124,9 @@ object OrdenesTerminalFondo {
         try {
             WhatsAppFondoManager.ejecutarBloqueante(context, accion)
         } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             Log.w(TAG, "Fallo al ejecutar la orden «$accion»", t)
-            runCatching {
+            runCatchingSeguro {
                 WhatsAppFondoManager.marcarError(
                     context,
                     "La orden «$accion» falló: ${t.message}"
@@ -152,12 +153,12 @@ object OrdenesTerminalFondo {
             .digest(nonce.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
         val archivo = File(carpeta, ARCHIVO_VISTAS)
-        val vistas = runCatching {
+        val vistas = runCatchingSeguro {
             archivo.readLines().filter { it.isNotBlank() }
         }.getOrDefault(emptyList())
         if (hash in vistas) return false
         val nuevas = (vistas + hash).takeLast(MAX_VISTAS)
-        runCatching {
+        runCatchingSeguro {
             carpeta.mkdirs()
             FileGuard.reemplazarAtomico(
                 archivo,

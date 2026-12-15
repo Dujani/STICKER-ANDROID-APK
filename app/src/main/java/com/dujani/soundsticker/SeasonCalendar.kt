@@ -166,7 +166,7 @@ object SeasonCalendar {
         if (partes.size != 2) return null
         val mes = partes[0].toIntOrNull() ?: return null
         val dia = partes[1].toIntOrNull() ?: return null
-        return runCatching { MonthDay.of(Month.of(mes), dia) }.getOrNull()
+        return runCatchingSeguro { MonthDay.of(Month.of(mes), dia) }.getOrNull()
     }
 
     fun formatear(fecha: MonthDay?): String =

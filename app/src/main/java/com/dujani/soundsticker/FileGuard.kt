@@ -74,7 +74,7 @@ object FileGuard {
         shaEsperado: String? = null,
         conservarAnterior: Boolean = true
     ): ResultadoGuardia {
-        val clave = runCatching { destino.canonicalPath }
+        val clave = runCatchingSeguro { destino.canonicalPath }
             .getOrDefault(destino.absolutePath)
         val candado = candados.computeIfAbsent(clave) { Any() }
         return synchronized(candado) {
@@ -158,7 +158,8 @@ object FileGuard {
                 shaContenido, copia
             )
         } catch (t: Throwable) {
-            runCatching { temporal.delete() }
+            if (t.esFatal()) throw t
+            runCatchingSeguro { temporal.delete() }
             ResultadoGuardia(
                 false,
                 "Fallo de guardia (${t.javaClass.simpleName}: ${t.message}); " +

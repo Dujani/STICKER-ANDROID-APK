@@ -7089,7 +7089,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         ? new File("/storage/emulated/0/Download/anim_test.mp4")
                         : new File(requestedPath);
                 if (!source.isFile()) {
-                    source = new File("/sdcard/Download/anim_test.mp4");
+                    source = new File(Environment.getExternalStoragePublicDirectory(
+                            Environment.DIRECTORY_DOWNLOADS), "anim_test.mp4");
                 }
                 if (!source.isFile()) {
                     writeTestReport("official_anim_test.txt",

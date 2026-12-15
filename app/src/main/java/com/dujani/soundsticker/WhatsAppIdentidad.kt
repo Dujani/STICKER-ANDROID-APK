@@ -260,7 +260,7 @@ object WhatsAppIdentidad {
 
     private fun deserializar(texto: String?): EstadoIdentidades? {
         if (texto.isNullOrBlank()) return null
-        return runCatching {
+        return runCatchingSeguro {
             val datos = JSONObject(texto)
             val array = datos.optJSONArray("perfiles") ?: return null
             val perfiles = ArrayList<IdentidadWhatsApp>()
@@ -299,7 +299,7 @@ object WhatsAppIdentidad {
     }
 
     private fun leerEstado(context: Context): EstadoIdentidades {
-        val prefs = runCatching {
+        val prefs = runCatchingSeguro {
             runBlocking(Dispatchers.IO) { context.identidadWaDataStore.data.first() }
         }.getOrNull()
         val crudo = prefs?.get(ClavesIdentidad.PERFILES)
@@ -318,7 +318,7 @@ object WhatsAppIdentidad {
             // Almacén corrupto o ilegible (87): copia de rescate y NO se
             // sobrescribe; los personalizados no se pierden en silencio.
             // Solo un guardado expreso del usuario sustituye el almacén.
-            runCatching {
+            runCatchingSeguro {
                 val copia = File(
                     context.filesDir,
                     "whatsapp_identidad_corrupto-" +
@@ -342,7 +342,7 @@ object WhatsAppIdentidad {
     private fun escribirEstado(
         context: Context,
         estado: EstadoIdentidades
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = runCatchingSeguro {
         runBlocking(Dispatchers.IO) {
             context.identidadWaDataStore.edit { prefs ->
                 prefs[ClavesIdentidad.PERFILES] = serializar(estado)
@@ -355,7 +355,7 @@ object WhatsAppIdentidad {
      * Escribe `perfil.json` con la identidad seleccionada. El motor Node lo
      * lee inmediatamente antes de crear el socket de vinculación.
      */
-    fun sincronizar(context: Context): Result<IdentidadWhatsApp> = runCatching {
+    fun sincronizar(context: Context): Result<IdentidadWhatsApp> = runCatchingSeguro {
         val actual = leerEstado(context).actual
         val archivo = WhatsAppPerfil.archivo(context)
         archivo.parentFile?.mkdirs()

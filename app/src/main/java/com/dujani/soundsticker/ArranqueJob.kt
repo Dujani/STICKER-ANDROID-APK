@@ -53,6 +53,7 @@ class ArranqueJobService : JobService() {
                     BootReceiver.recuperarBloqueante(this)
                 }
             } catch (t: Throwable) {
+                if (t.esFatal()) throw t
                 Log.w("WhatsAppFondo", "Fallo en el trabajo de arranque", t)
                 WhatsAppFondoManager.marcarError(
                     this,
@@ -87,7 +88,7 @@ object ArranqueJob {
         ComponentName(context, ArranqueJobService::class.java)
 
     /** Huella del arranque actual; sirve para el diagnóstico. */
-    fun bootId(): String = runCatching {
+    fun bootId(): String = runCatchingSeguro {
         File("/proc/sys/kernel/random/boot_id").readText().trim()
     }.getOrDefault("")
 
@@ -107,7 +108,7 @@ object ArranqueJob {
             .setPersisted(true)
             .setPeriodic(15 * 60 * 1000L, 5 * 60 * 1000L)
             .build()
-        val resultado = runCatching { gestor.schedule(info) }.getOrElse { -1 }
+        val resultado = runCatchingSeguro { gestor.schedule(info) }.getOrElse { -1 }
         WhatsAppFondoManager.registrarArranque(
             context,
             "TRABAJO: vigilante programado (resultado=$resultado)."
@@ -122,7 +123,7 @@ object ArranqueJob {
      */
     fun programarInmediato(context: Context, latenciaMs: Long = 30_000L) {
         val gestor = gestor(context) ?: return
-        val resultado = runCatching {
+        val resultado = runCatchingSeguro {
             gestor.schedule(
                 JobInfo.Builder(ID_INMEDIATO, componente(context))
                     .setPersisted(true)
@@ -140,7 +141,7 @@ object ArranqueJob {
 
     fun cancelar(context: Context) {
         val gestor = gestor(context) ?: return
-        runCatching {
+        runCatchingSeguro {
             gestor.cancel(ID)
             gestor.cancel(ID_INMEDIATO)
         }

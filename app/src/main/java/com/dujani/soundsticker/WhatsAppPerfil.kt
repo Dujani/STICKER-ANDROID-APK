@@ -40,7 +40,7 @@ object WhatsAppPerfil {
     fun leer(context: Context): Perfil {
         val archivo = archivo(context)
         if (!archivo.isFile) return POR_DEFECTO
-        return runCatching {
+        return runCatchingSeguro {
             val datos = JSONObject(archivo.readText())
             val nombre = datos.optString("nombre").trim().ifEmpty { POR_DEFECTO.nombre }
             val sistema = datos.optString("sistema").trim().ifEmpty { nombre }
@@ -67,7 +67,7 @@ object WhatsAppPerfil {
             ))
         }
         val validado = Perfil(nombre, sistema, perfil.version.take(20))
-        return runCatching {
+        return runCatchingSeguro {
             val archivo = archivo(context)
             archivo.parentFile?.mkdirs()
             val temporal = File(archivo.parentFile, "${archivo.name}.tmp")

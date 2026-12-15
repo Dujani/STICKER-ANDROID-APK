@@ -36,7 +36,7 @@ class DiagnosticoAutomaticoWorker(
         ) {
             return Result.success()
         }
-        return runCatching {
+        return runCatchingSeguro {
             val resultados = MotorDiagnostico.ejecutar(context, completo = true)
             val previos = AlmacenDiagnostico.leerEventos(context)
             val detectados =
@@ -80,7 +80,7 @@ class DiagnosticoAutomaticoWorker(
 
         /** Al arrancar/actualizar: una pasada inmediata. */
         fun programarAhora(context: Context) {
-            runCatching {
+            runCatchingSeguro {
                 WorkManager.getInstance(context).enqueueUniqueWork(
                     NOMBRE + "_ahora",
                     ExistingWorkPolicy.KEEP,
@@ -97,7 +97,7 @@ class DiagnosticoAutomaticoWorker(
          * sustituye la programación anterior de 6 horas al actualizar.
          */
         fun programarPeriodico(context: Context) {
-            runCatching {
+            runCatchingSeguro {
                 val peticion =
                     PeriodicWorkRequestBuilder<DiagnosticoAutomaticoWorker>(
                         1, TimeUnit.HOURS

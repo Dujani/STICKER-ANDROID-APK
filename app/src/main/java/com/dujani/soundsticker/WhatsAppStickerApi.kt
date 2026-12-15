@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import android.annotation.SuppressLint
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -109,6 +110,8 @@ object WhatsAppStickerApi {
         return intent
     }
 
+    // El cursor se cierra con use {}; lint no lo ve (falso positivo B4).
+    @SuppressLint("Recycle")
     @JvmStatic
     fun queryWhitelist(context: Context, packageName: String?, packId: String?): Int {
         if (packageName == null || packId == null) return WHITELIST_UNKNOWN

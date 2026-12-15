@@ -184,7 +184,8 @@ private fun TerminalScreen(
                 .split(Regex("\\s+"))
             val tpgid = resto.getOrNull(5)?.toIntOrNull() ?: pid
             tpgid != pid
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             false
         }
     }
@@ -202,6 +203,7 @@ private fun TerminalScreen(
             // la pantalla (servicio en primer plano, con notificación).
             WhatsAppFondo.autoIniciar(context)
         } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             estado = "Entorno no disponible"
             problema = "No se pudo preparar el entorno: ${t.message}"
         }
@@ -496,6 +498,7 @@ private fun TerminalScreen(
             TerminalActivity.sesionPrueba = nueva
             problema = null
         } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             problema = "No se pudo iniciar la terminal: ${t.message}"
         }
     }

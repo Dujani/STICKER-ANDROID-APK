@@ -124,7 +124,7 @@ class GlobalBackgroundView(
         // «Reducir movimiento» puede cambiar mientras la vista está viva:
         // se observa el ajuste del sistema, no solo se lee al construir.
         observadorMovimiento?.let {
-            runCatching { context.contentResolver.unregisterContentObserver(it) }
+            runCatchingSeguro { context.contentResolver.unregisterContentObserver(it) }
         }
         observadorMovimiento = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
@@ -157,7 +157,7 @@ class GlobalBackgroundView(
         repintadoProgramado = false
         visible = false
         observadorMovimiento?.let {
-            runCatching { context.contentResolver.unregisterContentObserver(it) }
+            runCatchingSeguro { context.contentResolver.unregisterContentObserver(it) }
         }
         observadorMovimiento = null
         alcance?.cancel()

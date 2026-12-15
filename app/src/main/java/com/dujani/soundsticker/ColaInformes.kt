@@ -350,7 +350,7 @@ object ColaInformes {
         Base64.getEncoder().encodeToString(texto.toByteArray())
 
     private fun decodificar(texto: String): String =
-        runCatching { String(Base64.getDecoder().decode(texto)) }
+        runCatchingSeguro { String(Base64.getDecoder().decode(texto)) }
             .getOrDefault("")
 
     fun leer(context: Context): List<InformeEncolado> =
@@ -362,7 +362,7 @@ object ColaInformes {
         // Lectura limitada: un archivo corrupto o enorme no se
         // carga entero en memoria.
         if (f.length() > 16L * 1024 * 1024) return emptyList()
-        return runCatching {
+        return runCatchingSeguro {
             f.bufferedReader().useLines { lineas ->
                 lineas.take(MAX_COLA * 2)
                     .filter { it.length <= 1_000_000 }
@@ -371,7 +371,7 @@ object ColaInformes {
                 if (p.size < 11) return@mapNotNull null
                 InformeEncolado(
                     clave = decodificar(p[0]),
-                    gravedad = runCatching {
+                    gravedad = runCatchingSeguro {
                         GravedadDiagnostico.valueOf(p[1])
                     }.getOrDefault(GravedadDiagnostico.MEDIO),
                     resumen = decodificar(p[2]),
@@ -380,7 +380,7 @@ object ColaInformes {
                     creadoMs = p[5].toLongOrNull() ?: 0L,
                     intentos = p[6].toIntOrNull() ?: 0,
                     proximoIntentoMs = p[7].toLongOrNull() ?: 0L,
-                    estado = runCatching {
+                    estado = runCatchingSeguro {
                         EstadoInforme.valueOf(p[8])
                     }.getOrDefault(EstadoInforme.PENDIENTE),
                     ocurrencias = p[9].toIntOrNull() ?: 1,
@@ -434,7 +434,7 @@ object ColaInformes {
      * ciclos.
      */
     fun encolarEvento(context: Context, evento: EventoDiagnostico) {
-        runCatching {
+        runCatchingSeguro {
             // Solo se excluyen los eventos del propio envío (anti-ciclo);
             // las alertas de seguridad —alteración, copia o extracción
             // de la credencial— SÍ se informan automáticamente.
@@ -516,7 +516,7 @@ object ColaInformes {
         )
     }
 
-    fun deserializarPlan(texto: String): PlanEnvio? = runCatching {
+    fun deserializarPlan(texto: String): PlanEnvio? = runCatchingSeguro {
         val lineas = texto.lines()
         val version = lineas.firstOrNull()
         if (version != "v1" && version != "v2") return null
@@ -560,7 +560,7 @@ object ColaInformes {
     fun leerPlan(context: Context): PlanEnvio? = synchronized(candado) {
         val f = archivoPlan(context)
         if (!f.isFile || f.length() > 4L * 1024 * 1024) null
-        else runCatching {
+        else runCatchingSeguro {
             deserializarPlan(
                 f.inputStream().use { entrada ->
                     String(
@@ -585,8 +585,8 @@ object ColaInformes {
 
     fun borrarPlan(context: Context) {
         synchronized(candado) {
-            runCatching { archivoPlan(context).delete() }
-            runCatching { File(archivoPlan(context).path + ".anterior").delete() }
+            runCatchingSeguro { archivoPlan(context).delete() }
+            runCatchingSeguro { File(archivoPlan(context).path + ".anterior").delete() }
         }
     }
 

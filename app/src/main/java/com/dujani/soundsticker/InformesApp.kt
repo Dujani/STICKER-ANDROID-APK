@@ -56,7 +56,7 @@ object InformesApp {
     ) {
         if (yaInformado(context, claveAntiDuplicado, ventanaMs)) return
         marcarInformado(context, claveAntiDuplicado)
-        runCatching { AlmacenDiagnostico.registrarEvento(context, evento) }
+        runCatchingSeguro { AlmacenDiagnostico.registrarEvento(context, evento) }
     }
 
     private fun sufijo(version: String): String =
@@ -308,7 +308,7 @@ object InformesApp {
      * (cancelada o fallida), se informa automáticamente.
      */
     fun alArrancar(context: Context) {
-        runCatching {
+        runCatchingSeguro {
             val instalada = Actualizaciones.versionInstalada(context)
             val codigo = Actualizaciones.versionCodeInstalado(context)
             val prefs = prefs(context)

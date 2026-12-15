@@ -25,7 +25,7 @@ object AlmacenDiagnostico {
         val archivo = File(context.filesDir, ARCHIVO_HISTORIAL)
         if (!archivo.isFile) return emptyList()
         if (archivo.length() > 8L * 1024 * 1024) return emptyList()
-        val texto = runCatching {
+        val texto = runCatchingSeguro {
             archivo.inputStream().use { entrada ->
                 String(
                     LecturaLimitada.leerHasta(entrada, 8 * 1024 * 1024),
@@ -33,7 +33,7 @@ object AlmacenDiagnostico {
                 )
             }
         }.getOrNull() ?: return emptyList()
-        val arreglo = runCatching { JSONArray(texto) }.getOrNull() ?: return emptyList()
+        val arreglo = runCatchingSeguro { JSONArray(texto) }.getOrNull() ?: return emptyList()
         (0 until arreglo.length()).mapNotNull { indice ->
             arreglo.optJSONObject(indice)?.let { desdeJson(it) }
         }
@@ -98,10 +98,10 @@ object AlmacenDiagnostico {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val gravedad = prefs.getString("filtro_gravedad", "")
             ?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { GravedadDiagnostico.valueOf(it) }.getOrNull() }
+            ?.let { runCatchingSeguro { GravedadDiagnostico.valueOf(it) }.getOrNull() }
         val tipo = prefs.getString("filtro_tipo", "")
             ?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { TipoHallazgo.valueOf(it) }.getOrNull() }
+            ?.let { runCatchingSeguro { TipoHallazgo.valueOf(it) }.getOrNull() }
         return gravedad to tipo
     }
 
@@ -120,7 +120,7 @@ object AlmacenDiagnostico {
         val archivo = File(context.filesDir, ARCHIVO_HISTORIAL)
         if (!archivo.isFile) return emptyList()
         if (archivo.length() > 8L * 1024 * 1024) return emptyList()
-        val texto = runCatching {
+        val texto = runCatchingSeguro {
             archivo.inputStream().use { entrada ->
                 String(
                     LecturaLimitada.leerHasta(entrada, 8 * 1024 * 1024),
@@ -128,7 +128,7 @@ object AlmacenDiagnostico {
                 )
             }
         }.getOrNull() ?: return emptyList()
-        val arreglo = runCatching { JSONArray(texto) }.getOrNull() ?: return emptyList()
+        val arreglo = runCatchingSeguro { JSONArray(texto) }.getOrNull() ?: return emptyList()
         return (0 until arreglo.length()).mapNotNull { indice ->
             arreglo.optJSONObject(indice)?.let { desdeJson(it) }
         }
@@ -180,7 +180,7 @@ object AlmacenDiagnostico {
         put("enviadoMs", e.enviadoMs)
     }
 
-    private fun desdeJson(o: JSONObject): EventoDiagnostico? = runCatching {
+    private fun desdeJson(o: JSONObject): EventoDiagnostico? = runCatchingSeguro {
         fun limpio(clave: String, defecto: String = "") =
             TelegramBot.filtrarSecretos(o.optString(clave, defecto))
         EventoDiagnostico(
@@ -218,7 +218,9 @@ object AlmacenDiagnostico {
     fun leerLineaBase(context: Context): JSONObject? {
         val archivo = File(context.filesDir, ARCHIVO_BASE)
         if (!archivo.isFile) return null
-        return runCatching { JSONObject(archivo.readText()) }.getOrNull()
+        return runCatchingSeguro {
+            JSONObject(archivo.leerTextoConTope(1_048_576) ?: return@runCatchingSeguro null)
+        }.getOrNull()
     }
 
     fun guardarLineaBase(context: Context, datos: JSONObject) {
@@ -239,7 +241,9 @@ object AlmacenDiagnostico {
     fun leerLatido(context: Context): JSONObject? {
         val archivo = File(context.filesDir, ARCHIVO_LATIDO)
         if (!archivo.isFile) return null
-        return runCatching { JSONObject(archivo.readText()) }.getOrNull()
+        return runCatchingSeguro {
+            JSONObject(archivo.leerTextoConTope(1_048_576) ?: return@runCatchingSeguro null)
+        }.getOrNull()
     }
 
     // -- Última ejecución y versión vista ---------------------------------
@@ -274,7 +278,7 @@ object AlmacenDiagnostico {
     }
 
     private fun escribirAtomico(archivo: File, texto: String) {
-        runCatching {
+        runCatchingSeguro {
             archivo.parentFile?.mkdirs()
             val temporal = File(archivo.parentFile, archivo.name + ".tmp")
             temporal.writeText(texto)

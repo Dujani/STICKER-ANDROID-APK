@@ -174,7 +174,7 @@ private object ClavesFondo {
 
 object BackgroundStore {
 
-    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO + manejadorErroresAlcance("fondos"))
     private val candado = Mutex()
     private val iniciado = AtomicBoolean(false)
 

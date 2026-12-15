@@ -102,6 +102,7 @@ object MotorDiagnostico {
             val parcial = try {
                 detector.second(context, completo)
             } catch (t: Throwable) {
+                if (t.esFatal()) throw t
                 resultado(
                     detector.first.id, EstadoApartado.ERROR,
                     "El detector falló: ${t.message ?: t.javaClass.simpleName}",
@@ -133,7 +134,7 @@ object MotorDiagnostico {
         // Tras diagnosticar (la evidencia ya quedó registrada), la
         // recuperación segura se invoca automáticamente: temporales
         // propios y latido obsoleto, con respaldo y anti-ciclos.
-        runCatching {
+        runCatchingSeguro {
             RecuperacionAutonoma.ejecutarSeguras(context, incluirLatido = true)
         }
         resultados
@@ -489,7 +490,7 @@ object MotorDiagnostico {
                 .redirectErrorStream(true).start()
             val salida = StringBuilder()
             val lector = Thread {
-                runCatching {
+                runCatchingSeguro {
                     proceso!!.inputStream.bufferedReader().useLines { lineas ->
                         for (linea in lineas) {
                             if (salida.length < 8192) salida.appendLine(linea)
@@ -504,8 +505,9 @@ object MotorDiagnostico {
             lector.join(1000)
             if (proceso.exitValue() != 0) null
             else salida.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(100)
-        } catch (_: Throwable) {
-            runCatching { proceso?.destroyForcibly() }
+        } catch (t: Throwable) {
+            if (t.esFatal()) throw t
+            runCatchingSeguro { proceso?.destroyForcibly() }
             null
         }
     }
@@ -518,7 +520,7 @@ object MotorDiagnostico {
                 .redirectErrorStream(true).start()
             val salida = StringBuilder()
             val lector = Thread {
-                runCatching {
+                runCatchingSeguro {
                     proceso!!.inputStream.bufferedReader().useLines { lineas ->
                         for (linea in lineas) {
                             if (salida.length < 262144) salida.appendLine(linea)
@@ -532,8 +534,9 @@ object MotorDiagnostico {
             }
             lector.join(1000)
             salida.toString()
-        } catch (_: Throwable) {
-            runCatching { proceso?.destroyForcibly() }
+        } catch (t: Throwable) {
+            if (t.esFatal()) throw t
+            runCatchingSeguro { proceso?.destroyForcibly() }
             null
         }
     }
@@ -583,7 +586,7 @@ object MotorDiagnostico {
         } else {
             @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
         }
-        val codificado = runCatching {
+        val codificado = runCatchingSeguro {
             bitmap.compress(formato, 80, salida)
         }.getOrDefault(false)
         bitmap.recycle()
@@ -629,7 +632,7 @@ object MotorDiagnostico {
 
     private fun node(context: Context, completo: Boolean): ResultadoApartado {
         val node = binarioNativo(context, "libnode.so")
-        fun versionEntorno() = runCatching {
+        fun versionEntorno() = runCatchingSeguro {
             File(context.filesDir, "terminal/node/.version").readText().trim()
         }.getOrNull()
         var entorno = versionEntorno()
@@ -638,7 +641,7 @@ object MotorDiagnostico {
             // Entorno sin extraer o de otra versión: se repara aquí mismo
             // (misma extracción atómica que al abrir la terminal), en vez
             // de dejar una ADVERTENCIA eterna hasta abrir la terminal.
-            reparado = runCatching {
+            reparado = runCatchingSeguro {
                 TerminalEnvironment.prepare(context)
                 true
             }.getOrDefault(false)
@@ -706,7 +709,7 @@ object MotorDiagnostico {
             return false
         }
         ultimoRelanzamientoFondoMs = ahora
-        return runCatching {
+        return runCatchingSeguro {
             WhatsAppFondo.iniciar(context)
             true
         }.getOrDefault(false)
@@ -823,7 +826,7 @@ object MotorDiagnostico {
     }
 
     /** SHA-256 del certificado de firma instalado; null si no se puede leer. */
-    fun hashFirma(context: Context): String? = runCatching {
+    fun hashFirma(context: Context): String? = runCatchingSeguro {
         val info = context.packageManager.getPackageInfo(
             context.packageName, PackageManager.GET_SIGNING_CERTIFICATES
         )
@@ -905,7 +908,7 @@ object MotorDiagnostico {
         )
     }
 
-    private fun sha256Archivo(archivo: File): String? = runCatching {
+    private fun sha256Archivo(archivo: File): String? = runCatchingSeguro {
         val digest = MessageDigest.getInstance("SHA-256")
         archivo.inputStream().use { entrada ->
             val buffer = ByteArray(64 * 1024)
@@ -928,7 +931,7 @@ object MotorDiagnostico {
         if (presentes < archivos.size) {
             // Reparación automática: reextraer el entorno oficial en vez
             // de dejar un PENDIENTE hasta abrir la terminal.
-            runCatching { TerminalEnvironment.prepare(context) }
+            runCatchingSeguro { TerminalEnvironment.prepare(context) }
             presentes = archivos.count { it.isFile }
         }
         if (!completo) {
@@ -996,7 +999,7 @@ object MotorDiagnostico {
     }
 
     private fun permisos(context: Context): ResultadoApartado {
-        val info = runCatching {
+        val info = runCatchingSeguro {
             context.packageManager.getPackageInfo(
                 context.packageName, PackageManager.GET_PERMISSIONS
             )
@@ -1035,7 +1038,7 @@ object MotorDiagnostico {
         context: Context
     ): List<ComponenteExportado> {
         val pm = context.packageManager
-        val info = runCatching {
+        val info = runCatchingSeguro {
             pm.getPackageInfo(
                 context.packageName,
                 PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or
@@ -1149,10 +1152,10 @@ object MotorDiagnostico {
 
     private fun dependencias(context: Context): ResultadoApartado {
         val kotlin = KotlinVersion.CURRENT.toString()
-        val composePresente = runCatching {
+        val composePresente = runCatchingSeguro {
             Class.forName("androidx.compose.ui.platform.ComposeView")
         }.isSuccess
-        val media3Presente = runCatching {
+        val media3Presente = runCatchingSeguro {
             Class.forName("androidx.media3.exoplayer.ExoPlayer")
         }.isSuccess
         return resultado(
@@ -1195,7 +1198,7 @@ object MotorDiagnostico {
         val tempBateria = bateriaIntent?.getIntExtra(
             BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE
         )?.takeIf { it != Int.MIN_VALUE }?.div(10.0)
-        val carga = runCatching {
+        val carga = runCatchingSeguro {
             File("/proc/loadavg").readText().trim().split(" ").take(3)
                 .joinToString(" ")
         }.getOrDefault("no disponible")
@@ -1218,7 +1221,7 @@ object MotorDiagnostico {
         val abis = Build.SUPPORTED_ABIS.toList()
         val arm64 = "arm64-v8a" in abis
         val whatsapp = listOf("com.whatsapp", "com.whatsapp.w4b").firstNotNullOfOrNull {
-            runCatching {
+            runCatchingSeguro {
                 val info = context.packageManager.getPackageInfo(it, 0)
                 "$it ${info.versionName}"
             }.getOrNull()
@@ -1436,7 +1439,7 @@ object MotorDiagnostico {
     }
 
     private fun configuracion(context: Context): ResultadoApartado {
-        val paleta = runCatching { ThemeManager.load(context) }.getOrNull()
+        val paleta = runCatchingSeguro { ThemeManager.load(context) }.getOrNull()
         val modo = ModoOperacion.leer(context)
         val idioma = Locale.getDefault().toLanguageTag()
         val ok = paleta != null && paleta.text != 0 && paleta.accent != 0
@@ -1453,7 +1456,7 @@ object MotorDiagnostico {
         val flags = context.applicationInfo.flags
         val respaldo = flags and ApplicationInfo.FLAG_ALLOW_BACKUP != 0
         val depurable = flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
-        val proveedor = runCatching {
+        val proveedor = runCatchingSeguro {
             context.packageManager.getPackageInfo(
                 context.packageName, PackageManager.GET_PROVIDERS
             ).providers?.firstOrNull { it.exported }

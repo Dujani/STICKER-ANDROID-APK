@@ -50,9 +50,6 @@
         <location file="src/main/java/com/dujani/soundsticker/DebugActivity.kt" line="409" column="13" message="Originally set here" />
     </issue>
 
-    <issue id="SdCardPath" message="Do not hardcode &quot;/sdcard/&quot;; use `Environment.getExternalStorageDirectory().getPath()` instead" errorLine1="                    source = new File(&quot;/sdcard/Download/anim_test.mp4&quot;);" errorLine2="                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/java/com/dujani/soundsticker/MainActivityControlador.java" line="7045" column="39" />
-    </issue>
 
     <issue id="AppBundleLocaleChanges" message="Found dynamic locale changes, but did not find corresponding Play Core library calls for downloading languages and splitting by language is not disabled in the `bundle` configuration" errorLine1="        configuration.setLocale(locale)" errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location file="src/main/java/com/dujani/soundsticker/LocaleManager.kt" line="101" column="9" />
@@ -466,13 +463,7 @@
         <location file="src/main/java/com/dujani/soundsticker/CropEditorView.java" line="139" column="25" />
     </issue>
 
-    <issue id="Recycle" message="This `Cursor` should be freed up after use with `#close()`" errorLine1="            context.contentResolver.query(" errorLine2="                                    ~~~~~">
-        <location file="src/main/java/com/dujani/soundsticker/ContactDirectory.kt" line="48" column="37" />
-    </issue>
 
-    <issue id="Recycle" message="This `Cursor` should be freed up after use with `#close()`" errorLine1="            context.contentResolver.query(uri, null, null, null, null)?.use { cursor -&gt;" errorLine2="                                    ~~~~~">
-        <location file="src/main/java/com/dujani/soundsticker/WhatsAppStickerApi.kt" line="128" column="37" />
-    </issue>
 
     <issue id="ObsoleteSdkInt" message="Unnecessary; `SDK_INT` is always &gt;= 31" errorLine1="        if (Build.VERSION.SDK_INT &gt;= 26 &amp;&amp; !context.packageManager.canRequestPackageInstalls()) {" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location file="src/main/java/com/dujani/soundsticker/Actualizaciones.kt" line="439" column="13" />

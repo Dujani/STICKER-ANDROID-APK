@@ -152,7 +152,7 @@ object AppearanceStore {
     // contornos se aplican en el orden en que se hicieron (antes IO
     // podía reordenarlas y al reiniciar volvía un valor anterior).
     private val alcance = CoroutineScope(
-        SupervisorJob() + Dispatchers.IO.limitedParallelism(1)
+        SupervisorJob() + Dispatchers.IO.limitedParallelism(1) + manejadorErroresAlcance("apariencia")
     )
 
     private val _errorPersistencia = MutableStateFlow<String?>(null)
@@ -169,7 +169,7 @@ object AppearanceStore {
         if (ahora - ultimoAvisoError < 5000L) return
         ultimoAvisoError = ahora
         Handler(Looper.getMainLooper()).post {
-            runCatching {
+            runCatchingSeguro {
                 Toast.makeText(
                     context.applicationContext, mensaje, Toast.LENGTH_LONG
                 ).show()

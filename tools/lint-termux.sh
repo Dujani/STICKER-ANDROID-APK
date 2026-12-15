@@ -32,4 +32,7 @@ restaurar() {
 trap restaurar EXIT
 printf 'sdk.dir=%s\n' "$VISTA" > "$ROOT/local.properties"
 cd "$ROOT"
-ANDROID_HOME="$VISTA" ANDROID_SDK_ROOT="$VISTA" ./gradlew :app:lintDebug "$@"
+# B4: LINT_TASK=lintRelease|updateLintBaseline para controlar también
+# la variante publicada y regenerar la línea base con la misma vista.
+TAREA="${LINT_TASK:-lintDebug}"
+ANDROID_HOME="$VISTA" ANDROID_SDK_ROOT="$VISTA" ./gradlew ":app:$TAREA" "$@"

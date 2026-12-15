@@ -198,7 +198,7 @@ object PackImporter {
             // Colisión de identificador: reimportar el mismo pack lo
             // actualiza, pero un pack distinto con el mismo id no
             // pisa el existente; recibe un id único derivado.
-            val existente = runCatching {
+            val existente = runCatchingSeguro {
                 StickerPackBuilder.load(context, identifier)
             }.getOrNull()
             if (existente != null &&

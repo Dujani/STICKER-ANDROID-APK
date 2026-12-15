@@ -42,7 +42,7 @@ object VigilanteDiagnostico {
         // viejos, con respaldo y anti-ciclos. El latido obsoleto se
         // reconcilia tras el diagnóstico para conservar su evidencia.
         Thread({
-            runCatching {
+            runCatchingSeguro {
                 RecuperacionAutonoma.ejecutarSeguras(app, incluirLatido = false)
             }
         }, "recuperacion-automatica").apply { isDaemon = true; start() }
@@ -58,7 +58,7 @@ object VigilanteDiagnostico {
     private fun instalarCapturaExcepciones(context: Context) {
         val anterior = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { hilo, error ->
-            runCatching {
+            runCatchingSeguro {
                 AlmacenDiagnostico.registrarEvento(
                     context,
                     MotorDiagnostico.evento(
@@ -117,7 +117,7 @@ object VigilanteDiagnostico {
         Thread({
             var ciclo = 0
             while (true) {
-                runCatching {
+                runCatchingSeguro {
                     ciclo++
                     // Latido solo útil: en primer plano cada ciclo;
                     // en segundo plano, uno de cada cuatro (~60 s).

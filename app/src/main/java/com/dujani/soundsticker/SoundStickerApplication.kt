@@ -23,5 +23,39 @@ class SoundStickerApplication : Application() {
         TelegramWorker.programarPeriodico(this)
         DiagnosticoAutomaticoWorker.programarAhora(this)
         DiagnosticoAutomaticoWorker.programarPeriodico(this)
+        podarTemporales()
+    }
+
+    /**
+     * B2: cuotas de temporales de caché (diagnóstico, importaciones y
+     * actualizaciones viejas). En segundo plano y solo sobre cacheDir:
+     * nunca toca datos del usuario ni packs.
+     */
+    private fun podarTemporales() {
+        Thread {
+            runCatchingSeguro {
+                val semana = 7L * 24 * 60 * 60 * 1000
+                CuotasTemporales.podar(
+                    java.io.File(cacheDir, "diagnostico-tmp"),
+                    maxBytes = 20L * 1024 * 1024, maxEdadMs = semana
+                )
+                CuotasTemporales.podar(
+                    java.io.File(cacheDir, "actualizaciones"),
+                    maxBytes = 160L * 1024 * 1024, maxEdadMs = semana
+                )
+                // Temporales sueltos de importación/envío en la raíz.
+                cacheDir.listFiles()?.forEach { archivo ->
+                    val nombre = archivo.name
+                    if (archivo.isFile &&
+                        (nombre.startsWith("import_") ||
+                            nombre.startsWith("sound_")) &&
+                        System.currentTimeMillis() -
+                        archivo.lastModified() > semana
+                    ) {
+                        archivo.delete()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; name = "poda-temporales" }.start()
     }
 }

@@ -114,6 +114,7 @@ object PruebaConexionAutomatica {
                 marcaMs = System.currentTimeMillis()
             )
         } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             Resultado(
                 ok = false,
                 detalle = "Sin conexión o prueba fallida: " +
@@ -122,14 +123,14 @@ object PruebaConexionAutomatica {
                 marcaMs = System.currentTimeMillis()
             )
         } finally {
-            runCatching { conexion?.disconnect() }
+            runCatchingSeguro { conexion?.disconnect() }
         }
     }
 
     private fun registrarFallo(context: Context, resultado: Resultado) {
         // registrarEvento también encola el informe: saldrá hacia el
         // bot en cuanto haya conexión, sin apretar botones.
-        runCatching {
+        runCatchingSeguro {
             AlmacenDiagnostico.registrarEvento(
                 context,
                 MotorDiagnostico.evento(
@@ -156,7 +157,7 @@ object PruebaConexionAutomatica {
     }
 
     private fun resolverEvento(context: Context) {
-        runCatching {
+        runCatchingSeguro {
             val eventos = AlmacenDiagnostico.leerEventos(context)
             if (eventos.none {
                     it.codigo == CODIGO && it.estadoEvento != "RESUELTO"

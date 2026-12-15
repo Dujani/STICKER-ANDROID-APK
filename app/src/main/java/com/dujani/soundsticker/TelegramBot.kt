@@ -166,8 +166,8 @@ object TelegramBot {
             } else {
                 conexion.errorStream
             }
-            val texto = flujo?.bufferedReader()?.readText().orEmpty()
-            val json = runCatching { JSONObject(texto) }.getOrNull()
+            val texto = leerFlujoTextoConTope(flujo)
+            val json = runCatchingSeguro { JSONObject(texto) }.getOrNull()
             if (json != null && json.optBoolean("ok", false)) {
                 ResultadoApi.Ok(json)
             } else {
@@ -178,9 +178,10 @@ object TelegramBot {
                 ResultadoApi.Error(codigo, descripcion, reintentar)
             }
         } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             ResultadoApi.Error(0, t.javaClass.simpleName)
         } finally {
-            runCatching { conexion?.disconnect() }
+            runCatchingSeguro { conexion?.disconnect() }
         }
     }
 
@@ -221,13 +222,15 @@ object TelegramBot {
         File(context.filesDir, "diagnostico/telegram_offset.json")
 
     /** Offset guardado para este bot; 0 si es otro bot o no hay registro. */
-    fun leerOffset(context: Context, botId: Long): Long = runCatching {
-        val json = JSONObject(archivoOffset(context).readText())
+    fun leerOffset(context: Context, botId: Long): Long = runCatchingSeguro {
+        val json = JSONObject(
+            archivoOffset(context).leerTextoConTope(65_536) ?: "{}"
+        )
         if (json.optLong("botId") == botId) json.optLong("offset") else 0L
     }.getOrDefault(0L)
 
     fun guardarOffset(context: Context, botId: Long, offset: Long) {
-        runCatching {
+        runCatchingSeguro {
             archivoOffset(context).parentFile?.mkdirs()
             val json = JSONObject()
                 .put("botId", botId).put("offset", offset)
@@ -238,8 +241,8 @@ object TelegramBot {
     }
 
     fun borrarOffset(context: Context) {
-        runCatching { archivoOffset(context).delete() }
-        runCatching { File(archivoOffset(context).path + ".anterior").delete() }
+        runCatchingSeguro { archivoOffset(context).delete() }
+        runCatchingSeguro { File(archivoOffset(context).path + ".anterior").delete() }
     }
 
     /**
@@ -718,8 +721,8 @@ object TelegramBot {
             } else {
                 conexion.errorStream
             }
-            val texto = flujo?.bufferedReader()?.readText().orEmpty()
-            val json = runCatching { JSONObject(texto) }.getOrNull()
+            val texto = leerFlujoTextoConTope(flujo)
+            val json = runCatchingSeguro { JSONObject(texto) }.getOrNull()
             if (json != null && json.optBoolean("ok", false)) {
                 val id = json.optJSONObject("result")?.optLong("message_id")
                 if (id == null || id == 0L) {
@@ -737,9 +740,10 @@ object TelegramBot {
                 null to ResultadoApi.Error(codigo, descripcion, reintentar)
             }
         } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             null to ResultadoApi.Error(0, t.javaClass.simpleName)
         } finally {
-            runCatching { conexion?.disconnect() }
+            runCatchingSeguro { conexion?.disconnect() }
         }
     }
 }
@@ -922,7 +926,9 @@ object AlmacenTelegram {
     private fun leerDeDisco(
         context: Context, f: java.io.File
     ): ConfigTelegram {
-        val json = runCatching { JSONObject(f.readText()) }.getOrNull()
+        val json = runCatchingSeguro {
+            JSONObject(f.leerTextoConTope(262_144) ?: "")
+        }.getOrNull()
             ?: return ConfigTelegram(ultimoEstado = "CONFIGURACIÓN ILEGIBLE")
         val historial = mutableListOf<String>()
         json.optJSONArray("historial")?.let { arr ->
@@ -936,7 +942,7 @@ object AlmacenTelegram {
             tokenIv = json.optString("tokenIv"),
             tokenCifrado = json.optString("tokenCifrado"),
             consentimiento = json.optBoolean("consentimiento", false),
-            gravedadMinima = runCatching {
+            gravedadMinima = runCatchingSeguro {
                 GravedadDiagnostico.valueOf(json.optString("gravedadMinima"))
             }.getOrDefault(GravedadDiagnostico.MEDIO),
             frecuenciaMinutos = json.optInt("frecuenciaMinutos", 15),
@@ -1054,8 +1060,8 @@ object AlmacenTelegram {
     fun eliminar(context: Context) {
         synchronized(candado) {
             cacheConfig = null
-            runCatching { archivo(context).delete() }
-            runCatching { File(archivo(context).path + ".anterior").delete() }
+            runCatchingSeguro { archivo(context).delete() }
+            runCatchingSeguro { File(archivo(context).path + ".anterior").delete() }
         }
         // Sin configuración no queda plan de envío ni offset huérfanos.
         ColaInformes.borrarPlan(context)
@@ -1251,7 +1257,7 @@ object ReconfiguracionAutomatica {
                 )
             }
             // 3) Detectar chats y probar de verdad cada candidato.
-            val (chats, _) = runCatching {
+            val (chats, _) = runCatchingSeguro {
                 TelegramBot.detectarChats(context, token)
             }.getOrDefault(emptyList<TelegramBot.ChatInfo>() to null)
             // Identidad autorizada fija: ningún chat nuevo se acepta
@@ -1397,7 +1403,7 @@ object ReconfiguracionAutomatica {
 object SupervisorSeguridad {
 
     fun registrar(context: Context, codigo: String, detalle: String) {
-        runCatching {
+        runCatchingSeguro {
             val f = File(context.filesDir, "diagnostico/seguridad.log")
             f.parentFile?.mkdirs()
             synchronized(this) {
@@ -1436,7 +1442,7 @@ object SupervisorSeguridad {
     /** Comprobaciones observables; devuelve lista de problemas (vacía = ok). */
     fun verificar(context: Context): List<String> {
         val problemas = mutableListOf<String>()
-        val info = runCatching {
+        val info = runCatchingSeguro {
             context.packageManager.getPackageInfo(
                 context.packageName, 0
             )

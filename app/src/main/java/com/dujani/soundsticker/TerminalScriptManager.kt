@@ -105,7 +105,7 @@ object TerminalScriptManager {
         if (!archivo.isFile) return "El guion no es un archivo válido."
         if (archivo.length() <= 0L) return "El guion está vacío."
         if (!archivo.canRead()) return "El guion no se puede leer."
-        val primera = runCatching {
+        val primera = runCatchingSeguro {
             archivo.bufferedReader().use { it.readLine() }
         }.getOrNull()
         if (primera == null || !primera.startsWith("#!")) {
@@ -203,7 +203,7 @@ object TerminalScriptManager {
     @JvmOverloads
     @Synchronized
     fun limpiarAntiguos(context: Context, retener: Set<String> = emptySet()) {
-        val dir = runCatching { directorio(context) }.getOrNull() ?: return
+        val dir = runCatchingSeguro { directorio(context) }.getOrNull() ?: return
         val limite = System.currentTimeMillis() - MAX_EDAD_MS
         dir.listFiles()?.forEach { archivo ->
             if (!archivo.isFile) return@forEach

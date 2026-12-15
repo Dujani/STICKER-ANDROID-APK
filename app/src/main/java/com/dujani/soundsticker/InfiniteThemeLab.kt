@@ -156,7 +156,7 @@ object InfiniteThemeLab {
 
     // 111/112/113: guardado asíncrono coalescido, «no cargado» distinto
     // de «vacío» y error visible.
-    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO + manejadorErroresAlcance("temas-infinitos"))
     private var pendiente: ThemeLabState? = null
     private var trabajoPersistencia: Job? = null
 
@@ -178,7 +178,7 @@ object InfiniteThemeLab {
         if (ahora - ultimoAvisoError < 5000L) return
         ultimoAvisoError = ahora
         Handler(Looper.getMainLooper()).post {
-            runCatching {
+            runCatchingSeguro {
                 Toast.makeText(
                     context.applicationContext, mensaje, Toast.LENGTH_LONG
                 ).show()
@@ -188,7 +188,7 @@ object InfiniteThemeLab {
 
     fun esperarPersistencia() {
         val trabajo = synchronized(this) { trabajoPersistencia }
-        if (trabajo != null) runCatching { runBlocking { trabajo.join() } }
+        if (trabajo != null) runCatchingSeguro { runBlocking { trabajo.join() } }
     }
 
     /** Solo para pruebas: fuerza a releer DataStore desde cero. */
@@ -208,7 +208,7 @@ object InfiniteThemeLab {
             return cache!!
         }
         ultimoIntentoCarga = ahora
-        val lectura = runCatching {
+        val lectura = runCatchingSeguro {
             runBlocking(Dispatchers.IO) { context.labDataStore.data.first() }
         }
         if (lectura.isFailure) {
@@ -753,7 +753,7 @@ object InfiniteThemeLab {
 
     private fun decodificar(texto: String?): ThemeCombination? {
         if (texto.isNullOrBlank()) return null
-        return runCatching {
+        return runCatchingSeguro {
             val j = JSONObject(texto)
             ThemeCombination(
                 seed = j.getLong("seed"),
@@ -805,7 +805,7 @@ object InfiniteThemeLab {
 
     private fun decodificarLista(texto: String?): List<ThemeCombination> {
         if (texto.isNullOrBlank()) return emptyList()
-        return runCatching {
+        return runCatchingSeguro {
             val array = JSONArray(texto)
             (0 until array.length()).mapNotNull {
                 decodificar(array.optString(it))
@@ -828,7 +828,7 @@ object InfiniteThemeLab {
 
     private fun decodificarAjustes(texto: String?): ThemeLabSettings {
         if (texto.isNullOrBlank()) return ThemeLabSettings()
-        return runCatching {
+        return runCatchingSeguro {
             val j = JSONObject(texto)
             val locks = mutableSetOf<String>()
             val array = j.optJSONArray("locks")

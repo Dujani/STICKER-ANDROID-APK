@@ -338,7 +338,7 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
         val raices = externalRoots(app).filter { it.isDirectory }
         for (root in raices) queue.add(root to 0)
         val rutasRaiz = raices.mapNotNull {
-            runCatching { it.canonicalPath }.getOrNull()
+            runCatchingSeguro { it.canonicalPath }.getOrNull()
         }.toSet()
         val directoriosVisitados = HashSet<String>()
         var examinados = 0
@@ -355,7 +355,7 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                 break
             }
             val (dir, depth) = queue.removeFirst()
-            val canonica = runCatching { dir.canonicalPath }.getOrNull()
+            val canonica = runCatchingSeguro { dir.canonicalPath }.getOrNull()
                 ?: dir.absolutePath
             // Ciclos por enlaces: cada directorio real, una sola vez.
             if (!directoriosVisitados.add(canonica)) continue
@@ -376,7 +376,7 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                     break
                 }
                 if (child.isDirectory) {
-                    val rutaHija = runCatching { child.canonicalPath }
+                    val rutaHija = runCatchingSeguro { child.canonicalPath }
                         .getOrNull() ?: child.absolutePath
                     val esPrivada = rutasRaiz.any { raiz ->
                         rutaHija == "$raiz/Android/data" ||

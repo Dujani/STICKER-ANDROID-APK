@@ -203,10 +203,10 @@ fun mostrarDialogoCompose(
         }
         if (dialog.isShowing) dialog else null
     } catch (e: WindowManager.BadTokenException) {
-        runCatching { dialog.dismiss() }
+        runCatchingSeguro { dialog.dismiss() }
         null
     } catch (e: IllegalStateException) {
-        runCatching { dialog.dismiss() }
+        runCatchingSeguro { dialog.dismiss() }
         null
     }
 }

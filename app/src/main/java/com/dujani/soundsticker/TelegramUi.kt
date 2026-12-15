@@ -96,7 +96,7 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
             estado = "Reconfigurando automáticamente solo con el " +
                 "bot: destino anterior cancelado…"
             val resultado = withContext(Dispatchers.IO) {
-                runCatching {
+                runCatchingSeguro {
                     ReconfiguracionAutomatica.ejecutar(
                         context, forzar = true
                     )

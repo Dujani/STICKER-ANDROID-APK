@@ -64,7 +64,7 @@ object InterfaceStyleStore {
         val ahora = System.currentTimeMillis()
         if (cache != null && ahora - ultimoIntentoCarga < 5000L) return
         ultimoIntentoCarga = ahora
-        val lectura = runCatching {
+        val lectura = runCatchingSeguro {
             runBlocking(Dispatchers.IO) {
                 context.estiloDataStore.data.first()[ESTILO]
             }

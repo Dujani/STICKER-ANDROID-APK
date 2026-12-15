@@ -179,7 +179,7 @@ object SoundStickerSendFlow {
      * ninguna etapa avanza.
      */
     fun registrarEtapas(context: Context, envio: Envio) {
-        runCatching {
+        runCatchingSeguro {
             val intermedia =
                 "Validación previa al envío superada en el flujo de envío."
             fun registrarUno(
@@ -852,6 +852,7 @@ object SoundStickerSendFlow {
         val spec = try {
             TerminalEnvironment.prepare(context)
         } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             return -1
         }
         val comando = mutableListOf(
@@ -878,6 +879,7 @@ object SoundStickerSendFlow {
                 proceso.exitValue()
             }
         } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             -1
         }
     }
@@ -898,12 +900,14 @@ object SoundStickerSendFlow {
                     val campo = clase.getDeclaredField("pid")
                     campo.isAccessible = true
                     valor = (campo.get(proceso) as Number).toLong()
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t.esFatal()) throw t
                 }
                 clase = clase.superclass
             }
             valor
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             -1L
         }
         val victimas = mutableListOf<Long>()
@@ -919,10 +923,12 @@ object SoundStickerSendFlow {
                         val ppid = resto.getOrNull(1)?.toLongOrNull()
                             ?: return@forEach
                         hijosPorPadre.getOrPut(ppid) { mutableListOf() }.add(pid)
-                    } catch (_: Throwable) {
+                    } catch (t: Throwable) {
+                        if (t.esFatal()) throw t
                     }
                 }
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                if (t.esFatal()) throw t
             }
             val cola = ArrayDeque<Long>()
             cola.add(raiz)
@@ -936,24 +942,28 @@ object SoundStickerSendFlow {
         for (pid in victimas.asReversed()) {
             try {
                 android.os.Process.sendSignal(pid.toInt(), 15)
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                if (t.esFatal()) throw t
             }
         }
         try {
             proceso.waitFor(3, TimeUnit.SECONDS)
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t.esFatal()) throw t
         }
         for (pid in victimas.asReversed()) {
             if (File("/proc/$pid").exists()) {
                 try {
                     android.os.Process.sendSignal(pid.toInt(), 9)
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t.esFatal()) throw t
                 }
             }
         }
         try {
             proceso.destroyForcibly()
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t.esFatal()) throw t
         }
     }
 

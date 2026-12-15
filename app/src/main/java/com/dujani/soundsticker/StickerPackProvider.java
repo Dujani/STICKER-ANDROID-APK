@@ -52,6 +52,27 @@ public class StickerPackProvider extends ContentProvider {
     private static final String ANDROID_APP_DOWNLOAD_LINK =
             "https://play.google.com/store/apps/details?id=com.dujani.soundsticker";
 
+    // B3: el provider es exportado porque el contrato de packs lo exige,
+    // pero solo WhatsApp (y esta app) debe leerlo. El permiso de lectura
+    // del manifiesto ya lo acota; además se verifica el paquete llamante
+    // y se limitan los resultados, para que ninguna otra app enumere ni
+    // descargue los packs aunque consiga el permiso.
+    private static final java.util.Set<String> LLAMANTES_PERMITIDOS =
+            new java.util.HashSet<>(java.util.Arrays.asList(
+                    "com.whatsapp",
+                    "com.whatsapp.w4b",
+                    "com.dujani.soundsticker"));
+    private static final int MAX_PACKS = 100;
+    private static final int MAX_STICKERS_POR_PACK = 30;
+
+    private void verificarLlamante() {
+        String llamante = getCallingPackage();
+        if (llamante == null || !LLAMANTES_PERMITIDOS.contains(llamante)) {
+            throw new SecurityException(
+                    "Llamante no autorizado para los packs de stickers");
+        }
+    }
+
     private static final int METADATA_ALL = 1;
     private static final int METADATA_ONE = 2;
     private static final int STICKERS = 3;
@@ -79,6 +100,7 @@ public class StickerPackProvider extends ContentProvider {
     @Override
     public Cursor query(Uri uri, String[] projection, String selection,
                         String[] selectionArgs, String sortOrder) {
+        verificarLlamante();
         int code = MATCHER.match(uri);
         if (code == METADATA_ALL) {
             return metadataCursor(uri, StickerPackBuilder.all(getContext()));
@@ -97,7 +119,9 @@ public class StickerPackProvider extends ContentProvider {
                     COL_STICKER_FILE, COL_STICKER_EMOJI, COL_ANIMATED,
                     COL_STICKER_ACCESSIBILITY});
             if (pack != null) {
+                int emitidos = 0;
                 for (StickerPackBuilder.StickerFile sticker : pack.stickers) {
+                    if (emitidos++ >= MAX_STICKERS_POR_PACK) break;
                     cursor.addRow(new Object[]{sticker.fileName, sticker.emoji,
                             pack.animated ? 1 : 0, sticker.accessibility});
                 }
@@ -130,7 +154,9 @@ public class StickerPackProvider extends ContentProvider {
                 COL_IMAGE_DATA_VERSION,
                 COL_AVOID_CACHE,
                 COL_ANIMATED});
+        int emitidos = 0;
         for (StickerPackBuilder.Pack pack : packs) {
+            if (emitidos++ >= MAX_PACKS) break;
             cursor.addRow(new Object[]{
                     pack.id,
                     pack.name,
@@ -220,6 +246,10 @@ public class StickerPackProvider extends ContentProvider {
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode)
             throws FileNotFoundException {
+        verificarLlamante();
+        if (mode != null && !mode.startsWith("r")) {
+            throw new FileNotFoundException("Solo lectura");
+        }
         return ParcelFileDescriptor.open(assetFile(uri),
                 ParcelFileDescriptor.MODE_READ_ONLY);
     }
@@ -232,6 +262,10 @@ public class StickerPackProvider extends ContentProvider {
     @Override
     public AssetFileDescriptor openAssetFile(Uri uri, String mode)
             throws FileNotFoundException {
+        verificarLlamante();
+        if (mode != null && !mode.startsWith("r")) {
+            throw new FileNotFoundException("Solo lectura");
+        }
         ParcelFileDescriptor fd = ParcelFileDescriptor.open(assetFile(uri),
                 ParcelFileDescriptor.MODE_READ_ONLY);
         return new AssetFileDescriptor(fd, 0, AssetFileDescriptor.UNKNOWN_LENGTH);

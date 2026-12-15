@@ -27,7 +27,7 @@ object ModoOperacion {
 
     private val CLAVE = stringPreferencesKey("modo")
 
-    fun leer(context: Context): String? = runCatching {
+    fun leer(context: Context): String? = runCatchingSeguro {
         runBlocking(Dispatchers.IO) {
             context.modoOperacionDataStore.data.first()[CLAVE]
         }
@@ -41,7 +41,7 @@ object ModoOperacion {
 
     fun guardar(context: Context, modo: String): Boolean {
         if (modo != OFFLINE && modo != ONLINE) return false
-        return runCatching {
+        return runCatchingSeguro {
             runBlocking(Dispatchers.IO) {
                 context.modoOperacionDataStore.edit { it[CLAVE] = modo }
             }

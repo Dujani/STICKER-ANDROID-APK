@@ -18,7 +18,7 @@ import java.util.zip.ZipInputStream
 object TerminalEnvironment {
 
     /** Versión del entorno; al cambiarla se reescriben guiones y motor Node. */
-    const val VERSION = "77"
+    const val VERSION = "78"
 
     class Spec(
         val shell: String,
@@ -273,7 +273,7 @@ object TerminalEnvironment {
         try {
             temporal.outputStream().buffered().use { salida ->
                 sistema.listFiles()?.sortedBy { it.name }?.forEach { certificado ->
-                    runCatching {
+                    runCatchingSeguro {
                         certificado.inputStream().use { entrada ->
                             entrada.copyTo(salida)
                         }

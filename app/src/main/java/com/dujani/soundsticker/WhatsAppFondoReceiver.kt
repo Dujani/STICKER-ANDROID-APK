@@ -44,6 +44,7 @@ class WhatsAppFondoReceiver : BroadcastReceiver() {
             try {
                 WhatsAppFondoManager.ejecutarBloqueante(context, orden)
             } catch (t: Throwable) {
+                if (t.esFatal()) throw t
                 Log.w("WhatsAppFondo", "Fallo al ejecutar «$orden»", t)
                 WhatsAppFondoManager.marcarError(
                     context,

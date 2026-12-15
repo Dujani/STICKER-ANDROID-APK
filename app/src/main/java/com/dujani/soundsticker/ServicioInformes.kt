@@ -46,7 +46,7 @@ object ServicioInformes {
     }
 
     /** Solo HTTPS, sin credenciales ni token en la URL. */
-    fun esEndpointValido(url: String): Boolean = runCatching {
+    fun esEndpointValido(url: String): Boolean = runCatchingSeguro {
         val u = URL(url.trim())
         u.protocol == "https" && !u.host.isNullOrBlank() &&
             u.userInfo == null &&
@@ -285,11 +285,11 @@ object ServicioInformes {
                 conexion.inputStream
             } else {
                 conexion.errorStream
-            })?.bufferedReader()?.readText().orEmpty()
+            })?.let { leerFlujoTextoConTope(it) }.orEmpty()
             val ok = codigo in 200..299 &&
-                runCatching { JSONObject(texto).optBoolean("ok") }
+                runCatchingSeguro { JSONObject(texto).optBoolean("ok") }
                     .getOrDefault(false)
-            val errorServicio = runCatching {
+            val errorServicio = runCatchingSeguro {
                 JSONObject(texto).optString("error")
             }.getOrDefault("")
             Resultado(
@@ -301,9 +301,10 @@ object ServicioInformes {
                     } else "."
             )
         } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             Resultado(false, "Sin alcance al servicio: ${t.javaClass.simpleName}")
         } finally {
-            runCatching { conexion?.disconnect() }
+            runCatchingSeguro { conexion?.disconnect() }
         }
     }
 

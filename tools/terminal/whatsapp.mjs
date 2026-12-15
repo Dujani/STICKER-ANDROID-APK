@@ -977,6 +977,17 @@ async function conPlazoEnvio(promesa, ms = 90000) {
 async function enviarConRitmo(sock, jid, contenido, opciones) {
   comprobarCupo()
   await esperarTurno()
+  // B5: idempotencia. Se fija un messageId propio antes de tocar la red
+  // y se guarda en el mismo objeto de opciones: si el llamante reintenta
+  // con esas opciones tras una caída, WhatsApp recibe el MISMO id y no
+  // duplica el mensaje. Sin reintento automático tras aceptación
+  // incierta (ver esIncierto): esto solo hace seguro el reintento que
+  // ya existía para caídas previas a la aceptación.
+  opciones = opciones || {}
+  if (!opciones.messageId) {
+    opciones.messageId =
+      '3EB0' + crypto.randomBytes(9).toString('hex').toUpperCase()
+  }
   try {
     const resultado = await conPlazoEnvio(
       sock.sendMessage(jid, contenido, opciones))

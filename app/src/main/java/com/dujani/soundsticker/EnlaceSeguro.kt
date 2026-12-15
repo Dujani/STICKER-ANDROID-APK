@@ -193,8 +193,8 @@ class ConexionHttpsFijada(url: URL) : HttpURLConnection(url) {
         val cabeceras: Map<String, MutableList<String>>
     ) {
         fun cerrar() {
-            runCatching { entrada.close() }
-            runCatching { socket.close() }
+            runCatchingSeguro { entrada.close() }
+            runCatchingSeguro { socket.close() }
         }
     }
 
@@ -326,11 +326,11 @@ class ConexionHttpsFijada(url: URL) : HttpURLConnection(url) {
                 }
                 return Respuesta(tls, entrada, codigo, mensaje, cabeceras)
             } catch (e: IOException) {
-                runCatching { tls.close() }
+                runCatchingSeguro { tls.close() }
                 throw e
             }
         } catch (e: IOException) {
-            runCatching { plano.close() }
+            runCatchingSeguro { plano.close() }
             throw e
         }
     }
@@ -388,19 +388,19 @@ class ConexionHttpsFijada(url: URL) : HttpURLConnection(url) {
     }
 
     override fun getHeaderField(nombre: String?): String? {
-        if (!connected) runCatching { connect() }
+        if (!connected) runCatchingSeguro { connect() }
         return nombre?.let { cabeceras[it.lowercase()]?.firstOrNull() }
     }
 
     override fun getHeaderFields(): Map<String, List<String>> {
-        if (!connected) runCatching { connect() }
+        if (!connected) runCatchingSeguro { connect() }
         return cabeceras
     }
 
     override fun disconnect() {
-        runCatching { cuerpo?.close() }
-        runCatching { entrada?.close() }
-        runCatching { socket?.close() }
+        runCatchingSeguro { cuerpo?.close() }
+        runCatchingSeguro { entrada?.close() }
+        runCatchingSeguro { socket?.close() }
         cuerpo = null
         entrada = null
         socket = null

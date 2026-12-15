@@ -129,7 +129,7 @@ object MiuixStore {
 
     // 111/112/113: guardado asíncrono coalescido, «no cargado» distinto
     // de «cargado con defectos» y error visible.
-    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO + manejadorErroresAlcance("tema-miuix"))
     private var pendiente: Pair<MiuixSettings, Boolean>? = null
     private var trabajoPersistencia: Job? = null
 
@@ -153,7 +153,7 @@ object MiuixStore {
         if (ahora - ultimoAvisoError < 5000L) return
         ultimoAvisoError = ahora
         Handler(Looper.getMainLooper()).post {
-            runCatching {
+            runCatchingSeguro {
                 Toast.makeText(
                     context.applicationContext, mensaje, Toast.LENGTH_LONG
                 ).show()
@@ -163,7 +163,7 @@ object MiuixStore {
 
     fun esperarPersistencia() {
         val trabajo = synchronized(this) { trabajoPersistencia }
-        if (trabajo != null) runCatching { runBlocking { trabajo.join() } }
+        if (trabajo != null) runCatchingSeguro { runBlocking { trabajo.join() } }
     }
 
     fun load(context: Context): MiuixSettings {
@@ -176,7 +176,7 @@ object MiuixStore {
         }
         ultimoIntentoCarga = ahora
         val base = defecto(context)
-        val leido = runCatching {
+        val leido = runCatchingSeguro {
             runBlocking(Dispatchers.IO) {
                 context.miuixDataStore.data.first()
             }

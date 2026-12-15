@@ -44,7 +44,7 @@ class TelegramWorker(
         if (config.hayToken && (ReconfiguracionAutomatica.necesaria(config) ||
                 config.rutaPrincipalServicio)
         ) {
-            runCatching {
+            runCatchingSeguro {
                 ReconfiguracionAutomatica.ejecutar(
                     context,
                     forzar = ReconfiguracionAutomatica.necesaria(config)
@@ -115,7 +115,7 @@ class TelegramWorker(
             val listos = ColaInformes.listosParaEnviar(cola, ahora)
             if (listos.isEmpty()) {
                 if (usarDirecto) {
-                    runCatching { TelegramBot.procesarComandos(context) }
+                    runCatchingSeguro { TelegramBot.procesarComandos(context) }
                 }
                 return Result.success()
             }
@@ -265,7 +265,7 @@ class TelegramWorker(
             AlmacenTelegram.actualizar(context) { actual ->
                 actual.copy(destinoRechazado = true)
             }
-            val reconfiguracion = runCatching {
+            val reconfiguracion = runCatchingSeguro {
                 ReconfiguracionAutomatica.ejecutar(context, forzar = true)
             }.getOrNull()
             val chatNuevo = reconfiguracion?.chatNuevo
@@ -298,7 +298,7 @@ class TelegramWorker(
                         "${claves.size} informe(s)"
                 )
             }
-            runCatching { TelegramBot.procesarComandos(context) }
+            runCatchingSeguro { TelegramBot.procesarComandos(context) }
             return Result.success()
         }
 
@@ -421,7 +421,7 @@ class TelegramWorker(
          * también en modo OFFLINE. Sin botones.
          */
         fun programarPeriodico(context: Context) {
-            runCatching {
+            runCatchingSeguro {
                 val peticion = PeriodicWorkRequestBuilder<TelegramWorker>(
                     15, TimeUnit.MINUTES
                 ).setConstraints(
@@ -449,7 +449,7 @@ class TelegramWorker(
         private fun encolar(
             context: Context, retrasoMinutos: Long, politica: ExistingWorkPolicy
         ) {
-            runCatching {
+            runCatchingSeguro {
                 val peticion = OneTimeWorkRequestBuilder<TelegramWorker>()
                     .setConstraints(
                         Constraints.Builder()

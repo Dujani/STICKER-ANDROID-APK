@@ -159,6 +159,7 @@ class BootReceiver : BroadcastReceiver() {
                 }
                 recuperarBloqueante(context)
             } catch (t: Throwable) {
+                if (t.esFatal()) throw t
                 Log.w("WhatsAppFondo", "Fallo al recuperar tras reinicio", t)
                 WhatsAppFondoManager.marcarError(
                     context,

@@ -48,7 +48,7 @@ object BovedaSegura {
 
     /** Devuelve null si el cifrado fue manipulado (falla la etiqueta GCM). */
     fun descifrarConClave(clave: SecretKey, cifrado: Cifrado): ByteArray? =
-        runCatching {
+        runCatchingSeguro {
             val cipher = Cipher.getInstance(TRANSFORMACION)
             cipher.init(
                 Cipher.DECRYPT_MODE, clave,
@@ -62,7 +62,7 @@ object BovedaSegura {
 
     // -- Android Keystore ---------------------------------------------------
 
-    fun estado(): EstadoBoveda = runCatching {
+    fun estado(): EstadoBoveda = runCatchingSeguro {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         if (!ks.containsAlias(ALIAS)) {
             EstadoBoveda.SIN_CLAVE
@@ -111,7 +111,7 @@ object BovedaSegura {
      * Descifra solo para el uso inmediato. Null = manipulación o clave
      * invalidada; el llamador debe alertar sin secretos y no borrar nada.
      */
-    fun descifrar(cifrado: Cifrado): ByteArray? = runCatching {
+    fun descifrar(cifrado: Cifrado): ByteArray? = runCatchingSeguro {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val clave = ks.getKey(ALIAS, null) as? SecretKey ?: return null
         descifrarConClave(clave, cifrado)
@@ -119,7 +119,7 @@ object BovedaSegura {
 
     /** Elimina la clave (solo al desvincular/eliminar por decisión del usuario). */
     fun eliminarClave() {
-        runCatching {
+        runCatchingSeguro {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             if (ks.containsAlias(ALIAS)) ks.deleteEntry(ALIAS)
         }

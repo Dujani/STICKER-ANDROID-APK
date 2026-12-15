@@ -29,7 +29,7 @@ object WhatsAppPaises {
 
     fun leer(context: Context): List<Pais> {
         cache?.let { return it }
-        val lista = runCatching {
+        val lista = runCatchingSeguro {
             val texto = context.assets.open("terminal/paises.json")
                 .bufferedReader()
                 .use { it.readText() }

@@ -48,7 +48,7 @@ object PermisosApp {
             context.packageManager.canRequestPackageInstalls()
 
     fun abrirInstalar(context: Context) {
-        runCatching {
+        runCatchingSeguro {
             context.startActivity(
                 Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -68,7 +68,7 @@ object PermisosApp {
 
     /** Deja constancia de que el sistema entregó BOOT_COMPLETED en este arranque. */
     fun registrarArranqueRecibido(context: Context) {
-        runCatching {
+        runCatchingSeguro {
             val carpeta = WhatsAppFondo.almacen(context)
             carpeta.mkdirs()
             File(carpeta, ARCHIVO_ARRANQUE).writeText(
@@ -83,7 +83,7 @@ object PermisosApp {
      * el sistema se lo permite o cuando el usuario la abre.
      */
     fun autoarranqueRecibido(context: Context): Boolean {
-        val texto = runCatching {
+        val texto = runCatchingSeguro {
             File(WhatsAppFondo.almacen(context), ARCHIVO_ARRANQUE).readText()
         }.getOrNull() ?: return false
         val lineas = texto.lineSequence().toList()
@@ -117,7 +117,8 @@ object PermisosApp {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
                 return
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                if (t.esFatal()) throw t
                 /* el fabricante no expone esta pantalla */
             }
         }
@@ -128,7 +129,8 @@ object PermisosApp {
                     "package:${context.packageName}".toUri()
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             /* sin actividad de ajustes */
         }
     }
@@ -167,10 +169,12 @@ object PermisosApp {
                     Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                if (t.esFatal()) throw t
                 /* el fabricante no expone esta pantalla */
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             /* sin actividad de ajustes */
         }
     }
@@ -184,13 +188,15 @@ object PermisosApp {
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             context.startActivity(directo)
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t.esFatal()) throw t
             try {
                 context.startActivity(
                     Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                if (t.esFatal()) throw t
                 /* el fabricante no expone esta pantalla */
             }
         }

@@ -1,5 +1,7 @@
 package com.dujani.soundsticker
 
+import android.annotation.SuppressLint
+
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -43,6 +45,8 @@ object ContactDirectory {
      * Búsqueda paginada en la agenda: solo se materializa la página
      * pedida (máx. 500), no la agenda entera para filtrar en memoria.
      */
+    // El cursor se cierra con use {}; lint no lo ve (falso positivo B4).
+    @SuppressLint("Recycle")
     @JvmStatic
     fun buscar(
         context: Context, texto: String, limite: Int = 200

@@ -34,7 +34,7 @@ object RecuperacionAutonoma {
 
     fun intentosRecientes(
         context: Context, accion: Accion, ahoraMs: Long = System.currentTimeMillis()
-    ): Int = runCatching {
+    ): Int = runCatchingSeguro {
         registroIntentos(context).takeIf { it.isFile }?.readLines()
             ?.count { linea ->
                 val partes = linea.split('\t')
@@ -163,7 +163,7 @@ object RecuperacionAutonoma {
     private fun registrar(
         context: Context, accion: Accion, ahoraMs: Long, detalle: String
     ) {
-        runCatching {
+        runCatchingSeguro {
             val archivo = registroIntentos(context)
             archivo.parentFile?.mkdirs()
             synchronized(this) {

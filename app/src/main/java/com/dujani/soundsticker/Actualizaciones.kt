@@ -72,11 +72,11 @@ object Actualizaciones {
 
     private data class Release(val info: Info, val version: List<Int>)
 
-    fun versionInstalada(context: Context): String = runCatching {
+    fun versionInstalada(context: Context): String = runCatchingSeguro {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
     }.getOrNull() ?: BuildConfig.VERSION_NAME
 
-    fun versionCodeInstalado(context: Context): Long = runCatching {
+    fun versionCodeInstalado(context: Context): Long = runCatchingSeguro {
         @Suppress("DEPRECATION")
         context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
     }.getOrNull() ?: BuildConfig.VERSION_CODE.toLong()
@@ -90,7 +90,7 @@ object Actualizaciones {
 
     /** Busca la última versión estable más nueva. null = no hay actualización. */
     suspend fun comprobar(context: Context): Result<Info?> = withContext(Dispatchers.IO) {
-        val resultado = runCatching {
+        val resultado = runCatchingSeguro {
             // Paginación: se siguen los enlaces «next» de GitHub
             // (máx. 3 páginas) y se analiza el conjunto; un release
             // válido no queda fuera por estar en la segunda página.
@@ -225,7 +225,7 @@ object Actualizaciones {
     /** Cancela la descarga en curso, si la hay. */
     fun cancelarDescarga() {
         descargaCancelada.set(true)
-        runCatching { conexionActiva?.disconnect() }
+        runCatchingSeguro { conexionActiva?.disconnect() }
     }
 
     fun hayDescargaEnCurso(): Boolean = descargaEnCurso.get()
@@ -276,7 +276,7 @@ object Actualizaciones {
         info: Info,
         progreso: (Long, Long) -> Unit = { _, _ -> }
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingSeguro {
             limpiarApksTemporales(context)
             val dir = File(context.cacheDir, "actualizaciones").apply { mkdirs() }
             val destino = File(dir, nombreAssetSeguro(info.apkNombre))
@@ -415,7 +415,7 @@ object Actualizaciones {
     fun limpiarApksTemporales(context: Context): Int {
         var borrados = 0
         var bytes = 0L
-        runCatching {
+        runCatchingSeguro {
             val instalada = versionNumerica(versionInstalada(context))
             val propias = listOfNotNull(
                 File(context.cacheDir, "actualizaciones"),
@@ -492,7 +492,7 @@ object Actualizaciones {
 
     private fun versionDeArchivoApk(context: Context, archivo: File): List<Int>? {
         if (archivo.name.lowercase().endsWith(".part")) return null
-        val info = runCatching {
+        val info = runCatchingSeguro {
             @Suppress("DEPRECATION")
             context.packageManager.getPackageArchiveInfo(archivo.absolutePath, 0)
         }.getOrNull() ?: return null
@@ -502,7 +502,7 @@ object Actualizaciones {
 
     /** Abre el instalador del sistema; los datos se conservan. */
     fun instalar(context: Context, archivo: File): Result<Unit> {
-        val resultado = runCatching {
+        val resultado = runCatchingSeguro {
             // Reverificación justo antes de instalar: paquete, firma
             // idéntica, no depurable y versionCode mayor, aunque el
             // archivo hubiera cambiado tras la descarga.
@@ -645,7 +645,7 @@ object Actualizaciones {
             if (trozos.any { it == "rel=\"next\"" }) {
                 val url = trozos[0].trim().removeSurrounding("<", ">")
                 // Solo paginación de la API oficial del repo propio.
-                val destino = runCatching { URL(url) }.getOrNull()
+                val destino = runCatchingSeguro { URL(url) }.getOrNull()
                 if (destino != null && destino.protocol == "https" &&
                     destino.host == "api.github.com" &&
                     destino.path.startsWith(
@@ -678,7 +678,7 @@ object Actualizaciones {
      * tras redirección.
      */
     fun urlDescargaValida(url: String, esRedireccion: Boolean): Boolean {
-        val destino = runCatching { URL(url) }.getOrNull() ?: return false
+        val destino = runCatchingSeguro { URL(url) }.getOrNull() ?: return false
         if (destino.protocol != "https" || destino.userInfo != null) {
             return false
         }

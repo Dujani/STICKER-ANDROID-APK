@@ -813,7 +813,7 @@ object DestinosCompose {
                         } else {
                             error = resultado.error
                             if (resultado.indiceError in 0 until total) {
-                                runCatching {
+                                runCatchingSeguro {
                                     focos[resultado.indiceError]
                                         .requestFocus()
                                 }

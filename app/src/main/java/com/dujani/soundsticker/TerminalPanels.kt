@@ -295,7 +295,7 @@ internal fun PanelWhatsApp(
                     style = LabActionStyle.OUTLINE_GREEN,
                     palette = palette,
                     onClick = {
-                        runCatching {
+                        runCatchingSeguro {
                             WhatsAppIdentidad.sincronizar(context)
                             identidades = WhatsAppIdentidad.leer(context)
                         }
@@ -344,7 +344,7 @@ internal fun PanelWhatsApp(
                     ) {
                         confirmarVincular = true
                     } else {
-                        runCatching {
+                        runCatchingSeguro {
                             WhatsAppIdentidad.sincronizar(context)
                             identidades = WhatsAppIdentidad.leer(context)
                         }.onFailure {
@@ -600,7 +600,7 @@ internal fun PanelWhatsApp(
                         palette = palette,
                         onClick = {
                             confirmarVincular = false
-                            runCatching {
+                            runCatchingSeguro {
                                 WhatsAppIdentidad.sincronizar(context)
                                 identidades = WhatsAppIdentidad.leer(context)
                             }.onFailure {
