@@ -2653,12 +2653,24 @@ public abstract class MainActivityControlador extends ComponentActivity {
             return;
         }
         menuResultadoIntentos++;
-        if (menuResultadoIntentos <= 2 && !getLifecycle().getCurrentState()
-                .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-            // Segundo plano: reintentar al volver (máx. 2 veces).
+        if (menuResultadoIntentos <= 3) {
+            // La ventana puede fallar transitoriamente (segundo plano,
+            // token aún no válido, diálogo de actualización encima):
+            // reintentar con espera y también al volver a primer
+            // plano, nunca dar el menú por perdido al primer fallo.
             menuResultadoPendiente = () -> mostrarMenuResultado(pack, zip,
                     sound, motionMedia, pares, total, fallos);
-            trace("menu resultado pendiente hasta volver a primer plano");
+            trace("menu resultado pendiente, reintento "
+                    + menuResultadoIntentos);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (menuResultadoPendiente != null
+                        && getLifecycle().getCurrentState().isAtLeast(
+                                androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    Runnable pendiente = menuResultadoPendiente;
+                    menuResultadoPendiente = null;
+                    pendiente.run();
+                }
+            }, 700L * menuResultadoIntentos);
             return;
         }
         menuResultadoPendiente = null;
@@ -4000,9 +4012,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
         java.util.List<SeccionesPrincipalesCompose.OpcionDuracion> opciones =
                 new ArrayList<>();
         for (int seconds : MOTION_SEGMENTS) {
-            // Cantidad REAL del plan (tope de 30, mezcla de duraciones y
-            // REPETIR VÍDEO incluidos), no la división bruta: 200 s a
-            // 5 s ya no anuncia 40 si el plan genera 30. En una tarjeta
+            // Cantidad REAL del plan (sin tope, mezcla de duraciones y
+            // REPETIR VÍDEO incluidos): se usa la totalidad del vídeo.
+            // En una tarjeta
             // no seleccionada se muestra lo que aportaría al añadirla.
             int cantidad;
             if (motionSelectedDurations.contains(seconds)) {
@@ -4056,11 +4068,11 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     .append(plan.segments.size()).append(".\n");
         }
         if (plan.repetido) {
-            text.append("REPETIR VÍDEO: el fragmento (")
+            text.append("REPETIR VÍDEO: se usa la totalidad del "
+                    + "fragmento (")
                     .append(StickerPlan.format(plan.effectiveMs))
-                    .append(") se repite en bucle hasta ")
-                    .append(StickerPlan.format(plan.usedMs))
-                    .append(", con su audio repetido.\n");
+                    .append("); el resto final se completa repitiendo "
+                            + "el inicio, con su audio, sin sobrante.\n");
         }
         if (plan.segments.isEmpty()) {
             text.append("No hay segmentos: el vídeo/fragmento no alcanza la duración "
@@ -4242,7 +4254,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                 @Override
                                 public void onProgress(int percent, String stageText) {
                                     StickerProgress.INSTANCE.etapa(progressId, 2, 53,
-                                            percent / 100f, "VÍDEO 30 s");
+                                            percent / 100f,
+                                            "CREANDO STICKERS · " + stickers
+                                                    + " · PREPARANDO VÍDEO");
                                 }
                             });
                     source = intermediate;
@@ -4308,7 +4322,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                 + pack.name + "»");
                     }
                 });
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                if (e instanceof VirtualMachineError
+                        && !(e instanceof StackOverflowError)) throw (Error) e;
                 if (intermediate != null) intermediate.delete();
                 final String message = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
@@ -4361,7 +4377,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         // Cantidad real, sin mínimo heredado de 3: un fragmento para un
         // solo sticker cuenta 1 (el mínimo de 3 es solo para importar el
         // pack a la bandeja de WhatsApp y se avisa en esa ruta).
-        return Math.min(30, raw);
+        return raw;
     }
 
     private static boolean isValidMotionSegment(int seconds) {
@@ -4746,9 +4762,20 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                 "El ZIP con audio no superó la validación");
                         uiToast("No se pudo validar el ZIP con audio",
                                 Toast.LENGTH_LONG).show();
+                        // El menú de envío aparece igualmente si el ZIP
+                        // existe: antes esta rama lo dejaba sin abrir y
+                        // parecía que la creación no había terminado.
+                        if (zip != null && zip.isFile()
+                                && zip.length() > 0) {
+                            mostrarMenuResultado(pack, zip, primero,
+                                    motionMedia, sonidos.size(), total,
+                                    fallos);
+                        }
                     }
                 });
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                if (e instanceof VirtualMachineError
+                        && !(e instanceof StackOverflowError)) throw (Error) e;
                 final String text = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
                 trace("audio zip error: " + text);
@@ -9066,7 +9093,6 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 }
             }
             times.add(chosen);
-            if (times.size() >= StickerPlan.MAX_SEGMENTS) break;
         }
         return times;
     }

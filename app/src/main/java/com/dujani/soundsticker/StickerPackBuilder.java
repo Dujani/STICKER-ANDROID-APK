@@ -640,7 +640,7 @@ public final class StickerPackBuilder {
         tray.recycle();
         File trayFile = new File(dir, "tray.png");
         if (!trayFile.isFile() || trayFile.length() <= 0
-                || pack.stickers.size() < 3 || pack.stickers.size() > 30) {
+                || pack.stickers.size() < 3) {
             borrarDir(dir);
             throw new IOException("El pack no superó la validación "
                     + "(portada o cantidad de stickers).");

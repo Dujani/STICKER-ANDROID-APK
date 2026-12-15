@@ -64,4 +64,30 @@ class AuditoriaCriticosTest {
             assertEquals(8, Vinculacion.normalizar(codigo).length)
         }
     }
+
+    @Test
+    fun vinculacionCifradaSerializaSinClaro() {
+        val texto = VinculacionCifrada.serializar(777, "hashabc", 12345, 2)
+        val estado = VinculacionCifrada.deserializar(texto)
+        assertEquals(777L, estado?.propietarioId)
+        assertEquals("hashabc", estado?.hash)
+        assertEquals(12345L, estado?.expiraMs)
+        assertEquals(2, estado?.intentos)
+        assertEquals(null, VinculacionCifrada.deserializar("basura"))
+    }
+
+    @Test
+    fun historialEnviosSinRepeticiones() {
+        val lineas = lineasHistorialEnvios(
+            listOf(
+                "1797342057262\tRECONFIGURADO\tRuta principal activa",
+                "1797342202244\tRECONFIGURACION\tDestino anterior cancelado",
+                "1797346823085\tRECONFIGURACION\tDestino anterior cancelado",
+                "1797346864926\tRECONFIGURACION\tDestino anterior cancelado"
+            )
+        )
+        assertEquals(2, lineas.size)
+        assertTrue(lineas[0].contains("RECONFIGURACION"))
+        assertFalse(lineas[0].startsWith("1797"))
+    }
 }

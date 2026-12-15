@@ -775,7 +775,7 @@ public final class UniversalZip {
             }
             JSONArray sounds = manifest.optJSONArray("sound_stickers");
             if (sounds != null) {
-                if (sounds.length() > PackValidator.MAX_STICKERS) {
+                if (sounds.length() > 10000) {
                     throw new IOException("El ZIP declara demasiados stickers con audio");
                 }
                 java.util.Set<String> paresVistos = nombresExtraidos;
@@ -831,7 +831,7 @@ public final class UniversalZip {
             }
             JSONArray stickers = manifest.optJSONArray("stickers");
             if (stickers != null && stickers.length() > 0) {
-                if (stickers.length() > PackValidator.MAX_STICKERS) {
+                if (stickers.length() > 10000) {
                     throw new IOException("El ZIP declara demasiados stickers");
                 }
                 if (stickers.length() >= PackValidator.MIN_STICKERS) {

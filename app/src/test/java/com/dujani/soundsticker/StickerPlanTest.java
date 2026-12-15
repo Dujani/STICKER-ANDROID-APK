@@ -54,10 +54,35 @@ public class StickerPlanTest {
     }
 
     @Test
-    public void maximoTreinta() {
-        StickerPlan plan = StickerPlan.build(200_000, 0, 200_000,
+    public void sinLimiteUsaTodoElVideo() {
+        // 4:06.9 a 5 s: 49 stickers, usado 4:05, resto real 1.9 s.
+        StickerPlan plan = StickerPlan.build(246_900, 0, 246_900,
                 Collections.singletonList(5));
-        assertEquals(30, plan.segments.size());
+        assertEquals(49, plan.segments.size());
+        assertEquals(245_000, plan.usedMs);
+        assertEquals(1_900, plan.leftoverMs);
+        // 500 s a 5 s = 100 stickers, sin tope.
+        assertEquals(100, StickerPlan.build(500_000, 0, 500_000,
+                Collections.singletonList(5)).segments.size());
+        for (int segundos : new int[]{5, 10, 20, 30}) {
+            StickerPlan p = StickerPlan.build(246_900, 0, 246_900,
+                    Collections.singletonList(segundos));
+            assertEquals(246_900 / (segundos * 1000),
+                    p.segments.size());
+        }
+    }
+
+    @Test
+    public void repetirCompletaRestoFinalSinSobrante() {
+        StickerPlan plan = StickerPlan.buildConRepeticion(
+                246_900, 0, 246_900, Collections.singletonList(5), true);
+        assertTrue(plan.repetido);
+        assertEquals(50, plan.segments.size());
+        assertEquals(0, plan.leftoverMs);
+        StickerPlan.Segment ultimo =
+                plan.segments.get(plan.segments.size() - 1);
+        assertEquals(245_000, ultimo.startMs);
+        assertEquals(250_000, ultimo.endMs);
     }
 
     @Test

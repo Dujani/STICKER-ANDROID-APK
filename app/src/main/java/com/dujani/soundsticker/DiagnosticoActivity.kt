@@ -104,7 +104,9 @@ private val SUBSECCIONES = listOf(
     "EVENTOS DE SEGURIDAD",
     "HISTORIAL DE INFORMES",
     "CONFIGURACIÓN",
-    "BÓVEDA CRIPTOGRÁFICA",
+    // BÓVEDA CRIPTOGRÁFICA oculta en la interfaz pública (no
+    // eliminada): su comprobación sigue ejecutándose y cualquier
+    // error se informa automáticamente.
     "PRUEBA DE CONEXIÓN",
     "ENVÍO DE INFORME MANUAL"
 )
@@ -204,7 +206,8 @@ internal fun TextoRectangulo(
     tamano: Float = 9f,
     accent: Color = Color(palette.accent),
     centrado: Boolean = false,
-    negrita: Boolean = false
+    negrita: Boolean = false,
+    justificado: Boolean = false
 ) {
     RectanguloDiagnostico(palette, accent = accent) {
         Text(
@@ -212,7 +215,11 @@ internal fun TextoRectangulo(
             color = color,
             fontSize = fsp(tamano),
             fontWeight = if (negrita) pesoGlobal() else null,
-            textAlign = if (centrado) TextAlign.Center else null,
+            textAlign = when {
+                centrado -> TextAlign.Center
+                justificado -> TextAlign.Justify
+                else -> null
+            },
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -342,6 +349,19 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
         }
         pruebasAnteriores = DiagnosticoStore.leer(context)
         trabajo = scope.launch { ejecutar() }
+    }
+
+    // Bóveda oculta: se comprueba igual y, si hay error, se informa
+    // automáticamente sin mostrar la opción.
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            val problemas = SupervisorSeguridad.verificar(context)
+            if (problemas.isNotEmpty()) {
+                SupervisorSeguridad.alertar(
+                    context, "BOVEDA", problemas.joinToString("; ")
+                )
+            }
+        }
     }
 
     // Prueba de conexión automática al abrir el diagnóstico, sin botón.
@@ -956,12 +976,11 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             }
             // Configuración de Telegram (real)
             item { SeccionTelegram(palette) }
-            // Bóveda criptográfica (real)
-            item { SeccionBoveda(palette) }
+            // Bóveda criptográfica: opción oculta, función intacta.
             // Prueba de conexión automática, sin botón
             item {
                 LabCard(
-                    palette, "", SUBSECCIONES[8], Color(palette.accent),
+                    palette, "", SUBSECCIONES[7], Color(palette.accent),
                     centerTitle = true
                 ) {
                     TextoRectangulo(
@@ -1003,7 +1022,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             // Envío de informe manual (compartir/copiar reales, como está)
             item {
                 LabCard(
-                    palette, "", SUBSECCIONES[9], Color(palette.green),
+                    palette, "", SUBSECCIONES[8], Color(palette.green),
                     centerTitle = true
                 ) {
                     TextoRectangulo(

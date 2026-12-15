@@ -240,13 +240,15 @@ object PackImporter {
             if (stickers.length() == 0) {
                 throw IOException("El pack no contiene stickers")
             }
+            // Sin tope de 30 al importar el formato propio: ese límite
+            // es solo del pack de bandeja de WhatsApp y se comprueba al
+            // añadirlo allí. Sanidad anti-abuso: 10000.
             if (stickers.length() < PackValidator.MIN_STICKERS
-                || stickers.length() > PackValidator.MAX_STICKERS
+                || stickers.length() > 10000
             ) {
                 throw IOException(
-                    "WhatsApp exige entre " + PackValidator.MIN_STICKERS +
-                        " y " + PackValidator.MAX_STICKERS +
-                        " stickers; el pack tiene " + stickers.length()
+                    "El pack tiene " + stickers.length() +
+                        " stickers; mínimo " + PackValidator.MIN_STICKERS
                 )
             }
             var animatedCount = 0
@@ -301,12 +303,10 @@ object PackImporter {
                 )
             }
             if (pack.stickers.size < PackValidator.MIN_STICKERS ||
-                pack.stickers.size > PackValidator.MAX_STICKERS
+                pack.stickers.size > 10000
             ) {
                 throw IOException(
-                    "El pack importado tendría ${pack.stickers.size} stickers; " +
-                        "WhatsApp exige entre ${PackValidator.MIN_STICKERS} y " +
-                        "${PackValidator.MAX_STICKERS}")
+                    "El pack importado tendría ${pack.stickers.size} stickers")
             }
             if (animatedCount != 0 && animatedCount != pack.stickers.size) {
                 throw IOException("El pack mezcla stickers estáticos y animados")
@@ -317,7 +317,7 @@ object PackImporter {
             // quedaba mudo aunque el ZIP llevara todos los Ogg.
             val sonidos = manifest.optJSONArray("sound_stickers")
             if (sonidos != null) {
-                if (sonidos.length() > PackValidator.MAX_STICKERS) {
+                if (sonidos.length() > 10000) {
                     throw IOException(
                         "El manifiesto declara demasiados stickers " +
                             "con audio (" + sonidos.length() + ")"

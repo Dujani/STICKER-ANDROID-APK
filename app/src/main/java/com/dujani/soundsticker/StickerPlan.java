@@ -19,8 +19,10 @@ import java.util.TreeSet;
  */
 public final class StickerPlan {
 
-    public static final int MAX_SEGMENTS = 30;
-    private static final int MAX_CAPACITY_SECONDS = 3600;
+    // Sin tope de segmentos: se usa la totalidad del vídeo (1, 30, 100
+    // o más stickers según su duración y los segundos elegidos). El
+    // límite de 30 es solo del pack de bandeja de WhatsApp y se aplica
+    // en esa ruta, nunca al crear ni al enviar con audio.
 
     public static final class Segment {
         public final int index;
@@ -81,6 +83,27 @@ public final class StickerPlan {
             return normal;
         }
         int mayor = normal.selectedSeconds.get(0);
+        if (!normal.segments.isEmpty() && normal.leftoverMs > 0) {
+            // Resto final real menor que la duración elegida: con
+            // REPETIR VÍDEO se crea un último sticker completo que
+            // usa ese resto y se completa repitiendo el inicio del
+            // fragmento (imagen y audio), sin sobrante artificial.
+            int menor = normal.selectedSeconds.get(
+                    normal.selectedSeconds.size() - 1);
+            List<Segment> segments = new ArrayList<>(normal.segments);
+            long inicio = normal.trimStartMs + normal.usedMs;
+            segments.add(new Segment(segments.size() + 1, menor, inicio,
+                    inicio + menor * 1000L));
+            Map<Integer, Integer> counts =
+                    new LinkedHashMap<>(normal.counts);
+            counts.put(menor, counts.getOrDefault(menor, 0) + 1);
+            return new StickerPlan(normal.originalMs, normal.trimStartMs,
+                    normal.trimEndMs, normal.effectiveMs,
+                    normal.usedMs + menor * 1000L, 0L,
+                    normal.selectedSeconds,
+                    Collections.unmodifiableList(segments),
+                    Collections.unmodifiableMap(counts), true);
+        }
         if (normal.effectiveMs >= mayor * 1000L
                 || normal.usedMs >= mayor * 1000L) {
             return normal;
@@ -115,7 +138,7 @@ public final class StickerPlan {
         Map<Integer, Integer> counts = new LinkedHashMap<>();
         long used = 0;
         if (!chosen.isEmpty() && effective >= 1000) {
-            int capacity = (int) Math.min(MAX_CAPACITY_SECONDS, effective / 1000L);
+            int capacity = (int) Math.min(Integer.MAX_VALUE - 8L, effective / 1000L);
             int[] best = new int[capacity + 1];
             int[] count = new int[capacity + 1];
             int[] choice = new int[capacity + 1];
@@ -141,15 +164,12 @@ public final class StickerPlan {
                 picked.add(d);
                 remaining -= d;
             }
-            // Duraciones mayores primero, sin superar el máximo de stickers.
+            // Duraciones mayores primero, sin tope de cantidad.
             Collections.sort(picked, Collections.reverseOrder());
-            if (picked.size() > MAX_SEGMENTS) {
-                picked = new ArrayList<>(picked.subList(0, MAX_SEGMENTS));
-            }
             long cursor = start;
             for (int i = 0; i < picked.size(); i++) {
                 int d = picked.get(i);
-                long segmentEnd = Math.min(end, cursor + d * 1000L);
+                long segmentEnd = cursor + d * 1000L;
                 if (segmentEnd - cursor < 1000L) break;
                 segments.add(new Segment(i + 1, d, cursor, segmentEnd));
                 counts.put(d, counts.getOrDefault(d, 0) + 1);

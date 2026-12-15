@@ -818,6 +818,34 @@ data class ConfigTelegram(
  * su from.id queda fijado y ningún otro chat o miembro puede
  * convertirse en destino ni dar comandos.
  */
+/** Serialización pura del estado de vinculación que se cifra. */
+object VinculacionCifrada {
+    data class Estado(
+        val propietarioId: Long,
+        val hash: String,
+        val expiraMs: Long,
+        val intentos: Int
+    )
+
+    fun serializar(
+        propietarioId: Long, hash: String, expiraMs: Long, intentos: Int
+    ): String = listOf(
+        propietarioId.toString(), hash, expiraMs.toString(),
+        intentos.toString()
+    ).joinToString("|")
+
+    fun deserializar(texto: String): Estado? {
+        val partes = texto.split("|")
+        if (partes.size != 4) return null
+        return Estado(
+            partes[0].toLongOrNull() ?: return null,
+            partes[1],
+            partes[2].toLongOrNull() ?: return null,
+            partes[3].toIntOrNull() ?: return null
+        )
+    }
+}
+
 object Vinculacion {
 
     const val VALIDEZ_MS = 15 * 60 * 1000L
@@ -965,14 +993,41 @@ object AlmacenTelegram {
                 json.optLong("codigoVinculacionExpiraMs"),
             intentosVinculacion = json.optInt("intentosVinculacion")
         )
+        // Vinculación cifrada en la bóveda: propietario, hash del
+        // código, caducidad e intentos viajan en un bloque cifrado
+        // AES-256-GCM con la clave Keystore de esta instalación;
+        // en el JSON no queda nada de eso en claro.
+        val vinculacion = runCatchingSeguro {
+            val iv = json.optString("vinculacionIv")
+            val datos = json.optString("vinculacionCifrada")
+            if (iv.isBlank() || datos.isBlank()) null else {
+                val plano = BovedaSegura.descifrar(
+                    BovedaSegura.Cifrado(iv, datos)
+                ) ?: return@runCatchingSeguro null
+                val texto = String(plano, Charsets.UTF_8)
+                plano.fill(0)
+                VinculacionCifrada.deserializar(texto)
+            }
+        }.getOrNull()
+        val leidaConVinculacion = if (vinculacion != null) {
+            leida.copy(
+                propietarioId = vinculacion.propietarioId,
+                codigoVinculacionHash = vinculacion.hash,
+                codigoVinculacionExpiraMs = vinculacion.expiraMs,
+                intentosVinculacion = vinculacion.intentos
+            )
+        } else leida
         // Migración: una configuración anterior con chat privado ya
         // verificado fija la identidad autorizada en ese mismo
         // usuario (en un chat privado, chat.id == from.id). Con
         // grupo/canal no se inventa identidad: hará falta el código
         // de vinculación, sin dejar de enviar por la ruta vigente.
-        val conPropietario = if (leida.propietarioId == 0L &&
-            leida.chatId > 0
-        ) leida.copy(propietarioId = leida.chatId) else leida
+        val conPropietario =
+            if (leidaConVinculacion.propietarioId == 0L &&
+                leidaConVinculacion.chatId > 0
+            ) leidaConVinculacion.copy(
+                propietarioId = leidaConVinculacion.chatId
+            ) else leidaConVinculacion
         return if (conPropietario.hayToken) {
             conPropietario.copy(
                 consentimiento = true,
@@ -1041,13 +1096,29 @@ object AlmacenTelegram {
             )
             put("avisoReconfiguracionMs", config.avisoReconfiguracionMs)
             put("informesEnviadosTotal", config.informesEnviadosTotal)
-            put("propietarioId", config.propietarioId)
-            put("codigoVinculacionHash", config.codigoVinculacionHash)
+            // Nada de la vinculación en claro: campos a cero/vacíos
+            // y bloque cifrado con la clave de la bóveda local. Sin
+            // la configuración cifrada de esta instalación no hay
+            // clave en la APK que lo descifre.
+            put("propietarioId", 0)
+            put("codigoVinculacionHash", "")
+            put("codigoVinculacionExpiraMs", 0)
+            put("intentosVinculacion", 0)
+            val bloqueVinculacion = runCatchingSeguro {
+                BovedaSegura.cifrar(
+                    VinculacionCifrada.serializar(
+                        config.propietarioId,
+                        config.codigoVinculacionHash,
+                        config.codigoVinculacionExpiraMs,
+                        config.intentosVinculacion
+                    ).toByteArray(Charsets.UTF_8)
+                )
+            }.getOrNull()
+            put("vinculacionIv", bloqueVinculacion?.ivBase64 ?: "")
             put(
-                "codigoVinculacionExpiraMs",
-                config.codigoVinculacionExpiraMs
+                "vinculacionCifrada",
+                bloqueVinculacion?.datosBase64 ?: ""
             )
-            put("intentosVinculacion", config.intentosVinculacion)
         }
         archivo(context).parentFile?.mkdirs()
         val resultado = FileGuard.reemplazarAtomico(
@@ -1190,6 +1261,27 @@ object ReconfiguracionAutomatica {
         if (!pendiente && inicial.directoVigente) {
             return Resultado(false, "Destino directo vigente; sin cambios.")
         }
+        // Ya cancelado, ruta principal activa y aviso enviado: no
+        // repetir la reconfiguración en cada apertura (era la causa
+        // de las líneas «RECONFIGURACION» repetidas en el historial
+        // con códigos numéricos distintos: cada apertura forzaba el
+        // proceso y registraba otra línea idéntica). Solo se
+        // reintenta detectar chat directo cada 6 horas.
+        val yaCancelado = inicial.chatId == 0L &&
+            inicial.destinoCanceladoMs > 0 &&
+            inicial.avisoReconfiguracionMs >=
+                inicial.destinoCanceladoMs
+        if (!pendiente && yaCancelado &&
+            ahora - inicial.ultimoIntentoReconfiguracionMs <
+            6 * 60 * 60 * 1000L
+        ) {
+            return Resultado(
+                true,
+                "Sin chat directo detectable ahora; la ruta " +
+                    "principal queda como envío principal.",
+                rutaServicio = true
+            )
+        }
         if (!pendiente && !forzar && inicial.rutaPrincipalServicio &&
             ahora - inicial.ultimoIntentoReconfiguracionMs <
             6 * 60 * 60 * 1000L
@@ -1216,9 +1308,11 @@ object ReconfiguracionAutomatica {
                 ultimoIntentoReconfiguracionMs = ahora,
                 ultimoEstado = "RECONFIGURANDO AUTOMÁTICAMENTE SOLO " +
                     "CON EL BOT · DESTINO ANTERIOR CANCELADO",
-                historial = actual.historial +
-                    "$ahora\tRECONFIGURACION\tDestino anterior " +
-                    "cancelado; reconfigurando solo con el bot"
+                historial = if (chatViejoId != 0L) {
+                    actual.historial +
+                        "$ahora\tRECONFIGURACION\tDestino anterior " +
+                        "cancelado; reconfigurando solo con el bot"
+                } else actual.historial
             )
         }
         val tokenChars = AlmacenTelegram.tokenParaEnviarChars(context)

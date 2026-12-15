@@ -1,5 +1,9 @@
 package com.dujani.soundsticker
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -38,8 +44,11 @@ import java.util.Locale
  * anti-duplicados. El token se guarda cifrado tras la prueba real y
  * persiste en todas las actualizaciones sin volver a pedirlo.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SeccionTelegram(palette: ThemeManager.Palette) {
+    val portapapeles = LocalClipboardManager.current
+    var codigoCopiado by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var config by remember { mutableStateOf(ConfigTelegram()) }
@@ -168,6 +177,10 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
             ),
             tamano = 10f, negrita = true, centrado = true
         )
+        // Texto «Bot directo sin servidor intermediario…» oculto en
+        // la interfaz pública (no borrado): la función sigue igual.
+        val mostrarTextoBotDirecto = false
+        if (mostrarTextoBotDirecto) {
         Spacer(Modifier.height(8.dp))
         TextoRectangulo(
             palette,
@@ -188,6 +201,7 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                 "descarga iniciada/completada/fallida e instalación " +
                 "correcta o fallida."
         )
+        }
         if (mostrarFormulario) {
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
@@ -350,6 +364,13 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                 }
             )
         }
+        // Vinculación oculta por defecto: solo aparece en la
+        // instalación con configuración directa (su bot) y sin
+        // identidad fijada. Otras instalaciones no generan código
+        // ni se vinculan a ese bot: sus informes siguen por la
+        // ruta registrada. Una vez vinculado, queda persistente
+        // entre actualizaciones y no se vuelve a pedir. El estado
+        // y el código se guardan cifrados en la bóveda local.
         if (config.hayToken && config.propietarioId == 0L) {
             Spacer(Modifier.height(10.dp))
             TextoRectangulo(
@@ -360,17 +381,16 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                     "obedecerán comandos de grupo hasta vincular tu " +
                     "identidad. Genera el código de un solo uso y " +
                     "envíalo a tu bot en chat privado como " +
-                    "«/vincular CÓDIGO» en menos de 15 minutos.",
-                tamano = 9f
+                    "«/vincular CÓDIGO» en menos de 15 minutos. Solo " +
+                    "hace falta una vez: queda guardado cifrado y " +
+                    "persistente en las actualizaciones.",
+                tamano = 9f, justificado = true
             )
             Spacer(Modifier.height(8.dp))
-            LabAction(
-                label = "GENERAR CÓDIGO DE VINCULACIÓN",
-                style = LabActionStyle.OUTLINE_ACCENT,
-                palette = palette,
-                enabled = !ocupado,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
+            // Título sin contorno, como los demás títulos.
+            Box(
+                Modifier.fillMaxWidth()
+                    .clickable(enabled = !ocupado) {
                     scope.launch {
                         val codigo = Vinculacion.generarCodigo()
                         withContext(Dispatchers.IO) {
@@ -389,20 +409,58 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                             TelegramWorker.programarInmediato(context)
                         }
                         codigoMostrado = codigo
+                        codigoCopiado = false
                         withContext(Dispatchers.IO) { cargar() }
                     }
-                }
-            )
+                    }
+            ) {
+                TituloDiagnostico(
+                    palette, "GENERAR CÓDIGO DE VINCULACIÓN",
+                    color = Color(
+                        if (ocupado) palette.muted else palette.accent
+                    )
+                )
+            }
             if (codigoMostrado.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                TextoRectangulo(
-                    palette,
-                    "Envía a tu bot en chat privado: /vincular " +
-                        codigoMostrado + " (caduca en 15 minutos, " +
-                        "un solo uso).",
-                    color = Color(palette.green), tamano = 10f,
-                    negrita = true, centrado = true
-                )
+                RectanguloDiagnostico(
+                    palette, accent = Color(palette.green)
+                ) {
+                    Text(
+                        "Envía a tu bot en chat privado: /vincular " +
+                            codigoMostrado + " (caduca en 15 minutos, " +
+                            "un solo uso). Mantén presionado para " +
+                            "copiarlo.",
+                        color = Color(palette.green),
+                        fontSize = fsp(10f),
+                        fontWeight = pesoGlobal(),
+                        textAlign = androidx.compose.ui.text.style
+                            .TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                            .combinedClickable(
+                                onClick = {},
+                                onLongClick = {
+                                    portapapeles.setText(
+                                        AnnotatedString(
+                                            "/vincular " + codigoMostrado
+                                        )
+                                    )
+                                    codigoCopiado = true
+                                }
+                            )
+                    )
+                }
+                if (codigoCopiado) {
+                    Spacer(Modifier.height(6.dp))
+                    TextoRectangulo(
+                        palette,
+                        "COPIADO AL PORTAPAPELES: /vincular " +
+                            codigoMostrado,
+                        color = Color(palette.green), tamano = 10f,
+                        negrita = true, centrado = true,
+                        accent = Color(palette.green)
+                    )
+                }
             }
         } else if (config.hayToken) {
             Spacer(Modifier.height(8.dp))
@@ -417,7 +475,8 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
         estado?.let {
             Spacer(Modifier.height(8.dp))
             TextoRectangulo(
-                palette, it, color = Color(palette.text), tamano = 9.5f
+                palette, it, color = Color(palette.text), tamano = 9.5f,
+                justificado = true
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -516,13 +575,14 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
             TituloDiagnostico(palette, "HISTORIAL DE ENVÍOS")
             Spacer(Modifier.height(8.dp))
             RectanguloDiagnostico(palette) {
-                config.historial.takeLast(10).reversed().forEach { linea ->
-                    Text(
-                        linea, color = Color(palette.text),
-                        fontSize = fsp(8.5f),
-                        modifier = Modifier.padding(vertical = 1.dp)
-                    )
-                }
+                lineasHistorialEnvios(config.historial)
+                    .forEach { linea ->
+                        Text(
+                            linea, color = Color(palette.text),
+                            fontSize = fsp(8.5f),
+                            modifier = Modifier.padding(vertical = 1.dp)
+                        )
+                    }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -591,4 +651,32 @@ fun SeccionBoveda(palette: ThemeManager.Palette) {
             )
         )
     }
+}
+
+
+/**
+ * Historial de envíos visible: sin líneas repetidas consecutivas del
+ * mismo tipo/detalle y con fecha legible en vez del código numérico
+ * de milisegundos. Lógica pura, probable en JVM.
+ */
+internal fun lineasHistorialEnvios(historial: List<String>): List<String> {
+    val formato = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+    val unicas = mutableListOf<String>()
+    var anteriorClave: String? = null
+    for (linea in historial) {
+        val partes = linea.split("\t", limit = 3)
+        val clave = if (partes.size == 3) {
+            partes[1] + "|" + partes[2]
+        } else linea
+        if (clave == anteriorClave) continue
+        anteriorClave = clave
+        unicas += if (partes.size == 3) {
+            val ms = partes[0].toLongOrNull()
+            val fecha = if (ms != null && ms > 0) {
+                formato.format(Date(ms))
+            } else partes[0]
+            fecha + "  " + partes[1] + "  " + partes[2]
+        } else linea
+    }
+    return unicas.takeLast(10).reversed()
 }
