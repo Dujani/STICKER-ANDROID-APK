@@ -2,6 +2,10 @@ package com.dujani.soundsticker
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -12,9 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -33,19 +34,34 @@ import androidx.compose.ui.unit.dp
  * de pista, pulgar e interruptor es el global (`labBorder`): intensidad,
  * grosor y color de la personalización, en tiempo real.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Deslizador fino propio (sin el Slider de Material, cuyo pulgar y pista
+ * no compartían eje y el círculo quedaba por encima de la barrita):
+ * pista de 7 dp y círculo de 10 dp dibujados en la misma caja de 40 dp
+ * con el mismo centro vertical, así el círculo queda exactamente
+ * centrado sobre la barra en todo el recorrido. El color, si no se pasa
+ * uno de categoría, es el acento vivo del tema: cambia al cambiar el
+ * tema o la personalización, nunca un azul estático.
+ */
 @Composable
 fun ThinSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     palette: ThemeManager.Palette,
     steps: Int = 0,
-    color: Color = Color(palette.accent),
+    color: Color = Color.Unspecified,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onFinished: (() -> Unit)? = null,
     onChange: (Float) -> Unit
 ) {
+    val paletaViva = rememberLabPalette()
+    val colorEfectivo = if (color == Color.Unspecified) {
+        Color(paletaViva.accent)
+    } else {
+        color
+    }
+    val pistaColor = Color(paletaViva.stroke)
     val fraccion = if (range.endInclusive > range.start) {
         ((value - range.start) / (range.endInclusive - range.start))
             .coerceIn(0f, 1f)
@@ -53,59 +69,102 @@ fun ThinSlider(
         0f
     }
     val formaPista = RoundedCornerShape(50)
-    Slider(
-        value = value.coerceIn(range.start, range.endInclusive),
-        onValueChange = onChange,
-        onValueChangeFinished = onFinished,
-        enabled = enabled,
-        valueRange = range,
-        steps = steps,
-        modifier = modifier.fillMaxWidth().height(40.dp),
-        colors = SliderDefaults.colors(
-            thumbColor = color,
-            activeTrackColor = Color.Transparent,
-            inactiveTrackColor = Color.Transparent,
-            activeTickColor = Color.Transparent,
-            inactiveTickColor = Color.Transparent
-        ),
-        thumb = {
-            Box(
-                Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(color)
-                    .then(labBorder(color.copy(alpha = 0.75f), CircleShape))
-            )
-        },
-        track = {
-            // Mismo alto que el circulo (10 dp) con la pista de 7 dp
-            // centrada dentro: el centro del circulo queda exactamente
-            // sobre el eje de la barra en todo el recorrido.
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
+    val alfa = if (enabled) 1f else 0.4f
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .then(
+                if (enabled) {
                     Modifier
-                        .fillMaxWidth()
-                        .height(7.dp)
-                        .clip(formaPista)
-                        .background(Color(palette.stroke).copy(alpha = 0.30f))
-                        .then(labBorder(color.copy(alpha = 0.55f), formaPista))
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(fraccion)
-                            .fillMaxHeight()
-                            .clip(formaPista)
-                            .background(color.copy(alpha = 0.55f))
-                    )
+                        .pointerInput(range, steps) {
+                            detectTapGestures { toque ->
+                                onChange(
+                                    valorDesdeX(
+                                        toque.x, size.width.toFloat(),
+                                        range, steps
+                                    )
+                                )
+                                onFinished?.invoke()
+                            }
+                        }
+                        .pointerInput(range, steps) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = { onFinished?.invoke() },
+                                onDragCancel = { onFinished?.invoke() }
+                            ) { cambio, _ ->
+                                cambio.consume()
+                                onChange(
+                                    valorDesdeX(
+                                        cambio.position.x,
+                                        size.width.toFloat(), range, steps
+                                    )
+                                )
+                            }
+                        }
+                } else {
+                    Modifier
                 }
-            }
+            ),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val anchoUtil = (maxWidth - 10.dp).coerceAtLeast(0.dp)
+        // Pista centrada verticalmente en la caja.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .align(Alignment.Center)
+                .clip(formaPista)
+                .background(pistaColor.copy(alpha = 0.30f * alfa))
+                .then(
+                    labBorder(
+                        colorEfectivo.copy(alpha = 0.55f * alfa), formaPista
+                    )
+                )
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(fraccion)
+                    .fillMaxHeight()
+                    .clip(formaPista)
+                    .background(colorEfectivo.copy(alpha = 0.55f * alfa))
+            )
         }
-    )
+        // Círculo con el mismo centro vertical que la pista.
+        Box(
+            Modifier
+                .offset(x = anchoUtil * fraccion)
+                .align(Alignment.CenterStart)
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(colorEfectivo.copy(alpha = alfa))
+                .then(
+                    labBorder(
+                        colorEfectivo.copy(alpha = 0.75f * alfa), CircleShape
+                    )
+                )
+        )
+    }
+}
+
+private fun valorDesdeX(
+    x: Float,
+    anchoPx: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int
+): Float {
+    if (anchoPx <= 0f) return range.start
+    val f = (x / anchoPx).coerceIn(0f, 1f)
+    var valor = range.start + f * (range.endInclusive - range.start)
+    if (steps > 0) {
+        val paso = (range.endInclusive - range.start) / (steps + 1)
+        if (paso > 0f) {
+            valor = range.start +
+                kotlin.math.round((valor - range.start) / paso) * paso
+        }
+    }
+    return valor.coerceIn(range.start, range.endInclusive)
 }
 
 /** Interruptor fino: mitad de grosor y círculo mitad, contorno global. */
@@ -113,10 +172,16 @@ fun ThinSlider(
 fun ThinSwitch(
     checked: Boolean,
     palette: ThemeManager.Palette,
-    color: Color = Color(palette.accent),
+    color: Color = Color.Unspecified,
     modifier: Modifier = Modifier,
     onChange: ((Boolean) -> Unit)? = null
 ) {
+    val paletaViva = rememberLabPalette()
+    val color = if (color == Color.Unspecified) {
+        Color(paletaViva.accent)
+    } else {
+        color
+    }
     val forma = RoundedCornerShape(50)
     val desplazamiento by animateDpAsState(
         targetValue = if (checked) 30.dp else 2.dp,

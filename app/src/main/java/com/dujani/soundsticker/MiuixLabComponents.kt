@@ -327,6 +327,7 @@ internal fun MiuixLabSlider(
     steps: Int,
     onChange: (Float) -> Unit
 ) {
+    val palette = rememberLabPalette()
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally

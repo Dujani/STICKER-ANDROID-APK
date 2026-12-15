@@ -561,7 +561,7 @@ object SeccionesPrincipalesCompose {
         }
     }
 
-    /** Fila bajo la cabecera: MODO a la izquierda y TEMAS a la derecha. */
+    /** Fila bajo la cabecera: TEMAS a la izquierda y MODO a la derecha. */
     @Composable
     fun EntradasTemaModo(
         estadoModo: EstadoModo,
@@ -575,16 +575,16 @@ object SeccionesPrincipalesCompose {
             verticalAlignment = Alignment.CenterVertically
         ) {
             EntradaCabecera(
+                "TEMAS", palette.accent, 0.10f, 7, palette,
+                modifier = Modifier.weight(1f)
+            ) { alTemas.run() }
+            Spacer(Modifier.width(10.dp))
+            EntradaCabecera(
                 estadoModo.texto,
                 colorDeRol(palette, estadoModo.colorRol),
                 0.08f, 7, palette,
                 modifier = Modifier.weight(1f)
             ) { alModo.run() }
-            Spacer(Modifier.width(10.dp))
-            EntradaCabecera(
-                "TEMAS", palette.accent, 0.10f, 7, palette,
-                modifier = Modifier.weight(1f)
-            ) { alTemas.run() }
         }
     }
 
@@ -1657,8 +1657,10 @@ object SeccionesPrincipalesCompose {
                 .copy(alpha = 0x55 / 255f)
             else -> Color(palette.stroke)
         }
+        val factorControles = StyleConfigStore.factorControles(context)
         Column(
             modifier
+                .heightIn(min = 64.dp)
                 .clip(forma)
                 .background(fondo)
                 .then(labBorder(borde, forma, 1.dp))
@@ -1675,13 +1677,13 @@ object SeccionesPrincipalesCompose {
             TextoPrincipal(
                 opcion.segundos.toString() + " s",
                 if (opcion.seleccionada) palette.accent else palette.text,
-                tamanoBase = 18f,
+                tamanoBase = 18f * factorControles,
                 centrado = true
             )
             TextoPrincipal(
                 opcion.cantidad.toString() + " stickers",
                 if (opcion.seleccionada) palette.accent else palette.muted,
-                tamanoBase = 10f,
+                tamanoBase = 10f * factorControles,
                 centrado = true
             )
         }

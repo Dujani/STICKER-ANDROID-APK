@@ -153,7 +153,11 @@ object BackgroundSceneFactory {
                 agregar(28, 1.4f, 3.6f, variante = 2, colorMax = 3)
             }
             "espacio" -> {
-                agregar(170, 0.8f, 3.2f, profMin = 0.25f, profMax = 1.15f)
+                // Variante 4 = estrella. Con la variante por defecto (0)
+                // `agregar` sortea 0..2 y la mayoría de estrellas se
+                // dibujaban como planetas: decenas de planetitas con halo
+                // apareciendo por toda la pantalla = parpadeo general.
+                agregar(170, 0.8f, 3.2f, variante = 4, profMin = 0.25f, profMax = 1.15f)
                 agregar(1, 96f, 132f, variante = 1, yMin = 0.12f, yMax = 0.28f)
                 agregar(5, 22f, 46f, variante = 2, yMin = 0.2f, yMax = 0.9f)
                 agregar(10, 1.2f, 2.8f, variante = 3, colorMax = 3)
@@ -183,7 +187,7 @@ object BackgroundSceneFactory {
                 agregar(12, 2.4f, 5f, variante = 3, colorMax = 2)
             }
             "aurora" -> {
-                agregar(130, 0.8f, 2.6f, profMin = 0.2f, profMax = 1f)
+                agregar(130, 0.8f, 2.6f, variante = 4, profMin = 0.2f, profMax = 1f)
                 agregar(10, 90f, 190f, variante = 1, colorMax = 5)
                 agregar(7, 120f, 240f, variante = 2, colorMax = 4)
                 agregar(16, 1.4f, 3.4f, variante = 3, colorMax = 3)
@@ -586,12 +590,14 @@ class BackgroundRenderer {
         }
         // Estrellas: núcleo, halo y destello en cruz cuando parpadean fuerte.
         for (el in e.elements) {
-            if (el.variante != 0) continue
+            if (el.variante != 4) continue
             val px = el.x * w
             val py = envolver(el.y + t * el.velocidad * 0.0025f * signoY()) * h
-            val onda = sin(t * (1.1f + el.velocidad) + el.fase)
+            // Titileo suave y continuo (sin saltos de alfa que se lean
+            // como parpadeo de pantalla): solo la estrella respira.
+            val onda = sin(t * (0.55f + el.velocidad * 0.45f) + el.fase)
             val destello = max(0f, onda).let { it * it * it }
-            val brillo = 0.30f + 0.38f * abs(onda) + 0.45f * destello
+            val brillo = 0.52f + 0.20f * onda + 0.28f * destello
             val colorEstrella = when (el.color % 4) {
                 0 -> Color.WHITE
                 1 -> 0xFFFFE0B2.toInt()
@@ -1808,8 +1814,8 @@ class BackgroundRenderer {
     private fun aurora(canvas: Canvas, w: Float, h: Float, t: Float, e: BackgroundScene) {
         p.style = Paint.Style.FILL
         for (el in e.elements) {
-            if (el.variante != 0) continue
-            val brillo = 0.30f + 0.70f * abs(sin(t * 1.2f + el.fase))
+            if (el.variante != 4) continue
+            val brillo = 0.55f + 0.35f * sin(t * 0.8f + el.fase)
             estrellaRealista(
                 canvas, el.x * w, el.y * h,
                 el.tamano * densidadPx * 0.42f,

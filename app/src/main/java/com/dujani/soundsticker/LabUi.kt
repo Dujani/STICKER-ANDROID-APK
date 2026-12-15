@@ -660,9 +660,16 @@ fun LabSurface(
 fun LabProgress(
     progress: Float?,
     palette: ThemeManager.Palette,
-    color: Color = Color(palette.accent),
+    color: Color = Color.Unspecified,
     modifier: Modifier = Modifier
 ) {
+    val paletaViva = rememberLabPalette()
+    val color = if (color == Color.Unspecified) {
+        Color(paletaViva.accent)
+    } else {
+        color
+    }
+    val palette = paletaViva
     val context = LocalContext.current
     // Mitad de grosor que antes, con el contorno global alrededor.
     // La densidad global (tamaño de controles) ya escala el grosor.
@@ -700,9 +707,16 @@ fun LabProgress(
 @Composable
 fun LabSpinner(
     palette: ThemeManager.Palette,
-    color: Color = Color(palette.accent),
+    color: Color = Color.Unspecified,
     modifier: Modifier = Modifier
 ) {
+    val paletaViva = rememberLabPalette()
+    val color = if (color == Color.Unspecified) {
+        Color(paletaViva.accent)
+    } else {
+        color
+    }
+    val palette = paletaViva
     if (LocalMiuixActive.current) {
         top.yukonga.miuix.kmp.basic.CircularProgressIndicator(
             modifier = modifier,
@@ -859,6 +873,8 @@ fun LabSlider(
     onChange: (Float) -> Unit
 ) {
     // Mismo control fino en todos los estilos (mitad de grosor y círculo).
+    // Color vivo del tema: barra, círculo y etiqueta cambian con el tema.
+    val palette = rememberLabPalette()
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
