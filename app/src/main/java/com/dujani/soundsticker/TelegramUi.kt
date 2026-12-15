@@ -152,30 +152,24 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
     // destino anterior esté cancelado, la reconfiguración es
     // automática solo con el bot.
     val mostrarFormulario = !config.hayToken
+    // Contorno por estado real: activada = verde, desactivada o
+    // reconfigurando = amarillo, fallo = rojo. El texto no se tiñe.
+    val estadoConfig = estadoContornoConfiguracion(
+        config.configurado, config.ultimoEstado
+    )
     LabCard(
         palette, "", "CONFIGURACIÓN",
-        Color(palette.accent), centerTitle = true
+        Color(palette.accent), centerTitle = true,
+        borderColor = ColoresEstadoDiagnostico.de(estadoConfig)
     ) {
         TextoRectangulo(
             palette,
             TelegramBot.textoEstadosConfiguracion(
                 config, System.currentTimeMillis()
             ),
-            color = Color(
-                when {
-                    !config.configurado -> palette.amber
-                    config.ultimoEstado.contains("ENVIADO", true) ->
-                        palette.green
-                    config.ultimoEstado.contains("RECONFIGURANDO", true) ||
-                        config.ultimoEstado.contains(
-                            "REINTENTO AUTOMÁTICO", true
-                        ) -> palette.amber
-                    config.ultimoEstado.contains("FALLO", true) ->
-                        palette.red
-                    else -> palette.green
-                }
-            ),
-            tamano = 10f, negrita = true, centrado = true
+            color = Color(palette.text),
+            tamano = 10f, negrita = true, centrado = true,
+            estado = estadoConfig
         )
         // Texto «Bot directo sin servidor intermediario…» oculto en
         // la interfaz pública (no borrado): la función sigue igual.
@@ -199,7 +193,8 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                 "generados en la app y todo lo relacionado con " +
                 "actualizaciones: versión detectada con sus notas, " +
                 "descarga iniciada/completada/fallida e instalación " +
-                "correcta o fallida."
+                "correcta o fallida.",
+            estado = estadoConfig
         )
         }
         if (mostrarFormulario) {
@@ -215,8 +210,22 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(palette.accent),
-                    unfocusedBorderColor = Color(palette.stroke),
+                    focusedBorderColor = ColoresEstadoDiagnostico.de(
+                        when {
+                            token.isEmpty() -> EstadoContorno.PENDIENTE
+                            TelegramBot.formatoTokenValido(token) ->
+                                EstadoContorno.CORRECTO
+                            else -> EstadoContorno.ERROR
+                        }
+                    ),
+                    unfocusedBorderColor = ColoresEstadoDiagnostico.de(
+                        when {
+                            token.isEmpty() -> EstadoContorno.PENDIENTE
+                            TelegramBot.formatoTokenValido(token) ->
+                                EstadoContorno.CORRECTO
+                            else -> EstadoContorno.ERROR
+                        }
+                    ),
                     focusedLabelColor = Color(palette.accent),
                     unfocusedLabelColor = Color(palette.muted),
                     focusedTextColor = Color(palette.text),
@@ -232,8 +241,8 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                     "Aún no se reconoce un token: debe ser el ID " +
                         "numérico del bot, dos puntos y su parte " +
                         "secreta (puedes pegar la URL completa de la API).",
-                    color = Color(palette.red), tamano = 8.5f,
-                    accent = Color(palette.red)
+                    color = Color(palette.text), tamano = 8.5f,
+                    estado = EstadoContorno.ERROR
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -384,7 +393,8 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                     "«/vincular CÓDIGO» en menos de 15 minutos. Solo " +
                     "hace falta una vez: queda guardado cifrado y " +
                     "persistente en las actualizaciones.",
-                tamano = 9f, justificado = true
+                tamano = 9f, justificado = true,
+                estado = EstadoContorno.AVISO
             )
             Spacer(Modifier.height(8.dp))
             // Título sin contorno, como los demás títulos.
@@ -424,14 +434,14 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
             if (codigoMostrado.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 RectanguloDiagnostico(
-                    palette, accent = Color(palette.green)
+                    palette, estado = EstadoContorno.PENDIENTE
                 ) {
                     Text(
                         "Envía a tu bot en chat privado: /vincular " +
                             codigoMostrado + " (caduca en 15 minutos, " +
                             "un solo uso). Mantén presionado para " +
                             "copiarlo.",
-                        color = Color(palette.green),
+                        color = Color(palette.text),
                         fontSize = fsp(10f),
                         fontWeight = pesoGlobal(),
                         textAlign = androidx.compose.ui.text.style
@@ -456,9 +466,9 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                         palette,
                         "COPIADO AL PORTAPAPELES: /vincular " +
                             codigoMostrado,
-                        color = Color(palette.green), tamano = 10f,
+                        color = Color(palette.text), tamano = 10f,
                         negrita = true, centrado = true,
-                        accent = Color(palette.green)
+                        estado = EstadoContorno.CORRECTO
                     )
                 }
             }
@@ -469,14 +479,14 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                 "Identidad autorizada fijada: solo tu usuario puede " +
                     "dar comandos y solo chats revelados por ti " +
                     "pueden convertirse en destino.",
-                tamano = 8.5f
+                tamano = 8.5f, estado = EstadoContorno.CORRECTO
             )
         }
         estado?.let {
             Spacer(Modifier.height(8.dp))
             TextoRectangulo(
                 palette, it, color = Color(palette.text), tamano = 9.5f,
-                justificado = true
+                justificado = true, estado = estadoContornoMensaje(it)
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -502,7 +512,17 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                     "ni números largos; identificador aleatorio " +
                     "borrable."
             },
-            tamano = 8.5f
+            tamano = 8.5f,
+            estado = when {
+                config.hayToken -> EstadoContorno.CORRECTO
+                consentimientoServicio ==
+                    ServicioInformes.Consentimiento.ACEPTADO ->
+                    EstadoContorno.CORRECTO
+                consentimientoServicio ==
+                    ServicioInformes.Consentimiento.RECHAZADO ->
+                    EstadoContorno.AVISO
+                else -> EstadoContorno.PENDIENTE
+            }
         )
         if (!config.hayToken) {
             Spacer(Modifier.height(8.dp))
@@ -568,22 +588,22 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                     "yyyy-MM-dd HH:mm", Locale.getDefault()
                 ).format(Date(config.ultimoEnvioMs))
             } else "",
-            tamano = 8.5f
+            tamano = 8.5f,
+            estado = estadoContornoCola(colaTexto, config.ultimoEnvioMs)
         )
         if (config.historial.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             TituloDiagnostico(palette, "HISTORIAL DE ENVÍOS")
             Spacer(Modifier.height(8.dp))
-            RectanguloDiagnostico(palette) {
-                lineasHistorialEnvios(config.historial)
-                    .forEach { linea ->
-                        Text(
-                            linea, color = Color(palette.text),
-                            fontSize = fsp(8.5f),
-                            modifier = Modifier.padding(vertical = 1.dp)
-                        )
-                    }
-            }
+            lineasHistorialEnvios(config.historial)
+                .forEachIndexed { indice, linea ->
+                    if (indice > 0) Spacer(Modifier.height(6.dp))
+                    TextoRectangulo(
+                        palette, linea,
+                        color = Color(palette.text), tamano = 8.5f,
+                        estado = estadoContornoLineaEnvio(linea)
+                    )
+                }
         }
         Spacer(Modifier.height(8.dp))
         TextoRectangulo(
@@ -600,7 +620,7 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                 "Telegram. Limitación real restante: con la app forzada " +
                 "a detenerse no hay recepción ni envío hasta reabrirla, " +
                 "y Telegram puede limitar la frecuencia (429).",
-            tamano = 8.5f
+            tamano = 8.5f, estado = estadoConfig
         )
     }
 }
@@ -624,13 +644,20 @@ fun SeccionBoveda(palette: ThemeManager.Palette) {
             }
         }
     }
+    val estadoBoveda = when {
+        descripcion == "Comprobando…" -> EstadoContorno.PENDIENTE
+        problemas.isEmpty() -> EstadoContorno.CORRECTO
+        else -> EstadoContorno.ERROR
+    }
     LabCard(
         palette, "", "BÓVEDA CRIPTOGRÁFICA",
-        Color(palette.accent), centerTitle = true
+        Color(palette.accent), centerTitle = true,
+        borderColor = ColoresEstadoDiagnostico.de(estadoBoveda)
     ) {
         TextoRectangulo(
             palette, descripcion,
-            color = Color(palette.text), tamano = 9.5f
+            color = Color(palette.text), tamano = 9.5f,
+            estado = estadoBoveda
         )
         Spacer(Modifier.height(8.dp))
         TextoRectangulo(
@@ -643,12 +670,8 @@ fun SeccionBoveda(palette: ThemeManager.Palette) {
             } else {
                 "Supervisor: " + problemas.joinToString(" ")
             },
-            color = Color(
-                if (problemas.isEmpty()) palette.muted else palette.red
-            ),
-            accent = Color(
-                if (problemas.isEmpty()) palette.accent else palette.red
-            )
+            color = Color(palette.text),
+            estado = estadoBoveda
         )
     }
 }

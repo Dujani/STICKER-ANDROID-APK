@@ -121,6 +121,7 @@ internal fun MiuixLabCard(
     sectionColor: Color,
     modifier: Modifier,
     centerTitle: Boolean = false,
+    borderColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val contexto = androidx.compose.ui.platform.LocalContext.current
@@ -130,7 +131,7 @@ internal fun MiuixLabCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .labBorder(sectionColor.copy(alpha = 0.55f),
+            .labBorder(borderColor ?: sectionColor.copy(alpha = 0.55f),
             RoundedCornerShape(radius)),
         cornerRadius = radius,
         colors = CardDefaults.defaultColors(

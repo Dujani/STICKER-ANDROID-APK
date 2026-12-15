@@ -282,10 +282,16 @@ fun LabCard(
     sectionColor: Color,
     modifier: Modifier = Modifier,
     centerTitle: Boolean = false,
+    // Color SOLO del contorno cuando difiere del título (p. ej. el
+    // color fijo de estado en Diagnóstico); null = sectionColor.
+    borderColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (LocalMiuixActive.current) {
-        MiuixLabCard(palette, number, title, sectionColor, modifier, centerTitle, content)
+        MiuixLabCard(
+            palette, number, title, sectionColor, modifier,
+            centerTitle, borderColor, content
+        )
         return
     }
     val context = LocalContext.current
@@ -302,7 +308,9 @@ fun LabCard(
             .fillMaxWidth()
             .clip(shape)
             .background(Color(StyleConfigStore.surfaceColor(context, palette)))
-            .labBorder(sectionColor.copy(alpha = 0.55f), shape)
+            .labBorder(
+                borderColor ?: sectionColor.copy(alpha = 0.55f), shape
+            )
             .padding(16.dp)
     ) {
         if (number.isNotEmpty() || title.isNotEmpty()) Row(

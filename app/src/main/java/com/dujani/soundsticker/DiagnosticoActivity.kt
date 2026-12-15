@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -111,6 +113,178 @@ private val SUBSECCIONES = listOf(
     "ENVÍO DE INFORME MANUAL"
 )
 
+/**
+ * Estado visual de un rectángulo del diagnóstico. El color fijo va
+ * SOLO en el contorno (no en el texto), con los mismos tonos del
+ * resumen CORRECTO/AVISO/ERROR/PENDIENTE, sea cual sea el tema:
+ * el tema y los contornos personalizados siguen mandando en
+ * superficie, redondeo, grosor e intensidad, pero no cambian el
+ * color de estado del contorno.
+ */
+internal enum class EstadoContorno { CORRECTO, AVISO, ERROR, PENDIENTE }
+
+internal object ColoresEstadoDiagnostico {
+    val CORRECTO = Color(0xFF34D399)
+    val AVISO = Color(0xFFFBBF24)
+    val ERROR = Color(0xFFF87171)
+    val PENDIENTE = Color(0xFF94A3B8)
+
+    fun de(estado: EstadoContorno): Color = when (estado) {
+        EstadoContorno.CORRECTO -> CORRECTO
+        EstadoContorno.AVISO -> AVISO
+        EstadoContorno.ERROR -> ERROR
+        EstadoContorno.PENDIENTE -> PENDIENTE
+    }
+}
+
+/** Apartado -> contorno. Sin ejecutar / no verificable = gris. */
+internal fun estadoContornoDe(estado: EstadoApartado?): EstadoContorno =
+    when (estado) {
+        EstadoApartado.CORRECTO -> EstadoContorno.CORRECTO
+        EstadoApartado.ADVERTENCIA -> EstadoContorno.AVISO
+        EstadoApartado.ERROR -> EstadoContorno.ERROR
+        else -> EstadoContorno.PENDIENTE
+    }
+
+/** Peor estado de una lista; vacía = pendiente (aún sin ejecutar). */
+internal fun peorEstadoContorno(
+    estados: List<EstadoContorno>
+): EstadoContorno = when {
+    estados.isEmpty() -> EstadoContorno.PENDIENTE
+    EstadoContorno.ERROR in estados -> EstadoContorno.ERROR
+    EstadoContorno.AVISO in estados -> EstadoContorno.AVISO
+    EstadoContorno.PENDIENTE in estados -> EstadoContorno.PENDIENTE
+    else -> EstadoContorno.CORRECTO
+}
+
+/**
+ * Evento -> contorno por gravedad. Un evento RESUELTO lleva el
+ * color de su estado vigente reconciliado: correcto (verde), no
+ * el de la gravedad que tuvo cuando estaba abierto.
+ */
+internal fun estadoContornoDeEvento(
+    gravedad: GravedadDiagnostico,
+    estadoEvento: String
+): EstadoContorno = if (estadoEvento == "RESUELTO") {
+    EstadoContorno.CORRECTO
+} else when (gravedad) {
+    GravedadDiagnostico.CRITICO, GravedadDiagnostico.ALTO ->
+        EstadoContorno.ERROR
+    GravedadDiagnostico.MEDIO, GravedadDiagnostico.BAJO ->
+        EstadoContorno.AVISO
+    GravedadDiagnostico.INFORMATIVO -> EstadoContorno.PENDIENTE
+}
+
+/** Lista de eventos: sin eventos = correcto; si no, el peor. */
+internal fun estadoContornoDeEventos(
+    eventos: List<EventoDiagnostico>
+): EstadoContorno = if (eventos.isEmpty()) {
+    EstadoContorno.CORRECTO
+} else {
+    peorEstadoContorno(
+        eventos.map { estadoContornoDeEvento(it.gravedad, it.estadoEvento) }
+    )
+}
+
+/**
+ * Prueba anterior guardada -> contorno de su estado VIGENTE
+ * reconciliado: HISTÓRICO · RESUELTO con el estado actual
+ * correcto = verde; HISTÓRICO sin resolver lleva el color del
+ * apartado actual relacionado (o gris si no se conoce).
+ */
+internal fun estadoContornoPruebaAnterior(
+    estadoGuardado: String,
+    estadoActual: EstadoApartado?
+): EstadoContorno {
+    val texto = estadoGuardado.uppercase(Locale.getDefault())
+    return when {
+        "RESUELTO" in texto ->
+            estadoActual?.let { estadoContornoDe(it) }
+                ?: EstadoContorno.CORRECTO
+        texto == "CORRECTO" -> EstadoContorno.CORRECTO
+        "ERROR" in texto -> EstadoContorno.ERROR
+        "ADVERTENCIA" in texto || "AVISO" in texto ->
+            EstadoContorno.AVISO
+        "HISTÓRICO" in texto || "HISTORICO" in texto ->
+            estadoActual?.let { estadoContornoDe(it) }
+                ?: EstadoContorno.PENDIENTE
+        else -> EstadoContorno.PENDIENTE
+    }
+}
+
+/** Autoprueba de validación autónoma -> contorno según su texto real. */
+internal fun estadoContornoAutoprueba(texto: String?): EstadoContorno =
+    when {
+        texto == null -> EstadoContorno.PENDIENTE
+        "RECHAZADO" in texto || "File Guard: ERROR" in texto ->
+            EstadoContorno.ERROR
+        "Sin validaciones registradas" in texto ->
+            EstadoContorno.PENDIENTE
+        "File Guard: CORRECTO" in texto -> EstadoContorno.CORRECTO
+        else -> EstadoContorno.PENDIENTE
+    }
+
+/**
+ * Configuración de informes -> contorno: activada = verde,
+ * desactivada o reconfigurando = amarillo, fallo = rojo.
+ */
+internal fun estadoContornoConfiguracion(
+    configurado: Boolean,
+    ultimoEstado: String
+): EstadoContorno = when {
+    ultimoEstado.contains("FALLO", true) -> EstadoContorno.ERROR
+    !configurado -> EstadoContorno.AVISO
+    ultimoEstado.contains("RECONFIGURANDO", true) ||
+        ultimoEstado.contains("REINTENTO", true) ->
+        EstadoContorno.AVISO
+    else -> EstadoContorno.CORRECTO
+}
+
+/** Cola de informes -> contorno: vacía con envío = verde. */
+internal fun estadoContornoCola(
+    colaTexto: String,
+    ultimoEnvioMs: Long
+): EstadoContorno {
+    val fallidos = Regex("(\\d+) fallido")
+        .find(colaTexto)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    return when {
+        fallidos > 0 -> EstadoContorno.ERROR
+        colaTexto.startsWith("Cola vacía") ->
+            if (ultimoEnvioMs > 0) EstadoContorno.CORRECTO
+            else EstadoContorno.PENDIENTE
+        colaTexto.isBlank() -> EstadoContorno.PENDIENTE
+        else -> EstadoContorno.AVISO
+    }
+}
+
+/** Línea del historial de envíos -> contorno según su resultado. */
+internal fun estadoContornoLineaEnvio(linea: String): EstadoContorno =
+    when {
+        linea.contains("FALLO", true) ||
+            linea.contains("ERROR", true) ||
+            linea.contains("RECHAZADO", true) ->
+            EstadoContorno.ERROR
+        linea.contains("REINTENTO", true) ||
+            linea.contains("RECONFIGURANDO", true) ||
+            linea.contains("PENDIENTE", true) ->
+            EstadoContorno.AVISO
+        else -> EstadoContorno.CORRECTO
+    }
+
+/** Mensaje de estado de la configuración -> contorno. */
+internal fun estadoContornoMensaje(texto: String): EstadoContorno = when {
+    texto.contains("NO enviada", true) ||
+        texto.contains("no se pudo", true) ||
+        texto.contains("error", true) -> EstadoContorno.ERROR
+    texto.contains("confirmada", true) ||
+        texto.contains("copiado", true) ||
+        texto.contains("elegido", true) -> EstadoContorno.CORRECTO
+    texto.contains("detectando", true) ||
+        texto.contains("reconfigurando", true) ||
+        texto.contains("aún no", true) -> EstadoContorno.AVISO
+    else -> EstadoContorno.PENDIENTE
+}
+
 private fun fechaTexto(ms: Long): String =
     SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(ms))
 
@@ -125,6 +299,9 @@ internal fun RectanguloDiagnostico(
     palette: ThemeManager.Palette,
     modifier: Modifier = Modifier,
     accent: Color = Color(palette.accent),
+    estado: EstadoContorno? = null,
+    rellenoHorizontal: androidx.compose.ui.unit.Dp = 12.dp,
+    rellenoVertical: androidx.compose.ui.unit.Dp = 10.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -133,6 +310,11 @@ internal fun RectanguloDiagnostico(
         (16f * ThemeManager.cornerScale(context)).dp
     )
     val superficie = Color(StyleConfigStore.surfaceColor(context, palette))
+    // Con estado, el contorno lleva su color fijo a plena opacidad
+    // (labBorder aplica grosor e intensidad personalizados); sin
+    // estado se conserva el acento del tema atenuado de siempre.
+    val colorContorno = estado?.let { ColoresEstadoDiagnostico.de(it) }
+    val tinte = colorContorno ?: accent
     Column(
         modifier
             .fillMaxWidth()
@@ -140,18 +322,21 @@ internal fun RectanguloDiagnostico(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        lerp(superficie, accent, 0.05f)
+                        lerp(superficie, tinte, 0.05f)
                             .copy(alpha = superficie.alpha),
                         superficie
                     )
                 )
             )
-            .labBorder(accent.copy(alpha = 0.45f), shape)
+            .labBorder(colorContorno ?: accent.copy(alpha = 0.45f), shape)
             .then(
                 if (onClick != null) Modifier.clickable { onClick() }
                 else Modifier
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(
+                horizontal = rellenoHorizontal,
+                vertical = rellenoVertical
+            ),
         content = content
     )
 }
@@ -207,9 +392,10 @@ internal fun TextoRectangulo(
     accent: Color = Color(palette.accent),
     centrado: Boolean = false,
     negrita: Boolean = false,
-    justificado: Boolean = false
+    justificado: Boolean = false,
+    estado: EstadoContorno? = null
 ) {
-    RectanguloDiagnostico(palette, accent = accent) {
+    RectanguloDiagnostico(palette, accent = accent, estado = estado) {
         Text(
             texto,
             color = color,
@@ -281,6 +467,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
     var tecnicoAbierto by remember { mutableStateOf<String?>(null) }
     var apartadoAbierto by remember { mutableStateOf<String?>(null) }
     var conexionTexto by remember { mutableStateOf<String?>(null) }
+    var conexionOk by remember { mutableStateOf<Boolean?>(null) }
     var probandoConexion by remember { mutableStateOf(true) }
     var avisoManual by remember { mutableStateOf<String?>(null) }
     var autopruebaTexto by remember { mutableStateOf<String?>(null) }
@@ -371,6 +558,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
         val resultado = withContext(Dispatchers.IO) {
             PruebaConexionAutomatica.verificar(context, forzar = true)
         }
+        conexionOk = resultado.ok
         conexionTexto = resultado.detalle + if (!resultado.ok) {
             " El aviso se enviará automáticamente en cuanto haya " +
                 "conexión y la interfaz principal mostrará el diálogo " +
@@ -406,6 +594,56 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
     )
     val paginaDatos = LogicaHistorialDiagnostico.paginar(filtrados, pagina, 10)
 
+    // Estados de contorno de cada sección (color fijo solo en el
+    // contorno de cada rectángulo, según su estado real).
+    val estadoGeneral = when {
+        error != null -> EstadoContorno.ERROR
+        resultados.isEmpty() -> EstadoContorno.PENDIENTE
+        else -> peorEstadoContorno(
+            resultados.map { estadoContornoDe(it.estado) }
+        )
+    }
+    fun estadoDeApartados(ids: List<String>): EstadoContorno =
+        peorEstadoContorno(
+            ids.map { id ->
+                estadoContornoDe(
+                    resultados.firstOrNull { it.apartadoId == id }?.estado
+                )
+            }
+        )
+    val estadoIntegridad = estadoDeApartados(
+        listOf(
+            "integridad-app", "integridad-archivos",
+            "componentes", "modificaciones"
+        )
+    )
+    val estadoVulnerabilidades = estadoContornoDeEventos(vulnerabilidades)
+    val estadoEventosSeguridad = estadoContornoDeEventos(eventosSeguridad)
+    val estadoHistorial = estadoContornoDeEventos(eventosHistorial)
+    val configInformes = remember(eventos, resultados) {
+        AlmacenTelegram.leer(context)
+    }
+    val estadoConfiguracion = estadoContornoConfiguracion(
+        configInformes.configurado, configInformes.ultimoEstado
+    )
+    val estadoConexion = when (conexionOk) {
+        true -> EstadoContorno.CORRECTO
+        false -> EstadoContorno.ERROR
+        null -> EstadoContorno.PENDIENTE
+    }
+    val estadoValidacion = estadoContornoAutoprueba(autopruebaTexto)
+    val estadoManual = if (resultados.isEmpty()) {
+        EstadoContorno.PENDIENTE
+    } else {
+        EstadoContorno.CORRECTO
+    }
+    // Un estado por subsección, en el mismo orden de SUBSECCIONES.
+    val estadosSubsecciones = listOf(
+        estadoGeneral, estadoGeneral, estadoVulnerabilidades,
+        estadoIntegridad, estadoEventosSeguridad, estadoHistorial,
+        estadoConfiguracion, estadoConexion, estadoManual
+    )
+
     Box(Modifier.fillMaxSize()) {
         GlobalAnimatedBackground(palette)
         LazyColumn(
@@ -425,27 +663,51 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             item {
                 LabCard(
                     palette, "", "SUBSECCIONES", Color(palette.accent),
-                    centerTitle = true
+                    centerTitle = true,
+                    borderColor = ColoresEstadoDiagnostico.de(estadoGeneral)
                 ) {
-                    SUBSECCIONES.forEachIndexed { indice, nombre ->
-                        RectanguloDiagnostico(
-                            palette,
-                            onClick = {
-                                scope.launch {
-                                    listaEstado.animateScrollToItem(indice + 2 + if (indice >= 6) 1 else 0)
+                    // 3 columnas × 3 filas: las 9 subsecciones ocupan
+                    // un tercio del alto de la lista anterior, con el
+                    // texto completo (envuelve, nunca se recorta) y
+                    // el contorno en el color de estado de cada una.
+                    filasDeTres(
+                        SUBSECCIONES.indices.toList()
+                    ).forEachIndexed { fila, indices ->
+                        if (fila > 0) Spacer(Modifier.height(6.dp))
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement =
+                                Arrangement.spacedBy(6.dp)
+                        ) {
+                            indices.forEach { indice ->
+                                RectanguloDiagnostico(
+                                    palette,
+                                    modifier = Modifier.weight(1f)
+                                        .fillMaxHeight(),
+                                    estado = estadosSubsecciones[indice],
+                                    rellenoHorizontal = 6.dp,
+                                    rellenoVertical = 8.dp,
+                                    onClick = {
+                                        scope.launch {
+                                            listaEstado.animateScrollToItem(indice + 2 + if (indice >= 6) 1 else 0)
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        SUBSECCIONES[indice],
+                                        color = Color(palette.text),
+                                        fontSize = fsp(8.5f),
+                                        fontWeight = pesoGlobal(),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                 }
                             }
-                        ) {
-                            Text(
-                                nombre,
-                                color = Color(palette.text),
-                                fontSize = fsp(10f),
-                                fontWeight = pesoGlobal(),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            repeat(3 - indices.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
-                        Spacer(Modifier.height(8.dp))
                     }
                 }
             }
@@ -453,21 +715,22 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             item {
                 LabCard(
                     palette, "", SUBSECCIONES[0], Color(palette.accent),
-                    centerTitle = true
+                    centerTitle = true,
+                    borderColor = ColoresEstadoDiagnostico.de(estadoGeneral)
                 ) {
-                    RectanguloDiagnostico(palette) {
+                    RectanguloDiagnostico(palette, estado = estadoGeneral) {
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            ResumenCentro("CORRECTO", correctos, Color(palette.green))
-                            ResumenCentro("AVISO", advertencias, Color(palette.amber))
-                            ResumenCentro("ERROR", errores, Color(palette.red))
-                            ResumenCentro("PENDIENTE", pendientes, Color(palette.muted))
+                            ResumenCentro("CORRECTO", correctos, ColoresEstadoDiagnostico.CORRECTO)
+                            ResumenCentro("AVISO", advertencias, ColoresEstadoDiagnostico.AVISO)
+                            ResumenCentro("ERROR", errores, ColoresEstadoDiagnostico.ERROR)
+                            ResumenCentro("PENDIENTE", pendientes, ColoresEstadoDiagnostico.PENDIENTE)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    RectanguloDiagnostico(palette) {
+                    RectanguloDiagnostico(palette, estado = estadoGeneral) {
                         Text(
                             "Versión ${Actualizaciones.versionInstalada(context)} · " +
                                 "24 apartados supervisados · " +
@@ -499,11 +762,18 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     }
                     if (porGravedad.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
-                        RectanguloDiagnostico(palette) {
+                        RectanguloDiagnostico(
+                            palette,
+                            estado = peorEstadoContorno(
+                                porGravedad.map { (gravedad, _) ->
+                                    estadoContornoDeEvento(gravedad, "ABIERTO")
+                                }
+                            )
+                        ) {
                             porGravedad.forEach { (gravedad, cantidad) ->
                                 Text(
                                     "${gravedad.etiqueta}: $cantidad",
-                                    color = colorGravedad(gravedad, palette),
+                                    color = Color(palette.text),
                                     fontSize = fsp(9f)
                                 )
                             }
@@ -512,8 +782,8 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     error?.let {
                         Spacer(Modifier.height(8.dp))
                         TextoRectangulo(
-                            palette, it, color = Color(palette.red),
-                            tamano = 9f, accent = Color(palette.red)
+                            palette, it, color = Color(palette.text),
+                            tamano = 9f, estado = EstadoContorno.ERROR
                         )
                     }
                 }
@@ -522,7 +792,8 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             item {
                 LabCard(
                     palette, "", SUBSECCIONES[1], Color(palette.accent),
-                    centerTitle = true
+                    centerTitle = true,
+                    borderColor = ColoresEstadoDiagnostico.de(estadoGeneral)
                 ) {
                     TextoRectangulo(
                         palette,
@@ -534,11 +805,14 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             "comprueba actualización por red, sin " +
                             "bloquear la interfaz. Todo apartado que " +
                             "detecte vulnerabilidad o error envía su " +
-                            "informe automáticamente."
+                            "informe automáticamente.",
+                        estado = estadoGeneral
                     )
                     Spacer(Modifier.height(10.dp))
                     if (ejecutando) {
-                        RectanguloDiagnostico(palette) {
+                        RectanguloDiagnostico(
+                            palette, estado = EstadoContorno.PENDIENTE
+                        ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 LabSpinner(
                                     palette,
@@ -569,7 +843,10 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                         } ?: progreso.takeIf { it.isNotBlank() }
                             ?: "El diagnóstico automático completo se " +
                                 "realiza solo cada hora."
-                        TextoRectangulo(palette, aviso, tamano = 9f)
+                        TextoRectangulo(
+                            palette, aviso, tamano = 9f,
+                            estado = estadoGeneral
+                        )
                     }
                     Spacer(Modifier.height(12.dp))
                     ApartadosDiagnostico.TODOS.forEach { apartado ->
@@ -594,8 +871,11 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             // Vulnerabilidades
             item {
                 LabCard(
-                    palette, "", SUBSECCIONES[2], Color(palette.red),
-                    centerTitle = true
+                    palette, "", SUBSECCIONES[2], Color(palette.accent),
+                    centerTitle = true,
+                    borderColor = ColoresEstadoDiagnostico.de(
+                        estadoVulnerabilidades
+                    )
                 ) {
                     if (vulnerabilidades.isEmpty()) {
                         TextoRectangulo(
@@ -605,7 +885,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                 "declara una vulnerabilidad sin evidencia " +
                                 "directa.",
                             color = Color(palette.text), tamano = 9.5f,
-                            accent = Color(palette.red)
+                            estado = EstadoContorno.CORRECTO
                         )
                     } else {
                         vulnerabilidades.take(10).forEach { evento ->
@@ -630,8 +910,11 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             // Integridad
             item {
                 LabCard(
-                    palette, "", SUBSECCIONES[3], Color(palette.amber),
-                    centerTitle = true
+                    palette, "", SUBSECCIONES[3], Color(palette.accent),
+                    centerTitle = true,
+                    borderColor = ColoresEstadoDiagnostico.de(
+                        estadoIntegridad
+                    )
                 ) {
                     listOf(
                         "integridad-app", "integridad-archivos",
@@ -654,15 +937,18 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             // Eventos de seguridad
             item {
                 LabCard(
-                    palette, "", SUBSECCIONES[4], Color(palette.amber),
-                    centerTitle = true
+                    palette, "", SUBSECCIONES[4], Color(palette.accent),
+                    centerTitle = true,
+                    borderColor = ColoresEstadoDiagnostico.de(
+                        estadoEventosSeguridad
+                    )
                 ) {
                     if (eventosSeguridad.isEmpty()) {
                         TextoRectangulo(
                             palette,
                             "Sin eventos de seguridad registrados.",
                             color = Color(palette.text), tamano = 9.5f,
-                            accent = Color(palette.amber)
+                            estado = EstadoContorno.CORRECTO
                         )
                     } else {
                         eventosSeguridad.take(10).forEach { evento ->
@@ -690,7 +976,10 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             item {
                 LabCard(
                     palette, "", SUBSECCIONES[5], Color(palette.accent),
-                    centerTitle = true
+                    centerTitle = true,
+                    borderColor = ColoresEstadoDiagnostico.de(
+                        estadoHistorial
+                    )
                 ) {
                     TextoRectangulo(
                         palette,
@@ -699,10 +988,10 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             "automáticamente solo cuando el informe ya se " +
                             "envió; si no se ha enviado, no se borra. " +
                             "Deduplicado por apartado y código.",
-                        tamano = 8.5f
+                        tamano = 8.5f, estado = estadoHistorial
                     )
                     Spacer(Modifier.height(8.dp))
-                    RectanguloDiagnostico(palette) {
+                    RectanguloDiagnostico(palette, estado = estadoHistorial) {
                         Text(
                             "GRAVEDAD",
                             color = Color(palette.muted), fontSize = fsp(12f),
@@ -738,7 +1027,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    RectanguloDiagnostico(palette) {
+                    RectanguloDiagnostico(palette, estado = estadoHistorial) {
                         Text(
                             "TIPO",
                             color = Color(palette.muted), fontSize = fsp(12f),
@@ -762,7 +1051,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             ) + TipoHallazgo.entries.map { tipo ->
                                 OpcionFiltro(
                                     tipo.etiqueta, filtroTipo == tipo,
-                                    Color(palette.amber)
+                                    ColoresEstadoDiagnostico.AVISO
                                 ) {
                                     filtroTipo = tipo; pagina = 0
                                     AlmacenDiagnostico.guardarFiltrosHistorial(
@@ -773,7 +1062,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    RectanguloDiagnostico(palette) {
+                    RectanguloDiagnostico(palette, estado = estadoHistorial) {
                         Box(Modifier.fillMaxWidth()) {
                             if (busqueda.isEmpty()) {
                                 Text(
@@ -809,7 +1098,8 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             "Sin informes pendientes con esos filtros. " +
                                 "Los ya enviados salieron del historial " +
                                 "automáticamente.",
-                            color = Color(palette.text), tamano = 9.5f
+                            color = Color(palette.text), tamano = 9.5f,
+                            estado = EstadoContorno.CORRECTO
                         )
                     } else {
                         paginaDatos.elementos.forEach { evento ->
@@ -860,11 +1150,39 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                         )
                         Spacer(Modifier.height(8.dp))
                         pruebasAnteriores.forEach { prueba ->
+                            // Contorno del estado VIGENTE reconciliado:
+                            // histórico/resuelto con el apartado actual
+                            // correcto = verde, no el color antiguo.
+                            val textoPrueba = (prueba.clave + " " +
+                                prueba.nombre + " " + prueba.detalle)
+                                .lowercase(Locale.getDefault())
+                            val apartadoActual = when {
+                                "socket" in textoPrueba ||
+                                    "descifr" in textoPrueba ||
+                                    "recibo" in textoPrueba ||
+                                    "recepci" in textoPrueba ||
+                                    "acuse" in textoPrueba -> "baileys"
+                                "temperatura" in textoPrueba ||
+                                    "térmic" in textoPrueba ||
+                                    "termic" in textoPrueba -> "recursos"
+                                "memoria" in textoPrueba -> "memoria"
+                                "almacenamiento" in textoPrueba ->
+                                    "almacenamiento"
+                                else -> null
+                            }
                             TextoRectangulo(
                                 palette,
                                 "${prueba.nombre}: ${prueba.estado} · " +
                                     prueba.detalle,
-                                color = Color(palette.text), tamano = 8.5f
+                                color = Color(palette.text), tamano = 8.5f,
+                                estado = estadoContornoPruebaAnterior(
+                                    prueba.estado,
+                                    apartadoActual?.let { id ->
+                                        resultados.firstOrNull {
+                                            it.apartadoId == id
+                                        }?.estado
+                                    }
+                                )
                             )
                             Spacer(Modifier.height(8.dp))
                         }
@@ -876,7 +1194,10 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             item {
                 LabCard(
                     palette, "", "VALIDACIÓN AUTÓNOMA",
-                    Color(palette.accent), centerTitle = true
+                    Color(palette.accent), centerTitle = true,
+                    borderColor = ColoresEstadoDiagnostico.de(
+                        estadoValidacion
+                    )
                 ) {
                     TextoRectangulo(
                         palette,
@@ -889,7 +1210,8 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             "registran separadas y ninguna se marca sin " +
                             "evidencia. File Guard protege registros, " +
                             "configuración y bases de datos con temporal " +
-                            "validado por SHA-256 y reemplazo atómico."
+                            "validado por SHA-256 y reemplazo atómico.",
+                        estado = estadoValidacion
                     )
                     // Autoprueba automática, sin botón: se ejecuta sola
                     // al abrir el diagnóstico y si encuentra una falla
@@ -969,7 +1291,8 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     autopruebaTexto?.let {
                         Spacer(Modifier.height(8.dp))
                         TextoRectangulo(
-                            palette, it, color = Color(palette.text)
+                            palette, it, color = Color(palette.text),
+                            estado = estadoValidacion
                         )
                     }
                 }
@@ -981,7 +1304,10 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             item {
                 LabCard(
                     palette, "", SUBSECCIONES[7], Color(palette.accent),
-                    centerTitle = true
+                    centerTitle = true,
+                    borderColor = ColoresEstadoDiagnostico.de(
+                        estadoConexion
+                    )
                 ) {
                     TextoRectangulo(
                         palette,
@@ -992,11 +1318,14 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             "hay conexión o la prueba falla, el aviso se " +
                             "envía automáticamente en cuanto sea posible " +
                             "y la interfaz principal muestra un cuadro de " +
-                            "diálogo avisándolo."
+                            "diálogo avisándolo.",
+                        estado = estadoConexion
                     )
                     Spacer(Modifier.height(8.dp))
                     if (probandoConexion) {
-                        RectanguloDiagnostico(palette) {
+                        RectanguloDiagnostico(
+                            palette, estado = EstadoContorno.PENDIENTE
+                        ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 LabSpinner(
                                     palette,
@@ -1014,7 +1343,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     conexionTexto?.let {
                         TextoRectangulo(
                             palette, it, color = Color(palette.text),
-                            tamano = 9.5f
+                            tamano = 9.5f, estado = estadoConexion
                         )
                     }
                 }
@@ -1022,8 +1351,9 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
             // Envío de informe manual (compartir/copiar reales, como está)
             item {
                 LabCard(
-                    palette, "", SUBSECCIONES[8], Color(palette.green),
-                    centerTitle = true
+                    palette, "", SUBSECCIONES[8], Color(palette.accent),
+                    centerTitle = true,
+                    borderColor = ColoresEstadoDiagnostico.de(estadoManual)
                 ) {
                     TextoRectangulo(
                         palette,
@@ -1032,7 +1362,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             "la configuración de esta pantalla; el informe " +
                             "generado también llega automáticamente al " +
                             "destino configurado.",
-                        accent = Color(palette.green)
+                        estado = estadoManual
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1100,8 +1430,8 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                     avisoManual?.let {
                         Spacer(Modifier.height(8.dp))
                         TextoRectangulo(
-                            palette, it, color = Color(palette.green),
-                            accent = Color(palette.green)
+                            palette, it, color = Color(palette.text),
+                            estado = estadoContornoMensaje(it)
                         )
                     }
                 }
@@ -1121,23 +1451,14 @@ private fun ResumenCentro(etiqueta: String, valor: Int, color: Color) {
 internal fun colorGravedad(
     gravedad: GravedadDiagnostico,
     palette: ThemeManager.Palette
-): Color = when (gravedad) {
-    GravedadDiagnostico.CRITICO -> Color(palette.red)
-    GravedadDiagnostico.ALTO -> Color(palette.red)
-    GravedadDiagnostico.MEDIO -> Color(palette.amber)
-    GravedadDiagnostico.BAJO -> Color(palette.amber)
-    GravedadDiagnostico.INFORMATIVO -> Color(palette.muted)
-}
+): Color = ColoresEstadoDiagnostico.de(
+    estadoContornoDeEvento(gravedad, "ABIERTO")
+)
 
 private fun colorEstado(
     estado: EstadoApartado?,
     palette: ThemeManager.Palette
-): Color = when (estado) {
-    EstadoApartado.CORRECTO -> Color(palette.green)
-    EstadoApartado.ADVERTENCIA -> Color(palette.amber)
-    EstadoApartado.ERROR -> Color(palette.red)
-    else -> Color(palette.muted)
-}
+): Color = ColoresEstadoDiagnostico.de(estadoContornoDe(estado))
 
 @Composable
 private fun FilaApartado(
@@ -1147,9 +1468,9 @@ private fun FilaApartado(
     abierto: Boolean,
     onClick: () -> Unit
 ) {
-    val color = colorEstado(resultado?.estado, palette)
+    val estado = estadoContornoDe(resultado?.estado)
     Column {
-        RectanguloDiagnostico(palette, accent = color, onClick = onClick) {
+        RectanguloDiagnostico(palette, estado = estado, onClick = onClick) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     apartado.nombre,
@@ -1158,7 +1479,7 @@ private fun FilaApartado(
                 )
                 Text(
                     resultado?.estado?.etiqueta ?: "SIN EJECUTAR",
-                    color = color, fontSize = fsp(8f),
+                    color = Color(palette.text), fontSize = fsp(8f),
                     fontWeight = pesoGlobal()
                 )
             }
@@ -1167,11 +1488,11 @@ private fun FilaApartado(
             Spacer(Modifier.height(6.dp))
             TextoRectangulo(
                 palette, apartado.descripcion, tamano = 8.5f,
-                accent = color
+                estado = estado
             )
             resultado?.let {
                 Spacer(Modifier.height(6.dp))
-                RectanguloDiagnostico(palette, accent = color) {
+                RectanguloDiagnostico(palette, estado = estado) {
                     Text(
                         it.detalle, color = Color(palette.text),
                         fontSize = fsp(9f)
@@ -1195,8 +1516,10 @@ private fun TarjetaEvento(
     onAbrir: () -> Unit,
     onTecnico: () -> Unit
 ) {
-    val color = colorGravedad(evento.gravedad, palette)
-    RectanguloDiagnostico(palette, accent = color) {
+    val estado = estadoContornoDeEvento(
+        evento.gravedad, evento.estadoEvento
+    )
+    RectanguloDiagnostico(palette, estado = estado) {
         Text(
             evento.resumen(), color = Color(palette.text),
             fontSize = fsp(9.5f), fontWeight = pesoGlobal(),
@@ -1204,7 +1527,7 @@ private fun TarjetaEvento(
         )
         if (abierto) {
             Spacer(Modifier.height(6.dp))
-            RectanguloDiagnostico(palette, accent = color) {
+            RectanguloDiagnostico(palette, estado = estado) {
                 Text(
                     if (tecnico) evento.registroTecnico()
                     else evento.informeComprensible(),

@@ -56,13 +56,71 @@ object PackPreview {
         else "${file.absolutePath}|${file.length()}|${file.lastModified()}"
 
     /**
+     * Número de par de un sticker por su nombre interno:
+     * sticker_50.webp y sound_sticker_50.webp son el par 50.
+     * Lógica pura.
+     */
+    internal fun numeroParDeNombre(nombre: String): Int? {
+        val base = nombre.substringBeforeLast('.')
+        val digitos = base.takeLastWhile { it.isDigit() }
+        if (digitos.isEmpty()) return null
+        val prefijo = base.dropLast(digitos.length)
+        return if (prefijo == "sticker_" || prefijo == "sound_sticker_") {
+            digitos.toIntOrNull()
+        } else {
+            null
+        }
+    }
+
+    /** Texto meta del pack (lógica pura, probable en JVM). */
+    internal fun textoMetaPack(
+        total: Int,
+        conAudio: Int,
+        animado: Boolean,
+        dimensiones: String?,
+        publisher: String
+    ): String {
+        val tipo = when {
+            animado && conAudio > 0 -> "animados con audio en $conAudio"
+            animado -> "animados sin audio"
+            else -> "imágenes"
+        }
+        val sustantivo = if (total == 1) "sticker" else "stickers"
+        return "$total $sustantivo · $tipo" +
+            (dimensiones?.let { " · $it" } ?: "") + " · " + publisher
+    }
+
+    /**
      * Meta real del pack (84): audio y dimensiones se comprueban en los
      * archivos, no se afirman «sin audio» ni «512×512» sin mirar.
+     *
+     * El audio se cuenta SOLO en los stickers de ESTA vista, par a
+     * par y validado (hash EXIF del Ogg + duración WebP = duración
+     * audio): la vista individual de REENVIAR ÚLTIMO comparte carpeta
+     * con el pack completo y antes contaba los 50 .ogg de la carpeta
+     * para 1 sticker («1 stickers · animados con audio en 50»). En
+     * el menú de creación/STICKER CON AUDIO, con los 50 stickers en
+     * la vista, dice «50 stickers · animados con audio en 50» solo
+     * si los 50 pares validan íntegros y sincronizados.
      */
     fun metaPack(dir: File, pack: StickerPackBuilder.Pack): String {
-        val archivos = dir.listFiles()?.filter { it.isFile }.orEmpty()
-        val conAudio = archivos.count {
-            it.name.lowercase().endsWith(".ogg")
+        val conAudio = pack.stickers.indices.count { indice ->
+            val sticker = pack.stickers[indice]
+            val numero = numeroParDeNombre(sticker.fileName)
+                ?: (indice + 1)
+            val webpPar = File(dir, "sound_sticker_$numero.webp")
+            val oggPar = File(dir, "sound_sticker_$numero.ogg")
+            val (webp, ogg) = if (webpPar.isFile && oggPar.isFile) {
+                webpPar to oggPar
+            } else {
+                // Pack importado con otro nombre: par por mismo nombre.
+                File(dir, sticker.fileName) to File(
+                    dir,
+                    sticker.fileName.substringBeforeLast('.') + ".ogg"
+                )
+            }
+            webp.isFile && ogg.isFile &&
+                SoundStickerWriter.validarPar(webp, ogg, false) == null
         }
         val primero = pack.stickers.firstOrNull()
             ?.let { File(dir, it.fileName) }?.takeIf { it.isFile }
@@ -75,14 +133,10 @@ object PackPreview {
                 "${opciones.outWidth}×${opciones.outHeight}"
             } else null
         }
-        val tipo = when {
-            pack.animated && conAudio > 0 ->
-                "animados con audio en $conAudio"
-            pack.animated -> "animados sin audio"
-            else -> "imágenes"
-        }
-        return pack.stickers.size.toString() + " stickers · " + tipo +
-            (dimensiones?.let { " · $it" } ?: "") + " · " + pack.publisher
+        return textoMetaPack(
+            pack.stickers.size, conAudio, pack.animated,
+            dimensiones, pack.publisher
+        )
     }
 
     private val DECODIFICADOR: ExecutorService =
@@ -403,7 +457,10 @@ fun PackSummaryCompose(
                 )
                 Text(
                     UiText.mayusculas(
-                        remember(pack.id, pack.stickers.size) {
+                        remember(
+                            pack.id, pack.stickers.size,
+                            pack.stickers.firstOrNull()?.fileName
+                        ) {
                             PackPreview.metaPack(dir, pack)
                         }
                     ).toString(),
