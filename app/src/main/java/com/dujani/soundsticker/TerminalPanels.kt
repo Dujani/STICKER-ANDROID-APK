@@ -1341,6 +1341,21 @@ private fun EditorIdentidad(
         }
     }
 
+    if (mostrarIconos) {
+        // PERSONALIZAR ICONO es solo presets + selector: navegador,
+        // sistema, versión, vista previa y GUARDAR/CANCELAR viven en
+        // la ventana IDENTIDAD DE WHATSAPP y no se repiten aquí.
+        Spacer(Modifier.height(10.dp))
+        LabAction(
+            label = "VOLVER",
+            style = LabActionStyle.OUTLINE_WHITE,
+            palette = palette,
+            onClick = { mostrarIconos = false },
+            modifier = Modifier.fillMaxWidth()
+        )
+        return
+    }
+
     Spacer(Modifier.height(10.dp))
     if (tipo == IdentidadWhatsApp.TIPO_ANDROID) {
         Text(
@@ -1352,7 +1367,7 @@ private fun EditorIdentidad(
         CampoTexto(
             valor = sistema,
             onCambio = { sistema = it.take(WhatsAppIdentidad.MAX_TEXTO) },
-            pista = "Mi teléfono",
+            pista = "Ejemplo: Mi teléfono",
             palette = palette,
             tipoTeclado = KeyboardType.Text,
             etiquetaPrueba = "identidad-dispositivo"
@@ -1367,7 +1382,7 @@ private fun EditorIdentidad(
         CampoTexto(
             valor = nombre,
             onCambio = { nombre = it.take(WhatsAppIdentidad.MAX_TEXTO) },
-            pista = "Chrome o Mi agente",
+            pista = "Ejemplo: Chrome o Mi agente",
             palette = palette,
             tipoTeclado = KeyboardType.Text,
             etiquetaPrueba = "identidad-navegador"
@@ -1391,7 +1406,7 @@ private fun EditorIdentidad(
         CampoTexto(
             valor = sistema,
             onCambio = { sistema = it.take(WhatsAppIdentidad.MAX_TEXTO) },
-            pista = "Mi sistema",
+            pista = "Ejemplo: Mi sistema (opcional)",
             palette = palette,
             tipoTeclado = KeyboardType.Text,
             etiquetaPrueba = "identidad-sistema"
@@ -1406,7 +1421,7 @@ private fun EditorIdentidad(
         CampoTexto(
             valor = version,
             onCambio = { version = it.take(WhatsAppIdentidad.MAX_VERSION) },
-            pista = "1.0",
+            pista = "Ejemplo: 1.0 (opcional)",
             palette = palette,
             tipoTeclado = KeyboardType.Text,
             etiquetaPrueba = "identidad-version"
@@ -1415,10 +1430,22 @@ private fun EditorIdentidad(
 
     Spacer(Modifier.height(10.dp))
     Text(
-        "Se anunciará como: ${WhatsAppIdentidad.vistaPrevia(candidato)}" +
-            " · icono " + WhatsAppIdentidad.etiquetaIcono(icono) +
-            if (version.isBlank()) " · sin versión"
-            else " · versión " + version.trim(),
+        if (nombre.isBlank() && tipo != IdentidadWhatsApp.TIPO_ANDROID) {
+            "Escribe el navegador/agente para ver cómo se anunciará" +
+                " · icono " + WhatsAppIdentidad.etiquetaIcono(icono) +
+                if (version.isBlank()) " · sin versión"
+                else " · versión " + version.trim()
+        } else if (tipo == IdentidadWhatsApp.TIPO_ANDROID &&
+            sistema.isBlank()
+        ) {
+            "Escribe el nombre del teléfono para ver cómo se anunciará" +
+                " · icono " + WhatsAppIdentidad.etiquetaIcono(icono)
+        } else {
+            "Se anunciará como: ${WhatsAppIdentidad.vistaPrevia(candidato)}" +
+                " · icono " + WhatsAppIdentidad.etiquetaIcono(icono) +
+                if (version.isBlank()) " · sin versión"
+                else " · versión " + version.trim()
+        },
         color = Color(palette.accent),
         fontSize = fsp(11f)
     )
