@@ -1665,11 +1665,11 @@ object SeccionesPrincipalesCompose {
         val factorControles = StyleConfigStore.factorControles(context)
         Column(
             modifier
-                // Altura un 40 % menor que la clasica (64 dp) y un
-                // 10 % mas baja todavia (34.56 dp): la densidad
-                // global del tamano de controles la escala igual
-                // que al resto (compacto/normal/amplio y 0-100).
-                .heightIn(min = 34.56.dp)
+                // Altura base 36.63 dp (un 6 % mas alta que los
+                // 34.56 dp de la 2.65.51): la densidad global del
+                // tamano de controles la escala igual que al resto
+                // (compacto/normal/amplio y 0-100).
+                .heightIn(min = 36.6336.dp)
                 .clip(forma)
                 .background(fondo)
                 .then(labBorder(borde, forma, 1.dp))
