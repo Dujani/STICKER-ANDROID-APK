@@ -19,9 +19,21 @@ import java.net.URLEncoder
  */
 object TelegramBot {
 
-    private val FORMATO_TOKEN = Regex("^\\d{6,}:[A-Za-z0-9_-]{30,}$")
+    // Formato real: ID numérico del bot, dos puntos y parte secreta de
+    // letras/números/guiones. La longitud total es variable según el bot;
+    // no se exige un total fijo.
+    private val FORMATO_TOKEN = Regex("^\\d{5,}:[A-Za-z0-9_-]{20,}$")
     private val PATRON_TOKEN_EN_TEXTO =
-        Regex("\\d{6,}:[A-Za-z0-9_-]{30,}")
+        Regex("\\d{5,}:[A-Za-z0-9_-]{20,}")
+
+    /**
+     * Extrae el token tal como lo pegue Dujani: suelto, con prefijo «bot» o
+     * dentro de la URL completa de la API
+     * (https://api.telegram.org/bot<token>/getMe). Null si no hay token
+     * con formato real en el texto.
+     */
+    fun extraerToken(texto: String): String? =
+        PATRON_TOKEN_EN_TEXTO.find(texto.trim())?.value
 
     fun formatoTokenValido(token: String): Boolean =
         FORMATO_TOKEN.matches(token.trim())
@@ -61,25 +73,56 @@ object TelegramBot {
         else -> "ERROR_DESCONOCIDO"
     }
 
-    fun mensajeError(error: ResultadoApi.Error): String = when (error.clase) {
-        "TOKEN_INVALIDO" ->
-            "Token no válido o revocado (401). Genera uno nuevo con @BotFather " +
-                "y vuelve a configurarlo; no se guardó nada."
-        "BOT_BLOQUEADO_O_SIN_PERMISO" ->
-            "Telegram rechaza el envío (403): el bot está bloqueado o sin " +
-                "permiso en ese chat. Desbloquéalo o añádelo como administrador."
-        "LIMITE_FRECUENCIA" ->
-            "Límite de frecuencia (429). Se reintentará tras " +
-                "${error.reintentarTrasS} s indicados por Telegram."
-        "CHAT_NO_ENCONTRADO" ->
-            "Chat no encontrado (400): revisa el Chat ID o escribe primero " +
-                "al bot para que el chat exista."
-        "SIN_RED" ->
-            "Sin red o sin alcance HTTPS. El informe queda en cola y se " +
-                "enviará al recuperar la conexión."
-        else -> filtrarSecretos(
-            "Error ${error.codigoHttp}: ${error.descripcion}"
-        )
+    fun mensajeError(error: ResultadoApi.Error): String {
+        val d = error.descripcion.lowercase()
+        return when {
+            error.codigoHttp == 409 || d.contains("webhook") ->
+                "El bot tiene un webhook activo: Telegram no permite leer " +
+                    "chats con getUpdates y no se toca el webhook. Quita el " +
+                    "webhook de tu bot o usa otro bot sin webhook; después " +
+                    "escribe un mensaje en el chat y toca DETECTAR CHATS."
+            error.clase == "TOKEN_INVALIDO" ->
+                "Token no válido o revocado (401). Genera uno nuevo con " +
+                    "@BotFather y pégalo tal cual; no se guardó nada."
+            d.contains("bot was blocked") || d.contains("blocked by the user") ->
+                "El bot está bloqueado en ese chat (403): abre el chat con " +
+                    "tu bot en Telegram, desbloquéalo, escríbele un mensaje " +
+                    "y vuelve a detectar chats. No se guardó nada."
+            d.contains("not enough rights") ||
+                d.contains("need administrator rights") ||
+                d.contains("no rights to send") ||
+                d.contains("have no rights") ->
+                "El bot no tiene permiso de publicación en ese grupo o " +
+                    "canal (403): hazlo administrador con permiso para " +
+                    "enviar/publicar mensajes y repite la prueba. No se " +
+                    "guardó nada."
+            d.contains("bot is not a member") ||
+                d.contains("bot was kicked") ||
+                d.contains("not a member of") ->
+                "El bot ya no está en ese grupo o canal (403): vuelve a " +
+                    "agregarlo como administrador, escribe un mensaje en " +
+                    "el chat y toca DETECTAR CHATS. No se guardó nada."
+            error.clase == "BOT_BLOQUEADO_O_SIN_PERMISO" ->
+                "Telegram rechaza el envío (403): el bot está bloqueado o " +
+                    "sin permiso en ese chat. Desbloquéalo o hazlo " +
+                    "administrador con permiso de publicación. No se " +
+                    "guardó nada."
+            error.clase == "LIMITE_FRECUENCIA" ->
+                "Límite de frecuencia (429). Se reintentará tras " +
+                    "${error.reintentarTrasS} s indicados por Telegram."
+            error.clase == "CHAT_NO_ENCONTRADO" ||
+                d.contains("chat not found") ->
+                "Chat no encontrado: el bot aún no conoce ese chat. " +
+                    "Escribe un mensaje en el chat donde está el bot (o " +
+                    "agrégalo al grupo/canal como administrador) y toca " +
+                    "DETECTAR CHATS para elegirlo de la lista."
+            error.clase == "SIN_RED" ->
+                "Sin red o sin alcance HTTPS. El informe queda en cola y " +
+                    "se enviará al recuperar la conexión."
+            else -> filtrarSecretos(
+                "Error ${error.codigoHttp}: ${error.descripcion}"
+            )
+        }
     }
 
     /**
@@ -93,7 +136,8 @@ object TelegramBot {
     ): ResultadoApi {
         var conexion: HttpURLConnection? = null
         return try {
-            val url = URL("https://api.telegram.org/bot$token/$metodo")
+            val tokenReal = extraerToken(token) ?: token.trim()
+            val url = URL("https://api.telegram.org/bot$tokenReal/$metodo")
             conexion = url.openConnection() as HttpURLConnection
             conexion.requestMethod = "POST"
             conexion.connectTimeout = 15_000
@@ -314,9 +358,14 @@ data class ConfigTelegram(
     val chatTitulo: String = "",
     val tokenIv: String = "",
     val tokenCifrado: String = "",
-    val consentimiento: Boolean = false,
-    val gravedadMinima: GravedadDiagnostico = GravedadDiagnostico.MEDIO,
-    val frecuenciaMinutos: Int = 15,
+    // Política automática (decisión de Dujani): envío autorizado siempre,
+    // doble representación siempre, sin frecuencia que esperar y gravedad
+    // automática según lo detectado. Los campos se conservan por
+    // compatibilidad con configuraciones guardadas, pero leer() los
+    // normaliza a estos valores.
+    val consentimiento: Boolean = true,
+    val gravedadMinima: GravedadDiagnostico = GravedadDiagnostico.BAJO,
+    val frecuenciaMinutos: Int = 0,
     val dobleRepresentacion: Boolean = true,
     val configuradoMs: Long = 0,
     val ultimoEnvioMs: Long = 0,
@@ -347,7 +396,7 @@ object AlmacenTelegram {
         json.optJSONArray("historial")?.let { arr ->
             for (i in 0 until arr.length()) historial += arr.optString(i)
         }
-        return ConfigTelegram(
+        val leida = ConfigTelegram(
             botId = json.optLong("botId"),
             botUsername = json.optString("botUsername"),
             chatId = json.optLong("chatId"),
@@ -365,6 +414,14 @@ object AlmacenTelegram {
             ultimoEstado = json.optString("ultimoEstado", "NO CONFIGURADO"),
             historial = historial
         )
+        return if (leida.configurado) {
+            leida.copy(
+                consentimiento = true,
+                gravedadMinima = GravedadDiagnostico.BAJO,
+                frecuenciaMinutos = 0,
+                dobleRepresentacion = true
+            )
+        } else leida
     }
 
     /**
@@ -513,9 +570,6 @@ object SupervisorSeguridad {
             BovedaSegura.estado() == BovedaSegura.EstadoBoveda.CLAVE_INVALIDADA
         ) {
             problemas += "Clave de bóveda invalidada; reconfigurar."
-        }
-        if (config.configurado && !config.consentimiento) {
-            problemas += "Hay configuración sin consentimiento: no se envía."
         }
         return problemas
     }

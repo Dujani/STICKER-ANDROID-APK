@@ -242,8 +242,9 @@ object ColaInformes {
     }
 
     /**
-     * Encola un evento si hay consentimiento y alcanza la gravedad mínima.
-     * Los eventos del propio envío se excluyen para no crear ciclos.
+     * Encola un evento detectado de forma automática (sin casillas ni
+     * selectores). Los eventos del propio envío se excluyen para no crear
+     * ciclos.
      */
     fun encolarEvento(context: Context, evento: EventoDiagnostico) {
         runCatching {
@@ -251,8 +252,12 @@ object ColaInformes {
                 evento.codigo.startsWith("telegram-")
             ) return
             val config = AlmacenTelegram.leer(context)
-            if (!config.configurado || !config.consentimiento) return
-            if (evento.gravedad.ordinal > config.gravedadMinima.ordinal) return
+            if (!config.configurado) return
+            // Automático: cada fallo/vulnerabilidad/error detectado se
+            // informa (gravedad BAJO o mayor); lo INFORMATIVO no es un
+            // fallo y no se envía. La agrupación anti-duplicados evita
+            // repetir el mismo evento.
+            if (evento.gravedad == GravedadDiagnostico.INFORMATIVO) return
             val nuevo = InformeEncolado(
                 clave = evento.claveDedup(),
                 gravedad = evento.gravedad,
