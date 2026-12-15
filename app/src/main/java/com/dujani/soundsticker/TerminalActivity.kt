@@ -25,8 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -1100,25 +1101,71 @@ private fun TerminalScreen(
         }
 
         confirmacion?.let { (titulo, texto, accion) ->
-            AlertDialog(
+            // Mismo diseño e interfaz que el diálogo de actualización
+            // detectada: PanelEnvio principal, cabecera con icono
+            // animado y «×», texto y botones BotonEnvio; temas,
+            // contornos y tipografía se aplican igual. Ancho 92 %,
+            // como la ventana de actualización.
+            Dialog(
                 onDismissRequest = { confirmacion = null },
-                title = { Text(titulo, color = Color(palette.text)) },
-                text = { Text(texto, color = Color(palette.muted)) },
-                containerColor = Color(palette.bg),
-                confirmButton = {
-                    TextButton(onClick = {
-                        confirmacion = null
-                        accion()
-                    }) {
-                        Text("SÍ, CONTINUAR", color = Color(palette.red))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { confirmacion = null }) {
-                        Text("CANCELAR", color = Color(palette.accent))
+                properties = DialogProperties(
+                    usePlatformDefaultWidth = false
+                )
+            ) {
+                val contextoDialogo = LocalContext.current
+                Column(
+                    Modifier
+                        .fillMaxWidth(0.92f)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    PanelEnvio(
+                        palette,
+                        variantePrincipal = true,
+                        rellenoHorizontal = 20,
+                        rellenoVertical = 18
+                    ) {
+                        AyudaModoActualizacionCompose.Cabecera(
+                            null, 16f, "contraste", titulo, 13f, true
+                        ) { confirmacion = null }
+                        TextoEnvio(
+                            texto,
+                            palette.text,
+                            tamanoBase = AppearanceStore.descripcionesSp(),
+                            descripcion = true,
+                            modifier = Modifier.padding(
+                                top = 12.dp, bottom = 4.dp
+                            )
+                        )
+                        BotonEnvio(
+                            "SÍ, CONTINUAR",
+                            estiloAccionPrincipal(
+                                contextoDialogo, "SÍ, CONTINUAR", true,
+                                palette.red, palette.red, palette
+                            ),
+                            margenSuperiorDp = 6,
+                            rellenoHorizontal = 14,
+                            rellenoVertical = 10,
+                            espaciadoLetras = true,
+                            onClick = {
+                                confirmacion = null
+                                accion()
+                            }
+                        )
+                        BotonEnvio(
+                            "CANCELAR",
+                            estiloAccionPrincipal(
+                                contextoDialogo, "CANCELAR", false,
+                                palette.text, palette.text, palette
+                            ),
+                            margenSuperiorDp = 6,
+                            rellenoHorizontal = 14,
+                            rellenoVertical = 10,
+                            espaciadoLetras = true,
+                            onClick = { confirmacion = null }
+                        )
                     }
                 }
-            )
+            }
         }
         if (panelPersonalizar) {
             PanelPersonalizarPrompt(
@@ -1149,20 +1196,6 @@ private fun TerminalScreen(
                     panelWhatsApp = false
                     ocultarTeclado()
                     enviar(comando)
-                },
-                onCancelar = {
-                    panelWhatsApp = false
-                    ocultarTeclado()
-                    // Sin sesión no se traga el toque en silencio: se
-                    // dice, igual que el botón CTRL+C de la terminal.
-                    if (session == null) {
-                        problema = "No hay sesión abierta; no hay " +
-                            "vinculación que cancelar. Pulsa NUEVA " +
-                            "SESIÓN para crear una."
-                    } else {
-                        session?.write("\u0003")
-                        terminalView?.requestFocus()
-                    }
                 }
             )
         }

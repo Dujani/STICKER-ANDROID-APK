@@ -18,8 +18,10 @@ class Ajustes26597Test {
                 id = "", tipo = tipo, nombre = nombre,
                 sistema = sistema, version = "9.9.9"
             )
+        // Nombre y sistema personalizados: la etiqueta completa tal
+        // como se escribió, dentro del paréntesis libre.
         assertEquals(
-            "Chrome (Mi equipo)",
+            "Chrome (Mi app (Mi equipo))",
             WhatsAppIdentidad.identidadAnunciada(
                 identidad("Mi app", "Mi equipo", IdentidadWhatsApp.TIPO_UBUNTU)
             )

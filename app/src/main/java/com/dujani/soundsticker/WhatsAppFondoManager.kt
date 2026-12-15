@@ -321,9 +321,19 @@ object WhatsAppFondoManager {
             notificacion = if (notificacion) "Visible" else "No visible",
             persistencia = "DataStore",
             recuperacion = if (recuperacion && deseado) "Habilitada" else "Deshabilitada",
-            sesion = if (sesion) "Vinculada" else "Sin sesión",
+            sesion = if (sesion) "VINCULADA · ACTIVADA" else "DESVINCULADA",
             pid = pid,
-            conexion = conexion.ifEmpty { "sin datos" },
+            conexion = when (conexion) {
+                "conectado" -> "ACTIVA · CONECTADA"
+                "iniciando" -> "INICIANDO"
+                "reconectando" -> "RECONECTANDO"
+                "pausado" -> "EN PAUSA"
+                "sesion-cerrada" -> "CERRADA DESDE EL TELÉFONO"
+                "sin-sesion" -> "DESVINCULADA"
+                "detenido" -> "DETENIDA"
+                "" -> "SIN DATOS"
+                else -> conexion.uppercase()
+            },
             deseado = deseado,
             detalle = detalle,
             error = cache?.ultimoError.orEmpty(),
@@ -389,17 +399,10 @@ object WhatsAppFondoManager {
     }
 
     suspend fun activar(context: Context): InspeccionFondo {
-        if (ModoOperacion.esOffline(context)) {
-            val mensaje = "Modo OFFLINE: el segundo plano de WhatsApp no se " +
-                "activa. Cambia a ONLINE en la cabecera para usarlo."
-            registrar(context, "ACTIVAR: $mensaje")
-            return publicar(
-                context,
-                forzarEstado = EstadoSegundoPlano.DETENIDO,
-                detalle = mensaje,
-                error = mensaje
-            )
-        }
+        // El segundo plano queda exento del modo OFFLINE (igual que
+        // informes/diagnóstico): ACTIVAR lo activa de verdad en
+        // OFFLINE y ONLINE para mantener la sesión conectada y
+        // recibir mensajes. OFFLINE solo bloquea vincular/enviar.
         if (!WhatsAppFondo.vinculado(context)) {
             val mensaje = "Sin sesión vinculada: no se inicia el segundo plano."
             registrar(context, "ACTIVAR: $mensaje")

@@ -171,8 +171,7 @@ internal fun PanelComandos(
 internal fun PanelWhatsApp(
     palette: ThemeManager.Palette,
     onCerrar: () -> Unit,
-    onComando: (String) -> Unit,
-    onCancelar: () -> Unit
+    onComando: (String) -> Unit
 ) {
     var telefono by remember { mutableStateOf("") }
     val context = LocalContext.current
@@ -238,9 +237,11 @@ internal fun PanelWhatsApp(
             if (modoOffline) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "MODO OFFLINE: vincular, enviar y comprobar actualizaciones " +
-                        "requieren conexión a Internet. El resto de funciones locales " +
-                        "sigue disponible sin cambios.",
+                    "MODO OFFLINE de la app: no bloquea vincular, el " +
+                        "segundo plano ni los informes; solo hace falta " +
+                        "conexión real a Internet. El segundo plano se " +
+                        "activa también en OFFLINE y mantiene la sesión " +
+                        "conectada.",
                     color = Color(palette.amber),
                     fontSize = fsp(9.5f)
                 )
@@ -261,7 +262,7 @@ internal fun PanelWhatsApp(
             LabSectionLabel("IDENTIDAD", palette)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Elegida: ${identidades.actual.etiqueta} · ${identidades.actual.tipoLegible}",
+                "Elegida: ${identidades.actual.etiqueta} · ${identidades.actual.tipoVisible}",
                 color = Color(palette.text),
                 fontSize = fsp(11f)
             )
@@ -339,15 +340,13 @@ internal fun PanelWhatsApp(
                 label = "VINCULAR CON QR",
                 style = LabActionStyle.OUTLINE_ACCENT,
                 palette = palette,
-                enabled = !modoOffline,
                 onClick = {
                     // Con sesión vinculada, «iniciar» no sustituye nada:
                     // el motor responde que ya está vinculada. Se dice
                     // aquí en vez de prometer una sustitución que no
                     // ocurre; para cambiar de identidad hay que cerrar
                     // primero la sesión de este dispositivo.
-                    if (inspeccion.sesion.contains("vinculad", true) &&
-                        !inspeccion.sesion.contains("sin", true)
+                    if (inspeccion.sesion.startsWith("VINCULADA", true)
                     ) {
                         avisoPanel = "Ya hay una sesión vinculada en este " +
                             "dispositivo. Para vincular con otra identidad, " +
@@ -437,12 +436,14 @@ internal fun PanelWhatsApp(
                 style = LabActionStyle.OUTLINE_GREEN,
                 palette = palette,
                 // E.164 real: 8-15 dígitos ya con prefijo de país.
-                enabled = !modoOffline &&
-                    vistaPreviaNumero(telefono, pais)
-                        .count { it.isDigit() } in 8..15,
+                // El modo OFFLINE de la app no lo bloquea (antes el
+                // botón quedaba inactivo con el número completo si
+                // la app estaba en OFFLINE): vincular solo exige
+                // conexión real a Internet y, si no la hay, el motor
+                // lo dice con su error.
+                enabled = codigoHabilitado(telefono, pais),
                 onClick = {
-                    if (inspeccion.sesion.contains("vinculad", true) &&
-                        !inspeccion.sesion.contains("sin", true)
+                    if (inspeccion.sesion.startsWith("VINCULADA", true)
                     ) {
                         avisoPanel = "Ya hay una sesión vinculada en este " +
                             "dispositivo; no se genera código. Para " +
@@ -499,14 +500,6 @@ internal fun PanelWhatsApp(
                     modifier = Modifier.weight(1f)
                 )
             }
-            Spacer(Modifier.height(6.dp))
-            LabAction(
-                label = "CANCELAR VINCULACIÓN (CTRL+C)",
-                style = LabActionStyle.OUTLINE_AMBER,
-                palette = palette,
-                onClick = onCancelar,
-                modifier = Modifier.fillMaxWidth()
-            )
 
             Spacer(Modifier.height(12.dp))
             LabSectionLabel("SEGUNDO PLANO", palette)
@@ -769,6 +762,18 @@ internal fun PanelWhatsApp(
  * Antes un «0052…» se previsualizaba como +5252… y un local que
  * empezaba por el código del país se usaba distinto de lo mostrado.
  */
+/**
+ * GENERAR CÓDIGO se activa en cuanto el número es válido (E.164 de
+ * 8-15 dígitos con el país elegido), también en modo OFFLINE de la
+ * app: ese modo no bloquea la vinculación, solo hace falta Internet
+ * real al generar.
+ */
+internal fun codigoHabilitado(
+    telefono: String,
+    pais: WhatsAppPaises.Pais
+): Boolean = telefono.any { it.isDigit() } &&
+    vistaPreviaNumero(telefono, pais).count { it.isDigit() } in 8..15
+
 internal fun vistaPreviaNumero(
     telefono: String,
     pais: WhatsAppPaises.Pais
@@ -902,6 +907,10 @@ private fun PanelPerfil(
         estado = WhatsAppIdentidad.leer(context)
     }
 
+    // Al abrir se relee el almacén: USAR y HACER PREDETERMINADA deben
+    // verse tal como quedaron guardados, no como venía el panel.
+    LaunchedEffect(Unit) { refrescar() }
+
     LabDialog(title = "IDENTIDAD DE WHATSAPP", palette = palette, onDismiss = onCerrar) {
         Column(
             Modifier
@@ -913,10 +922,15 @@ private fun PanelPerfil(
                 "QUÉ SE VE EN DISPOSITIVOS VINCULADOS\n" +
                     "· El nombre lo decide la tupla que el motor anuncia " +
                     "al vincular: aplicación + sistema entre paréntesis.\n" +
-                    "· Aplicación: solo se reflejan las conocidas " +
-                    "(Chrome, Edge, Firefox, IE, Opera, Safari, Desktop; " +
-                    "o Android con el nombre del teléfono). Una " +
-                    "inventada se normaliza a Chrome.\n" +
+                    "· Aplicación: el protocolo solo admite las " +
+                    "conocidas (Chrome, Edge, Firefox, IE, Opera, " +
+                    "Safari, Desktop; o Android con el nombre del " +
+                    "teléfono).\n" +
+                    "· Nombre personalizado: viaja tal cual dentro " +
+                    "del paréntesis, que es texto libre (p. ej. " +
+                    "«Sistema (Oficial)» se anuncia Chrome (Sistema " +
+                    "(Oficial)) y «Mi app» con sistema Ubuntu se " +
+                    "anuncia Chrome (Mi app), sin Ubuntu/Linux).\n" +
                     "· Sistema: texto libre, se refleja tal cual entre " +
                     "paréntesis (p. ej. Chrome (Mi equipo)).\n" +
                     "· Versión: viaja de verdad al vincular " +
@@ -945,7 +959,7 @@ private fun PanelPerfil(
                     fontSize = fsp(13f)
                 )
                 Text(
-                    "${estado.actual.tipoLegible} · se anunciará como " +
+                    "${estado.actual.tipoVisible} · se anunciará como " +
                         WhatsAppIdentidad.identidadAnunciada(estado.actual),
                     color = Color(palette.muted),
                     fontSize = fsp(10f)
@@ -977,7 +991,7 @@ private fun PanelPerfil(
                             )
                             Text(
                                 buildString {
-                                    append(perfil.tipoLegible)
+                                    append(perfil.tipoVisible)
                                     if (perfil.version.isNotBlank()) {
                                         append(" · v").append(perfil.version)
                                     }

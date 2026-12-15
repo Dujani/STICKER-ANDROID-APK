@@ -201,15 +201,16 @@ class Ajustes26595Test {
                 identidad("chrome", "Ubuntu")
             )
         )
-        // Aplicación inventada: el enum la normaliza a Chrome.
+        // Nombre personalizado con sistema genérico sin tocar: el
+        // nombre viaja tal cual en el paréntesis libre, sin Ubuntu.
         assertEquals(
-            "Chrome (Ubuntu)",
+            "Chrome (Mi app)",
             WhatsAppIdentidad.identidadAnunciada(
                 identidad("Mi app", "Ubuntu")
             )
         )
         assertEquals(
-            "Chrome (Baileys)",
+            "Chrome (WhatsApp Web)",
             WhatsAppIdentidad.identidadAnunciada(
                 identidad("WhatsApp Web", "Baileys",
                     IdentidadWhatsApp.TIPO_BAILEYS)

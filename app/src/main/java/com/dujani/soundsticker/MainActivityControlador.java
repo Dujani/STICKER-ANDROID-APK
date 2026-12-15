@@ -1132,9 +1132,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
         AppearanceStore.INSTANCE.escalar(findViewById(android.R.id.content));
         // La sesión de WhatsApp ya vinculada sigue activa en segundo plano.
         WhatsAppFondo.autoIniciar(this);
-        // La notificación fija del servicio necesita permiso en Android 13+.
+        // Primera apertura tras instalar: se solicita el permiso de
+        // notificaciones una sola vez (la notificación fija del
+        // segundo plano lo necesita en Android 13+).
         if (Build.VERSION.SDK_INT >= 33
-                && WhatsAppFondo.vinculado(this)
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED
                 && !prefs.getBoolean("notif_pedido", false)) {

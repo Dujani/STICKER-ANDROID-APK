@@ -44,6 +44,19 @@ data class IdentidadWhatsApp(
     val etiqueta: String
         get() = if (esAndroid) "Android ($sistema)" else "$nombre ($sistema)"
 
+    /**
+     * Tipo que se muestra en la interfaz: una identidad personalizada
+     * no se presenta como «Ubuntu / Linux» aunque su tipo interno de
+     * plataforma sea ubuntu; solo los presets de fábrica llevan el
+     * nombre de su sistema.
+     */
+    val tipoVisible: String
+        get() = if (WhatsAppIdentidad.esPersonalizada(this)) {
+            "Personalizada"
+        } else {
+            tipoLegible
+        }
+
     val tipoLegible: String
         get() = when (tipo) {
             TIPO_UBUNTU -> "Ubuntu / Linux"
@@ -54,12 +67,12 @@ data class IdentidadWhatsApp(
             else -> tipo
         }
 
-    /** Tupla [sistema, aplicación, versión] que consume Baileys. */
-    fun navegador(): List<String> = when (tipo) {
-        TIPO_ANDROID -> listOf(sistema, "Android", "")
-        TIPO_MACOS -> listOf(sistema, nombre, version)
-        else -> listOf(sistema, nombre, version)
-    }
+    /**
+     * Tupla [sistema, aplicación, versión] que consume Baileys: la
+     * anunciada de verdad, con el nombre personalizado dentro del
+     * sistema (texto libre) si la aplicación no es una conocida.
+     */
+    fun navegador(): List<String> = WhatsAppIdentidad.tuplaAnunciada(this)
 
     fun aJson(): JSONObject = JSONObject()
         .put("nombre", nombre)
@@ -70,6 +83,7 @@ data class IdentidadWhatsApp(
         .put("plataforma", tipo)
         .put("aplicacion", nombre)
         .put("dispositivo", if (esAndroid) sistema else "")
+        .put("anunciada", WhatsAppIdentidad.identidadAnunciada(this))
 
     companion object {
         const val TIPO_UBUNTU = "ubuntu"
@@ -462,14 +476,31 @@ object WhatsAppIdentidad {
         return Result.success(nuevo)
     }
 
-    fun predeterminar(context: Context, id: String): Result<EstadoIdentidades> {
-        val estado = leerEstado(context)
-        if (estado.perfiles.none { it.id == id }) {
-            return Result.failure(IllegalArgumentException("El perfil ya no existe."))
+    /**
+     * HACER PREDETERMINADA deja esa identidad también como elegida y
+     * la materializa en perfil.json: antes solo marcaba la casilla y
+     * la anunciada al vincular seguía siendo la elegida anterior.
+     * USAR (seleccionar) y HACER PREDETERMINADA persisten en
+     * DataStore y sobreviven a cerrar/abrir y a actualizar la app.
+     */
+    internal fun aplicarPredeterminada(
+        estado: EstadoIdentidades,
+        id: String
+    ): EstadoIdentidades? {
+        if (estado.perfiles.none { it.id == id }) return null
+        val perfiles = estado.perfiles.map {
+            it.copy(predeterminada = it.id == id)
         }
-        val perfiles = estado.perfiles.map { it.copy(predeterminada = it.id == id) }
-        val nuevo = estado.copy(perfiles = perfiles)
+        return EstadoIdentidades(perfiles = perfiles, seleccionada = id)
+    }
+
+    fun predeterminar(context: Context, id: String): Result<EstadoIdentidades> {
+        val nuevo = aplicarPredeterminada(leerEstado(context), id)
+            ?: return Result.failure(
+                IllegalArgumentException("El perfil ya no existe.")
+            )
         escribirEstado(context, nuevo).getOrElse { return Result.failure(it) }
+        sincronizar(context).getOrElse { return Result.failure(it) }
         return Result.success(nuevo)
     }
 
@@ -526,21 +557,82 @@ object WhatsAppIdentidad {
             it.equals(nombre.trim(), ignoreCase = true)
         }
 
+    /** Sistemas genéricos de fábrica por tipo de plataforma. */
+    private val SISTEMAS_GENERICOS = setOf(
+        "ubuntu", "linux", "windows", "mac os", "macos", "baileys",
+        "android"
+    )
+
     /**
-     * Identidad que WhatsApp anunciará de verdad en Dispositivos
-     * vinculados para esta configuración: aplicación conocida (o
-     * Chrome si es inventada) y el sistema tal cual entre paréntesis;
-     * en Android, «Android (nombre del teléfono)». La versión no se
-     * envía al vincular con el Baileys empaquetado.
+     * Personalizada de verdad: aplicación no conocida o sistema que
+     * no es el genérico de su tipo. Esas no se presentan ni se
+     * anuncian como Ubuntu/Linux.
      */
-    fun identidadAnunciada(identidad: IdentidadWhatsApp): String {
+    fun esPersonalizada(identidad: IdentidadWhatsApp): Boolean {
+        if (identidad.esAndroid) {
+            return identidad.sistema.trim().lowercase() != "android"
+        }
+        return aplicacionConocida(identidad.nombre) == null ||
+            identidad.sistema.trim().lowercase() !in SISTEMAS_GENERICOS
+    }
+
+    /**
+     * Sistema (texto libre entre paréntesis) que se envía de verdad
+     * al registrar el dispositivo:
+     *
+     * · aplicación conocida: el sistema tal cual («Mi equipo»).
+     * · nombre personalizado con sistema también personalizado: la
+     *   etiqueta completa tal como se escribió, «Sistema (Oficial)»,
+     *   para que no se pierda ninguna de las dos partes.
+     * · nombre personalizado con sistema genérico sin tocar
+     *   (Ubuntu, Windows…): solo el nombre personalizado, sin que
+     *   aparezca Ubuntu/Linux en Dispositivos vinculados.
+     */
+    fun sistemaAnunciado(identidad: IdentidadWhatsApp): String {
         val normalizada = normalizar(identidad).getOrNull()
-            ?: return "Perfil no válido"
+            ?: return identidad.sistema
+        if (normalizada.esAndroid) return normalizada.sistema
+        if (aplicacionConocida(normalizada.nombre) != null) {
+            return normalizada.sistema
+        }
+        return if (
+            normalizada.sistema.trim().lowercase() in SISTEMAS_GENERICOS
+        ) {
+            normalizada.nombre
+        } else {
+            "${normalizada.nombre} (${normalizada.sistema})"
+        }
+    }
+
+    /**
+     * Tupla [sistema, aplicación, versión] que el motor envía al
+     * vincular (QR y registro con código): aplicación conocida del
+     * enum —Chrome si el nombre es personalizado— y el nombre
+     * personalizado íntegro dentro del sistema libre.
+     */
+    fun tuplaAnunciada(identidad: IdentidadWhatsApp): List<String> {
+        val normalizada = normalizar(identidad).getOrNull()
+            ?: return listOf(identidad.sistema, identidad.nombre, identidad.version)
         if (normalizada.esAndroid) {
-            return "Android (${normalizada.sistema})"
+            return listOf(normalizada.sistema, "Android", "")
         }
         val aplicacion = aplicacionConocida(normalizada.nombre) ?: "Chrome"
-        return "$aplicacion (${normalizada.sistema})"
+        return listOf(
+            sistemaAnunciado(normalizada), aplicacion, normalizada.version
+        )
+    }
+
+    /**
+     * Identidad que WhatsApp anunciará de verdad en Dispositivos
+     * vinculados para esta configuración: aplicación conocida del
+     * enum y, entre paréntesis, el sistema libre con el nombre
+     * personalizado tal como se escribió; en Android, «Android
+     * (nombre del teléfono)».
+     */
+    fun identidadAnunciada(identidad: IdentidadWhatsApp): String {
+        if (normalizar(identidad).isFailure) return "Perfil no válido"
+        val tupla = tuplaAnunciada(identidad)
+        return "${tupla[1]} (${tupla[0]})"
     }
 
     /** Vista previa de lo anunciado; la usan el editor y las pruebas. */

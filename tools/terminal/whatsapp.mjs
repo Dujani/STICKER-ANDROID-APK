@@ -1592,13 +1592,35 @@ function guardarPerfil(perfil) {
   )
 }
 
+const SISTEMAS_GENERICOS = new Set([
+  'ubuntu', 'linux', 'windows', 'mac os', 'macos', 'baileys', 'android'
+])
+
+/**
+ * Sistema libre que se envía de verdad al registrar (espejo de
+ * WhatsAppIdentidad.sistemaAnunciado): con nombre personalizado, la
+ * etiqueta completa tal como se escribió («Sistema (Oficial)»); si
+ * el sistema quedó genérico sin tocar (Ubuntu…), solo el nombre
+ * personalizado, sin Ubuntu/Linux en Dispositivos vinculados.
+ */
+function sistemaAnunciado(perfil) {
+  if (perfil.tipo === 'android') return perfil.sistema
+  if (aplicacionConocida(perfil.nombre)) return perfil.sistema
+  if (SISTEMAS_GENERICOS.has(String(perfil.sistema).trim().toLowerCase())) {
+    return perfil.nombre
+  }
+  return `${perfil.nombre} (${perfil.sistema})`
+}
+
 function navegadorPerfil() {
   const p = perfilActual()
   // Solo las tuplas que Baileys entiende. Para Android, el nombre del equipo
   // va en la posición del sistema y la aplicación debe ser «Android» para que
-  // el servidor reciba PlatformType.ANDROID_PHONE.
+  // el servidor reciba PlatformType.ANDROID_PHONE. La aplicación es un
+  // enum: una personalizada se anuncia Chrome y el nombre escrito
+  // viaja íntegro dentro del sistema, que es texto libre.
   if (p.tipo === 'android') return [p.sistema, 'Android', '']
-  return [p.sistema, p.nombre, p.version]
+  return [sistemaAnunciado(p), aplicacionConocida(p.nombre) || 'Chrome', p.version]
 }
 
 /**
@@ -2544,14 +2566,128 @@ async function iniciar() {
   return SALIDA_OPERACION
 }
 
+/** Cuenta archivos bajo un directorio sin leer su contenido. */
+function contarArchivos(ruta) {
+  try {
+    const st = fs.statSync(ruta)
+    if (st.isFile()) return 1
+    if (!st.isDirectory()) return 0
+    let total = 0
+    for (const nombre of fs.readdirSync(ruta)) {
+      total += contarArchivos(path.join(ruta, nombre))
+    }
+    return total
+  } catch (_) {
+    return 0
+  }
+}
+
+function existe(ruta) {
+  try { return fs.existsSync(ruta) } catch (_) { return false }
+}
+
+/**
+ * Lista completa de lo conservado tras limpiar/desvincular: cada
+ * categoría conocida presente y cualquier otra entrada real de
+ * whatsapp/ y del almacén, por nombre y conteo. Nunca se imprimen
+ * nombres de archivos de credenciales ni su contenido.
+ */
+function listaConservados() {
+  const lineas = []
+  const c = credenciales()
+  const anadir = (ruta, etiqueta) => {
+    if (!existe(ruta)) return
+    const n = contarArchivos(ruta)
+    lineas.push(`${etiqueta}${n > 1 ? ` (${n} archivos)` : ''}`)
+  }
+  if (c.vinculado) {
+    lineas.push(
+      `La sesión vinculada y sus credenciales (${contarArchivos(AUTH)} archivos)`
+    )
+  } else if (existe(AUTH)) {
+    lineas.push('La carpeta de credenciales vacía, lista para vincular')
+  }
+  anadir(PERFIL, 'El perfil/identidad del dispositivo elegido')
+  anadir(IDENTIDAD, 'El registro de identidad enviada al vincular')
+  anadir(RITMO, 'El cupo diario y el ritmo de envíos')
+  anadir(DESTINOS_CACHE, 'La caché de contactos y grupos')
+  anadir(OPERACIONES, 'El registro de operaciones y recibos')
+  anadir(CRIPTO, 'El registro criptográfico')
+  anadir(RESPALDOS, 'Los respaldos de credenciales')
+  anadir(VERSION_CACHE, 'La caché de versión del cliente')
+  anadir(path.join(WA, 'segundo_plano.txt'), 'El estado publicado del segundo plano')
+  anadir(path.join(WA, 'segundo_plano.log'), 'El registro del segundo plano')
+  anadir(path.join(WA, 'segundo_plano_diagnostico.txt'), 'El diagnóstico del segundo plano')
+  anadir(CONEXION, 'El último estado de conexión')
+  anadir(ESTADO, 'El estado de sesión guardado')
+  anadir(DAEMON_PID, 'El PID del segundo plano activo')
+  anadir(PAUSA, 'La petición de pausa con propietario vivo')
+  anadir(PROPIETARIO, 'La propiedad activa del socket')
+  anadir(BLOQUEO, 'El candado de la operación en curso')
+  anadir(CODIGO, 'El código de vinculación pendiente')
+  const conocidas = new Set([
+    'auth', 'perfil.json', 'identidad.json', 'ritmo.json',
+    'destinos-cache.json', 'operaciones.jsonl', 'cripto.log',
+    'respaldos', 'version.json', 'segundo_plano.txt',
+    'segundo_plano.log', 'segundo_plano_diagnostico.txt',
+    'conexion.json', 'estado.txt', 'daemon.pid', 'pausa.req',
+    'socket.owner', 'bloqueo', 'codigo.json'
+  ])
+  try {
+    for (const nombre of fs.readdirSync(WA).sort()) {
+      if (!conocidas.has(nombre)) {
+        anadir(path.join(WA, nombre), `whatsapp/${nombre}`)
+      }
+    }
+  } catch (_) { /* almacén ilegible */ }
+  const categorias = [
+    ['stickers', 'Los stickers creados'],
+    ['audios', 'Los audios creados'],
+    ['packs', 'Los packs creados'],
+    ['tareas', 'Las tareas'],
+    ['registros', 'Los registros de actividad'],
+    ['node', 'El motor Node/Baileys extraído'],
+    ['temas', 'Los temas'],
+    ['ajustes', 'Los ajustes']
+  ]
+  const vistas = new Set(['whatsapp'])
+  for (const [nombre, etiqueta] of categorias) {
+    vistas.add(nombre)
+    anadir(path.join(HOME, nombre), etiqueta)
+  }
+  try {
+    for (const nombre of fs.readdirSync(HOME).sort()) {
+      if (!vistas.has(nombre) && !/^node\.tmp-/.test(nombre)) {
+        anadir(path.join(HOME, nombre), nombre)
+      }
+    }
+  } catch (_) { /* almacén ilegible */ }
+  lineas.push('Temas, tipografía, contornos y ajustes de la app')
+  lineas.push('La sesión principal de WhatsApp del teléfono')
+  return lineas
+}
+
+function imprimirLimpieza(acciones) {
+  process.stdout.write('Limpiado:\n')
+  if (acciones.length === 0) {
+    process.stdout.write('  · Nada: no había restos que borrar.\n')
+  } else {
+    for (const accion of acciones) process.stdout.write(`  · ${accion}\n`)
+  }
+  process.stdout.write('\nSe conservan:\n')
+  for (const linea of listaConservados()) {
+    process.stdout.write(`  · ${linea}.\n`)
+  }
+}
+
 /**
  * Limpia los restos de vinculaciones fallidas, canceladas o interrumpidas.
  *
  * Nunca borra una sesión confirmada: si `creds.json` tiene registered=true,
  * las credenciales se conservan. Tampoco interrumpe una operación en curso.
+ * Lista todo lo limpiado y todo lo conservado, sin excepción.
  */
 function limpiar() {
-  // Limpia también la pantalla y el scrollback de la consola.
   process.stdout.write('\u001b[2J\u001b[H')
   process.stdout.write('LIMPIEZA DE RESTOS\n')
   process.stdout.write('──────────────────\n')
@@ -2580,21 +2716,23 @@ function limpiar() {
     }
   }
 
-  // 1. Candado de una operación que ya murió.
   borrar(BLOQUEO, 'Candado de operación obsoleto')
-
-  // 2. Código de vinculación pendiente o caducado.
   borrar(CODIGO, 'Código de vinculación pendiente')
 
-  // 3. Petición de pausa que quedó sin dueño. Con dueño vivo se conserva:
-  // borrarla reanudaría el fondo durante el envío de otra operación.
+  const dueno = leerPropietario({ limpiar: false })
+  if (dueno && !dueno.propio && pidVivo(dueno.pid) &&
+      esProcesoWhatsApp(dueno.pid)) {
+    process.stdout.write('Propiedad del socket: con propietario vivo, se conserva.\n')
+  } else {
+    borrar(PROPIETARIO, 'Propiedad del socket obsoleta')
+  }
+
   if (pausaSolicitada()) {
     process.stdout.write('Pausa del fondo: con propietario vivo, se conserva.\n')
   } else {
     borrar(PAUSA, 'Petición de pausa sin dueño')
   }
 
-  // 4. Credenciales a medio escribir, canceladas o no confirmadas.
   const c = credenciales()
   if (!c.vinculado) {
     const restos = fs.existsSync(AUTH) ? fs.readdirSync(AUTH) : []
@@ -2604,7 +2742,6 @@ function limpiar() {
     }
   }
 
-  // 5. Estado del segundo plano cuando ya no hay proceso que lo mantenga.
   const pidDaemon = (() => {
     try {
       return Number(fs.readFileSync(DAEMON_PID, 'utf8').trim())
@@ -2622,7 +2759,6 @@ function limpiar() {
     }
   }
 
-  // 6. Extracciones temporales de una instalación interrumpida.
   try {
     for (const nombre of fs.readdirSync(HOME)) {
       if (/^node\.tmp-/.test(nombre)) {
@@ -2633,30 +2769,50 @@ function limpiar() {
     /* HOME ilegible: el resto de la limpieza ya se hizo */
   }
 
-  if (acciones.length === 0) {
-    process.stdout.write('No había restos que borrar.\n')
-  } else {
-    for (const accion of acciones) process.stdout.write(`  · ${accion}\n`)
-  }
-
-  process.stdout.write('\nSe conservan:\n')
-  process.stdout.write('  · La sesión vinculada y sus credenciales (si existe).\n')
-  process.stdout.write('  · El perfil del dispositivo y el cupo diario.\n')
-  process.stdout.write('  · Stickers, audios, tareas y registros.\n')
+  imprimirLimpieza(acciones)
   if (!c.vinculado) {
     process.stdout.write('\nAhora puedes vincular de nuevo con QR o código.\n')
   }
   return SALIDA_OK
 }
 
+/**
+ * Desvincula este dispositivo de verdad: envía
+ * remove-companion-device y ESPERA la respuesta IQ del servidor
+ * (query, no sendNode). El logout de serie de Baileys usa sendNode
+ * y cierra el socket sin esperar acuse; borrar las credenciales
+ * locales acto seguido dejaba el dispositivo en Dispositivos
+ * vinculados con el cierre pendiente. Aquí solo se borra lo local
+ * tras el IQ result; si el servidor no confirma, las credenciales
+ * se conservan para poder reintentar.
+ */
 async function cerrar() {
   const c = credenciales()
   if (!c.vinculado) {
     if (c.incompleta) {
+      const acciones = []
+      const n = contarArchivos(AUTH)
       fs.rmSync(AUTH, { recursive: true, force: true })
       fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
+      acciones.push(`Credenciales incompletas (${n} archivos)`)
+      if (existe(CODIGO)) {
+        borrarCodigo()
+        acciones.push('Código de vinculación pendiente')
+      }
+      for (const [ruta, etiqueta] of [
+        [CONEXION, 'Último estado de conexión'],
+        [ESTADO, 'Estado de sesión anterior']
+      ]) {
+        if (existe(ruta)) {
+          fs.rmSync(ruta, { force: true })
+          acciones.push(etiqueta)
+        }
+      }
       guardarEstado('sin-sesion')
-      process.stdout.write('Se eliminaron los restos de una vinculación incompleta.\n')
+      process.stdout.write('LIMPIEZA DE RESTOS\n')
+      process.stdout.write('──────────────────\n')
+      imprimirLimpieza(acciones)
+      process.stdout.write('\nSe eliminaron los restos de una vinculación incompleta.\n')
       return SALIDA_OK
     }
     process.stdout.write('No hay ninguna sesión vinculada.\n')
@@ -2665,19 +2821,75 @@ async function cerrar() {
   await pausarFondo()
   if (!tomarBloqueo()) return SALIDA_OPERACION
   process.stdout.write('Cerrando la sesión de este dispositivo…\n')
+  let confirmado = false
   try {
     const sock = await conectarConSesion(45000)
-    await sock.logout()
-    process.stdout.write('WhatsApp confirmó el cierre de esta sesión.\n')
+    const respuesta = await Promise.race([
+      sock.query({
+        tag: 'iq',
+        attrs: {
+          to: 's.whatsapp.net',
+          type: 'set',
+          id: sock.generateMessageTag(),
+          xmlns: 'md'
+        },
+        content: [
+          {
+            tag: 'remove-companion-device',
+            attrs: { jid: c.id, reason: 'user_initiated' }
+          }
+        ]
+      }),
+      dormir(30000).then(() => {
+        throw new Error('WhatsApp no respondió al cierre en 30 s')
+      })
+    ])
+    if (respuesta && respuesta.attrs && respuesta.attrs.type &&
+        respuesta.attrs.type !== 'result') {
+      throw new Error(
+        `WhatsApp respondió ${respuesta.attrs.type} al cierre`)
+    }
+    confirmado = true
+    process.stdout.write(
+      'WhatsApp confirmó la desvinculación: el dispositivo se ' +
+      'retira de Dispositivos vinculados.\n')
+    try { await sock.end(undefined) } catch (_) { /* ya cerrado */ }
+    await dormir(300)
   } catch (e) {
-    aviso(`No se pudo confirmar con el servidor: ${e.message}`)
-    process.stdout.write('Se eliminarán las credenciales locales.\n')
+    aviso(`No se pudo confirmar la desvinculación con el servidor: ${e.message}`)
+    process.stdout.write(
+      'Las credenciales locales se conservan para reintentar; ' +
+      'el dispositivo sigue vinculado hasta que WhatsApp confirme.\n')
+    return SALIDA_OPERACION
   }
+  if (!confirmado) return SALIDA_OPERACION
+
+  const acciones = []
+  const n = contarArchivos(AUTH)
   fs.rmSync(AUTH, { recursive: true, force: true })
   fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
+  acciones.push(`Sesión y credenciales de este dispositivo (${n} archivos)`)
+  if (existe(CODIGO)) {
+    borrarCodigo()
+    acciones.push('Código de vinculación pendiente')
+  }
+  for (const [ruta, etiqueta] of [
+    [CONEXION, 'Último estado de conexión'],
+    [ESTADO, 'Estado de sesión anterior'],
+    [DAEMON_PID, 'PID del segundo plano de la sesión cerrada']
+  ]) {
+    if (existe(ruta)) {
+      fs.rmSync(ruta, { force: true })
+      acciones.push(etiqueta)
+    }
+  }
   guardarEstado('sin-sesion')
-  borrarCodigo()
-  process.stdout.write('Sesión local eliminada. La sesión principal no se ha tocado.\n')
+  acciones.push('Estado guardado como sin sesión')
+  process.stdout.write('\nLIMPIEZA DE RESTOS\n')
+  process.stdout.write('──────────────────\n')
+  imprimirLimpieza(acciones)
+  process.stdout.write(
+    '\nSesión desvinculada. La sesión principal del teléfono no se ha tocado.\n')
   return SALIDA_OK
 }
 
