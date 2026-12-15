@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -170,9 +169,15 @@ object DialogosInternosCompose {
         palette: ThemeManager.Palette,
         content: @Composable ColumnScope.() -> Unit
     ) {
-        val contenedor = LocalWindowInfo.current.containerSize
+        // Altura de la PANTALLA real, no del contenedor del propio
+        // diálogo: LocalWindowInfo dentro de un Dialog devuelve el
+        // tamaño de esa ventana (aún sin medir al componer), y la
+        // columna del menú colapsaba a altura cero —la ventana se
+        // «mostraba» pero no se veía nada—. Era la regresión de la
+        // pasada de lint que cambió screenHeightDp por containerSize.
+        val contextoAltura = LocalContext.current
         val altoPantalla = with(LocalDensity.current) {
-            contenedor.height.toDp()
+            contextoAltura.resources.displayMetrics.heightPixels.toDp()
         }
         Column(
             Modifier

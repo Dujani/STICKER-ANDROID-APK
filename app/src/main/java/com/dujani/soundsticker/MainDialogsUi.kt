@@ -31,7 +31,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
@@ -123,9 +122,15 @@ object DialogoPrincipalCompose {
     ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
-        val contenedor = LocalWindowInfo.current.containerSize
+        // Altura de la PANTALLA real, no del contenedor del propio
+        // diálogo: LocalWindowInfo dentro de un Dialog devuelve el
+        // tamaño de esa ventana (aún sin medir al componer), y la
+        // columna del menú colapsaba a altura cero —la ventana se
+        // «mostraba» pero no se veía nada—. Era la regresión de la
+        // pasada de lint que cambió screenHeightDp por containerSize.
+        val contextoAltura = LocalContext.current
         val altoPantalla = with(LocalDensity.current) {
-            contenedor.height.toDp()
+            contextoAltura.resources.displayMetrics.heightPixels.toDp()
         }
         // Scroll propio con tope del 88 %: en diálogos largos el gesto
         // desplaza el contenido, nunca la interfaz principal de fondo;
@@ -392,9 +397,15 @@ object DestinosCompose {
         val orden = remember {
             mutableStateListOf<String>()
         }
-        val contenedor = LocalWindowInfo.current.containerSize
+        // Altura de la PANTALLA real, no del contenedor del propio
+        // diálogo: LocalWindowInfo dentro de un Dialog devuelve el
+        // tamaño de esa ventana (aún sin medir al componer), y la
+        // columna del menú colapsaba a altura cero —la ventana se
+        // «mostraba» pero no se veía nada—. Era la regresión de la
+        // pasada de lint que cambió screenHeightDp por containerSize.
+        val contextoAltura = LocalContext.current
         val altoPantalla = with(LocalDensity.current) {
-            contenedor.height.toDp()
+            contextoAltura.resources.displayMetrics.heightPixels.toDp()
         }
         Column(
             Modifier
@@ -742,9 +753,15 @@ object DestinosCompose {
                 androidx.compose.ui.focus.FocusRequester()
             }
         }
-        val contenedor = LocalWindowInfo.current.containerSize
+        // Altura de la PANTALLA real, no del contenedor del propio
+        // diálogo: LocalWindowInfo dentro de un Dialog devuelve el
+        // tamaño de esa ventana (aún sin medir al componer), y la
+        // columna del menú colapsaba a altura cero —la ventana se
+        // «mostraba» pero no se veía nada—. Era la regresión de la
+        // pasada de lint que cambió screenHeightDp por containerSize.
+        val contextoAltura = LocalContext.current
         val altoPantalla = with(LocalDensity.current) {
-            contenedor.height.toDp()
+            contextoAltura.resources.displayMetrics.heightPixels.toDp()
         }
         Column(
             Modifier
@@ -1005,9 +1022,15 @@ object AyudaModoActualizacionCompose {
     ): Dialog? = mostrarDialogoCompose(activity) { atras, cerrar ->
         val palette = rememberLabPalette()
         val context = LocalContext.current
-        val contenedor = LocalWindowInfo.current.containerSize
+        // Altura de la PANTALLA real, no del contenedor del propio
+        // diálogo: LocalWindowInfo dentro de un Dialog devuelve el
+        // tamaño de esa ventana (aún sin medir al componer), y la
+        // columna del menú colapsaba a altura cero —la ventana se
+        // «mostraba» pero no se veía nada—. Era la regresión de la
+        // pasada de lint que cambió screenHeightDp por containerSize.
+        val contextoAltura = LocalContext.current
         val altoPantalla = with(LocalDensity.current) {
-            contenedor.height.toDp()
+            contextoAltura.resources.displayMetrics.heightPixels.toDp()
         }
         Column(
             Modifier
@@ -1158,9 +1181,15 @@ object AyudaModoActualizacionCompose {
         }
         var descargando by remember { mutableStateOf(false) }
         var listo by remember { mutableStateOf(false) }
-        val contenedor = LocalWindowInfo.current.containerSize
+        // Altura de la PANTALLA real, no del contenedor del propio
+        // diálogo: LocalWindowInfo dentro de un Dialog devuelve el
+        // tamaño de esa ventana (aún sin medir al componer), y la
+        // columna del menú colapsaba a altura cero —la ventana se
+        // «mostraba» pero no se veía nada—. Era la regresión de la
+        // pasada de lint que cambió screenHeightDp por containerSize.
+        val contextoAltura = LocalContext.current
         val altoPantalla = with(LocalDensity.current) {
-            contenedor.height.toDp()
+            contextoAltura.resources.displayMetrics.heightPixels.toDp()
         }
         Column(
             Modifier

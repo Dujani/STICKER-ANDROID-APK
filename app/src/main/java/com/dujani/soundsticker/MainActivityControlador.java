@@ -1116,6 +1116,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
             Runnable pendiente = menuResultadoPendiente;
             menuResultadoPendiente = null;
             new Handler(Looper.getMainLooper()).postDelayed(pendiente, 350);
+        } else {
+            // Menú guardado si la actividad/proceso murió tras el 100 %.
+            reabrirMenuResultadoGuardado();
         }
         buscarActualizacion(false);
         handlerActualizaciones.removeCallbacks(comprobacionPeriodica);
@@ -2611,13 +2614,108 @@ public abstract class MainActivityControlador extends ComponentActivity {
     /** Menú de resultado que no pudo mostrarse (app en segundo plano). */
     private Runnable menuResultadoPendiente;
     private int menuResultadoIntentos;
+    private Dialog menuResultadoDialogo;
+    private boolean menuResultadoInteractuado;
+
+    // El menú de resultado pendiente también se guarda en preferencias:
+    // si la actividad se recrea (tema, rotación) o el proceso muere
+    // entre el 100 % y la apertura, al volver se abre igualmente. Solo
+    // se borra cuando la ventana quedó verificada visible o el usuario
+    // la cerró; nunca se reabre tras un cierre del usuario.
+    private static final String PREF_MENU_PACK = "menu_resultado_pack";
+    private static final String PREF_MENU_ZIP = "menu_resultado_zip";
+    private static final String PREF_MENU_MEDIA = "menu_resultado_media";
+    private static final String PREF_MENU_PARES = "menu_resultado_pares";
+    private static final String PREF_MENU_TOTAL = "menu_resultado_total";
+    private static final String PREF_MENU_FALLOS = "menu_resultado_fallos";
+    private static final String PREF_MENU_CUANDO = "menu_resultado_cuando";
+
+    private void guardarMenuResultadoPendiente(StickerPackBuilder.Pack pack,
+                                               File zip, File motionMedia,
+                                               int pares, int total,
+                                               java.util.List<String> fallos) {
+        prefs.edit()
+                .putString(PREF_MENU_PACK, pack.id)
+                .putString(PREF_MENU_ZIP, zip.getAbsolutePath())
+                .putString(PREF_MENU_MEDIA, motionMedia == null
+                        ? "" : motionMedia.getAbsolutePath())
+                .putInt(PREF_MENU_PARES, pares)
+                .putInt(PREF_MENU_TOTAL, total)
+                .putString(PREF_MENU_FALLOS, fallos == null
+                        ? "" : String.join("\n", fallos))
+                .putLong(PREF_MENU_CUANDO, System.currentTimeMillis())
+                .apply();
+    }
+
+    private void borrarMenuResultadoPendiente() {
+        prefs.edit()
+                .remove(PREF_MENU_PACK).remove(PREF_MENU_ZIP)
+                .remove(PREF_MENU_MEDIA).remove(PREF_MENU_PARES)
+                .remove(PREF_MENU_TOTAL).remove(PREF_MENU_FALLOS)
+                .remove(PREF_MENU_CUANDO)
+                .apply();
+    }
+
+    /** Reabre el menú guardado si la actividad/proceso murió antes. */
+    private void reabrirMenuResultadoGuardado() {
+        if (menuResultadoPendiente != null) return;
+        if (menuResultadoDialogo != null && menuResultadoDialogo.isShowing()) {
+            return;
+        }
+        String packId = prefs.getString(PREF_MENU_PACK, null);
+        String zipPath = prefs.getString(PREF_MENU_ZIP, null);
+        if (packId == null || zipPath == null) return;
+        long cuando = prefs.getLong(PREF_MENU_CUANDO, 0L);
+        if (System.currentTimeMillis() - cuando > 24L * 60 * 60 * 1000) {
+            borrarMenuResultadoPendiente();
+            return;
+        }
+        StickerPackBuilder.Pack pack = StickerPackBuilder.load(this, packId);
+        File zip = new File(zipPath);
+        if (pack == null || pack.stickers == null || pack.stickers.isEmpty()
+                || !zip.isFile() || zip.length() <= 0) {
+            borrarMenuResultadoPendiente();
+            return;
+        }
+        String mediaPath = prefs.getString(PREF_MENU_MEDIA, "");
+        File media = mediaPath == null || mediaPath.isEmpty()
+                ? null : new File(mediaPath);
+        if (media != null && !media.isFile()) media = null;
+        int pares = prefs.getInt(PREF_MENU_PARES, 0);
+        int total = prefs.getInt(PREF_MENU_TOTAL, pack.stickers.size());
+        String fallosTexto = prefs.getString(PREF_MENU_FALLOS, "");
+        java.util.List<String> fallos = new ArrayList<>();
+        if (fallosTexto != null && !fallosTexto.isEmpty()) {
+            fallos.addAll(java.util.Arrays.asList(fallosTexto.split("\n")));
+        }
+        // Primer par guardado junto al pack, como en la creación.
+        SoundStickerWriter.SoundSticker primero = null;
+        File dir = StickerPackBuilder.dir(this, pack.id);
+        File webp = new File(dir, "sound_sticker_1.webp");
+        File ogg = new File(dir, "sound_sticker_1.ogg");
+        if (pares > 0 && webp.isFile() && ogg.isFile()) {
+            primero = new SoundStickerWriter.SoundSticker();
+            primero.webp = webp;
+            primero.ogg = ogg;
+            primero.audioBytes = ogg.length();
+            primero.sha256 = SoundStickerWriter.sha256Declarado(webp);
+        }
+        final SoundStickerWriter.SoundSticker primeroFinal = primero;
+        final File mediaFinal = media;
+        trace("menu resultado guardado: reabriendo pack " + pack.id);
+        new Handler(Looper.getMainLooper()).postDelayed(
+                () -> mostrarMenuResultado(pack, zip, primeroFinal,
+                        mediaFinal, pares, total, fallos), 400);
+    }
 
     /**
-     * Muestra el menú de «Sticker con audio» al terminar la creación. Si la
-     * ventana no puede mostrarse en ese momento (segundo plano, token
-     * inválido, excepción al construirlo), queda pendiente y se abre en
-     * cuanto la actividad vuelve a primer plano: nunca desaparece en
-     * silencio como ocurría antes.
+     * Muestra el menú de «Sticker con audio» al terminar la creación,
+     * al llegar al 100 %. No basta con que show() no lance: la ventana
+     * se verifica visible (adjunta y con altura real) unos instantes
+     * después; si se cerró sola o quedó colapsada sin que el usuario
+     * la tocara, se reintenta. Si la actividad estaba en segundo plano
+     * o se recreó, queda pendiente —también en preferencias— y se abre
+     * al volver a primer plano: nunca desaparece en silencio.
      */
     private void mostrarMenuResultado(final StickerPackBuilder.Pack pack,
                                       final File zip,
@@ -2631,29 +2729,94 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 || zip == null || !zip.isFile() || zip.length() <= 0) {
             menuResultadoPendiente = null;
             menuResultadoIntentos = 0;
+            borrarMenuResultadoPendiente();
             setStatus("MENÚ DE RESULTADO NO DISPONIBLE\n"
                     + "El pack o su ZIP no están completos; vuelve a crearlo.");
             uiToast("No se pudo mostrar el menú de resultado: "
                     + "pack o ZIP incompleto", Toast.LENGTH_LONG).show();
             return;
         }
-        boolean mostrado = false;
+        guardarMenuResultadoPendiente(pack, zip, motionMedia, pares, total,
+                fallos);
+        Dialog dialogo = null;
         String error = null;
         try {
-            mostrado = showMotionAudioResult(pack, zip, sound, motionMedia,
+            dialogo = showMotionAudioResult(pack, zip, sound, motionMedia,
                     pares, total, fallos);
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
+            if (e instanceof VirtualMachineError
+                    && !(e instanceof StackOverflowError)) throw (Error) e;
             error = e.getMessage() == null
                     ? e.getClass().getSimpleName() : e.getMessage();
             trace("menu resultado error: " + e);
         }
-        if (mostrado) {
-            menuResultadoPendiente = null;
-            menuResultadoIntentos = 0;
+        if (dialogo != null && dialogo.isShowing()) {
+            menuResultadoDialogo = dialogo;
+            menuResultadoInteractuado = false;
+            // Cualquier toque o tecla del usuario marca cierre suyo:
+            // la verificación no debe reabrir lo que él cerró.
+            if (dialogo.getWindow() != null) {
+                dialogo.getWindow().getDecorView().setOnTouchListener(
+                        (v, evento) -> {
+                            menuResultadoInteractuado = true;
+                            return false;
+                        });
+            }
+            dialogo.setOnKeyListener((d, codigo, evento) -> {
+                menuResultadoInteractuado = true;
+                return false;
+            });
+            final Dialog dialogoFinal = dialogo;
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (menuResultadoDialogo != dialogoFinal) return;
+                View decor = dialogoFinal.getWindow() == null ? null
+                        : dialogoFinal.getWindow().getDecorView();
+                boolean visible = dialogoFinal.isShowing() && decor != null
+                        && decor.isAttachedToWindow()
+                        && decor.getHeight() > 0
+                        && decor.getVisibility() == View.VISIBLE;
+                if (visible) {
+                    // Verificado en pantalla: ya no está pendiente.
+                    menuResultadoPendiente = null;
+                    menuResultadoIntentos = 0;
+                    borrarMenuResultadoPendiente();
+                    trace("menu resultado visible verificado");
+                    return;
+                }
+                menuResultadoDialogo = null;
+                if (menuResultadoInteractuado) {
+                    // Lo cerró el usuario: no reabrir.
+                    menuResultadoPendiente = null;
+                    menuResultadoIntentos = 0;
+                    borrarMenuResultadoPendiente();
+                    return;
+                }
+                // Se «mostró» pero no se ve (colapsado o cerrado solo):
+                // antes esto se daba por bueno y el menú no aparecía.
+                trace("menu resultado no visible tras mostrar; reintentando");
+                try {
+                    dialogoFinal.dismiss();
+                } catch (RuntimeException ignored) {
+                }
+                reintentarMenuResultado(pack, zip, sound, motionMedia,
+                        pares, total, fallos,
+                        "la ventana del menú no quedó visible");
+            }, 800);
             return;
         }
+        reintentarMenuResultado(pack, zip, sound, motionMedia, pares,
+                total, fallos, error);
+    }
+
+    private void reintentarMenuResultado(final StickerPackBuilder.Pack pack,
+                                         final File zip,
+                                         final SoundStickerWriter.SoundSticker sound,
+                                         final File motionMedia,
+                                         final int pares, final int total,
+                                         final java.util.List<String> fallos,
+                                         String error) {
         menuResultadoIntentos++;
-        if (menuResultadoIntentos <= 3) {
+        if (menuResultadoIntentos <= 5) {
             // La ventana puede fallar transitoriamente (segundo plano,
             // token aún no válido, diálogo de actualización encima):
             // reintentar con espera y también al volver a primer
@@ -2675,6 +2838,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         }
         menuResultadoPendiente = null;
         menuResultadoIntentos = 0;
+        borrarMenuResultadoPendiente();
         String detalle = error != null ? error
                 : "la ventana no pudo mostrarse";
         setStatus("MENÚ DE RESULTADO NO DISPONIBLE\n" + detalle
@@ -4742,7 +4906,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     updateUi();
                     if (completo) {
                         StickerProgress.INSTANCE.completar(progressId,
-                                "LISTO_PARA_ENVIAR · PACK CON AUDIO VALIDADO · "
+                                "LISTO · CREACIÓN DE STICKERS TERMINADA · PACK CON AUDIO VALIDADO · "
                                         + sonidos.size() + " pares WebP+Ogg", true);
                         mostrarMenuResultado(pack, zip, primero, motionMedia,
                                 sonidos.size(), total, fallos);
@@ -4785,6 +4949,12 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     StickerProgress.INSTANCE.fallar(progressId, text);
                     uiToast("No se pudo crear el ZIP: " + text,
                             Toast.LENGTH_LONG).show();
+                    // Los stickers ya están creados: el menú de envío
+                    // se abre igualmente regenerando el ZIP, en vez de
+                    // dejar la creación sin menú.
+                    if (pack.stickers != null && !pack.stickers.isEmpty()) {
+                        abrirMenuStickerConAudio(pack, null, motionMedia);
+                    }
                 });
             } finally {
                 for (File temporal : temporales) temporal.delete();
@@ -5035,7 +5205,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         hilo.start();
     }
 
-    private boolean showMotionAudioResult(final StickerPackBuilder.Pack pack,
+    private Dialog showMotionAudioResult(final StickerPackBuilder.Pack pack,
                                        final File zip,
                                        final SoundStickerWriter.SoundSticker sound,
                                        final File motionMedia,
@@ -5087,7 +5257,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         : "\nSin audio íntegro: " + String.join("; ", fallos))
                 + "\nArchivo: " + zip.getName()
                 + (withSound ? "\nAudio: " + (sound.audioBytes / 1024) + " KB · sha256 "
-                + sound.sha256.substring(0, Math.min(12, sound.sha256.length())) + "…" : "");
+                + (sound.sha256 == null ? "—"
+                        : sound.sha256.substring(0,
+                                Math.min(12, sound.sha256.length())) + "…") : "");
 
         java.util.List<MenuEnvioCompose.OpcionMenu> opciones =
                 new java.util.ArrayList<>();
