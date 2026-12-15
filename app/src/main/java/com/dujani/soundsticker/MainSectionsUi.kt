@@ -1458,11 +1458,11 @@ object SeccionesPrincipalesCompose {
      * botón) / «+5 S »» uniformes y centrados, interruptor REPETIR
      * VÍDEO CORTO y barra/porcentaje/etapa del progreso de creación,
      * en el mismo orden y con los mismos márgenes, colores y
-     * acciones que la tarjeta clásica. El vídeo ocupa todo el ancho
-     * disponible sin deformarse: si es horizontal abarca todo lo
-     * horizontal y si es vertical crece en alto (hasta 1,5 veces el
-     * ancho de la tarjeta) en vez de quedar pequeño en el centro con
-     * márgenes enormes. Sin leyendas de fotograma/encuadre bajo el
+     * acciones que la tarjeta clásica. El cuadro del vídeo es un
+     * 60 % menos alto que el de la 2.65.55 (altura resultante: el
+     * 40 % de la anterior), escalando también el ancho de forma
+     * uniforme y centrada para no deformarlo, sea horizontal o
+     * vertical. Sin leyendas de fotograma/encuadre bajo el
      * vídeo: ese espacio lo ocupa la propia vista previa, con la
      * guía de centrado visible y persistente sobre ella.
      */
@@ -1482,9 +1482,10 @@ object SeccionesPrincipalesCompose {
         TarjetaPrincipal(palette) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val anchoMaximo = maxWidth
-                // Alto máximo proporcional al ancho: un vertical 9:16
-                // llega a ~1,5× el ancho de alto y casi todo el ancho
-                // de la tarjeta, sin deformarse ni quedar pequeño.
+                // Cuadro un 60 % menos alto que en la 2.65.55: se
+                // calcula el tamaño anterior (alto máximo de 1,5× el
+                // ancho) y luego se escala al 40 % en alto y ancho,
+                // uniforme y centrado, sin deformar el vídeo.
                 val altoMaximo = anchoMaximo * 1.5f
                 var anchoVideo = anchoMaximo
                 var altoVideo = altoMaximo
@@ -1509,6 +1510,8 @@ object SeccionesPrincipalesCompose {
                         }
                     }
                 }
+                anchoVideo *= 0.4f
+                altoVideo *= 0.4f
                 Box(
                     Modifier
                         .fillMaxWidth()
