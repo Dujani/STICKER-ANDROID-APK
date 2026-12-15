@@ -46,8 +46,15 @@ data class StyleVisuals(
     val dialogs: Int = DIALOG_PANEL,
     /** 0 tema, 1 elevadas, 2 planas. */
     val surfaces: Int = SURFACE_THEME,
-    /** 0 compacto, 1 normal, 2 amplio: altura de botones y controles. */
-    val controlScale: Int = 1
+    /** 0 compacto, 1 normal, 2 amplio: opción rápida de tamaño. */
+    val controlScale: Int = 1,
+    /**
+     * Tamaño fino de controles 0..100 (0 = compacto, 50 = normal,
+     * 100 = amplio). Es el valor que manda: las tres opciones rápidas lo
+     * fijan en 0/50/100 y el deslizador lo ajusta de forma fina. Se aplica
+     * a toda la interfaz sin excepción.
+     */
+    val controlSizePercent: Int = 50
 ) {
     companion object {
         const val NAV_AUTO = 0
@@ -147,7 +154,11 @@ object StyleConfigStore {
             menus = valor("menus", base.menus).coerceIn(0, 2),
             dialogs = valor("dialogs", base.dialogs).coerceIn(0, 2),
             surfaces = valor("surfaces", base.surfaces).coerceIn(0, 2),
-            controlScale = valor("control", base.controlScale).coerceIn(0, 2)
+            controlScale = valor("control", base.controlScale).coerceIn(0, 2),
+            controlSizePercent = valor(
+                "control_pct",
+                valor("control", base.controlScale).coerceIn(0, 2) * 50
+            ).coerceIn(0, 100)
         )
     }
 
@@ -225,7 +236,8 @@ object StyleConfigStore {
                     menus = StyleVisuals.MENU_NEON,
                     dialogs = StyleVisuals.DIALOG_NEON,
                     surfaces = StyleVisuals.SURFACE_ELEVATED,
-                    controlScale = miuix.controlScale
+                    controlScale = miuix.controlScale,
+                    controlSizePercent = miuix.controlSizePercent
                 )
             }
         }
@@ -262,7 +274,8 @@ object StyleConfigStore {
             menus = visuales.menus.coerceIn(0, 2),
             dialogs = visuales.dialogs.coerceIn(0, 2),
             surfaces = visuales.surfaces.coerceIn(0, 2),
-            controlScale = visuales.controlScale.coerceIn(0, 2)
+            controlScale = visuales.controlScale.coerceIn(0, 2),
+            controlSizePercent = visuales.controlSizePercent.coerceIn(0, 100)
         )
         cache[limpio] = saneado
         _estado.value = HashMap(cache)
@@ -294,6 +307,7 @@ object StyleConfigStore {
                     prefs[clave(estilo, "dialogs")] = visuales.dialogs
                     prefs[clave(estilo, "surfaces")] = visuales.surfaces
                     prefs[clave(estilo, "control")] = visuales.controlScale
+                    prefs[clave(estilo, "control_pct")] = visuales.controlSizePercent
                 }
             }
         }
@@ -320,7 +334,14 @@ object StyleConfigStore {
             "opacity" -> actual.copy(cardOpacity = valor.coerceIn(30, 255))
             "blur" -> actual.copy(blur = valor.coerceIn(0, 30))
             "bottom" -> actual.copy(bottomStyle = valor.coerceIn(0, 2))
-            "control" -> actual.copy(controlScale = valor.coerceIn(0, 2))
+            "control" -> actual.copy(
+                controlScale = valor.coerceIn(0, 2),
+                controlSizePercent = valor.coerceIn(0, 2) * 50
+            )
+            "control_pct" -> actual.copy(
+                controlSizePercent = valor.coerceIn(0, 100),
+                controlScale = escalaDesdePercent(valor)
+            )
             else -> return
         }
         if (nuevo == actual) return
@@ -334,6 +355,7 @@ object StyleConfigStore {
                         "opacity" -> nuevo.cardOpacity
                         "blur" -> nuevo.blur
                         "control" -> nuevo.controlScale
+                        "control_pct" -> nuevo.controlSizePercent
                         else -> nuevo.bottomStyle
                     }
                 }
@@ -357,7 +379,8 @@ object StyleConfigStore {
                     cardOpacity = visuales.cardOpacity,
                     blur = visuales.blur,
                     bottomStyle = visuales.bottomStyle,
-                    controlScale = visuales.controlScale
+                    controlScale = visuales.controlScale,
+                    controlSizePercent = visuales.controlSizePercent
                 )
             )
         }
@@ -400,7 +423,8 @@ object StyleConfigStore {
                 cardOpacity = miuix.cardOpacity,
                 blur = miuix.blur,
                 bottomStyle = miuix.bottomStyle,
-                controlScale = miuix.controlScale
+                controlScale = miuix.controlScale,
+                controlSizePercent = miuix.controlSizePercent
             )
         )
     }
@@ -418,7 +442,7 @@ object StyleConfigStore {
             for (valor in intArrayOf(
                 v.cornerPercent, v.cardOpacity, v.blur, v.bottomStyle,
                 v.navBar, v.toolbar, v.progress, v.controls, v.menus,
-                v.dialogs, v.surfaces, v.controlScale
+                v.dialogs, v.surfaces, v.controlScale, v.controlSizePercent
             )) {
                 firma = firma * 31 + valor
             }
@@ -498,14 +522,42 @@ object StyleConfigStore {
     @JvmStatic
     fun blurDp(context: Context): Int = actual(context).blur.coerceIn(0, 30)
 
+    /** Opción rápida (0/1/2) más cercana a un valor fino 0..100. */
+    fun escalaDesdePercent(percent: Int): Int = when {
+        percent < 25 -> 0
+        percent < 75 -> 1
+        else -> 2
+    }
+
     /**
-     * Altura de un control según el tamaño elegido (compacto/normal/amplio).
-     * Es la única fórmula: la usan Compose, MIUIX y las vistas Java.
+     * Factor de tamaño de controles desde el valor fino: 0 % = 0,82
+     * (compacto), 50 % = 1,00 (normal), 100 % = 1,22 (amplio). Extremos
+     * acotados para que nada se salga de los bordes.
+     */
+    fun factorDesdePercent(percent: Int): Float {
+        val p = percent.coerceIn(0, 100)
+        return if (p <= 50) 0.82f + (p / 50f) * 0.18f
+        else 1f + ((p - 50) / 50f) * 0.22f
+    }
+
+    /** Factor vigente del estilo activo; manda el valor fino 0..100. */
+    @JvmStatic
+    fun factorControles(context: Context): Float =
+        factorDesdePercent(actual(context).controlSizePercent)
+
+    /**
+     * Altura real de un control en vistas Java según el tamaño fino.
+     * En Compose la escala la aplica la densidad global de
+     * `AppTypographyScope`, así que allí se usa [controlHeightBaseDp]
+     * para no escalar dos veces.
      */
     @JvmStatic
     fun controlHeightDp(context: Context, base: Int): Int =
-        (base + (actual(context).controlScale.coerceIn(0, 2) - 1) * 6)
-            .coerceAtLeast(28)
+        Math.round(base * factorControles(context)).coerceAtLeast(26)
+
+    /** Altura base para Compose: la densidad global ya aplica el factor. */
+    @JvmStatic
+    fun controlHeightBaseDp(context: Context, base: Int): Int = base
 
     /**
      * Desenfoque real detrás de una ventana (diálogos) con el valor elegido,

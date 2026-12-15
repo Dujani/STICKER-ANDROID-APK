@@ -391,7 +391,7 @@ object SeccionesPrincipalesCompose {
                 .alpha(if (habilitado) 1f else 0.3f)
                 .fillMaxWidth()
                 .heightIn(
-                    min = StyleConfigStore.controlHeightDp(context, 46).dp
+                    min = StyleConfigStore.controlHeightBaseDp(context, 46).dp
                 )
                 .clip(forma)
                 .then(fondo)
@@ -524,7 +524,7 @@ object SeccionesPrincipalesCompose {
             Modifier
                 .then(modifier)
                 .heightIn(
-                    min = StyleConfigStore.controlHeightDp(context, 40).dp
+                    min = StyleConfigStore.controlHeightBaseDp(context, 40).dp
                 )
                 .clip(forma)
                 .background(
@@ -1584,7 +1584,7 @@ object SeccionesPrincipalesCompose {
                     .fillMaxWidth()
                     .heightIn(
                         min = StyleConfigStore
-                            .controlHeightDp(context, 40).dp
+                            .controlHeightBaseDp(context, 40).dp
                     )
                     .clickable(
                         interactionSource = remember {

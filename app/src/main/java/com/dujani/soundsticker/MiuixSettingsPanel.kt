@@ -180,7 +180,7 @@ fun MiuixSettingsPanel(
                                     .weight(1f)
                                     .heightIn(
                                         min = StyleConfigStore
-                                            .controlHeightDp(contexto, 40).dp
+                                            .controlHeightBaseDp(contexto, 40).dp
                                     )
                                     .clip(forma)
                                     .background(
@@ -268,9 +268,33 @@ fun MiuixSettingsPanel(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("COMPACTO", "NORMAL", "AMPLIO").forEachIndexed { index, nombre ->
                         TemaOption(
-                            nombre, ajustes.controlScale == index, palette,
+                            nombre,
+                            ajustes.controlSizePercent == index * 50,
+                            palette,
                             Color(palette.accent)
-                        ) { onCambio { it.copy(controlScale = index) } }
+                        ) {
+                            onCambio {
+                                it.copy(
+                                    controlScale = index,
+                                    controlSizePercent = index * 50
+                                )
+                            }
+                        }
+                    }
+                }
+                // Deslizador fino 0..100 debajo de la última opción.
+                Spacer(Modifier.height(8.dp))
+                FilaSlider(
+                    palette, "TAMAÑO PERSONALIZADO",
+                    ajustes.controlSizePercent.toFloat(), 0f..100f,
+                    "${ajustes.controlSizePercent}%"
+                ) { valor ->
+                    val percent = valor.toInt().coerceIn(0, 100)
+                    onCambio {
+                        it.copy(
+                            controlSizePercent = percent,
+                            controlScale = StyleConfigStore.escalaDesdePercent(percent)
+                        )
                     }
                 }
             }

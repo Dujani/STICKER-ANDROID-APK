@@ -666,7 +666,7 @@ object DialogosInternosCompose {
                         .fillMaxWidth()
                         .heightIn(
                             min = StyleConfigStore
-                                .controlHeightDp(context, 46).dp
+                                .controlHeightBaseDp(context, 46).dp
                         )
                         .clip(forma)
                         .background(Color(conAlfa(palette.bg, 0x59)))

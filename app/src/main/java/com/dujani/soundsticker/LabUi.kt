@@ -413,7 +413,7 @@ fun TemaTile(
     Column(
         modifier
             .fillMaxWidth()
-            .heightIn(min = StyleConfigStore.controlHeightDp(context, 64).dp)
+            .heightIn(min = StyleConfigStore.controlHeightBaseDp(context, 64).dp)
             .clip(shape)
             .background(
                 Brush.verticalGradient(
@@ -472,7 +472,7 @@ fun TemaOption(
     Box(
         modifier
             .fillMaxWidth()
-            .heightIn(min = StyleConfigStore.controlHeightDp(context, 40).dp)
+            .heightIn(min = StyleConfigStore.controlHeightBaseDp(context, 40).dp)
             .alpha(if (enabled) 1f else 0.35f)
             .clip(shape)
             .background(
@@ -543,7 +543,7 @@ fun TemaAction(
     Box(
         modifier
             .heightIn(
-                min = StyleConfigStore.controlHeightDp(
+                min = StyleConfigStore.controlHeightBaseDp(
                     context, if (compact) 40 else 46
                 ).dp
             )
@@ -665,8 +665,8 @@ fun LabProgress(
 ) {
     val context = LocalContext.current
     // Mitad de grosor que antes, con el contorno global alrededor.
-    val alto = ((4 + (StyleConfigStore.actual(context).controlScale - 1) * 2)
-        .coerceAtLeast(2)) / 2f
+    // La densidad global (tamaño de controles) ya escala el grosor.
+    val alto = 2f
     val formaBarra = RoundedCornerShape(50)
     val bordeBarra = labBorder(color.copy(alpha = 0.55f), formaBarra)
     if (LocalMiuixActive.current) {
@@ -772,7 +772,7 @@ fun LabAction(
     Box(
         modifier
             .heightIn(
-                min = StyleConfigStore.controlHeightDp(
+                min = StyleConfigStore.controlHeightBaseDp(
                     LocalContext.current, if (mini) 28 else if (compact) 40 else 46
                 ).dp
             )
@@ -824,7 +824,7 @@ fun LabChip(
     )
     Box(
         Modifier
-            .heightIn(min = StyleConfigStore.controlHeightDp(context, 36).dp)
+            .heightIn(min = StyleConfigStore.controlHeightBaseDp(context, 36).dp)
             .alpha(if (enabled) 1f else 0.35f)
             .clip(shape)
             .background(if (selected) color.copy(alpha = 0.18f) else Color.Transparent)

@@ -693,8 +693,8 @@ object AppearanceStore {
                     vista.minHeight = altoControl(40)
                 }
             is android.widget.SeekBar -> {
-                val extra = ((StyleConfigStore.actual(vista.context)
-                    .controlScale - 1) * 6 * densidadVista).toInt()
+                val extra = ((StyleConfigStore.factorControles(vista.context) - 1f) *
+                    14f * densidadVista).toInt()
                 vista.setPadding(
                     vista.paddingLeft,
                     (8 * densidadVista).toInt() + extra,
@@ -1431,7 +1431,19 @@ fun AppTypographyScope(content: @androidx.compose.runtime.Composable () -> Unit)
         colorScheme = esquemaTema(contexto, palette),
         typography = tipografia
     ) {
+        // Tamaño de controles global: la densidad Compose se escala con el
+        // factor fino (0..100) y el fontScale se compensa para que la
+        // tipografía no cambie. Así botones, tarjetas, opciones, diálogos,
+        // terminal y Temas crecen o se compactan sin excepción, en tiempo
+        // real, y los diseños por peso se adaptan sin salirse de los bordes.
+        val factorControles = StyleConfigStore.factorControles(contexto)
+        val densidadBase = androidx.compose.ui.platform.LocalDensity.current
         androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides
+                androidx.compose.ui.unit.Density(
+                    densidadBase.density * factorControles,
+                    densidadBase.fontScale / factorControles
+                ),
             androidx.compose.material3.LocalTextStyle provides
                 androidx.compose.ui.text.TextStyle(
                     fontFamily = familia,

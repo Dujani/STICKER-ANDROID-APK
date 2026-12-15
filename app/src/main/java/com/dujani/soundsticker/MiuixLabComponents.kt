@@ -81,7 +81,7 @@ internal fun MiuixLabHeader(
                     cornerRadius = (12f * ThemeManager.cornerScale(
                         androidx.compose.ui.platform.LocalContext.current
                     )).dp,
-                    minHeight = StyleConfigStore.controlHeightDp(
+                    minHeight = StyleConfigStore.controlHeightBaseDp(
                         androidx.compose.ui.platform.LocalContext.current, 40
                     ).dp,
                     colors = ButtonDefaults.buttonColors()
@@ -231,7 +231,7 @@ internal fun MiuixLabAction(
         ThemeManager.cornerScale(context)).dp
     // La escala de controles (compacto/normal/amplio) se aplica a todos los
     // botones MIUIX, no solo a la vista previa del panel.
-    val alto = StyleConfigStore.controlHeightDp(
+    val alto = StyleConfigStore.controlHeightBaseDp(
         context, if (mini) 28 else if (compact) 40 else 46
     ).dp
     if (filled) {
@@ -298,7 +298,7 @@ internal fun MiuixLabChip(
         enabled = enabled,
         cornerRadius = (StyleConfigStore.controlRadius(context, 24f) *
             ThemeManager.cornerScale(context)).dp,
-        minHeight = StyleConfigStore.controlHeightDp(context, 36).dp,
+        minHeight = StyleConfigStore.controlHeightBaseDp(context, 36).dp,
         colors = ButtonDefaults.buttonColors(
             color = if (selected) color.copy(alpha = 0.18f)
                 else Color(StyleConfigStore.surfaceColor(context, palette)),
@@ -390,7 +390,7 @@ internal fun MiuixLabMessage(
                 text = "OK",
                 onClick = onDismiss,
                 cornerRadius = (10f * ThemeManager.cornerScale(context)).dp,
-                minHeight = StyleConfigStore.controlHeightDp(context, 36).dp,
+                minHeight = StyleConfigStore.controlHeightBaseDp(context, 36).dp,
                 minWidth = 0.dp,
                 colors = ButtonDefaults.textButtonColors(textColor = color)
             )
@@ -524,7 +524,7 @@ internal fun MiuixLabDialog(
                             onClick = onDismiss,
                             cornerRadius = (10f *
                                 ThemeManager.cornerScale(context)).dp,
-                            minHeight = StyleConfigStore.controlHeightDp(
+                            minHeight = StyleConfigStore.controlHeightBaseDp(
                                 context, 36
                             ).dp,
                             minWidth = 0.dp,

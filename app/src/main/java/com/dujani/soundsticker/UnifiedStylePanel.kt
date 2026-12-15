@@ -351,8 +351,33 @@ Color(palette.card).copy(
                     "NORMAL" to 1,
                     "AMPLIO" to 2
                 ),
-                actual.controlScale, palette, Color(palette.accent)
-            , modifier = Modifier.weight(1f)) { valor -> onVisuals(editingStyle, actual.copy(controlScale = valor)) }
+                if (actual.controlSizePercent % 50 == 0) actual.controlScale else -1,
+                palette, Color(palette.accent)
+            , modifier = Modifier.weight(1f)) { valor ->
+                onVisuals(
+                    editingStyle,
+                    actual.copy(controlScale = valor, controlSizePercent = valor * 50)
+                )
+            }
+        }
+        // Deslizador fino 0..100 debajo de la última opción: manda el
+        // valor personalizado y se aplica a toda la interfaz en tiempo real.
+        Spacer(Modifier.height(8.dp))
+        TemaTile(palette) {
+            LabSlider(
+                "TAMAÑO PERSONALIZADO", actual.controlSizePercent.toFloat(),
+                0f..100f, palette,
+                formato = { "${it.toInt()}%" }
+            ) { valor ->
+                val percent = valor.toInt().coerceIn(0, 100)
+                onVisuals(
+                    editingStyle,
+                    actual.copy(
+                        controlSizePercent = percent,
+                        controlScale = StyleConfigStore.escalaDesdePercent(percent)
+                    )
+                )
+            }
         }
     }
 

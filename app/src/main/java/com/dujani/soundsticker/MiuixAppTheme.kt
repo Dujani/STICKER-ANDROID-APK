@@ -89,8 +89,10 @@ data class MiuixSettings(
     val bottomStyle: Int = ThemeManager.BOTTOM_GLASS,
     val smoothRounding: Boolean = true,
     val showPreview: Boolean = true,
-    /** 0 compacto, 1 normal, 2 amplio: altura de botones y controles. */
+    /** 0 compacto, 1 normal, 2 amplio: opción rápida de tamaño. */
     val controlScale: Int = 1,
+    /** Tamaño fino de controles 0..100; es el valor que manda. */
+    val controlSizePercent: Int = 50,
     /** Estilo que había antes de activar MIUIX; se restaura al desactivar. */
     val previousStyle: Int = ThemeManager.STYLE_M3
 )
@@ -109,6 +111,7 @@ object MiuixStore {
     private val smooth = booleanPreferencesKey("smooth")
     private val preview = booleanPreferencesKey("preview")
     private val control = intPreferencesKey("control")
+    private val controlPct = intPreferencesKey("control_pct")
     private val previousStyle = intPreferencesKey("previous_style")
     private val appliedAt = stringPreferencesKey("applied_at")
 
@@ -138,6 +141,9 @@ object MiuixStore {
             smoothRounding = leido[smooth] ?: base.smoothRounding,
             showPreview = leido[preview] ?: base.showPreview,
             controlScale = (leido[control] ?: base.controlScale).coerceIn(0, 2),
+            controlSizePercent = (leido[controlPct]
+                ?: ((leido[control] ?: base.controlScale).coerceIn(0, 2) * 50))
+                .coerceIn(0, 100),
             previousStyle = (leido[previousStyle] ?: base.previousStyle).coerceIn(0, 2)
         )
         _estado.value = ajustes
@@ -181,6 +187,7 @@ object MiuixStore {
                     prefs[smooth] = ajustes.smoothRounding
                     prefs[preview] = ajustes.showPreview
                     prefs[control] = ajustes.controlScale
+                    prefs[controlPct] = ajustes.controlSizePercent.coerceIn(0, 100)
                     prefs[previousStyle] = ajustes.previousStyle
                     if (applied) {
                         prefs[appliedAt] = System.currentTimeMillis().toString()

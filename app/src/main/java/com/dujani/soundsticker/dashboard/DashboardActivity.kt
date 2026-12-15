@@ -509,7 +509,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
             Box(
                 Modifier
                     .heightIn(
-                        min = StyleConfigStore.controlHeightDp(context, 40).dp
+                        min = StyleConfigStore.controlHeightBaseDp(context, 40).dp
                     )
                     .clip(formaPildora)
                     .background(
@@ -842,7 +842,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
             Modifier
                 .fillMaxWidth()
                 .heightIn(
-                    min = StyleConfigStore.controlHeightDp(context, 40).dp
+                    min = StyleConfigStore.controlHeightBaseDp(context, 40).dp
                 )
                 .clip(forma)
                 .then(
@@ -884,7 +884,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                 Modifier
                     .widthIn(min = 220.dp)
                     .heightIn(
-                        min = StyleConfigStore.controlHeightDp(context, 46).dp
+                        min = StyleConfigStore.controlHeightBaseDp(context, 46).dp
                     )
                     .shadow(2.dp, forma, clip = false)
                     .clip(forma)
@@ -1324,7 +1324,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                             Modifier
                                 .heightIn(
                                     min = StyleConfigStore
-                                        .controlHeightDp(context, 46).dp
+                                        .controlHeightBaseDp(context, 46).dp
                                 )
                                 .shadow(2.dp, formaBoton, clip = false)
                                 .clip(formaBoton)
@@ -1356,7 +1356,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                         Modifier
                             .heightIn(
                                 min = StyleConfigStore
-                                    .controlHeightDp(context, 40).dp
+                                    .controlHeightBaseDp(context, 40).dp
                             )
                             .semantics { role = Role.Button }
                             .clickable(

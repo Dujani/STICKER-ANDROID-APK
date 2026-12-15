@@ -278,7 +278,7 @@ class ShizukuActivity : ComponentActivity() {
             Modifier
                 .fillMaxWidth()
                 .heightIn(
-                    min = StyleConfigStore.controlHeightDp(context, 46).dp
+                    min = StyleConfigStore.controlHeightBaseDp(context, 46).dp
                 )
                 .clip(forma)
                 .background(
