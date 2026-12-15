@@ -116,32 +116,66 @@ public final class FrameExtractor {
         if (timesMs == null || timesMs.isEmpty()) {
             throw new IOException("No hay fotogramas seleccionados");
         }
-        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        // Extraccion en paralelo acotado con un retriever por hilo
+        // (no es seguro compartirlo): buscar/decodificar cada
+        // fotograma era secuencial y dominaba el pack estatico.
+        // El orden solicitado se conserva por indice.
+        int total = timesMs.size();
+        Frame[] porIndice = new Frame[total];
+        int hilos = Math.max(1, Math.min(3, total));
+        java.util.concurrent.ExecutorService pool =
+                java.util.concurrent.Executors.newFixedThreadPool(hilos);
         try {
-            retriever.setDataSource(context, uri);
-            List<Frame> frames = new ArrayList<>();
-            Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-            for (Long timeMs : timesMs) {
-                Bitmap source = retriever.getFrameAtTime(timeMs * 1000L,
-                        MediaMetadataRetriever.OPTION_CLOSEST);
-                if (source == null) continue;
-                CropSettings crop = crops == null ? null : crops.get(timeMs);
-                Bitmap square = square(source, size, paint, crop);
-                if (square != source) source.recycle();
-                frames.add(new Frame(timeMs, square));
+            java.util.List<java.util.concurrent.Future<?>> futuros =
+                    new ArrayList<>();
+            for (int i = 0; i < total; i++) {
+                final int indice = i;
+                final long timeMs = timesMs.get(i);
+                futuros.add(pool.submit(() -> {
+                    MediaMetadataRetriever retriever =
+                            new MediaMetadataRetriever();
+                    try {
+                        retriever.setDataSource(context, uri);
+                        Bitmap source = retriever.getFrameAtTime(
+                                timeMs * 1000L,
+                                MediaMetadataRetriever.OPTION_CLOSEST);
+                        if (source == null) return null;
+                        Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG
+                                | Paint.ANTI_ALIAS_FLAG);
+                        CropSettings crop = crops == null
+                                ? null : crops.get(timeMs);
+                        Bitmap square = square(source, size, paint, crop);
+                        if (square != source) source.recycle();
+                        porIndice[indice] = new Frame(timeMs, square);
+                        return null;
+                    } finally {
+                        try {
+                            retriever.release();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }));
             }
-            if (frames.isEmpty()) {
-                throw new IOException("No se pudo extraer ningún fotograma");
+            for (java.util.concurrent.Future<?> futuro : futuros) {
+                try {
+                    futuro.get();
+                } catch (Exception e) {
+                    Throwable causa = e.getCause() == null ? e : e.getCause();
+                    throw new IOException("No se pudieron extraer fotogramas: "
+                            + causa.getMessage(), causa);
+                }
             }
-            return frames;
-        } catch (RuntimeException e) {
-            throw new IOException("No se pudieron extraer fotogramas: " + e.getMessage(), e);
         } finally {
-            try {
-                retriever.release();
-            } catch (Exception ignored) {
-            }
+            pool.shutdown();
         }
+        List<Frame> frames = new ArrayList<>();
+        for (Frame frame : porIndice) {
+            if (frame != null) frames.add(frame);
+        }
+        if (frames.isEmpty()) {
+            throw new IOException("No se pudo extraer ningún fotograma");
+        }
+        return frames;
     }
 
     public static Bitmap frameAt(Context context, Uri uri, long timeMs, int size,

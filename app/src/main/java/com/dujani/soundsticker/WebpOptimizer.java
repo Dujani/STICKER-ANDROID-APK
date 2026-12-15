@@ -56,9 +56,30 @@ public final class WebpOptimizer {
     private static final java.util.concurrent.ConcurrentHashMap<Integer, double[]>
             SEMILLA_POR_DURACION = new java.util.concurrent.ConcurrentHashMap<>();
 
+    private static final java.util.concurrent.ConcurrentLinkedQueue<String>
+            TRAZAS_PENDIENTES = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
     private static void trazaArchivo(Context context, String texto) {
+        // Encolada: escribir a disco sincronizado en cada intento y
+        // desde varios hilos serializaba la creacion en paralelo.
+        TRAZAS_PENDIENTES.add(texto);
+    }
+
+    private static void volcarTrazas(Context context) {
+        String texto;
+        StringBuilder sb = new StringBuilder();
+        while ((texto = TRAZAS_PENDIENTES.poll()) != null) {
+            sb.append(texto).append('\n');
+        }
+        if (sb.length() == 0) return;
         synchronized (CANDADO_ARCHIVOS) {
-            trazaArchivoInterno(context, texto);
+            try {
+                File f = new File(context.getFilesDir(), "webp-intentos.log");
+                try (FileOutputStream out = new FileOutputStream(f, true)) {
+                    out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -290,6 +311,11 @@ public final class WebpOptimizer {
                     }
                     listener.onProgress(mapeado, stage);
                 };
+        // Cache de fotogramas del segmento: los reintentos de bitrate
+        // y los perfiles al mismo FPS reutilizan los YUV exactos.
+        final AnimatedWebpEncoder.FrameCache cacheFotogramas =
+                new AnimatedWebpEncoder.FrameCache();
+        try {
         for (Perfil perfil : ordenPerfiles) {
             if (perfil.nivel < nivelInicial) continue;
             double bps = objetivo * 8.0 * 0.90 / segundos;
@@ -317,6 +343,7 @@ public final class WebpOptimizer {
                 // límite para poder bajar el bitrate y reintentar.
                 opciones.maxBytes = 4_000_000;
                 opciones.sampleFrames = 4;
+                opciones.cache = cacheFotogramas;
                 final Metricas metricas = new Metricas();
                 opciones.qualitySink = (indice, referencia, codificada) -> {
                     metricas.agregar(referencia, codificada);
@@ -417,6 +444,10 @@ public final class WebpOptimizer {
                 }
             }
             if (perfilConCalidad) break;
+        }
+        } finally {
+            cacheFotogramas.liberar();
+            volcarTrazas(context);
         }
 
         Intento mejor = null;

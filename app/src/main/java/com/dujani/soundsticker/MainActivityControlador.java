@@ -3784,7 +3784,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     }
                     final java.util.concurrent.atomic.AtomicInteger completados =
                             new java.util.concurrent.atomic.AtomicInteger();
-                    int hilosAudio = Math.max(1, Math.min(4, total));
+                    int hilosAudio = Math.max(1, Math.min(6, total));
                     java.util.concurrent.ExecutorService poolAudio =
                             java.util.concurrent.Executors.newFixedThreadPool(
                                     hilosAudio);

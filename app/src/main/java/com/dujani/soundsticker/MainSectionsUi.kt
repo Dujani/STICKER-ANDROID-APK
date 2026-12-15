@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -1660,7 +1661,10 @@ object SeccionesPrincipalesCompose {
         val factorControles = StyleConfigStore.factorControles(context)
         Column(
             modifier
-                .heightIn(min = 64.dp)
+                // Altura un 40 % menor que la clasica (64 dp): la
+                // densidad global del tamano de controles la escala
+                // igual que al resto (compacto/normal/amplio y 0-100).
+                .heightIn(min = 38.4.dp)
                 .clip(forma)
                 .background(fondo)
                 .then(labBorder(borde, forma, 1.dp))
@@ -1671,20 +1675,23 @@ object SeccionesPrincipalesCompose {
                     indication = null,
                     onClick = alPulsar
                 )
-                .padding(horizontal = 8.dp, vertical = 11.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
             TextoPrincipal(
                 opcion.segundos.toString() + " s",
                 if (opcion.seleccionada) palette.accent else palette.text,
                 tamanoBase = 18f * factorControles,
-                centrado = true
+                centrado = true,
+                espaciadoLineaDp = -5f
             )
             TextoPrincipal(
                 opcion.cantidad.toString() + " stickers",
                 if (opcion.seleccionada) palette.accent else palette.muted,
                 tamanoBase = 10f * factorControles,
-                centrado = true
+                centrado = true,
+                espaciadoLineaDp = -3f
             )
         }
     }

@@ -452,7 +452,7 @@ public final class StickerPackBuilder {
         int totalFrames = extracted.size();
         java.util.concurrent.ExecutorService poolFrames =
                 java.util.concurrent.Executors.newFixedThreadPool(
-                        Math.max(1, Math.min(3, totalFrames)));
+                        Math.max(1, Math.min(4, totalFrames)));
         try {
             java.util.List<java.util.concurrent.Future<?>> futuros =
                     new java.util.ArrayList<>();
@@ -683,7 +683,7 @@ public final class StickerPackBuilder {
             throw new IOException("No se pudo crear la carpeta del pack animado");
         }
         int total = segments.size();
-        // Segmentos en paralelo acotado a 3: cada uno usa su propio
+        // Segmentos en paralelo acotado a 4: cada uno usa su propio
         // extractor/decodificador/codificador VP8 y su archivo destino; el
         // orden del pack se conserva por índice. Antes era secuencial y el
         // tiempo crecía linealmente con el número de stickers.
@@ -691,7 +691,7 @@ public final class StickerPackBuilder {
         final int[] progresoSegmento = new int[total];
         java.util.concurrent.ExecutorService poolSegmentos =
                 java.util.concurrent.Executors.newFixedThreadPool(
-                        Math.max(1, Math.min(3, total)));
+                        Math.max(1, Math.min(4, total)));
         try {
             java.util.List<java.util.concurrent.Future<?>> futuros =
                     new java.util.ArrayList<>();

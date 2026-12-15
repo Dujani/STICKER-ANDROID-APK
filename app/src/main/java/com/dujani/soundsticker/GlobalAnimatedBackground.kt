@@ -149,16 +149,24 @@ fun GlobalAnimatedBackground(
     LaunchedEffect(visible, reducido, ajustes.speed) {
         if (visible <= 0f || reducido) return@LaunchedEffect
         var anterior = withFrameNanos { it }
+        var acumulado = 0f
         while (isActive) {
             withFrameNanos { ahora ->
                 val delta = ((ahora - anterior) / 1_000_000_000.0).toFloat()
                 anterior = ahora
-                tiempo += delta.coerceIn(0f, 0.08f)
+                acumulado += delta.coerceIn(0f, 0.08f)
+                // Ritmo visual estable (~30 fps): perseguir cada
+                // fotograma de 60/120 Hz con un Canvas a pantalla
+                // completa (y desenfoque) producia caidas irregulares
+                // que se leian como parpadeo de toda la interfaz.
+                if (acumulado >= 1f / 30f) {
+                    tiempo += acumulado
+                    acumulado = 0f
+                }
             }
         }
     }
 
-    val tiempoActual = tiempo
     Crossfade(
         targetState = efectivo,
         animationSpec = tween(durationMillis = 700),
@@ -171,21 +179,27 @@ fun GlobalAnimatedBackground(
         // detrás de las tarjetas translúcidas en cualquier estilo.
         val cambioTema by ThemeManager.cambio.collectAsStateWithLifecycle()
         val desenfoque = remember(cambioTema) { StyleConfigStore.blurDp(context) }
-        Canvas(
-            modifier = modifier.fillMaxSize().then(
+        // Modificador de desenfoque recordado: recrearlo en cada
+        // fotograma recreaba la capa de render y temblaba el fondo.
+        val modificadorFondo = remember(modifier, desenfoque) {
+            modifier.fillMaxSize().then(
                 if (desenfoque > 0) {
                     Modifier.blur((desenfoque * 0.8f).dp)
                 } else {
                     Modifier
                 }
             )
-        ) {
+        }
+        Canvas(modifier = modificadorFondo) {
+            // El tiempo se lee aqui, en fase de dibujo: solo se
+            // redibuja el Canvas, sin recomponer la pantalla.
+            val tiempoActual = if (reducido) 8f else tiempo
             drawIntoCanvas { lienzo ->
                 renderizador.dibujar(
                     lienzo.nativeCanvas,
                     size.width,
                     size.height,
-                    if (reducido) 8f else tiempoActual,
+                    tiempoActual,
                     ajustesEfectivos.copy(effect = efectoVisible),
                     palette,
                     escena,

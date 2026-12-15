@@ -82,6 +82,63 @@ public final class AnimatedWebpEncoder {
         public int maxBytes = MAX_BYTES;
         public int sampleFrames = 0;
         public QualitySink qualitySink;
+        /** Cache opcional de fotogramas extraidos (ver FrameCache). */
+        public FrameCache cache;
+    }
+
+    /**
+     * Cache de fotogramas YUV ya extraidos de un segmento. El
+     * optimizador prueba varios bitrates/perfiles sobre el mismo
+     * tramo: antes cada intento volvia a buscar y decodificar cada
+     * fotograma con el retriever (el coste dominante), aunque los
+     * fotogramas fueran identicos. Con la cache, los intentos al
+     * mismo FPS reutilizan los YUV exactos y solo se repite la
+     * codificacion VP8. Presupuesto global de memoria acotado: si no
+     * cabe, se trabaja sin cache como antes.
+     */
+    public static final class FrameCache {
+        private static final java.util.concurrent.atomic.AtomicLong BYTES =
+                new java.util.concurrent.atomic.AtomicLong();
+        private static final long PRESUPUESTO = 128L * 1024 * 1024;
+        int fps = -1;
+        List<byte[]> yuv;
+        List<Long> iniciosUs;
+        List<Bitmap> referencias;
+        List<Float> posiciones;
+        private long reservado = 0;
+
+        synchronized boolean reservar(long bytes) {
+            liberarInterno();
+            if (bytes > PRESUPUESTO) return false;
+            long actual = BYTES.get();
+            while (actual + bytes > PRESUPUESTO) return false;
+            if (!BYTES.compareAndSet(actual, actual + bytes)) {
+                return reservar(bytes);
+            }
+            reservado = bytes;
+            return true;
+        }
+
+        private void liberarInterno() {
+            if (reservado > 0) {
+                BYTES.addAndGet(-reservado);
+                reservado = 0;
+            }
+            if (referencias != null) {
+                for (Bitmap b : referencias) {
+                    if (b != null && !b.isRecycled()) b.recycle();
+                }
+            }
+            fps = -1;
+            yuv = null;
+            iniciosUs = null;
+            referencias = null;
+            posiciones = null;
+        }
+
+        public synchronized void liberar() {
+            liberarInterno();
+        }
     }
 
     /** Recibe pares de fotogramas (original y ya decodificado del WebP). */
@@ -399,7 +456,6 @@ public final class AnimatedWebpEncoder {
             encoder = MediaCodec.createByCodecName(choice.name);
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
             encoder.start();
-            retriever.setDataSource(source.getAbsolutePath());
             List<byte[]> frames = new ArrayList<>();
             List<Long> frameStartsUs = new ArrayList<>();
             List<Bitmap> referencias = new ArrayList<>();
@@ -408,31 +464,101 @@ public final class AnimatedWebpEncoder {
             MediaCodec.BufferInfo encInfo = new MediaCodec.BufferInfo();
             byte[] anterior = null;
             int total = (int) Math.max(1, segmentDurationUs / frameUs);
-            for (int i = 0; i < total; i++) {
-                long relUs = i * frameUs;
-                Bitmap bmp = retriever.getFrameAtTime(startUs + relUs,
-                        MediaMetadataRetriever.OPTION_CLOSEST);
-                if (bmp == null) {
-                    bmp = retriever.getFrameAtTime(startUs + relUs,
-                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                }
-                if (bmp == null) continue;
-                Bitmap escalado = bmp.getWidth() == SIZE && bmp.getHeight() == SIZE
-                        ? bmp : Bitmap.createScaledBitmap(bmp, SIZE, SIZE, true);
+            // Fotogramas crudos (YUV antes de procesar) y sus inicios:
+            // de la cache si el intento anterior ya los extrajo a este
+            // FPS, o extraidos ahora y guardados para los reintentos.
+            List<byte[]> crudos;
+            List<Long> iniciosCrudos;
+            FrameCache cache = options.cache;
+            if (cache != null && cache.fps == fps && cache.yuv != null) {
+                crudos = cache.yuv;
+                iniciosCrudos = cache.iniciosUs;
                 if (muestras > 0 && options.qualitySink != null
-                        && referencias.size() < muestras) {
-                    double objetivo = (referencias.size() + 0.5) / muestras;
-                    if (relUs >= objetivo * segmentDurationUs) {
-                        referencias.add(escalado.copy(
-                                Bitmap.Config.ARGB_8888, false));
-                        posiciones.add((float) Math.min(0.999,
-                                relUs / (double) segmentDurationUs));
+                        && cache.referencias != null) {
+                    for (Bitmap ref : cache.referencias) {
+                        referencias.add(ref.copy(Bitmap.Config.ARGB_8888, false));
+                    }
+                    posiciones.addAll(cache.posiciones);
+                }
+            } else {
+                retriever.setDataSource(source.getAbsolutePath());
+                // Si el origen ya es cuadrado, el retriever decodifica
+                // directo a 512x512 sin escalar despues.
+                boolean cuadrado = false;
+                try {
+                    String aw = retriever.extractMetadata(
+                            MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+                    String ah = retriever.extractMetadata(
+                            MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+                    cuadrado = aw != null && aw.equals(ah);
+                } catch (RuntimeException ignored) {
+                }
+                crudos = new ArrayList<>();
+                iniciosCrudos = new ArrayList<>();
+                List<Bitmap> refsExtraidas = new ArrayList<>();
+                List<Float> posExtraidas = new ArrayList<>();
+                for (int i = 0; i < total; i++) {
+                    long relUs = i * frameUs;
+                    Bitmap bmp = cuadrado
+                            ? retriever.getScaledFrameAtTime(startUs + relUs,
+                                    MediaMetadataRetriever.OPTION_CLOSEST, SIZE, SIZE)
+                            : retriever.getFrameAtTime(startUs + relUs,
+                                    MediaMetadataRetriever.OPTION_CLOSEST);
+                    if (bmp == null) {
+                        bmp = retriever.getFrameAtTime(startUs + relUs,
+                                MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                    }
+                    if (bmp == null) continue;
+                    Bitmap escalado = bmp.getWidth() == SIZE && bmp.getHeight() == SIZE
+                            ? bmp : Bitmap.createScaledBitmap(bmp, SIZE, SIZE, true);
+                    if (muestras > 0 && refsExtraidas.size() < muestras) {
+                        double objetivo = (refsExtraidas.size() + 0.5) / muestras;
+                        if (relUs >= objetivo * segmentDurationUs) {
+                            refsExtraidas.add(escalado.copy(
+                                    Bitmap.Config.ARGB_8888, false));
+                            posExtraidas.add((float) Math.min(0.999,
+                                    relUs / (double) segmentDurationUs));
+                        }
+                    }
+                    crudos.add(bitmapToYuv(escalado, choice.colorFormat));
+                    iniciosCrudos.add(relUs);
+                    if (escalado != bmp) escalado.recycle();
+                    bmp.recycle();
+                    if (listener != null) {
+                        listener.onProgress(
+                                (int) Math.min(48, (i + 1) * 48 / total),
+                                "Creando animación…");
                     }
                 }
-                byte[] yuv = procesar(bitmapToYuv(escalado, choice.colorFormat),
-                        options);
-                if (escalado != bmp) escalado.recycle();
-                bmp.recycle();
+                if (cache != null) {
+                    long bytes = 0;
+                    for (byte[] f : crudos) bytes += f.length;
+                    bytes += (long) refsExtraidas.size() * SIZE * SIZE * 4L;
+                    if (cache.reservar(bytes)) {
+                        cache.fps = fps;
+                        cache.yuv = crudos;
+                        cache.iniciosUs = iniciosCrudos;
+                        cache.referencias = refsExtraidas;
+                        cache.posiciones = posExtraidas;
+                        if (muestras > 0 && options.qualitySink != null) {
+                            for (Bitmap ref : refsExtraidas) {
+                                referencias.add(ref.copy(
+                                        Bitmap.Config.ARGB_8888, false));
+                            }
+                            posiciones.addAll(posExtraidas);
+                        }
+                    } else {
+                        referencias.addAll(refsExtraidas);
+                        posiciones.addAll(posExtraidas);
+                    }
+                } else {
+                    referencias.addAll(refsExtraidas);
+                    posiciones.addAll(posExtraidas);
+                }
+            }
+            for (int i = 0; i < crudos.size(); i++) {
+                long relUs = iniciosCrudos.get(i);
+                byte[] yuv = procesar(crudos.get(i), options);
                 boolean repetido = options.dropSimilarFrames && anterior != null
                         && diferenciaMedia(anterior, yuv) < options.similarThreshold;
                 if (!repetido) {
@@ -442,7 +568,9 @@ public final class AnimatedWebpEncoder {
                     anterior = yuv;
                 }
                 if (listener != null) {
-                    listener.onProgress((int) Math.min(96, (i + 1) * 96 / total),
+                    listener.onProgress(
+                            48 + (int) Math.min(48, (i + 1) * 48
+                                    / Math.max(1, crudos.size())),
                             "Creando animación…");
                 }
             }
@@ -517,8 +645,13 @@ public final class AnimatedWebpEncoder {
         }
     }
 
+    private static final ThreadLocal<int[]> PIXELES =
+            ThreadLocal.withInitial(() -> new int[SIZE * SIZE]);
+
     private static byte[] bitmapToYuv(Bitmap bmp, int targetFormat) {
-        int[] pixeles = new int[SIZE * SIZE];
+        // Bufer reutilizado por hilo: antes se asignaban 262144 enteros
+        // por fotograma y por intento.
+        int[] pixeles = PIXELES.get();
         bmp.getPixels(pixeles, 0, SIZE, 0, 0, SIZE, SIZE);
         int ySize = SIZE * SIZE;
         int uvSize = (SIZE / 2) * (SIZE / 2);

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -523,22 +524,26 @@ private fun PrevisualizacionCombinacion(
         )
         if (c.optionMode == ThemeManager.OPTION_GRADIENT) {
             Spacer(Modifier.height(8.dp))
-            Box(
+            // La fase se lee en la fase de dibujo: antes se leia en
+            // composicion y toda la vista previa se recomponia en
+            // cada fotograma, lo que parpadeaba en Temas.
+            Canvas(
                 Modifier
                     .fillMaxWidth()
                     .height(10.dp)
                     .clip(RoundedCornerShape((5f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                Color(p.accent), Color(p.green),
-                                Color(p.amber), Color(p.accent)
-                            ),
-                            start = Offset(-240f + fase * 720f, 0f),
-                            end = Offset(240f + fase * 720f, 0f)
-                        )
+            ) {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color(p.accent), Color(p.green),
+                            Color(p.amber), Color(p.accent)
+                        ),
+                        start = Offset(-240f + fase * 720f, 0f),
+                        end = Offset(240f + fase * 720f, 0f)
                     )
-            )
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {

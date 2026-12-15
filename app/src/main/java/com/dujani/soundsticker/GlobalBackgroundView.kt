@@ -35,6 +35,7 @@ class GlobalBackgroundView(
     private var escena = BackgroundSceneFactory.crear(ajustes)
     private var tiempo = GlobalBackgroundClock.segundos()
     private var ultimo = 0L
+    private var ultimoDibujo = 0L
     private var corriendo = false
     private var visible = false
 
@@ -143,6 +144,16 @@ class GlobalBackgroundView(
         super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
         val ahora = SystemClock.elapsedRealtime()
+        // Ritmo visual estable (~30 fps), igual que en Compose:
+        // redibujar a pantalla completa en cada fotograma de
+        // 60/120 Hz con caidas irregulares se leia como parpadeo.
+        if (corriendo && !reducido && ultimoDibujo > 0L &&
+            ahora - ultimoDibujo < 33L
+        ) {
+            postInvalidateDelayed(33L - (ahora - ultimoDibujo))
+            return
+        }
+        ultimoDibujo = ahora
         // Si se esta dibujando, la vista es visible: no depender de una
         // bandera que pudo quedar en false al adherirse o al actualizar.
         if (corriendo) visible = true
