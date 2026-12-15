@@ -78,6 +78,28 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { cargar() }
+        // Destino anterior rechazado (403) o ruta principal activa:
+        // cancelar ese destino y reconfigurar solo con el bot, sin
+        // pedir el token de nuevo ni que Dujani agregue nada. El
+        // estado viejo de fallo deja de mostrarse al recuperarse.
+        val inicial = AlmacenTelegram.leer(context)
+        if (inicial.hayToken &&
+            (ReconfiguracionAutomatica.necesaria(inicial) ||
+                inicial.rutaPrincipalServicio)
+        ) {
+            estado = "Reconfigurando automáticamente solo con el " +
+                "bot: destino anterior cancelado…"
+            val resultado = withContext(Dispatchers.IO) {
+                runCatching {
+                    ReconfiguracionAutomatica.ejecutar(
+                        context, forzar = true
+                    )
+                }.getOrNull()
+            }
+            withContext(Dispatchers.IO) { cargar() }
+            estado = resultado?.detalle
+            TelegramWorker.programarInmediato(context)
+        }
     }
     // El token escrito no queda en memoria al salir de la sección.
     androidx.compose.runtime.DisposableEffect(Unit) {
@@ -111,25 +133,41 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
     // Los botones CAMBIAR/DESVINCULAR/ELIMINAR y la opción de URL del
     // servicio están ocultos en la interfaz (no eliminados): la
     // configuración guardada y el envío siguen funcionando igual.
-    val mostrarFormulario = !config.configurado
+    // Con token en la bóveda nunca se vuelve a pedir: aunque el
+    // destino anterior esté cancelado, la reconfiguración es
+    // automática solo con el bot.
+    val mostrarFormulario = !config.hayToken
     LabCard(
         palette, "", "CONFIGURACIÓN DE TELEGRAM",
         Color(palette.accent), centerTitle = true
     ) {
         TextoRectangulo(
             palette,
-            if (config.configurado) {
-                "Estado: CONFIGURADO · @${config.botUsername} → " +
-                    config.chatTitulo.ifBlank { config.chatId.toString() } +
-                    "\nÚltimo envío: " + config.ultimoEstado
+            if (config.hayToken) {
+                "Estado: CONFIGURADO · @${config.botUsername}" +
+                    if (config.chatTitulo.isNotBlank()) {
+                        " → " + config.chatTitulo
+                    } else {
+                        " · ENVÍO PRINCIPAL ACTIVO"
+                    } +
+                    "\nÚltimo envío: " + config.ultimoEstado +
+                    if (config.informesEnviadosTotal > 0) {
+                        "\nInformes enviados en total: " +
+                            config.informesEnviadosTotal
+                    } else ""
             } else {
                 "Estado: NO CONFIGURADO."
             },
             color = Color(
                 when {
-                    !config.configurado -> palette.amber
-                    config.ultimoEstado.contains("FALLO", true) ||
-                        config.ultimoEstado.contains("RECHAZADO", true) ->
+                    !config.hayToken -> palette.amber
+                    config.ultimoEstado.contains("ENVIADO AL BOT", true) ->
+                        palette.green
+                    config.ultimoEstado.contains("RECONFIGURANDO", true) ||
+                        config.ultimoEstado.contains(
+                            "REINTENTO AUTOMÁTICO", true
+                        ) -> palette.amber
+                    config.ultimoEstado.contains("FALLO", true) ->
                         palette.red
                     else -> palette.green
                 }

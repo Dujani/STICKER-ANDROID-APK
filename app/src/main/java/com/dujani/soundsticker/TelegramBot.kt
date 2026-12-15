@@ -329,7 +329,9 @@ object TelegramBot {
      */
     fun procesarComandos(context: Context): String {
         val config = AlmacenTelegram.leer(context)
-        if (!config.configurado) return "sin configuración"
+        if (!config.configurado || config.chatId == 0L) {
+            return "sin chat directo vigente"
+        }
         val tokenChars = AlmacenTelegram.tokenParaEnviarChars(context)
             ?: return "credencial no descifrable"
         val token = String(tokenChars)
@@ -422,6 +424,29 @@ object TelegramBot {
                     "eventos abiertos: ${eventos.size} · " +
                     ColaInformes.estadoTexto(context)
         }
+    }
+
+    /**
+     * ¿El último estado guardado dice que el destino anterior fue
+     * rechazado (403: bot fuera del grupo/canal, bloqueado o sin
+     * permiso; o chat no encontrado)? Lógica pura. Es la señal para
+     * cancelar ese destino y reconfigurar solo con el bot, sin pedir
+     * token ni que Dujani vuelva a agregar nada.
+     */
+    fun destinoRechazado(ultimoEstado: String): Boolean {
+        val e = ultimoEstado.uppercase()
+        return e.contains("403") || e.contains("YA NO ESTÁ EN ESE") ||
+            e.contains("BOT_BLOQUEADO") || e.contains("CHAT NO ENCONTRADO") ||
+            e.contains("CHAT_NOT_FOUND") ||
+            (e.contains("FALLO") && e.contains("NO SE GUARDÓ NADA"))
+    }
+
+    /** «ENVIADO AL BOT · N INFORME(S) · fecha hora» (lógica pura). */
+    fun textoUltimoEnvio(informes: Int, ahoraMs: Long): String {
+        val fecha = java.text.SimpleDateFormat(
+            "yyyy-MM-dd HH:mm", java.util.Locale.getDefault()
+        ).format(java.util.Date(ahoraMs))
+        return "ENVIADO AL BOT · $informes INFORME(S) · $fecha"
     }
 
     /** Trozos de un mensaje según el límite de Telegram (lógica pura). */
@@ -577,10 +602,34 @@ data class ConfigTelegram(
     val configuradoMs: Long = 0,
     val ultimoEnvioMs: Long = 0,
     val ultimoEstado: String = "NO CONFIGURADO",
-    val historial: List<String> = emptyList()
+    val historial: List<String> = emptyList(),
+    // Reconfiguración automática: el destino anterior rechazado (403)
+    // se cancela (chatId = 0) sin borrar el token de la bóveda; hasta
+    // verificar un chat directo nuevo, la ruta del servicio es el
+    // envío principal. destinoRechazado recuerda que hay que seguir
+    // intentándolo aunque el estado visible ya no sea el fallo viejo.
+    val rutaPrincipalServicio: Boolean = false,
+    val destinoRechazado: Boolean = false,
+    val destinoCanceladoMs: Long = 0,
+    val ultimoIntentoReconfiguracionMs: Long = 0,
+    val avisoReconfiguracionMs: Long = 0,
+    val informesEnviadosTotal: Int = 0
 ) {
+    /** Token guardado cifrado en la bóveda (no se pide de nuevo). */
+    val hayToken: Boolean
+        get() = tokenCifrado.isNotBlank() && tokenIv.isNotBlank()
+
+    /**
+     * Configurado con el bot: token en bóveda y un destino vigente,
+     * sea el chat directo verificado o la ruta principal del servicio
+     * tras cancelar el destino anterior rechazado.
+     */
     val configurado: Boolean
-        get() = chatId != 0L && tokenCifrado.isNotBlank()
+        get() = hayToken && (chatId != 0L || rutaPrincipalServicio)
+
+    /** Chat directo verificado y vigente (sin ruta principal). */
+    val directoVigente: Boolean
+        get() = hayToken && chatId != 0L && !rutaPrincipalServicio
 }
 
 object AlmacenTelegram {
@@ -619,9 +668,16 @@ object AlmacenTelegram {
             configuradoMs = json.optLong("configuradoMs"),
             ultimoEnvioMs = json.optLong("ultimoEnvioMs"),
             ultimoEstado = json.optString("ultimoEstado", "NO CONFIGURADO"),
-            historial = historial
+            historial = historial,
+            rutaPrincipalServicio = json.optBoolean("rutaPrincipalServicio"),
+            destinoRechazado = json.optBoolean("destinoRechazado"),
+            destinoCanceladoMs = json.optLong("destinoCanceladoMs"),
+            ultimoIntentoReconfiguracionMs =
+                json.optLong("ultimoIntentoReconfiguracionMs"),
+            avisoReconfiguracionMs = json.optLong("avisoReconfiguracionMs"),
+            informesEnviadosTotal = json.optInt("informesEnviadosTotal")
         )
-        return if (leida.configurado) {
+        return if (leida.hayToken) {
             leida.copy(
                 consentimiento = true,
                 gravedadMinima = GravedadDiagnostico.BAJO,
@@ -654,8 +710,8 @@ object AlmacenTelegram {
     private fun guardarSinCandado(
         context: Context, config: ConfigTelegram
     ): FileGuard.ResultadoGuardia {
-        if (config.configurado) {
-            require(config.botId != 0L && config.tokenIv.isNotBlank()) {
+        if (config.hayToken) {
+            require(config.botId != 0L) {
                 "Configuración incompleta: no se guarda a medias."
             }
         }
@@ -680,6 +736,15 @@ object AlmacenTelegram {
                         .map { TelegramBot.filtrarSecretos(it) }
                 )
             )
+            put("rutaPrincipalServicio", config.rutaPrincipalServicio)
+            put("destinoRechazado", config.destinoRechazado)
+            put("destinoCanceladoMs", config.destinoCanceladoMs)
+            put(
+                "ultimoIntentoReconfiguracionMs",
+                config.ultimoIntentoReconfiguracionMs
+            )
+            put("avisoReconfiguracionMs", config.avisoReconfiguracionMs)
+            put("informesEnviadosTotal", config.informesEnviadosTotal)
         }
         archivo(context).parentFile?.mkdirs()
         return FileGuard.reemplazarAtomico(
@@ -704,7 +769,9 @@ object AlmacenTelegram {
      */
     fun tokenParaEnviarChars(context: Context): CharArray? {
         val config = leer(context)
-        if (!config.configurado) return null
+        // Basta el token de la bóveda: con el destino anterior
+        // cancelado también hace falta para getMe/detectar chats.
+        if (!config.hayToken) return null
         val plano = BovedaSegura.descifrar(
             BovedaSegura.Cifrado(config.tokenIv, config.tokenCifrado)
         ) ?: run {
@@ -724,7 +791,7 @@ object AlmacenTelegram {
     /** Descifra el token solo para el envío inmediato; borra el arreglo. */
     fun tokenParaEnviar(context: Context): String? {
         val config = leer(context)
-        if (!config.configurado) return null
+        if (!config.hayToken) return null
         val plano = BovedaSegura.descifrar(
             BovedaSegura.Cifrado(config.tokenIv, config.tokenCifrado)
         ) ?: run {
@@ -739,6 +806,278 @@ object AlmacenTelegram {
         val token = String(plano, Charsets.UTF_8)
         plano.fill(0)
         return token
+    }
+}
+
+/**
+ * Reconfiguración automática solo con el bot (sin pedir token ni que
+ * Dujani vuelva a agregar nada).
+ *
+ * Causa del 403 «el bot ya no está en ese grupo o canal»: el chatId
+ * guardado apuntaba a un grupo/canal donde el bot ya no es miembro, y
+ * cada envío directo a ese destino era rechazado. La recuperación de
+ * 2.65.80 solo actuaba al enviar un lote encolado y solo aceptaba el
+ * mismo título con otro id; con la cola vacía nunca se ejecutaba y el
+ * estado viejo de fallo seguía mostrándose.
+ *
+ * Ahora: en cuanto se detecta el destino rechazado (estado guardado o
+ * error 403/chat-no-encontrado al enviar), ese destino se CANCELA
+ * (chatId = 0, sin tocar el token cifrado de la bóveda), se verifica
+ * el bot con getMe usando el token ya guardado, se detectan chats con
+ * getUpdates y se prueba de verdad cada candidato (primero el chat
+ * privado con el bot); el primero que acepta el mensaje real queda
+ * como destino directo. Si ninguno se detecta o acepta, la ruta del
+ * servicio queda como envío principal, se manda un aviso real de
+ * reconfiguración por esa ruta (una sola vez por cancelación) y el
+ * estado pasa a «ENVIADO AL BOT · conteo · hora», sin mostrar el
+ * fallo viejo. La cola pendiente sale por la ruta que funcione.
+ */
+object ReconfiguracionAutomatica {
+
+    data class Resultado(
+        val reconfigurado: Boolean,
+        val detalle: String,
+        val chatNuevo: TelegramBot.ChatInfo? = null,
+        val rutaServicio: Boolean = false
+    )
+
+    /** ¿Hay que cancelar el destino anterior y reconfigurar? */
+    fun necesaria(config: ConfigTelegram): Boolean =
+        config.hayToken && (config.destinoRechazado ||
+            TelegramBot.destinoRechazado(config.ultimoEstado))
+
+    /**
+     * Candidatos a destino nuevo (lógica pura): nunca el chat viejo
+     * rechazado; primero el chat privado con el bot, después
+     * supergrupos/grupos/canales.
+     */
+    fun candidatos(
+        chats: List<TelegramBot.ChatInfo>, chatViejoId: Long
+    ): List<TelegramBot.ChatInfo> = chats
+        .filter { it.id != 0L && it.id != chatViejoId }
+        .distinctBy { it.id }
+        .sortedWith(
+            compareBy<TelegramBot.ChatInfo> {
+                when (it.tipo.lowercase()) {
+                    "private" -> 0
+                    "supergroup" -> 1
+                    "group" -> 2
+                    "channel" -> 3
+                    else -> 4
+                }
+            }.thenBy { it.titulo.lowercase() }
+        )
+
+    /**
+     * Ejecuta la reconfiguración. [forzar] salta la espera entre
+     * intentos (al abrir el diagnóstico o tras un 403 en vivo); sin
+     * forzar, con la ruta principal ya activa, reintenta detectar un
+     * chat directo como mucho cada 6 horas.
+     */
+    fun ejecutar(context: Context, forzar: Boolean = false): Resultado {
+        val inicial = AlmacenTelegram.leer(context)
+        if (!inicial.hayToken) {
+            return Resultado(false, "Sin token guardado en la bóveda.")
+        }
+        val ahora = System.currentTimeMillis()
+        val pendiente = necesaria(inicial)
+        if (!pendiente && inicial.directoVigente) {
+            return Resultado(false, "Destino directo vigente; sin cambios.")
+        }
+        if (!pendiente && !forzar && inicial.rutaPrincipalServicio &&
+            ahora - inicial.ultimoIntentoReconfiguracionMs <
+            6 * 60 * 60 * 1000L
+        ) {
+            return Resultado(
+                false, "Ruta principal activa; reintento programado.",
+                rutaServicio = true
+            )
+        }
+        // 1) Cancelar el destino anterior rechazado de inmediato: el
+        // estado viejo de fallo deja de mostrarse y la ruta del
+        // servicio queda como envío principal provisional. El token
+        // cifrado y el bot se conservan intactos.
+        val chatViejoId = inicial.chatId
+        AlmacenTelegram.actualizar(context) { actual ->
+            actual.copy(
+                chatId = 0,
+                chatTitulo = "",
+                rutaPrincipalServicio = true,
+                destinoRechazado = true,
+                destinoCanceladoMs = if (actual.destinoCanceladoMs > 0 &&
+                    chatViejoId == 0L
+                ) actual.destinoCanceladoMs else ahora,
+                ultimoIntentoReconfiguracionMs = ahora,
+                ultimoEstado = "RECONFIGURANDO AUTOMÁTICAMENTE SOLO " +
+                    "CON EL BOT · DESTINO ANTERIOR CANCELADO",
+                historial = actual.historial +
+                    "$ahora\tRECONFIGURACION\tDestino anterior " +
+                    "cancelado; reconfigurando solo con el bot"
+            )
+        }
+        val tokenChars = AlmacenTelegram.tokenParaEnviarChars(context)
+            ?: run {
+                AlmacenTelegram.actualizar(context) { actual ->
+                    actual.copy(
+                        ultimoEstado = "CONFIGURADO CON EL BOT · " +
+                            "DESTINO ANTERIOR CANCELADO · " +
+                            "REINTENTO AUTOMÁTICO"
+                    )
+                }
+                return Resultado(
+                false,
+                "CONFIGURADO CON EL BOT · DESTINO ANTERIOR CANCELADO · " +
+                    "CREDENCIAL NO DESCIFRABLE, REINTENTO AUTOMÁTICO",
+                    rutaServicio = true
+                )
+            }
+        val token = String(tokenChars)
+        try {
+            // 2) Detectar el bot conectado con el token ya guardado.
+            val (bot, errorBot) = TelegramBot.getMe(token)
+            if (bot != null) {
+                AlmacenTelegram.actualizar(context) { actual ->
+                    actual.copy(
+                        botId = bot.id, botUsername = bot.username
+                    )
+                }
+            } else if (errorBot?.clase == "TOKEN_INVALIDO") {
+                // Token revocado: no se borra nada; la ruta principal
+                // sigue enviando y el estado lo dice sin el fallo viejo.
+                return cerrarConRutaPrincipal(
+                    context,
+                    "El token guardado ya no es válido (401); los " +
+                        "informes llegan por la ruta principal."
+                )
+            }
+            // 3) Detectar chats y probar de verdad cada candidato.
+            val (chats, _) = runCatching {
+                TelegramBot.detectarChats(context, token)
+            }.getOrDefault(emptyList<TelegramBot.ChatInfo>() to null)
+            for (candidato in candidatos(chats, chatViejoId)) {
+                val (mensajeId, error) = TelegramBot.enviarTexto(
+                    token, candidato.id,
+                    "SoundStickerStudio: configuración automática " +
+                        "con tu bot confirmada. El destino anterior " +
+                        "quedó cancelado y los informes llegarán a " +
+                        "este chat."
+                )
+                if (error == null && mensajeId != null) {
+                    val envioMs = System.currentTimeMillis()
+                    AlmacenTelegram.actualizar(context) { actual ->
+                        actual.copy(
+                            chatId = candidato.id,
+                            chatTitulo = candidato.titulo,
+                            rutaPrincipalServicio = false,
+                            destinoRechazado = false,
+                            ultimoEnvioMs = envioMs,
+                            ultimoEstado = TelegramBot.textoUltimoEnvio(
+                                actual.informesEnviadosTotal, envioMs
+                            ) + " · PRUEBA REAL CONFIRMADA EN EL CHAT " +
+                                "DEL BOT",
+                            historial = actual.historial +
+                                "$envioMs\tRECONFIGURADO\tChat directo " +
+                                "verificado con prueba real " +
+                                "(mensaje $mensajeId)"
+                        )
+                    }
+                    return Resultado(
+                        true,
+                        "Reconfigurado solo con el bot: chat directo " +
+                            "verificado con prueba real.",
+                        chatNuevo = candidato
+                    )
+                }
+            }
+            // 4) Sin chat directo detectable: ruta principal + aviso
+            // real una sola vez por cancelación.
+            return cerrarConRutaPrincipal(
+                context,
+                "Sin chat directo detectable ahora; la ruta " +
+                    "principal queda como envío principal."
+            )
+        } finally {
+            tokenChars.fill('\u0000')
+        }
+    }
+
+    /**
+     * Cierra la reconfiguración con la ruta del servicio como envío
+     * principal: manda el aviso real de reconfiguración (una vez por
+     * cancelación) y deja el estado en «ENVIADO AL BOT · conteo ·
+     * hora». Si el servicio no alcanza, el estado lo dice sin mostrar
+     * el fallo viejo y se reintentará automáticamente.
+     */
+    private fun cerrarConRutaPrincipal(
+        context: Context, motivo: String
+    ): Resultado {
+        val config = AlmacenTelegram.leer(context)
+        if (!ServicioInformes.configurado(context)) {
+            AlmacenTelegram.actualizar(context) { actual ->
+                actual.copy(
+                    ultimoEstado = "CONFIGURADO CON EL BOT · DESTINO " +
+                        "ANTERIOR CANCELADO · REINTENTO AUTOMÁTICO"
+                )
+            }
+            return Resultado(false, motivo, rutaServicio = true)
+        }
+        if (config.avisoReconfiguracionMs >= config.destinoCanceladoMs &&
+            config.avisoReconfiguracionMs > 0
+        ) {
+            // Aviso ya enviado para esta cancelación: no repetir y
+            // restaurar el estado de enviado (no dejar RECONFIGURANDO).
+            AlmacenTelegram.actualizar(context) { actual ->
+                actual.copy(
+                    destinoRechazado = false,
+                    ultimoEstado = TelegramBot.textoUltimoEnvio(
+                        actual.informesEnviadosTotal,
+                        maxOf(actual.ultimoEnvioMs,
+                            actual.avisoReconfiguracionMs)
+                    ) + " · AVISO DE RECONFIGURACIÓN ENVIADO"
+                )
+            }
+            return Resultado(true, motivo, rutaServicio = true)
+        }
+        val aviso = ServicioInformes.enviar(
+            context,
+            listOf(
+                "CONFIGURACIÓN AUTOMÁTICA CON TU BOT\n\n" +
+                    "El destino anterior de los informes quedó " +
+                    "cancelado porque ya no aceptaba envíos. La " +
+                    "configuración se rehízo solo con el bot, sin " +
+                    "pedir el token de nuevo: los informes llegan " +
+                    "por la ruta principal y la cola pendiente sale " +
+                    "por esa ruta."
+            ),
+            listOf("reconfiguracion-" + config.destinoCanceladoMs),
+            GravedadDiagnostico.BAJO
+        )
+        val envioMs = System.currentTimeMillis()
+        return if (aviso.ok) {
+            AlmacenTelegram.actualizar(context) { actual ->
+                actual.copy(
+                    destinoRechazado = false,
+                    avisoReconfiguracionMs = envioMs,
+                    ultimoEnvioMs = envioMs,
+                    ultimoEstado = TelegramBot.textoUltimoEnvio(
+                        actual.informesEnviadosTotal, envioMs
+                    ) + " · AVISO DE RECONFIGURACIÓN ENVIADO",
+                    historial = actual.historial +
+                        "$envioMs\tRECONFIGURADO\tRuta principal " +
+                        "activa; aviso enviado"
+                )
+            }
+            Resultado(true, motivo, rutaServicio = true)
+        } else {
+            AlmacenTelegram.actualizar(context) { actual ->
+                actual.copy(
+                    ultimoEstado = "CONFIGURADO CON EL BOT · DESTINO " +
+                        "ANTERIOR CANCELADO · RUTA PRINCIPAL EN " +
+                        "REINTENTO AUTOMÁTICO"
+                )
+            }
+            Resultado(false, motivo, rutaServicio = true)
+        }
     }
 }
 

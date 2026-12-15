@@ -35,8 +35,24 @@ class TelegramWorker(
         val context = applicationContext
         // OFFLINE no bloquea los informes (exentos, como la detección
         // de actualización): solo manda la red real del dispositivo.
-        val config = AlmacenTelegram.leer(context)
-        val directo = config.configurado && config.consentimiento
+        // Destino anterior rechazado (403) o ruta principal activa:
+        // reconfigurar solo con el bot antes de enviar, aunque la
+        // cola esté vacía (antes el estado viejo de fallo quedaba
+        // mostrándose porque la recuperación solo corría al enviar
+        // un lote). No se pide token ni se toca la bóveda.
+        var config = AlmacenTelegram.leer(context)
+        if (config.hayToken && (ReconfiguracionAutomatica.necesaria(config) ||
+                config.rutaPrincipalServicio)
+        ) {
+            runCatching {
+                ReconfiguracionAutomatica.ejecutar(
+                    context,
+                    forzar = ReconfiguracionAutomatica.necesaria(config)
+                )
+            }
+            config = AlmacenTelegram.leer(context)
+        }
+        val directo = config.directoVigente && config.consentimiento
         if (!directo && !ServicioInformes.configurado(context)) {
             return Result.success()
         }
@@ -152,6 +168,25 @@ class TelegramWorker(
                 // Envío confirmado: esos informes salen del historial.
                 AlmacenDiagnostico.marcarEnviados(context, clavesServicio)
                 ColaInformes.borrarPlan(context)
+                if (config.hayToken) {
+                    val envioMs = System.currentTimeMillis()
+                    AlmacenTelegram.actualizar(context) { actual ->
+                        val total = actual.informesEnviadosTotal +
+                            clavesServicio.size
+                        actual.copy(
+                            destinoRechazado = false,
+                            ultimoEnvioMs = envioMs,
+                            informesEnviadosTotal = total,
+                            ultimoEstado = TelegramBot.textoUltimoEnvio(
+                                total, envioMs
+                            ) + " · ÚLTIMO LOTE: " +
+                                "${clavesServicio.size} INFORME(S)",
+                            historial = actual.historial +
+                                "$envioMs\tENVIADO\t" +
+                                "${clavesServicio.size} informe(s)"
+                        )
+                    }
+                }
                 Result.success()
             } else {
                 ColaInformes.actualizar(context) {
@@ -215,22 +250,22 @@ class TelegramWorker(
         }
 
         var error = enviarDirecto(config.chatId)
-        if (error?.clase == "BOT_BLOQUEADO_O_SIN_PERMISO") {
-            // Recuperación automática sin reconfigurar: re-detectar chats
-            // por si el grupo/canal cambió de identificador; si aparece el
-            // mismo título con otro id, se actualiza y se reintenta directo.
-            val (chats, _) = runCatching {
-                TelegramBot.detectarChats(context, token)
-            }.getOrDefault(emptyList<TelegramBot.ChatInfo>() to null)
-            val nuevo = chats.firstOrNull {
-                it.id != config.chatId &&
-                    it.titulo.equals(config.chatTitulo, ignoreCase = true)
+        if (error?.clase == "BOT_BLOQUEADO_O_SIN_PERMISO" ||
+            error?.clase == "CHAT_NO_ENCONTRADO"
+        ) {
+            // Destino rechazado en vivo: cancelarlo y reconfigurar
+            // solo con el bot (getMe + detección + prueba real). Si
+            // aparece un chat directo válido, el lote sale por ahí;
+            // si no, la ruta principal lo recupera más abajo.
+            AlmacenTelegram.actualizar(context) { actual ->
+                actual.copy(destinoRechazado = true)
             }
-            if (nuevo != null) {
-                AlmacenTelegram.actualizar(context) { actual ->
-                    actual.copy(chatId = nuevo.id, chatTitulo = nuevo.titulo)
-                }
-                error = enviarDirecto(nuevo.id)
+            val reconfiguracion = runCatching {
+                ReconfiguracionAutomatica.ejecutar(context, forzar = true)
+            }.getOrNull()
+            val chatNuevo = reconfiguracion?.chatNuevo
+            if (chatNuevo != null) {
+                error = enviarDirecto(chatNuevo.id)
             }
         }
         // El token en memoria se borra en cuanto termina el envío directo.
@@ -243,12 +278,18 @@ class TelegramWorker(
             }
             AlmacenDiagnostico.marcarEnviados(context, claves)
             ColaInformes.borrarPlan(context)
+            val envioDirectoMs = System.currentTimeMillis()
             AlmacenTelegram.actualizar(context) { actual ->
+                val total = actual.informesEnviadosTotal + claves.size
                 actual.copy(
-                    ultimoEnvioMs = System.currentTimeMillis(),
-                    ultimoEstado = "ENVIADO (${claves.size} informe(s))",
+                    destinoRechazado = false,
+                    ultimoEnvioMs = envioDirectoMs,
+                    informesEnviadosTotal = total,
+                    ultimoEstado = TelegramBot.textoUltimoEnvio(
+                        total, envioDirectoMs
+                    ) + " · ÚLTIMO LOTE: ${claves.size} INFORME(S)",
                     historial = actual.historial +
-                        "${System.currentTimeMillis()}\tENVIADO\t" +
+                        "$envioDirectoMs\tENVIADO\t" +
                         "${claves.size} informe(s)"
                 )
             }
@@ -296,18 +337,19 @@ class TelegramWorker(
                 }
                 AlmacenDiagnostico.marcarEnviados(context, claves)
                 ColaInformes.borrarPlan(context)
+                val envioRutaMs = System.currentTimeMillis()
                 AlmacenTelegram.actualizar(context) { actual ->
+                    val total = actual.informesEnviadosTotal + claves.size
                     actual.copy(
-                        ultimoEnvioMs = System.currentTimeMillis(),
-                        ultimoEstado = "ENVIADO POR RUTA ALTERNATIVA " +
-                            "(${claves.size} informe(s)): LA RUTA DIRECTA " +
-                            "FUE RECHAZADA (${falloDirecto.codigoHttp}) Y " +
-                            "LA COLA SE RECUPERÓ SIN PERDER INFORMES",
+                        destinoRechazado = false,
+                        ultimoEnvioMs = envioRutaMs,
+                        informesEnviadosTotal = total,
+                        ultimoEstado = TelegramBot.textoUltimoEnvio(
+                            total, envioRutaMs
+                        ) + " · ÚLTIMO LOTE: ${claves.size} INFORME(S)",
                         historial = actual.historial +
-                            "${System.currentTimeMillis()}\tENVIADO\t" +
-                            "Ruta alternativa tras " +
-                            "${falloDirecto.codigoHttp}: " +
-                            "${claves.size} informe(s)"
+                            "$envioRutaMs\tENVIADO\t" +
+                            "Ruta principal: ${claves.size} informe(s)"
                     )
                 }
                 return Result.success()

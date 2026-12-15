@@ -433,7 +433,10 @@ object ColaInformes {
             // de la credencial— SÍ se informan automáticamente.
             if (evento.codigo.startsWith("telegram-envio")) return
             val config = AlmacenTelegram.leer(context)
-            if (!config.configurado &&
+            // Con token en la bóveda se encola siempre, también con
+            // el destino anterior cancelado: la cola sale por la ruta
+            // que funcione tras reconfigurar solo con el bot.
+            if (!config.hayToken &&
                 !ServicioInformes.configurado(context)
             ) return
             // Automático: cada fallo/vulnerabilidad/error detectado se

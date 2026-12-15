@@ -831,10 +831,13 @@ fun LabChip(
     color: Color,
     enabled: Boolean = true,
     hint: String? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     if (LocalMiuixActive.current) {
-        MiuixLabChip(label, selected, palette, color, enabled, hint, onClick)
+        MiuixLabChip(
+            label, selected, palette, color, enabled, hint, modifier, onClick
+        )
         return
     }
     val context = LocalContext.current
@@ -843,7 +846,7 @@ fun LabChip(
             .times(ThemeManager.cornerScale(context)).dp
     )
     Box(
-        Modifier
+        modifier
             .heightIn(min = StyleConfigStore.controlHeightBaseDp(context, 36).dp)
             .alpha(if (enabled) 1f else 0.35f)
             .clip(shape)
@@ -855,15 +858,24 @@ fun LabChip(
                 )
             )
             .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             if (!enabled && hint != null) label + " · N/D" else label,
             color = if (selected) color else Color(palette.muted),
-            fontSize = fsp(UiText.FUNCTION_SP),
+            // Etiquetas largas (INFORMATIVO, VULNERABILIDAD CONFIRMADA)
+            // un punto más pequeñas para verse completas en su columna,
+            // centradas y en hasta dos líneas, sin cortarse.
+            fontSize = fsp(
+                if (label.length > 10) 8.5f else UiText.FUNCTION_SP
+            ),
             fontFamily = appFontFamily(),
             fontWeight = pesoGlobal(),
-            letterSpacing = fsp(0.6f)
+            letterSpacing = fsp(0.4f),
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

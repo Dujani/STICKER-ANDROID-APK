@@ -87,11 +87,29 @@ object UiText {
         if (raiz is TextView) {
             raiz.transformationMethod = transformacion
             // Texto largo justificado sin excepción también en vistas
-            // clásicas (párrafos y descripciones).
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-                raiz.text.length >= 90
-            ) {
-                raiz.justificationMode = LineBreaker.JUSTIFICATION_MODE_INTER_WORD
+            // clásicas (párrafos y descripciones), con interlineado
+            // normal (sin huecos entre líneas/párrafos) y margen
+            // derecho igual al izquierdo: sin escala horizontal del
+            // texto (dejaba hueco a la derecha), sin espaciado entre
+            // letras, sin relleno de fuente y con el padding final
+            // igualado al inicial.
+            if (raiz.text.length >= 90) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    raiz.justificationMode =
+                        LineBreaker.JUSTIFICATION_MODE_INTER_WORD
+                }
+                raiz.setLineSpacing(0f, 1f)
+                raiz.includeFontPadding = false
+                raiz.textScaleX = 1f
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    raiz.letterSpacing = 0f
+                }
+                if (raiz.paddingEnd != raiz.paddingStart) {
+                    raiz.setPaddingRelative(
+                        raiz.paddingStart, raiz.paddingTop,
+                        raiz.paddingStart, raiz.paddingBottom
+                    )
+                }
             }
             // Toda etiqueta dentro de un control (menú, opción, fila pulsable)
             // usa el tamaño funcional único; los títulos sueltos conservan su
@@ -131,7 +149,13 @@ object UiText {
         override fun getTransformation(
             source: CharSequence?,
             view: View?
-        ): CharSequence = mayusculas(source)
+        ): CharSequence {
+            val texto = mayusculas(source).toString()
+            // Párrafos largos sin líneas en blanco entre ellos.
+            return if (texto.trim().length >= 90) {
+                texto.replace(Regex("\\n[ \\t]*\\n+"), "\n")
+            } else texto
+        }
 
         override fun onFocusChanged(
             view: View?,

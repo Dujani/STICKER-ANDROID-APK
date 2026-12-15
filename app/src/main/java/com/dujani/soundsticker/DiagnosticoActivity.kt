@@ -9,7 +9,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
@@ -153,6 +151,46 @@ internal fun RectanguloDiagnostico(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         content = content
     )
+}
+
+/** Filas de tres columnas uniformes para los filtros (lógica pura). */
+internal fun <T> filasDeTres(opciones: List<T>): List<List<T>> =
+    opciones.chunked(3)
+
+private data class OpcionFiltro(
+    val etiqueta: String,
+    val seleccionada: Boolean,
+    val color: Color,
+    val alTocar: () -> Unit
+)
+
+/**
+ * Filtros en rejilla de 3 columnas de igual ancho dentro del contorno:
+ * todas las opciones visibles a la vez (INFORMATIVO, ANOMALÍA y
+ * VULNERABILIDAD CONFIRMADA completas), sin fila con scroll que se
+ * salga ni se corte por la derecha. La última fila incompleta conserva
+ * el ancho de columna.
+ */
+@Composable
+private fun RejillaFiltros(
+    palette: ThemeManager.Palette,
+    opciones: List<OpcionFiltro>
+) {
+    filasDeTres(opciones).forEachIndexed { fila, grupo ->
+        if (fila > 0) Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            grupo.forEach { opcion ->
+                LabChip(
+                    opcion.etiqueta, opcion.seleccionada, palette,
+                    opcion.color, modifier = Modifier.weight(1f)
+                ) { opcion.alTocar() }
+            }
+            repeat(3 - grupo.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
 }
 
 /** Descripción (uno o varios párrafos del mismo tema) en su rectángulo. */
@@ -630,24 +668,23 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(6.dp))
-                        Row(
-                            Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            LabChip(
-                                "TODAS", filtroGravedad == null, palette,
-                                Color(palette.accent)
-                            ) {
-                                filtroGravedad = null; pagina = 0
-                                AlmacenDiagnostico.guardarFiltrosHistorial(
-                                    context, null, filtroTipo
-                                )
-                            }
-                            GravedadDiagnostico.entries.forEach { gravedad ->
-                                LabChip(
+                        RejillaFiltros(
+                            palette,
+                            listOf(
+                                OpcionFiltro(
+                                    "TODAS", filtroGravedad == null,
+                                    Color(palette.accent)
+                                ) {
+                                    filtroGravedad = null; pagina = 0
+                                    AlmacenDiagnostico.guardarFiltrosHistorial(
+                                        context, null, filtroTipo
+                                    )
+                                }
+                            ) + GravedadDiagnostico.entries.map { gravedad ->
+                                OpcionFiltro(
                                     gravedad.etiqueta,
                                     filtroGravedad == gravedad,
-                                    palette, colorGravedad(gravedad, palette)
+                                    colorGravedad(gravedad, palette)
                                 ) {
                                     filtroGravedad = gravedad; pagina = 0
                                     AlmacenDiagnostico.guardarFiltrosHistorial(
@@ -655,7 +692,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                     )
                                 }
                             }
-                        }
+                        )
                     }
                     Spacer(Modifier.height(8.dp))
                     RectanguloDiagnostico(palette) {
@@ -667,22 +704,21 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(6.dp))
-                        Row(
-                            Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            LabChip(
-                                "TODOS", filtroTipo == null, palette,
-                                Color(palette.accent)
-                            ) {
-                                filtroTipo = null; pagina = 0
-                                AlmacenDiagnostico.guardarFiltrosHistorial(
-                                    context, filtroGravedad, null
-                                )
-                            }
-                            TipoHallazgo.entries.forEach { tipo ->
-                                LabChip(
-                                    tipo.etiqueta, filtroTipo == tipo, palette,
+                        RejillaFiltros(
+                            palette,
+                            listOf(
+                                OpcionFiltro(
+                                    "TODOS", filtroTipo == null,
+                                    Color(palette.accent)
+                                ) {
+                                    filtroTipo = null; pagina = 0
+                                    AlmacenDiagnostico.guardarFiltrosHistorial(
+                                        context, filtroGravedad, null
+                                    )
+                                }
+                            ) + TipoHallazgo.entries.map { tipo ->
+                                OpcionFiltro(
+                                    tipo.etiqueta, filtroTipo == tipo,
                                     Color(palette.amber)
                                 ) {
                                     filtroTipo = tipo; pagina = 0
@@ -691,7 +727,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                     )
                                 }
                             }
-                        }
+                        )
                     }
                     Spacer(Modifier.height(8.dp))
                     RectanguloDiagnostico(palette) {

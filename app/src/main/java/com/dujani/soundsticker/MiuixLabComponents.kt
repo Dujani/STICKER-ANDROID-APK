@@ -296,11 +296,13 @@ internal fun MiuixLabChip(
     color: Color,
     enabled: Boolean,
     hint: String?,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     Button(
         onClick = onClick,
+        modifier = modifier,
         enabled = enabled,
         cornerRadius = (StyleConfigStore.controlRadius(context, 24f) *
             ThemeManager.cornerScale(context)).dp,
@@ -314,7 +316,9 @@ internal fun MiuixLabChip(
         Text(
             if (!enabled && hint != null) label + " · N/D" else label,
             modifier = Modifier.fillMaxWidth(),
-            fontSize = fsp(UiText.FUNCTION_SP),
+            fontSize = fsp(
+                if (label.length > 10) 8.5f else UiText.FUNCTION_SP
+            ),
             fontFamily = appFontFamily(),
             fontWeight = pesoGlobal(),
             textAlign = TextAlign.Center,
