@@ -1,14 +1,16 @@
 package com.dujani.soundsticker
 
-import android.app.ActivityManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
+import android.content.Intent
 import android.os.Bundle
-import android.os.StatFs
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +22,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,29 +38,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 /**
- * Panel de diagnóstico real.
+ * Centro único INFORMACIÓN → DIAGNÓSTICO DEL SISTEMA (fase 2).
  *
- * Cada fila sale de una comprobación ejecutada ahora: la auditoría de WhatsApp
- * (credenciales, claves Signal, Bad MAC, propiedad del socket y recibos), el
- * el motor Node/FFmpeg, las salidas de proceso que expone
- * Android y los sensores del equipo. Los resultados se guardan en DataStore.
+ * Reutiliza el diagnóstico existente (resultados guardados de
+ * DiagnosticoStore se muestran como pruebas anteriores) y lo unifica con
+ * el motor central de 24 apartados, historial persistente con filtros,
+ * búsqueda y paginación, y las subsecciones de seguridad. Telegram y la
+ * bóveda quedan como entradas preparadas y honestas hasta su fase: sin
+ * estados ficticios. La prueba de conexión y el envío manual (compartir/
+ * copiar el informe real) sí funcionan ya.
  */
 class DiagnosticoActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
@@ -65,7 +74,6 @@ class DiagnosticoActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Ventana de actualización compartida también en esta pantalla.
         VigilanteActualizacionGlobal.alReanudar(this)
     }
 
@@ -75,77 +83,127 @@ class DiagnosticoActivity : ComponentActivity() {
         setContent {
             AppTypographyScope {
                 MiuixAppTheme() {
-                    PanelDiagnostico(onBack = { finish() })
+                    CentroDiagnostico(onBack = { finish() })
                 }
             }
         }
     }
 }
 
-private val NOMBRES_INDICADORES = listOf(
-    "SOCKET_CONECTADO" to "Socket conectado",
-    "SESIÓN_VINCULADA" to "Sesión vinculada",
-    "CREDENCIALES_PERSISTIDAS" to "Credenciales y claves",
-    "DESCIFRADO_FUNCIONAL" to "Descifrado de mensajes",
-    "RECIBOS_FUNCIONALES" to "Recibos de WhatsApp",
-    "ENVÍO_CONFIRMADO" to "Envío con identificador",
-    "RECEPCIÓN_CONFIRMADA" to "Recepción confirmada",
-    "REPRODUCCION_VERIFICADA" to "Reproducción de audio"
+private val SUBSECCIONES = listOf(
+    "ESTADO GENERAL",
+    "DIAGNÓSTICO AUTOMÁTICO",
+    "VULNERABILIDADES",
+    "INTEGRIDAD",
+    "EVENTOS DE SEGURIDAD",
+    "HISTORIAL DE INFORMES",
+    "CONFIGURACIÓN DE TELEGRAM",
+    "BÓVEDA CRIPTOGRÁFICA",
+    "PRUEBA DE CONEXIÓN",
+    "ENVÍO DE INFORME MANUAL"
 )
 
+private fun fechaTexto(ms: Long): String =
+    SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(ms))
+
 @Composable
-private fun PanelDiagnostico(onBack: () -> Unit) {
+private fun CentroDiagnostico(onBack: () -> Unit) {
     val context = LocalContext.current
     val palette = rememberLabPalette()
     val scope = rememberCoroutineScope()
-    var pruebas by remember { mutableStateOf<List<DiagnosticoStore.Prueba>>(emptyList()) }
-    var cargando by remember { mutableStateOf(true) }
-    var ultima by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val listaEstado = rememberLazyListState()
 
-    suspend fun ejecutar() {
-        cargando = true
+    var resultados by remember { mutableStateOf<List<ResultadoApartado>>(emptyList()) }
+    var eventos by remember { mutableStateOf<List<EventoDiagnostico>>(emptyList()) }
+    var pruebasAnteriores by remember {
+        mutableStateOf<List<DiagnosticoStore.Prueba>>(emptyList())
+    }
+    var ejecutando by remember { mutableStateOf(false) }
+    var progreso by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var ultima by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var trabajo by remember { mutableStateOf<Job?>(null) }
+
+    var filtroGravedad by remember { mutableStateOf<GravedadDiagnostico?>(null) }
+    var filtroTipo by remember { mutableStateOf<TipoHallazgo?>(null) }
+    var busqueda by remember { mutableStateOf("") }
+    var pagina by remember { mutableStateOf(0) }
+    var eventoAbierto by remember { mutableStateOf<String?>(null) }
+    var tecnicoAbierto by remember { mutableStateOf<String?>(null) }
+    var apartadoAbierto by remember { mutableStateOf<String?>(null) }
+    var conexionTexto by remember { mutableStateOf<String?>(null) }
+    var probandoConexion by remember { mutableStateOf(false) }
+    var avisoManual by remember { mutableStateOf<String?>(null) }
+
+    suspend fun ejecutar(completo: Boolean) {
+        ejecutando = true
         error = null
+        progreso = "Preparando…"
         try {
-            val resultado = withContext(Dispatchers.IO) { recopilarPruebas(context) }
-            DiagnosticoStore.guardar(context, resultado)
-            pruebas = resultado
-            ultima = DiagnosticoStore.ultimaEjecucion(context)
-        } catch (e: kotlinx.coroutines.CancellationException) {
+            val nuevos = MotorDiagnostico.ejecutar(context, completo) { hechos, total, nombre ->
+                progreso = "$hechos/$total · $nombre"
+            }
+            resultados = nuevos
+            val fusionados = withContext(Dispatchers.IO) {
+                val fusion = LogicaHistorialDiagnostico.fusionar(
+                    AlmacenDiagnostico.leerEventos(context),
+                    nuevos.flatMap { it.eventos },
+                    System.currentTimeMillis()
+                )
+                AlmacenDiagnostico.guardarEventos(context, fusion)
+                AlmacenDiagnostico.guardarUltimaEjecucion(
+                    context, if (completo) "completo" else "rápido",
+                    System.currentTimeMillis()
+                )
+                fusion
+            }
+            eventos = fusionados
+            ultima = AlmacenDiagnostico.ultimaEjecucion(context)
+            pagina = 0
+        } catch (e: CancellationException) {
+            progreso = "Diagnóstico cancelado por el usuario."
             throw e
         } catch (t: Throwable) {
-            // Nunca queda «EJECUTANDO» pegado (75): error visible en español.
             error = "No se pudo completar el diagnóstico: " +
                 (t.message ?: t.javaClass.simpleName)
         } finally {
-            cargando = false
+            ejecutando = false
         }
     }
 
     LaunchedEffect(Unit) {
-        val guardadas = DiagnosticoStore.leer(context)
-        if (guardadas.isNotEmpty()) pruebas = guardadas
-        ultima = DiagnosticoStore.ultimaEjecucion(context)
-        ejecutar()
+        withContext(Dispatchers.IO) {
+            eventos = AlmacenDiagnostico.leerEventos(context)
+            ultima = AlmacenDiagnostico.ultimaEjecucion(context)
+        }
+        pruebasAnteriores = DiagnosticoStore.leer(context)
+        trabajo = scope.launch { ejecutar(completo = false) }
     }
 
-    val correctos = pruebas.count { it.estado == DiagnosticoStore.Estado.CORRECTO }
-    val errores = pruebas.count { it.estado == DiagnosticoStore.Estado.ERROR }
-    val avisos = pruebas.count {
-        it.estado == DiagnosticoStore.Estado.ADVERTENCIA ||
-            it.estado == DiagnosticoStore.Estado.PENDIENTE
+    val correctos = resultados.count { it.estado == EstadoApartado.CORRECTO }
+    val advertencias = resultados.count { it.estado == EstadoApartado.ADVERTENCIA }
+    val errores = resultados.count { it.estado == EstadoApartado.ERROR }
+    val pendientes = resultados.count {
+        it.estado == EstadoApartado.PENDIENTE ||
+            it.estado == EstadoApartado.NO_VERIFICABLE
     }
-    val bloqueados = pruebas.count {
-        it.estado == DiagnosticoStore.Estado.BLOQUEADO ||
-            it.estado == DiagnosticoStore.Estado.NO_VERIFICABLE
+    val vulnerabilidades = eventos.filter {
+        it.tipo == TipoHallazgo.VULNERABILIDAD_CONFIRMADA ||
+            it.tipo == TipoHallazgo.SOSPECHA
     }
+    val eventosSeguridad = eventos.filter {
+        it.apartado?.seguridad == true
+    }
+    val filtrados = LogicaHistorialDiagnostico.filtrar(
+        eventos, filtroGravedad, filtroTipo, busqueda = busqueda
+    )
+    val paginaDatos = LogicaHistorialDiagnostico.paginar(filtrados, pagina, 10)
 
     Box(Modifier.fillMaxSize()) {
         GlobalAnimatedBackground(palette)
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("panelDiagnostico"),
+            state = listaEstado,
+            modifier = Modifier.fillMaxSize().testTag("centroDiagnostico"),
             contentPadding = LabScreenPadding,
             verticalArrangement = Arrangement.spacedBy(LabCardSpacing)
         ) {
@@ -153,646 +211,695 @@ private fun PanelDiagnostico(onBack: () -> Unit) {
                 LabHeader(
                     palette = palette,
                     title = "DIAGNÓSTICO DEL SISTEMA",
-                    subtitle = "ESTADOS REALES · SIN DATOS SIMULADOS",
+                    subtitle = "CENTRO ÚNICO · 24 APARTADOS · ESTADOS REALES",
                     onBack = onBack
                 )
             }
             item {
-                LabCard(palette, "DG", "RESUMEN", Color(palette.accent)) {
+                LabCard(palette, "§", "SUBSECCIONES", Color(palette.accent)) {
+                    SUBSECCIONES.forEachIndexed { indice, nombre ->
+                        Text(
+                            "${indice + 1}. $nombre",
+                            color = Color(palette.text),
+                            fontSize = fsp(10f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    scope.launch {
+                                        listaEstado.animateScrollToItem(indice + 2)
+                                    }
+                                }
+                                .padding(vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+            // 1 · Estado general
+            item {
+                LabCard(palette, "01", SUBSECCIONES[0], Color(palette.accent)) {
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Resumen("CORRECTO", correctos, Color(palette.green))
-                        Resumen("ERROR", errores, Color(palette.red))
-                        Resumen("AVISO", avisos, Color(palette.amber))
-                        Resumen("EXTERNO", bloqueados, Color(palette.muted))
+                        ResumenCentro("CORRECTO", correctos, Color(palette.green))
+                        ResumenCentro("AVISO", advertencias, Color(palette.amber))
+                        ResumenCentro("ERROR", errores, Color(palette.red))
+                        ResumenCentro("PENDIENTE", pendientes, Color(palette.muted))
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        if (ultima != null) "Última ejecución: $ultima"
-                        else "Sin ejecuciones guardadas",
-                        color = Color(palette.muted),
-                        fontSize = fsp(8.5f),
+                        "Versión ${Actualizaciones.versionInstalada(context)} · " +
+                            "24 apartados supervisados · ${eventos.size} evento(s) " +
+                            "en el historial",
+                        color = Color(palette.text), fontSize = fsp(9.5f)
                     )
-                    if (error != null) {
+                    Text(
+                        ultima?.let {
+                            "Última ejecución: ${fechaTexto(it.second)} (${it.first})"
+                        } ?: "Sin ejecuciones guardadas",
+                        color = Color(palette.muted), fontSize = fsp(8.5f)
+                    )
+                    GravedadDiagnostico.entries.forEach { gravedad ->
+                        val cantidad = eventos.count { it.gravedad == gravedad }
+                        if (cantidad > 0) {
+                            Text(
+                                "${gravedad.etiqueta}: $cantidad",
+                                color = colorGravedad(gravedad, palette),
+                                fontSize = fsp(9f)
+                            )
+                        }
+                    }
+                    error?.let {
+                        Spacer(Modifier.height(6.dp))
+                        Text(it, color = Color(palette.red), fontSize = fsp(9f))
+                    }
+                }
+            }
+            // 2 · Diagnóstico automático + 24 apartados
+            item {
+                LabCard(palette, "02", SUBSECCIONES[1], Color(palette.accent)) {
+                    Text(
+                        "Rápido: comprobaciones locales. Completo: además " +
+                            "ejecuta binarios, calcula hashes, prueba WebP real " +
+                            "y comprueba actualización por red. Sin bloquear la interfaz.",
+                        color = Color(palette.muted), fontSize = fsp(9f)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LabAction(
+                            label = if (ejecutando) "EJECUTANDO…" else "DIAGNÓSTICO RÁPIDO",
+                            style = LabActionStyle.FILLED_ACCENT,
+                            palette = palette,
+                            enabled = !ejecutando,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                trabajo = scope.launch { ejecutar(false) }
+                            }
+                        )
+                        LabAction(
+                            label = "COMPLETO",
+                            style = LabActionStyle.OUTLINE_ACCENT,
+                            palette = palette,
+                            enabled = !ejecutando,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                trabajo = scope.launch { ejecutar(true) }
+                            }
+                        )
+                    }
+                    if (ejecutando) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            LabSpinner(
+                                palette,
+                                modifier = Modifier.height(18.dp).width(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                progreso, color = Color(palette.text),
+                                fontSize = fsp(9f), modifier = Modifier.weight(1f)
+                            )
+                            LabAction(
+                                label = "CANCELAR",
+                                style = LabActionStyle.OUTLINE_RED,
+                                palette = palette,
+                                compact = true,
+                                onClick = { trabajo?.cancel() }
+                            )
+                        }
+                    } else if (progreso.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            error.orEmpty(),
-                            color = Color(palette.red),
-                            fontSize = fsp(9f),
+                            progreso, color = Color(palette.muted),
+                            fontSize = fsp(8.5f)
                         )
                     }
                     Spacer(Modifier.height(12.dp))
+                    ApartadosDiagnostico.TODOS.forEach { apartado ->
+                        val resultado = resultados.firstOrNull {
+                            it.apartadoId == apartado.id
+                        }
+                        FilaApartado(
+                            apartado = apartado,
+                            resultado = resultado,
+                            palette = palette,
+                            abierto = apartadoAbierto == apartado.id,
+                            onClick = {
+                                apartadoAbierto =
+                                    if (apartadoAbierto == apartado.id) null
+                                    else apartado.id
+                            }
+                        )
+                    }
+                }
+            }
+            // 3 · Vulnerabilidades
+            item {
+                LabCard(palette, "03", SUBSECCIONES[2], Color(palette.red)) {
+                    if (vulnerabilidades.isEmpty()) {
+                        Text(
+                            "Sin vulnerabilidades confirmadas ni sospechas con " +
+                                "evidencia en el historial. No se declara una " +
+                                "vulnerabilidad sin evidencia directa.",
+                            color = Color(palette.text), fontSize = fsp(9.5f)
+                        )
+                    } else {
+                        vulnerabilidades.take(10).forEach { evento ->
+                            TarjetaEvento(
+                                evento, palette,
+                                abierto = eventoAbierto == evento.id,
+                                tecnico = tecnicoAbierto == evento.id,
+                                onAbrir = {
+                                    eventoAbierto =
+                                        if (eventoAbierto == evento.id) null else evento.id
+                                },
+                                onTecnico = {
+                                    tecnicoAbierto =
+                                        if (tecnicoAbierto == evento.id) null else evento.id
+                                }
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                    }
+                }
+            }
+            // 4 · Integridad
+            item {
+                LabCard(palette, "04", SUBSECCIONES[3], Color(palette.amber)) {
+                    listOf(
+                        "integridad-app", "integridad-archivos",
+                        "componentes", "modificaciones"
+                    ).forEach { id ->
+                        val apartado = ApartadosDiagnostico.porId(id)!!
+                        val resultado = resultados.firstOrNull { it.apartadoId == id }
+                        FilaApartado(
+                            apartado, resultado, palette,
+                            abierto = apartadoAbierto == "int-$id",
+                            onClick = {
+                                apartadoAbierto =
+                                    if (apartadoAbierto == "int-$id") null else "int-$id"
+                            }
+                        )
+                    }
+                }
+            }
+            // 5 · Eventos de seguridad
+            item {
+                LabCard(palette, "05", SUBSECCIONES[4], Color(palette.amber)) {
+                    if (eventosSeguridad.isEmpty()) {
+                        Text(
+                            "Sin eventos de seguridad registrados.",
+                            color = Color(palette.text), fontSize = fsp(9.5f)
+                        )
+                    } else {
+                        eventosSeguridad.take(10).forEach { evento ->
+                            TarjetaEvento(
+                                evento, palette,
+                                abierto = eventoAbierto == "seg-${evento.id}",
+                                tecnico = tecnicoAbierto == "seg-${evento.id}",
+                                onAbrir = {
+                                    val clave = "seg-${evento.id}"
+                                    eventoAbierto =
+                                        if (eventoAbierto == clave) null else clave
+                                },
+                                onTecnico = {
+                                    val clave = "seg-${evento.id}"
+                                    tecnicoAbierto =
+                                        if (tecnicoAbierto == clave) null else clave
+                                }
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                    }
+                }
+            }
+            // 6 · Historial de informes
+            item {
+                LabCard(palette, "06", SUBSECCIONES[5], Color(palette.accent)) {
+                    Text(
+                        "Retención: ${LogicaHistorialDiagnostico.RETENCION_DIAS} días, " +
+                            "máximo ${LogicaHistorialDiagnostico.MAX_EVENTOS} eventos, " +
+                            "deduplicados por apartado y código.",
+                        color = Color(palette.muted), fontSize = fsp(8.5f)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        LabChip(
+                            "TODAS", filtroGravedad == null, palette,
+                            Color(palette.accent)
+                        ) { filtroGravedad = null; pagina = 0 }
+                        GravedadDiagnostico.entries.forEach { gravedad ->
+                            LabChip(
+                                gravedad.etiqueta, filtroGravedad == gravedad,
+                                palette, colorGravedad(gravedad, palette)
+                            ) { filtroGravedad = gravedad; pagina = 0 }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        LabChip(
+                            "TODOS", filtroTipo == null, palette,
+                            Color(palette.accent)
+                        ) { filtroTipo = null; pagina = 0 }
+                        TipoHallazgo.entries.forEach { tipo ->
+                            LabChip(
+                                tipo.etiqueta, filtroTipo == tipo, palette,
+                                Color(palette.amber)
+                            ) { filtroTipo = tipo; pagina = 0 }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, Color(palette.stroke), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        if (busqueda.isEmpty()) {
+                            Text(
+                                "Buscar en el historial…",
+                                color = Color(palette.muted), fontSize = fsp(9.5f)
+                            )
+                        }
+                        BasicTextField(
+                            value = busqueda,
+                            onValueChange = { busqueda = it; pagina = 0 },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = Color(palette.text),
+                                fontSize = fsp(9.5f)
+                            ),
+                            cursorBrush = SolidColor(Color(palette.accent)),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "${paginaDatos.total} evento(s) · página " +
+                            "${paginaDatos.pagina + 1}/${paginaDatos.totalPaginas}",
+                        color = Color(palette.muted), fontSize = fsp(8.5f)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (paginaDatos.elementos.isEmpty()) {
+                        Text(
+                            "Sin eventos con esos filtros.",
+                            color = Color(palette.text), fontSize = fsp(9.5f)
+                        )
+                    } else {
+                        paginaDatos.elementos.forEach { evento ->
+                            TarjetaEvento(
+                                evento, palette,
+                                abierto = eventoAbierto == "his-${evento.id}",
+                                tecnico = tecnicoAbierto == "his-${evento.id}",
+                                onAbrir = {
+                                    val clave = "his-${evento.id}"
+                                    eventoAbierto =
+                                        if (eventoAbierto == clave) null else clave
+                                },
+                                onTecnico = {
+                                    val clave = "his-${evento.id}"
+                                    tecnicoAbierto =
+                                        if (tecnicoAbierto == clave) null else clave
+                                }
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LabAction(
+                            label = "ANTERIOR",
+                            style = LabActionStyle.OUTLINE_MUTED,
+                            palette = palette,
+                            enabled = paginaDatos.pagina > 0,
+                            compact = true,
+                            modifier = Modifier.weight(1f),
+                            onClick = { pagina = paginaDatos.pagina - 1 }
+                        )
+                        LabAction(
+                            label = "SIGUIENTE",
+                            style = LabActionStyle.OUTLINE_MUTED,
+                            palette = palette,
+                            enabled = paginaDatos.pagina < paginaDatos.totalPaginas - 1,
+                            compact = true,
+                            modifier = Modifier.weight(1f),
+                            onClick = { pagina = paginaDatos.pagina + 1 }
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
                     LabAction(
-                        label = if (cargando) "EJECUTANDO PRUEBAS…" else "REPETIR PRUEBAS",
+                        label = "BORRAR HISTORIAL",
+                        style = LabActionStyle.OUTLINE_RED,
+                        palette = palette,
+                        compact = true,
+                        onClick = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    AlmacenDiagnostico.borrarHistorial(context)
+                                }
+                                eventos = emptyList()
+                                pagina = 0
+                            }
+                        }
+                    )
+                    if (pruebasAnteriores.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "PRUEBAS ANTERIORES GUARDADAS (${pruebasAnteriores.size})",
+                            color = Color(palette.muted), fontSize = fsp(8.5f)
+                        )
+                        pruebasAnteriores.forEach { prueba ->
+                            Text(
+                                "${prueba.nombre}: ${prueba.estado} · ${prueba.detalle}",
+                                color = Color(palette.text), fontSize = fsp(8.5f),
+                                modifier = Modifier.padding(vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            // 7 · Configuración de Telegram (preparada, honesta)
+            item {
+                LabCard(palette, "07", SUBSECCIONES[6], Color(palette.muted)) {
+                    Text(
+                        "Estado: NO CONFIGURADO.",
+                        color = Color(palette.amber), fontSize = fsp(10f),
+                        fontWeight = pesoGlobal()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "La configuración se completa en la siguiente fase: " +
+                            "introducirás el token una sola vez en un campo " +
+                            "protegido de esta pantalla, se validará con getMe, " +
+                            "se detectará el chat o lo escribirás a mano, se " +
+                            "enviará un mensaje real de prueba y solo entonces " +
+                            "se guardará cifrado. Nunca irá en código, APK, " +
+                            "repositorio ni registros, y no lo pegues en chats.",
+                        color = Color(palette.text), fontSize = fsp(9.5f)
+                    )
+                }
+            }
+            // 8 · Bóveda criptográfica (estado real del Keystore)
+            item {
+                val aliasBoveda = remember {
+                    runCatching {
+                        val ks = KeyStore.getInstance("AndroidKeyStore")
+                        ks.load(null)
+                        ks.aliases().toList()
+                            .filter { it.contains("soundsticker", ignoreCase = true) }
+                    }.getOrDefault(emptyList())
+                }
+                LabCard(palette, "08", SUBSECCIONES[7], Color(palette.muted)) {
+                    Text(
+                        if (aliasBoveda.isEmpty()) {
+                            "Estado: BÓVEDA NO CREADA."
+                        } else {
+                            "Estado: claves en Android Keystore: " +
+                                aliasBoveda.joinToString(", ")
+                        },
+                        color = Color(palette.amber), fontSize = fsp(10f),
+                        fontWeight = pesoGlobal()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Se creará en la siguiente fase con AES-256-GCM y " +
+                            "Android Keystore al guardar el token validado; " +
+                            "persistirá entre actualizaciones y no se volverá " +
+                            "a pedir salvo revocación o sustitución.",
+                        color = Color(palette.text), fontSize = fsp(9.5f)
+                    )
+                }
+            }
+            // 9 · Prueba de conexión (real, sin token)
+            item {
+                LabCard(palette, "09", SUBSECCIONES[8], Color(palette.accent)) {
+                    Text(
+                        "Comprueba red y alcance HTTPS del servicio de " +
+                            "mensajería sin token y sin enviar ningún dato.",
+                        color = Color(palette.muted), fontSize = fsp(9f)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    LabAction(
+                        label = if (probandoConexion) "PROBANDO…" else "PROBAR CONEXIÓN",
                         style = LabActionStyle.FILLED_ACCENT,
                         palette = palette,
-                        enabled = !cargando,
-                        onClick = { scope.launch { ejecutar() } }
+                        enabled = !probandoConexion,
+                        onClick = {
+                            probandoConexion = true
+                            conexionTexto = null
+                            scope.launch {
+                                conexionTexto = withContext(Dispatchers.IO) {
+                                    probarConexion(context)
+                                }
+                                probandoConexion = false
+                            }
+                        }
                     )
-                    if (cargando) {
-                        Spacer(Modifier.height(10.dp))
-                        LabSpinner(
-                            palette,
-                            modifier = Modifier.height(18.dp).width(18.dp)
-                        )
+                    conexionTexto?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, color = Color(palette.text), fontSize = fsp(9.5f))
                     }
                 }
             }
-            if (pruebas.isEmpty() && !cargando) {
-                item {
-                    LabCard(palette, "!!", "SIN RESULTADOS", Color(palette.red)) {
-                        Text(
-                            "No se pudo ejecutar la auditoría. Revisa el registro " +
-                                "diagnostico.log en el almacén de la app.",
-                            color = Color(palette.text),
-                            fontSize = fsp(10f)
-                        )
-                    }
-                }
-            }
-            items(pruebas, key = { it.clave + it.hora }) { prueba ->
-                PruebaCard(prueba, palette)
-            }
+            // 10 · Envío de informe manual (compartir/copiar reales)
             item {
-                LabCard(palette, "EX", "DEPENDENCIA EXTERNA", Color(palette.amber)) {
+                LabCard(palette, "10", SUBSECCIONES[9], Color(palette.green)) {
                     Text(
-                        "La recepción y la reproducción del audio solo se confirman " +
-                            "en un segundo dispositivo con WhatsApp autorizado. Este " +
-                            "panel no las marca como correctas sin esa evidencia.",
-                        color = Color(palette.text),
-                        fontSize = fsp(9.5f)
+                        "Genera el informe real de esta ejecución y compártelo " +
+                            "o cópialo. El envío automático se activa con la " +
+                            "configuración de la siguiente fase.",
+                        color = Color(palette.muted), fontSize = fsp(9f)
                     )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LabAction(
+                            label = "COMPARTIR INFORME",
+                            style = LabActionStyle.FILLED_GREEN,
+                            palette = palette,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                val informe = informeManual(
+                                    context, resultados, eventos
+                                )
+                                val intento = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(
+                                        Intent.EXTRA_SUBJECT,
+                                        "Informe de diagnóstico SoundStickerStudio"
+                                    )
+                                    putExtra(Intent.EXTRA_TEXT, informe)
+                                }
+                                runCatching {
+                                    context.startActivity(
+                                        Intent.createChooser(intento, "Compartir informe")
+                                    )
+                                }.onFailure {
+                                    avisoManual = "No hay app para compartir; usa COPIAR."
+                                }
+                            }
+                        )
+                        LabAction(
+                            label = "COPIAR",
+                            style = LabActionStyle.OUTLINE_GREEN,
+                            palette = palette,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                val informe = informeManual(
+                                    context, resultados, eventos
+                                )
+                                val portapapeles = context.getSystemService(
+                                    Context.CLIPBOARD_SERVICE
+                                ) as ClipboardManager
+                                portapapeles.setPrimaryClip(
+                                    ClipData.newPlainText(
+                                        "Informe de diagnóstico", informe
+                                    )
+                                )
+                                avisoManual = "Informe copiado al portapapeles."
+                            }
+                        )
+                    }
+                    avisoManual?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, color = Color(palette.green), fontSize = fsp(9f))
+                    }
                 }
             }
         }
     }
 }
 
-private fun horaLocal(texto: String): String {
-    if (texto.isBlank()) return texto
-    val formato = java.time.format.DateTimeFormatter
-        .ofPattern("dd/MM HH:mm:ss", Locale.getDefault())
-    return try {
-        if (texto.contains("T")) {
-            val fecha = java.time.OffsetDateTime.parse(texto.replace("Z", "+00:00"))
-            formato.format(fecha.atZoneSameInstant(java.time.ZoneId.systemDefault()))
-        } else {
-            val fecha = java.time.LocalDateTime.parse(
-                texto, java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-            )
-            formato.format(fecha)
-        }
-    } catch (_: Exception) {
-        texto
-    }
-}
-
 @Composable
-private fun Resumen(etiqueta: String, valor: Int, color: Color) {
+private fun ResumenCentro(etiqueta: String, valor: Int, color: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            valor.toString(),
-            color = color,
-            fontSize = fsp(20f),
-            fontWeight = pesoGlobal(),
-        )
-        Text(
-            etiqueta,
-            color = color,
-            fontSize = fsp(7f),
-        )
+        Text(valor.toString(), color = color, fontSize = fsp(20f), fontWeight = pesoGlobal())
+        Text(etiqueta, color = color, fontSize = fsp(7f))
     }
 }
 
+private fun colorGravedad(
+    gravedad: GravedadDiagnostico,
+    palette: ThemeManager.Palette
+): Color = when (gravedad) {
+    GravedadDiagnostico.CRITICO -> Color(palette.red)
+    GravedadDiagnostico.ALTO -> Color(palette.red)
+    GravedadDiagnostico.MEDIO -> Color(palette.amber)
+    GravedadDiagnostico.BAJO -> Color(palette.amber)
+    GravedadDiagnostico.INFORMATIVO -> Color(palette.muted)
+}
+
+private fun colorEstado(
+    estado: EstadoApartado?,
+    palette: ThemeManager.Palette
+): Color = when (estado) {
+    EstadoApartado.CORRECTO -> Color(palette.green)
+    EstadoApartado.ADVERTENCIA -> Color(palette.amber)
+    EstadoApartado.ERROR -> Color(palette.red)
+    else -> Color(palette.muted)
+}
+
 @Composable
-private fun PruebaCard(prueba: DiagnosticoStore.Prueba, palette: ThemeManager.Palette) {
-    val color = when (prueba.estado) {
-        DiagnosticoStore.Estado.CORRECTO -> palette.green
-        DiagnosticoStore.Estado.ERROR -> palette.red
-        DiagnosticoStore.Estado.ADVERTENCIA -> palette.amber
-        DiagnosticoStore.Estado.BLOQUEADO -> palette.amber
-        DiagnosticoStore.Estado.NO_VERIFICABLE -> palette.muted
-        else -> palette.muted
-    }
-    val iniciales = prueba.nombre
-        .split(" ")
-        .filter { it.isNotBlank() }
-        .take(2)
-        .joinToString("") { it.first().uppercase() }
-        .ifBlank { "??" }
-    LabCard(palette, iniciales, prueba.nombre.uppercase(), Color(color)) {
+private fun FilaApartado(
+    apartado: ApartadoDiagnostico,
+    resultado: ResultadoApartado?,
+    palette: ThemeManager.Palette,
+    abierto: Boolean,
+    onClick: () -> Unit
+) {
+    val color = colorEstado(resultado?.estado, palette)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(vertical = 5.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape((8f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
-                    .background(Color(color).copy(alpha = 0.16f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
+            Text(
+                "${apartado.numero}. ${apartado.nombre}",
+                color = Color(palette.text), fontSize = fsp(9.5f),
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                resultado?.estado?.etiqueta ?: "SIN EJECUTAR",
+                color = color, fontSize = fsp(8f), fontWeight = pesoGlobal()
+            )
+        }
+        if (abierto) {
+            Text(
+                apartado.descripcion,
+                color = Color(palette.muted), fontSize = fsp(8.5f)
+            )
+            resultado?.let {
+                Text(it.detalle, color = Color(palette.text), fontSize = fsp(9f))
                 Text(
-                    prueba.estado,
-                    color = Color(color),
-                    fontSize = fsp(8f),
-                    fontWeight = pesoGlobal(),
+                    it.evidencia + " · ${it.duracionMs} ms",
+                    color = Color(palette.muted), fontSize = fsp(8.5f)
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                horaLocal(prueba.hora),
-                color = Color(palette.muted),
-                fontSize = fsp(8f),
-            )
         }
-        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun TarjetaEvento(
+    evento: EventoDiagnostico,
+    palette: ThemeManager.Palette,
+    abierto: Boolean,
+    tecnico: Boolean,
+    onAbrir: () -> Unit,
+    onTecnico: () -> Unit
+) {
+    val color = colorGravedad(evento.gravedad, palette)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(color.copy(alpha = 0.08f))
+            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .padding(10.dp)
+    ) {
         Text(
-            prueba.detalle,
-            color = Color(palette.text),
-            fontSize = fsp(10f)
+            evento.resumen(), color = Color(palette.text),
+            fontSize = fsp(9.5f), fontWeight = pesoGlobal(),
+            modifier = Modifier.fillMaxWidth().clickable { onAbrir() }
         )
-        if (prueba.evidencia.isNotBlank()) {
-            Spacer(Modifier.height(5.dp))
-            Text(
-                prueba.evidencia,
-                color = Color(palette.muted),
-                fontSize = fsp(8.5f),
-            )
-        }
-        if (prueba.solucion.isNotBlank() &&
-            prueba.estado != DiagnosticoStore.Estado.CORRECTO
-        ) {
+        if (abierto) {
             Spacer(Modifier.height(6.dp))
             Text(
-                "Solución: ${prueba.solucion}",
-                color = Color(color),
-                fontSize = fsp(8.5f)
+                if (tecnico) evento.registroTecnico()
+                else evento.informeComprensible(),
+                color = Color(palette.text), fontSize = fsp(8.5f),
+                fontFamily = if (tecnico) FontFamily.Monospace else FontFamily.Default
+            )
+            Spacer(Modifier.height(6.dp))
+            LabAction(
+                label = if (tecnico) "VER INFORME COMPRENSIBLE"
+                else "VER REGISTRO TÉCNICO",
+                style = LabActionStyle.OUTLINE_MUTED,
+                palette = palette,
+                compact = true,
+                onClick = onTecnico
             )
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// Comprobaciones reales
-// ---------------------------------------------------------------------------
-
-private data class ContextoAuditoria(
-    val json: JSONObject?,
-    val log: String
-)
-
-private fun recopilarPruebas(context: Context): List<DiagnosticoStore.Prueba> {
-    val hora = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
-        .format(Date())
-    val lista = mutableListOf<DiagnosticoStore.Prueba>()
-
-    val auditoria = ejecutarAuditoria(context)
-    val json = auditoria.json
-    val recomendaciones = json
-        ?.optJSONArray("recomendaciones")
-        ?.let { arreglo ->
-            (0 until arreglo.length()).mapNotNull { arreglo.optString(it).takeIf(String::isNotBlank) }
-        }
-        ?.joinToString(" ")
-        .orEmpty()
-
-    if (json == null) {
-        lista.add(
-            prueba(
-                "auditoria", "Auditoría de WhatsApp", DiagnosticoStore.Estado.ERROR,
-                "No se pudo ejecutar «sticker whatsapp auditar».",
-                auditoria.log.take(400), hora,
-                "Comprueba que el motor Node está instalado y vuelve a ejecutar."
-            )
-        )
-    } else {
-        val indicadores = json.optJSONObject("indicadores")
-        val soluciones = mapOf(
-            "SOCKET_CONECTADO" to
-                "Activa el segundo plano en el panel WHATSAPP y comprueba que no haya otra CLI con la sesión.",
-            "SESIÓN_VINCULADA" to
-                "Vincula el dispositivo desde WhatsApp → Dispositivos vinculados.",
-            "CREDENCIALES_PERSISTIDAS" to
-                "Ejecuta «sticker whatsapp respaldo» y revisa los archivos corruptos antes de tocar nada.",
-            "DESCIFRADO_FUNCIONAL" to
-                "Deja un solo socket: cierra la CLI y permite que el fondo sea el único dueño del almacén Signal.",
-            "RECIBOS_FUNCIONALES" to
-                "Un recibo 0 no es entrega: espera el código 3 (entrega) con un receptor real.",
-            "ENVÍO_CONFIRMADO" to
-                "Revisa los errores de envío; un identificador local no confirma la aceptación del servidor.",
-            "RECEPCIÓN_CONFIRMADA" to
-                "Se necesita un segundo dispositivo autorizado; no se puede suplir desde el emisor.",
-            "REPRODUCCION_VERIFICADA" to
-                "Se necesita un segundo dispositivo autorizado; no se puede suplir desde el emisor."
-        )
-        for ((clave, nombre) in NOMBRES_INDICADORES) {
-            val dato = indicadores?.optJSONObject(clave)
-            if (dato == null) {
-                lista.add(
-                    prueba(
-                        clave, nombre, DiagnosticoStore.Estado.NO_VERIFICABLE,
-                        "La auditoría no devolvió este indicador.", "indicadores.$clave", hora,
-                        "Actualiza el motor de WhatsApp y repite las pruebas."
-                    )
-                )
-                continue
-            }
-            val estadoDeclarado = dato.optString(
-                "estado", DiagnosticoStore.Estado.PENDIENTE
-            )
-            val estadosValidos = setOf(
-                DiagnosticoStore.Estado.CORRECTO, DiagnosticoStore.Estado.ERROR,
-                DiagnosticoStore.Estado.ADVERTENCIA,
-                DiagnosticoStore.Estado.PENDIENTE,
-                DiagnosticoStore.Estado.BLOQUEADO,
-                DiagnosticoStore.Estado.NO_VERIFICABLE
-            )
-            lista.add(
-                prueba(
-                    clave, nombre,
-                    if (estadoDeclarado in estadosValidos) estadoDeclarado
-                    else DiagnosticoStore.Estado.NO_VERIFICABLE,
-                    dato.optString("detalle"),
-                    dato.optString("evidencia"),
-                    dato.optString("hora", hora),
-                    soluciones[clave] ?: recomendaciones
-                )
-            )
-        }
+private fun probarConexion(context: Context): String {
+    if (ModoOperacion.esOffline(context)) {
+        return "Modo OFFLINE: la prueba no se ejecuta. Cambia a ONLINE para probarla."
     }
-
-    // Motor Node y FFmpeg empaquetados.
-    val version = runCatching {
-        File(context.filesDir, "terminal/node/.version").readText().trim()
-    }.getOrNull()
-    val lib = context.applicationInfo.nativeLibraryDir ?: ""
-    val node = File(lib, "libnode.so")
-    val ffmpeg = File(lib, "libffmpeg.so")
-    val versionNode = ejecutarVersion(node, listOf("--version"))
-    val versionFfmpeg = ejecutarVersion(ffmpeg, listOf("-version"))
-    val motorOk = version == TerminalEnvironment.VERSION &&
-        versionNode != null && versionFfmpeg != null &&
-        File(context.filesDir, "terminal/node/wa-auth.mjs").isFile
-    lista.add(
-        prueba(
-            "motor", "Motor Node y FFmpeg",
-            if (motorOk) DiagnosticoStore.Estado.CORRECTO else DiagnosticoStore.Estado.ERROR,
-            if (motorOk) "Node y FFmpeg se ejecutaron y respondieron su versión."
-            else "El motor no respondió al ejecutarlo o la versión no coincide.",
-            "entorno=$version esperada=${TerminalEnvironment.VERSION} · " +
-                "node=${versionNode ?: "sin respuesta"} · " +
-                "ffmpeg=${versionFfmpeg ?: "sin respuesta"}",
-            hora,
-            if (motorOk) "" else "Reinstala la app o vuelve a abrir la terminal para reextraer node.zip."
-        )
-    )
-
-    // Salidas de proceso: alternativa real a un Logcat vacío.
-    lista.add(pruebaExitInfo(context, hora))
-
-    // Mediciones del equipo: temperatura, memoria, almacenamiento y carga.
-    lista.add(pruebaMediciones(context, hora))
-
-    return lista
-}
-
-private fun prueba(
-    clave: String,
-    nombre: String,
-    estado: String,
-    detalle: String,
-    evidencia: String,
-    hora: String,
-    solucion: String
-) = DiagnosticoStore.Prueba(
-    clave = clave,
-    nombre = nombre,
-    estado = estado,
-    detalle = detalle,
-    evidencia = evidencia,
-    hora = hora,
-    solucion = solucion
-)
-
-private fun ejecutarAuditoria(context: Context): ContextoAuditoria {
-    val salida = File(context.filesDir, "diagnostico-auditoria.json")
-    salida.delete()
-    val log = File(context.filesDir, "diagnostico.log")
-    // Rotación del registro (75): nunca crece sin límite.
-    runCatching {
-        if (log.length() > 1_000_000L) {
-            val anterior = File(context.filesDir, "diagnostico.anterior.log")
-            anterior.delete()
-            log.renameTo(anterior)
-        }
-    }
-    var proceso: Process? = null
+    val inicio = System.currentTimeMillis()
+    var conexion: HttpURLConnection? = null
     return try {
-        val spec = TerminalEnvironment.prepare(context)
-        val comando = listOf(
-            "/system/bin/sh",
-            File(spec.home, "bin/sticker.sh").absolutePath,
-            "whatsapp", "auditar", "--json",
-            "--resultado", salida.absolutePath
-        )
-        val constructor = ProcessBuilder(comando)
-        constructor.directory(File(spec.home))
-        constructor.redirectErrorStream(true)
-        constructor.redirectOutput(ProcessBuilder.Redirect.appendTo(log))
-        val entorno = constructor.environment()
-        entorno.clear()
-        for (entrada in spec.env) {
-            val corte = entrada.indexOf('=')
-            if (corte > 0) entorno[entrada.substring(0, corte)] = entrada.substring(corte + 1)
-        }
-        proceso = constructor.start()
-        val termino = proceso!!.waitFor(60, TimeUnit.SECONDS)
-        if (!termino) {
-            // Árbol completo (75): matar solo «sh» dejaba Node huérfano.
-            matarArbol(proceso!!)
-            ContextoAuditoria(null, "La auditoría superó 60 s y se canceló.")
-        } else if (!salida.isFile) {
-            ContextoAuditoria(
-                null,
-                "Código ${proceso!!.exitValue()}; no se escribió el resultado. " +
-                    "Últimas líneas: " + log.takeLastLines(12)
-            )
-        } else {
-            ContextoAuditoria(JSONObject(salida.readText()), "ok")
-        }
+        conexion = URL("https://api.telegram.org/").openConnection()
+            as HttpURLConnection
+        conexion.connectTimeout = 8_000
+        conexion.readTimeout = 8_000
+        conexion.requestMethod = "GET"
+        val codigo = conexion.responseCode
+        val ms = System.currentTimeMillis() - inicio
+        "Alcance HTTPS confirmado: el servidor respondió HTTP $codigo en " +
+            "${ms} ms (sin token; un 404 en la raíz es lo esperado). " +
+            "Esto prueba red y TLS, no la configuración del bot."
     } catch (t: Throwable) {
-        proceso?.let { matarArbol(it) }
-        ContextoAuditoria(null, t.message ?: t.javaClass.simpleName)
+        "Sin alcance HTTPS: ${t.message ?: t.javaClass.simpleName}. " +
+            "Revisa la conexión y repite la prueba."
+    } finally {
+        runCatching { conexion?.disconnect() }
     }
 }
 
-/** Ejecuta un binario del motor y devuelve su primera línea de versión. */
-private fun ejecutarVersion(binario: File, argumentos: List<String>): String? {
-    if (!binario.canExecute()) return null
-    var proceso: Process? = null
-    return try {
-        proceso = ProcessBuilder(listOf(binario.absolutePath) + argumentos)
-            .redirectErrorStream(true)
-            .start()
-        val salida = StringBuilder()
-        val lector = Thread {
-            runCatching {
-                proceso!!.inputStream.bufferedReader().useLines { lineas ->
-                    for (linea in lineas) {
-                        if (salida.length < 4096) salida.appendLine(linea)
-                    }
-                }
-            }
-        }.apply { isDaemon = true; start() }
-        if (!proceso.waitFor(10, TimeUnit.SECONDS)) {
-            matarArbol(proceso)
-            return null
-        }
-        lector.join(1000)
-        if (proceso.exitValue() != 0) return null
-        salida.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(80)
-    } catch (_: Throwable) {
-        proceso?.let { matarArbol(it) }
-        null
-    }
-}
-
-/** Mata el proceso y sus descendientes conocidos vía /proc (mismo UID). */
-private fun matarArbol(proceso: Process) {
-    val raiz = pidDe(proceso)
-    if (raiz != null) {
-        // Descendientes primero, raíz después.
-        for (pid in descendientes(raiz).asReversed()) {
-            runCatching { android.os.Process.killProcess(pid) }
-        }
-    }
-    runCatching { proceso.destroy() }
-    runCatching {
-        if (!proceso.waitFor(2, TimeUnit.SECONDS)) proceso.destroyForcibly()
-    }
-    if (raiz != null) runCatching { android.os.Process.killProcess(raiz) }
-}
-
-private fun pidDe(proceso: Process): Int? = runCatching {
-    val campo = proceso.javaClass.getDeclaredField("pid")
-    campo.isAccessible = true
-    (campo.get(proceso) as? Number)?.toInt()?.takeIf { it > 0 }
-}.getOrNull()
-
-private fun descendientes(raiz: Int): List<Int> {
-    val padres = HashMap<Int, Int>()
-    val dirs = File("/proc").listFiles() ?: return emptyList()
-    for (dir in dirs) {
-        val pid = dir.name.toIntOrNull() ?: continue
-        val stat = runCatching { File(dir, "stat").readText() }.getOrNull()
-            ?: continue
-        // stat: pid (comm) estado ppid …; comm puede llevar espacios.
-        val cierre = stat.lastIndexOf(')')
-        if (cierre < 0) continue
-        val resto = stat.substring(cierre + 2).split(' ')
-        val ppid = resto.getOrNull(1)?.toIntOrNull() ?: continue
-        padres[pid] = ppid
-    }
-    val resultado = ArrayList<Int>()
-    var frontera = listOf(raiz)
-    while (frontera.isNotEmpty()) {
-        val hijos = padres.filterValues { it in frontera }.keys.toList()
-        if (hijos.isEmpty()) break
-        resultado.addAll(hijos)
-        frontera = hijos
-    }
-    return resultado
-}
-
-private fun File.takeLastLines(cantidad: Int): String = try {
-    readLines().takeLast(cantidad).joinToString(" · ")
-} catch (_: Exception) {
-    "sin registro"
-}
-
-private fun pruebaExitInfo(context: Context, hora: String): DiagnosticoStore.Prueba {
-    if (Build.VERSION.SDK_INT < 30) {
-        return prueba(
-            "exit-info", "Salidas de proceso (ApplicationExitInfo)",
-            DiagnosticoStore.Estado.NO_VERIFICABLE,
-            "Android anterior a 11 no expone ApplicationExitInfo.",
-            "API ${Build.VERSION.SDK_INT}", hora, ""
-        )
-    }
-    return try {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val razones = am.getHistoricalProcessExitReasons(context.packageName, 0, 8)
-        val ultima = razones.maxByOrNull { it.timestamp }
-        val motivo = ultima?.let { describirSalida(it.reason) } ?: "sin salidas registradas"
-        // Clasificación real (76): un CRASH/ANR reciente no es «CORRECTO».
-        val estadoSalida = when (ultima?.reason) {
-            null -> DiagnosticoStore.Estado.NO_VERIFICABLE
-            ApplicationExitInfoText.CRASH,
-            ApplicationExitInfoText.CRASH_NATIVE,
-            ApplicationExitInfoText.ANR,
-            ApplicationExitInfoText.INITIALIZATION_FAILURE ->
-                DiagnosticoStore.Estado.ERROR
-            ApplicationExitInfoText.LOW_MEMORY,
-            ApplicationExitInfoText.EXCESSIVE_RESOURCE_USAGE,
-            ApplicationExitInfoText.SIGNALED ->
-                DiagnosticoStore.Estado.ADVERTENCIA
-            else -> DiagnosticoStore.Estado.CORRECTO
-        }
-        prueba(
-            "exit-info", "Salidas de proceso (ApplicationExitInfo)",
-            estadoSalida,
-            when (estadoSalida) {
-                DiagnosticoStore.Estado.ERROR ->
-                    "La última salida fue un fallo ($motivo)."
-                DiagnosticoStore.Estado.ADVERTENCIA ->
-                    "La última salida merece revisión ($motivo)."
-                DiagnosticoStore.Estado.NO_VERIFICABLE ->
-                    "Sin salidas registradas: no hay evidencia ni de fallo ni de salud."
-                else -> "La última salida fue normal ($motivo)."
-            },
-            "${razones.size} salida(s); última: $motivo", hora,
-            if (estadoSalida == DiagnosticoStore.Estado.ERROR)
-                "Revisa diagnostico.log y repite la acción que falló." else ""
-        )
-    } catch (t: Throwable) {
-        prueba(
-            "exit-info", "Salidas de proceso (ApplicationExitInfo)",
-            DiagnosticoStore.Estado.NO_VERIFICABLE,
-            "Android no entregó el historial de salidas a esta app.",
-            t.message ?: t.javaClass.simpleName, hora,
-            "Un Logcat vacío no prueba ausencia de errores; usa este historial y diagnostico.log."
-        )
-    }
-}
-
-private object ApplicationExitInfoText {
-    // Valores de android.app.ApplicationExitInfo (API 30).
-    const val EXIT_SELF = 1
-    const val SIGNALED = 2
-    const val LOW_MEMORY = 3
-    const val CRASH = 4
-    const val CRASH_NATIVE = 5
-    const val ANR = 6
-    const val INITIALIZATION_FAILURE = 7
-    const val PERMISSION_CHANGE = 8
-    const val EXCESSIVE_RESOURCE_USAGE = 9
-    const val USER_REQUESTED = 10
-    const val USER_STOPPED = 11
-    const val DEPENDENCY_DIED = 12
-    const val OTHER = 13
-    const val FREEZER = 14
-    const val PACKAGE_STATE_CHANGE = 15
-    const val PACKAGE_UPDATED = 16
-    const val PACKAGE_REMOVED = 17
-}
-
-private fun describirSalida(razon: Int): String = when (razon) {
-    ApplicationExitInfoText.CRASH -> "CRASH"
-    ApplicationExitInfoText.CRASH_NATIVE -> "CRASH_NATIVO"
-    ApplicationExitInfoText.ANR -> "ANR"
-    ApplicationExitInfoText.LOW_MEMORY -> "MEMORIA_BAJA"
-    ApplicationExitInfoText.SIGNALED -> "SEÑAL"
-    ApplicationExitInfoText.EXIT_SELF -> "SALIDA_PROPIA"
-    ApplicationExitInfoText.INITIALIZATION_FAILURE -> "FALLO_DE_INICIALIZACIÓN"
-    ApplicationExitInfoText.PERMISSION_CHANGE -> "CAMBIO_DE_PERMISOS"
-    ApplicationExitInfoText.EXCESSIVE_RESOURCE_USAGE -> "RECURSOS_EXCESIVOS"
-    ApplicationExitInfoText.USER_REQUESTED -> "SOLICITADA_POR_USUARIO"
-    ApplicationExitInfoText.USER_STOPPED -> "DETENIDA_POR_USUARIO"
-    ApplicationExitInfoText.DEPENDENCY_DIED -> "DEPENDENCIA_MUERTA"
-    ApplicationExitInfoText.FREEZER -> "CONGELADA"
-    ApplicationExitInfoText.PACKAGE_STATE_CHANGE -> "CAMBIO_DE_ESTADO"
-    ApplicationExitInfoText.PACKAGE_UPDATED -> "ACTUALIZACIÓN_DE_APP"
-    ApplicationExitInfoText.PACKAGE_REMOVED -> "APP_DESINSTALADA"
-    ApplicationExitInfoText.OTHER -> "OTRA"
-    else -> "CÓDIGO_$razon"
-}
-
-private fun pruebaMediciones(context: Context, hora: String): DiagnosticoStore.Prueba {
-    // Temperatura correcta, sin falsa advertencia: el máximo de TODAS las
-    // zonas térmicas (SoC/GPU/módem) llega a 75 °C bajo carga normal y no
-    // significa sobrecalentamiento. La medida que manda es el estado
-    // térmico oficial de Android (PowerManager.getCurrentThermalStatus,
-    // que ya pondera piel/SoC/batería) junto a la temperatura de batería;
-    // las zonas se informan solo como evidencia, nunca como alarma solas.
-    val zonas = File("/sys/class/thermal").listFiles()
-        ?.filter { it.name.startsWith("thermal_zone") }
-        ?.mapNotNull { zona ->
-            val tipo = runCatching { File(zona, "type").readText().trim() }
-                .getOrDefault(zona.name)
-            val temp = runCatching { File(zona, "temp").readText().trim().toIntOrNull() }
-                .getOrNull()
-            if (temp != null && temp in 1_000..120_000) tipo to temp / 1000.0 else null
-        }
-        ?: emptyList()
-    val zonaMaxima = zonas.maxByOrNull { it.second }
-    val bateria = runCatching {
-        val intent = context.registerReceiver(
-            null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED)
-        )
-        val decimas = intent?.getIntExtra(
-            android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE
-        ) ?: Int.MIN_VALUE
-        if (decimas == Int.MIN_VALUE) null else decimas / 10.0
-    }.getOrNull()
-    val estadoTermico = runCatching {
-        val pm = context.getSystemService(Context.POWER_SERVICE)
-            as android.os.PowerManager
-        if (Build.VERSION.SDK_INT >= 29) pm.currentThermalStatus else null
-    }.getOrNull()
-    val nombreTermico = when (estadoTermico) {
-        null -> "no disponible"
-        android.os.PowerManager.THERMAL_STATUS_NONE -> "sin restricción"
-        android.os.PowerManager.THERMAL_STATUS_LIGHT -> "leve"
-        android.os.PowerManager.THERMAL_STATUS_MODERATE -> "moderado"
-        android.os.PowerManager.THERMAL_STATUS_SEVERE -> "grave"
-        android.os.PowerManager.THERMAL_STATUS_CRITICAL -> "crítico"
-        android.os.PowerManager.THERMAL_STATUS_EMERGENCY -> "emergencia"
-        android.os.PowerManager.THERMAL_STATUS_SHUTDOWN -> "apagado térmico"
-        else -> "código $estadoTermico"
-    }
-    val carga = runCatching { File("/proc/loadavg").readText().trim() }.getOrDefault("no disponible")
-    val memoria = ActivityManager.MemoryInfo()
-    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-    am.getMemoryInfo(memoria)
-    val almacen = StatFs(context.filesDir.absolutePath)
-    val libreGb = almacen.availableBytes / 1024.0 / 1024.0 / 1024.0
-    val termicoGrave = (estadoTermico ?: 0) >=
-        android.os.PowerManager.THERMAL_STATUS_MODERATE
-    val bateriaCaliente = (bateria ?: 0.0) >= 45.0
-    val estado = when {
-        estadoTermico == null && bateria == null ->
-            DiagnosticoStore.Estado.NO_VERIFICABLE
-        termicoGrave || bateriaCaliente ->
-            DiagnosticoStore.Estado.ADVERTENCIA
-        libreGb < 0.5 -> DiagnosticoStore.Estado.ADVERTENCIA
-        memoria.lowMemory -> DiagnosticoStore.Estado.ADVERTENCIA
-        else -> DiagnosticoStore.Estado.CORRECTO
-    }
-    return prueba(
-        "mediciones", "Temperatura, memoria y almacenamiento", estado,
-        when {
-            estado == DiagnosticoStore.Estado.CORRECTO ->
-                "Estado térmico $nombreTermico: el equipo está en rango para " +
-                    "medir rendimiento. Una zona interna alta bajo carga no " +
-                    "es sobrecalentamiento si Android no restringe."
-            termicoGrave || bateriaCaliente ->
-                "Android está restringiendo por calor (estado $nombreTermico" +
-                    (bateria?.let { ", batería ${String.format(Locale.US, "%.1f", it)} °C" } ?: "") +
-                    "); los tiempos pueden alterarse. Deja enfriar el equipo."
-            estado == DiagnosticoStore.Estado.NO_VERIFICABLE ->
-                "Android no entregó estado térmico ni temperatura de batería."
-            else ->
-                "Las condiciones pueden alterar los tiempos; revisa memoria " +
-                    "y almacenamiento libre."
-        },
-        "estado térmico=$nombreTermico · batería=" +
-            (bateria?.let { String.format(Locale.US, "%.1f °C", it) } ?: "N/D") +
-            " · zona máx=" +
-            (zonaMaxima?.let {
-                "${it.first} ${String.format(Locale.US, "%.1f °C", it.second)}"
-            } ?: "N/D") +
-            " · carga=$carga · RAM libre=${memoria.availMem / 1048576} MB · " +
-            "almacenamiento libre=${String.format(Locale.US, "%.1f", libreGb)} GB",
-        hora,
-        "Cierra apps pesadas y deja enfriar el equipo antes de comparar tiempos."
+private fun informeManual(
+    context: Context,
+    resultados: List<ResultadoApartado>,
+    eventos: List<EventoDiagnostico>
+): String = buildString {
+    appendLine("INFORME DE DIAGNÓSTICO — SoundStickerStudio")
+    appendLine(
+        "Versión ${Actualizaciones.versionInstalada(context)} · " +
+            fechaTexto(System.currentTimeMillis())
     )
+    appendLine()
+    appendLine("RESUMEN POR APARTADO (24)")
+    for (apartado in ApartadosDiagnostico.TODOS) {
+        val resultado = resultados.firstOrNull { it.apartadoId == apartado.id }
+        appendLine(
+            "${apartado.numero}. ${apartado.nombre}: " +
+                (resultado?.estado?.etiqueta ?: "SIN EJECUTAR") +
+                (resultado?.let { " — ${it.detalle}" } ?: "")
+        )
+    }
+    appendLine()
+    appendLine("EVENTOS (${eventos.size})")
+    for (evento in eventos.take(50)) {
+        appendLine(evento.resumen())
+        appendLine(evento.informeComprensible())
+        appendLine("—")
+    }
 }
