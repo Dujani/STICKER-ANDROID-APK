@@ -31,6 +31,11 @@ public final class CropEditorView extends View {
     private boolean fullFramePreview;
     private float lastX;
     private float lastY;
+    // Rectángulos reutilizados en onDraw: nada de asignar por fotograma.
+    private final Rect rectCompleto = new Rect();
+    private final Rect rectDestino = new Rect();
+    private final Rect rectRecorte = new Rect();
+    private final Rect rectOrigen = new Rect();
 
     public CropEditorView(Context context) {
         super(context);
@@ -89,17 +94,27 @@ public final class CropEditorView extends View {
      * interfaz y las pruebas comparten una única referencia.
      */
     public Rect stickerRect() {
+        Rect result = new Rect();
+        stickerRectInto(result);
+        return result;
+    }
+
+    /** Igual que {@link #stickerRect()} sin asignar: para onDraw. */
+    private void stickerRectInto(Rect out) {
         int w = getWidth();
         int h = getHeight();
         if (w <= 0 || h <= 0 || bitmap == null || bitmap.isRecycled()) {
-            return new Rect(0, 0, Math.max(0, w), Math.max(0, h));
+            out.set(0, 0, Math.max(0, w), Math.max(0, h));
+            return;
         }
         if (!fullFramePreview) {
-            return new Rect(0, 0, w, h);
+            out.set(0, 0, w, h);
+            return;
         }
         int bw = bitmap.getWidth();
         int bh = bitmap.getHeight();
-        Rect src = crop.sourceRect(bw, bh);
+        crop.sourceRectInto(bw, bh, rectOrigen);
+        Rect src = rectOrigen;
         float scale = Math.min(w / (float) bw, h / (float) bh);
         float shownW = bw * scale;
         float shownH = bh * scale;
@@ -110,7 +125,7 @@ public final class CropEditorView extends View {
         int side = Math.round(Math.min(src.width(), src.height()) * scale);
         int left = Math.round(offsetX + src.left * scale);
         int top = Math.round(offsetY + src.top * scale);
-        return new Rect(left, top, left + side, top + side);
+        out.set(left, top, left + side, top + side);
     }
 
     @Override
@@ -124,9 +139,11 @@ public final class CropEditorView extends View {
         }
         int bw = bitmap.getWidth();
         int bh = bitmap.getHeight();
-        Rect src = crop.sourceRect(bw, bh);
+        crop.sourceRectInto(bw, bh, rectOrigen);
+        Rect src = rectOrigen;
         if (!fullFramePreview) {
-            canvas.drawBitmap(bitmap, src, new Rect(0, 0, w, h), paint);
+            rectCompleto.set(0, 0, w, h);
+            canvas.drawBitmap(bitmap, src, rectCompleto, paint);
             canvas.drawRect(dp(1), dp(1), w - dp(1), h - dp(1), border);
         } else {
             // El fotograma completo se ve dentro del editor; el cuadrado
@@ -136,11 +153,12 @@ public final class CropEditorView extends View {
             float shownH = bh * scale;
             float offsetX = (w - shownW) / 2f;
             float offsetY = (h - shownH) / 2f;
-            Rect dest = new Rect(
+            rectDestino.set(
                     Math.round(offsetX), Math.round(offsetY),
                     Math.round(offsetX + shownW), Math.round(offsetY + shownH));
-            canvas.drawBitmap(bitmap, null, dest, paint);
-            Rect cropRect = stickerRect();
+            canvas.drawBitmap(bitmap, null, rectDestino, paint);
+            stickerRectInto(rectRecorte);
+            Rect cropRect = rectRecorte;
             canvas.drawRect(0, 0, w, cropRect.top, mask);
             canvas.drawRect(0, cropRect.bottom, w, h, mask);
             canvas.drawRect(0, cropRect.top, cropRect.left, cropRect.bottom, mask);
@@ -182,7 +200,8 @@ public final class CropEditorView extends View {
                     crop.centerX += dx / shownW;
                     crop.centerY += dy / shownH;
                 } else {
-                    Rect src = crop.sourceRect(bitmap.getWidth(), bitmap.getHeight());
+                    crop.sourceRectInto(bitmap.getWidth(), bitmap.getHeight(), rectOrigen);
+        Rect src = rectOrigen;
                     crop.centerX -= dx / Math.max(1f, getWidth())
                             * (src.width() / (float) bitmap.getWidth());
                     crop.centerY -= dy / Math.max(1f, getHeight())
@@ -193,6 +212,8 @@ public final class CropEditorView extends View {
                 if (changeListener != null) changeListener.onCropChanged(crop.copy());
                 return true;
             case MotionEvent.ACTION_UP:
+                performClick();
+                // fallthrough
             case MotionEvent.ACTION_CANCEL:
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 if (changeListener != null) changeListener.onEditFinished(crop.copy());
@@ -200,6 +221,12 @@ public final class CropEditorView extends View {
             default:
                 return super.onTouchEvent(event);
         }
+    }
+
+    @Override
+    public boolean performClick() {
+        super.performClick();
+        return true;
     }
 
     private int dp(float value) {

@@ -35,6 +35,7 @@ import java.net.URLEncoder
 import java.util.Locale
 import androidx.compose.foundation.border
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.luminance
@@ -195,9 +196,6 @@ object AppearanceStore {
     @Volatile
     private var cargado = false
 
-    @Volatile
-    private var ultimoContexto: Context? = null
-
     /**
      * Carga síncrona al arrancar una actividad Views. DataStore tarda unos
      * milisegundos; hacerlo antes de construir la interfaz evita el destello
@@ -206,7 +204,6 @@ object AppearanceStore {
      */
     @JvmStatic
     fun cargarBloqueante(context: Context) {
-        ultimoContexto = context.applicationContext
         if (cargado) return
         try {
             val prefs = runBlocking { context.aparienciaDataStore.data.first() }
@@ -222,7 +219,6 @@ object AppearanceStore {
 
     @JvmStatic
     fun iniciar(context: Context) {
-        ultimoContexto = context.applicationContext
         if (!iniciado.compareAndSet(false, true)) return
         // Una sola lectura inicial. Los cambios posteriores se publican al
         // instante desde cada setter; una colección continua reemitía
@@ -1874,19 +1870,19 @@ fun grosorContornoDp(): androidx.compose.ui.unit.Dp {
 }
 
 @androidx.compose.runtime.Composable
-fun labBorder(
+fun Modifier.labBorder(
     color: androidx.compose.ui.graphics.Color,
     shape: androidx.compose.ui.graphics.Shape,
     baseWidth: androidx.compose.ui.unit.Dp = 1.dp
-): androidx.compose.ui.Modifier {
+): Modifier {
     val estado = AppearanceStore.estado.collectAsState().value
     val factor = estado.outlineIntensity / 100f
     val grosor = estado.outlineThickness
     // El grosor global (0–10) manda en todos los contornos Compose; la
     // intensidad sigue controlando el brillo/alfa. 0 desactiva por completo.
-    if (factor <= 0.001f || grosor <= 0) return androidx.compose.ui.Modifier
+    if (factor <= 0.001f || grosor <= 0) return this
     val ancho = grosor.dp
-    return androidx.compose.ui.Modifier.border(
+    return border(
         ancho,
         color.copy(alpha = (color.alpha * factor).coerceIn(0f, 1f)),
         shape

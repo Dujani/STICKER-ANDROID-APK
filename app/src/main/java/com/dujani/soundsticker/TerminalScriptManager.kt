@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import androidx.core.content.edit
 import android.content.Context
 import java.io.File
 import java.io.FileOutputStream
@@ -170,10 +171,15 @@ object TerminalScriptManager {
                     registro.remove(clave)
                 }
             }
-            prefs.edit()
-                .putString(CLAVE_REGISTRO, registro.toString())
-                .putString(CLAVE_EJECUTADO, guion.absolutePath)
-                .commit()
+            // commit=true y comprobado: el registro debe estar en disco
+            // antes de ejecutar, o un reinicio reejecutaría el guion.
+            prefs.edit(commit = true) {
+                putString(CLAVE_REGISTRO, registro.toString())
+                putString(CLAVE_EJECUTADO, guion.absolutePath)
+            }
+            if (prefs.getString(CLAVE_EJECUTADO, null) != guion.absolutePath) {
+                return false
+            }
             return true
         }
     }

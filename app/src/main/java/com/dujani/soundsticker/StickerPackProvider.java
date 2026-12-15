@@ -52,25 +52,91 @@ public class StickerPackProvider extends ContentProvider {
     private static final String ANDROID_APP_DOWNLOAD_LINK =
             "https://play.google.com/store/apps/details?id=com.dujani.soundsticker";
 
-    // B3: el provider es exportado porque el contrato de packs lo exige,
-    // pero solo WhatsApp (y esta app) debe leerlo. El permiso de lectura
-    // del manifiesto ya lo acota; además se verifica el paquete llamante
-    // y se limitan los resultados, para que ninguna otra app enumere ni
-    // descargue los packs aunque consiga el permiso.
-    private static final java.util.Set<String> LLAMANTES_PERMITIDOS =
+    // Provider exportado porque el contrato de packs lo exige, con
+    // protección equilibrada:
+    //  - WhatsApp oficial, Business y esta app: acceso completo de
+    //    lectura (incluida la enumeración de packs).
+    //  - Clientes no oficiales conocidos (GB/FM/Yo/OG/Aero WhatsApp y
+    //    similares): pueden añadir packs, pero solo el pack concreto
+    //    que pidan por identificador; no pueden enumerar todos los
+    //    packs. Además deben declarar el permiso de lectura del
+    //    contrato cuando el sistema permite comprobarlo.
+    //  - Cualquier otra app: rechazada.
+    // Todo es solo lectura, con allowlist de archivos declarados,
+    // límites de resultados y límite de ritmo por llamante.
+    private static final java.util.Set<String> LLAMANTES_OFICIALES =
             new java.util.HashSet<>(java.util.Arrays.asList(
                     "com.whatsapp",
                     "com.whatsapp.w4b",
                     "com.dujani.soundsticker"));
+    private static final java.util.Set<String> CLIENTES_NO_OFICIALES =
+            new java.util.HashSet<>(java.util.Arrays.asList(
+                    "com.gbwhatsapp",
+                    "com.fmwhatsapp",
+                    "com.yowhatsapp",
+                    "com.ogwhatsapp",
+                    "com.aerowhatsapp",
+                    "com.whatsapp.plus",
+                    "com.hello.whatsapp",
+                    "com.ryosoftware.whatsapp"));
+    private static final String PERMISO_LECTURA = "com.whatsapp.sticker.READ";
     private static final int MAX_PACKS = 100;
     private static final int MAX_STICKERS_POR_PACK = 30;
+    private static final int MAX_PETICIONES_POR_MINUTO = 600;
+    private final java.util.Map<String, long[]> ritmoPorLlamante =
+            new java.util.HashMap<>();
 
-    private void verificarLlamante() {
+    private synchronized void limitarRitmo(String llamante) {
+        long ahora = System.currentTimeMillis();
+        long[] ventana = ritmoPorLlamante.get(llamante);
+        if (ventana == null || ahora - ventana[0] >= 60_000L) {
+            ritmoPorLlamante.put(llamante, new long[]{ahora, 1});
+            return;
+        }
+        if (++ventana[1] > MAX_PETICIONES_POR_MINUTO) {
+            throw new SecurityException(
+                    "Demasiadas peticiones de packs; inténtalo en un minuto");
+        }
+    }
+
+    private boolean declaraPermisoLectura(String llamante) {
+        if (getContext() == null) return false;
+        try {
+            android.content.pm.PackageInfo info = getContext()
+                    .getPackageManager().getPackageInfo(llamante,
+                            android.content.pm.PackageManager.GET_PERMISSIONS);
+            if (info.requestedPermissions == null) return false;
+            for (String permiso : info.requestedPermissions) {
+                if (PERMISO_LECTURA.equals(permiso)) return true;
+            }
+            return false;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            // Visibilidad de paquetes: un cliente conocido puede no ser
+            // visible para PackageManager aunque sea quien llama. En ese
+            // caso manda la lista de clientes conocidos + pack concreto
+            // + solo lectura + límites; no se abre a paquetes arbitrarios.
+            return true;
+        }
+    }
+
+    private void verificarLlamante(int codigoUri) {
         String llamante = getCallingPackage();
-        if (llamante == null || !LLAMANTES_PERMITIDOS.contains(llamante)) {
+        if (llamante == null) {
             throw new SecurityException(
                     "Llamante no autorizado para los packs de stickers");
         }
+        if (LLAMANTES_OFICIALES.contains(llamante)) {
+            limitarRitmo(llamante);
+            return;
+        }
+        if (CLIENTES_NO_OFICIALES.contains(llamante)
+                && codigoUri != METADATA_ALL
+                && declaraPermisoLectura(llamante)) {
+            limitarRitmo(llamante);
+            return;
+        }
+        throw new SecurityException(
+                "Llamante no autorizado para los packs de stickers");
     }
 
     private static final int METADATA_ALL = 1;
@@ -100,8 +166,8 @@ public class StickerPackProvider extends ContentProvider {
     @Override
     public Cursor query(Uri uri, String[] projection, String selection,
                         String[] selectionArgs, String sortOrder) {
-        verificarLlamante();
         int code = MATCHER.match(uri);
+        verificarLlamante(code);
         if (code == METADATA_ALL) {
             return metadataCursor(uri, StickerPackBuilder.all(getContext()));
         }
@@ -181,6 +247,7 @@ public class StickerPackProvider extends ContentProvider {
     @Override
     public String getType(Uri uri) {
         int code = MATCHER.match(uri);
+        verificarLlamante(code);
         if (code == METADATA_ALL) {
             return "vnd.android.cursor.dir/vnd." + AUTHORITY + ".metadata";
         }
@@ -246,7 +313,7 @@ public class StickerPackProvider extends ContentProvider {
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode)
             throws FileNotFoundException {
-        verificarLlamante();
+        verificarLlamante(MATCHER.match(uri));
         if (mode != null && !mode.startsWith("r")) {
             throw new FileNotFoundException("Solo lectura");
         }
@@ -262,7 +329,7 @@ public class StickerPackProvider extends ContentProvider {
     @Override
     public AssetFileDescriptor openAssetFile(Uri uri, String mode)
             throws FileNotFoundException {
-        verificarLlamante();
+        verificarLlamante(MATCHER.match(uri));
         if (mode != null && !mode.startsWith("r")) {
             throw new FileNotFoundException("Solo lectura");
         }

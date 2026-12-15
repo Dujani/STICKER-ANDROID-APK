@@ -3,7 +3,6 @@ package com.dujani.soundsticker
 import android.app.Activity
 import android.content.Context
 import android.graphics.Color
-import android.os.Build
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -760,10 +759,8 @@ object StyleConfigStore {
         if (window == null) return
         val blur = blurDp(context)
         runCatchingSeguro {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val px = (blur * context.resources.displayMetrics.density).toInt()
-                window.setBackgroundBlurRadius(px)
-            }
+            val px = (blur * context.resources.displayMetrics.density).toInt()
+            window.setBackgroundBlurRadius(px)
         }
     }
 
@@ -787,12 +784,10 @@ object StyleConfigStore {
         runCatchingSeguro {
             activity.window.navigationBarColor = color
             activity.window.statusBarColor = palette.bg
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                activity.window.navigationBarDividerColor = when (estilo.bottomStyle) {
-                    ThemeManager.BOTTOM_GLASS ->
-                        labBlendInt(palette.accent, nav, 0.72f)
-                    else -> Color.TRANSPARENT
-                }
+            activity.window.navigationBarDividerColor = when (estilo.bottomStyle) {
+                ThemeManager.BOTTOM_GLASS ->
+                    labBlendInt(palette.accent, nav, 0.72f)
+                else -> Color.TRANSPARENT
             }
         }
     }

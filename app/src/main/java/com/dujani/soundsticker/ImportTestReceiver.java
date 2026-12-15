@@ -298,12 +298,16 @@ public class ImportTestReceiver extends BroadcastReceiver {
 
     private static void result(Context context, String value) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        // El resultado durable es el archivo de abajo, escrito y
+        // sincronizado a disco; las preferencias quedan como espejo.
         prefs.edit().putString("result", value)
-                .putLong("time", System.currentTimeMillis()).commit();
+                .putLong("time", System.currentTimeMillis()).apply();
         try {
             java.io.FileOutputStream out = new java.io.FileOutputStream(
                     new java.io.File(context.getFilesDir(), "import_test.txt"));
             out.write(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.flush();
+            out.getFD().sync();
             out.close();
         } catch (Exception ignored) {
         }

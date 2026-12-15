@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.AttributeSet
 import android.view.View
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,8 +23,19 @@ import java.util.Calendar
  */
 class GlobalBackgroundView(
     context: Context,
-    private val palette: ThemeManager.Palette
-) : View(context) {
+    private val palette: ThemeManager.Palette,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+
+    /** Constructores para herramientas/inflado; la paleta sale del tema. */
+    constructor(context: Context) : this(context, ThemeManager.load(context))
+
+    constructor(context: Context, attrs: AttributeSet?) :
+        this(context, ThemeManager.load(context), attrs)
+
+    constructor(context: Context, attrs: AttributeSet?, defStyleAttr: Int) :
+        this(context, ThemeManager.load(context), attrs, defStyleAttr)
 
     private val renderizador = BackgroundRenderer()
     @Volatile

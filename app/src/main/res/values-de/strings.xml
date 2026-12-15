@@ -16,9 +16,22 @@
     <string name="finder_date">DATUM</string>
     <string name="finder_size">GRÖSSE</string>
     <string name="finder_results">ERGEBNISSE</string>
-    <string name="finder_results_count">%1$d Ergebnis(se) · %2$d ausgewählt</string>
-    <string name="finder_analyzing">Analysiere… %1$d Dateien</string>
-    <string name="finder_analyzing_current">Analysiere… %1$d Dateien · %2$s</string>
+    <plurals name="finder_results_count">
+        <item quantity="one">%1$d Ergebnis</item>
+        <item quantity="other">%1$d Ergebnisse</item>
+    </plurals>
+    <plurals name="finder_selected_count">
+        <item quantity="one">%1$d ausgewählt</item>
+        <item quantity="other">%1$d ausgewählt</item>
+    </plurals>
+    <plurals name="finder_analyzing">
+        <item quantity="one">Analysiere… %1$d Datei</item>
+        <item quantity="other">Analysiere… %1$d Dateien</item>
+    </plurals>
+    <plurals name="finder_analyzing_current">
+        <item quantity="one">Analysiere… %1$d Datei · %2$s</item>
+        <item quantity="other">Analysiere… %1$d Dateien · %2$s</item>
+    </plurals>
     <string name="finder_cancel">SUCHE ABBRECHEN</string>
     <string name="finder_searching">Suche nach Paketen…</string>
     <string name="finder_empty">Keine Ergebnisse. Wähle einen Ordner oder tippe auf Suchen.</string>
@@ -37,15 +50,22 @@
     <string name="finder_err_open">Der gewählte Ordner konnte nicht geöffnet werden</string>
     <string name="finder_err_too_big">Der Ordner ist zu groß (mehr als 30.000 Elemente)</string>
     <string name="finder_empty_folder">In diesem Ordner wurden keine .zip- oder .stk-Dateien gefunden.</string>
+    <string name="finder_partial_limits">Teilweise Suche: %1$s. Die gezeigten Ergebnisse sind die bis zu dieser Grenze gefundenen.</string>
     <string name="finder_cancelled_partial">Suche abgebrochen. Teilweise Ergebnisse bleiben erhalten.</string>
     <string name="finder_error">Suchfehler: %1$s</string>
     <string name="finder_need_access">Um alle Ordner zu durchsuchen, gewähre der App “Zugriff auf alle Dateien”. Er wird nur zum Lesen von .zip und .stk auf diesem Gerät verwendet.</string>
     <string name="finder_empty_all">Im Speicher wurden keine .zip oder .stk gefunden. Verwende ORDNER WÄHLEN, um einen bestimmten Ordner zu öffnen.</string>
     <string name="finder_cancelled">Suche abgebrochen.</string>
     <string name="finder_error_walk">Der Speicher konnte nicht durchsucht werden. Verwende ORDNER WÄHLEN und wähle den Ordner. (%1$s)</string>
-    <string name="finder_media_imported">%1$d Medienelement(e) in den App-Speicher importiert.</string>
+    <plurals name="finder_media_imported">
+        <item quantity="one">%1$d Medienelement in den App-Speicher importiert.</item>
+        <item quantity="other">%1$d Medienelemente in den App-Speicher importiert.</item>
+    </plurals>
     <string name="finder_no_compatible">Das Paket enthält keine kompatiblen Sticker oder Medien.</string>
-    <string name="finder_import_summary">%1$d/%2$d Datei(en) erfolgreich importiert.</string>
+    <plurals name="finder_import_summary">
+        <item quantity="one">%1$d/%2$d Datei erfolgreich importiert.</item>
+        <item quantity="other">%1$d/%2$d Dateien erfolgreich importiert.</item>
+    </plurals>
     <string name="finder_root_folder">Ordner</string>
     <string name="theme_title">THEMES UND HINTERGRÜNDE</string>
     <string name="theme_subtitle">UNENDLICHE KOMBINATIONEN · 28 HINTERGRÜNDE · GLOBALER WECHSEL</string>
@@ -66,6 +86,34 @@
     <string name="theme_reset_confirm">Zum Standardthema zurückkehren? Die aktuellen Theme-Einstellungen werden gelöscht. Sticker und WhatsApp-Sitzungen bleiben unberührt.</string>
     <string name="theme_cancel">ABBRECHEN</string>
     <string name="theme_reset_do">ZURÜCKSETZEN</string>
+    <string name="typography_card">TYPOGRAFIE</string>
+    <string name="typography_help">Schriftgröße, Familie, Gewicht und Stil für die gesamte App, ohne Ausnahmen oder ausgeschlossene Bildschirme.</string>
+    <string name="typography_size">SCHRIFTGRÖSSE</string>
+    <string name="typography_size_help">Gilt in Echtzeit für alle Texte auf allen Bildschirmen, einschließlich des Labors.</string>
+    <string name="typography_reset">ZURÜCKSETZEN</string>
+    <string name="typography_family">SCHRIFTFAMILIE</string>
+    <string name="typography_search_hint">SCHRIFTART SUCHEN</string>
+    <string name="typography_favorites">FAVORITEN</string>
+    <string name="typography_preview_text">Aa Bb Cc · ÄÖÜ äöü ß 0123456789</string>
+    <string name="typography_weight">GEWICHT</string>
+    <string name="typography_style">STIL</string>
+    <string name="typography_normal">NORMAL</string>
+    <string name="typography_italic">KURSIV</string>
+    <string name="typography_bold_italic">FETT KURSIV</string>
+    <string name="typography_download">HERUNTERLADEN</string>
+    <string name="typography_download_ok">Schriftart heruntergeladen und angewendet.</string>
+    <string name="typography_download_error">Herunterladen fehlgeschlagen: %1$s</string>
+    <plurals name="typography_total">
+        <item quantity="one">%1$d echte Schriftart verfügbar</item>
+        <item quantity="other">%1$d echte Schriftarten verfügbar</item>
+    </plurals>
+    <string name="typography_no_results">Keine Schriftart entspricht der Suche.</string>
+    <string name="typography_contour_card">GLOBALE KONTUREN</string>
+    <string name="typography_contour_help">Globale Konturen für Menüs, Untermenüs, Optionen, Schaltflächen, Dialoge, Hinweise und Einstellungen. Die Intensität steuert die Helligkeit (0 blendet sie aus) und die Stärke legt die Linie von 0 bis 10 in der gesamten Oberfläche fest.</string>
+    <string name="typography_contour">KONTURINTENSITÄT</string>
+    <string name="typography_contour_thickness">KONTURSTÄRKE</string>
+    <string name="typography_corner_help" formatted="false">Ein einziger Prozentwert rundet Karten, Dialoge, Schaltflächen und Steuerelemente in der gesamten App. 1 % ist eckig und 100 % ist pillenförmig; er wird mit dem Thema gespeichert und dupliziert die Kontursteuerung nicht.</string>
+    <string name="ui_style_card">OBERFLÄCHENSTIL</string>
     <string name="language_card">APP-SPRACHE</string>
     <string name="language_help">Gilt für die gesamte Oberfläche. Der Bildschirm startet beim Wechsel neu.</string>
     <string name="language_system">SYSTEM</string>

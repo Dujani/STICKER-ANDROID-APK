@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -290,9 +291,13 @@ private fun StickerFinderScreen(
                     sectionColor = Color(palette.amber)
                 ) {
                     Text(
-                        stringResource(
-                            R.string.finder_results_count,
+                        pluralStringResource(
+                            R.plurals.finder_results_count,
                             filtered.size,
+                            filtered.size
+                        ) + " · " + pluralStringResource(
+                            R.plurals.finder_selected_count,
+                            state.selected.size,
                             state.selected.size
                         ) + if (state.parcial) " · PARCIAL" else "",
                         color = Color(palette.muted),
@@ -305,10 +310,15 @@ private fun StickerFinderScreen(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             if (state.current.isEmpty()) {
-                                stringResource(R.string.finder_analyzing, state.scanned)
+                                pluralStringResource(
+                                    R.plurals.finder_analyzing,
+                                    state.scanned,
+                                    state.scanned
+                                )
                             } else {
-                                stringResource(
-                                    R.string.finder_analyzing_current,
+                                pluralStringResource(
+                                    R.plurals.finder_analyzing_current,
+                                    state.scanned,
                                     state.scanned,
                                     state.current
                                 )
@@ -436,7 +446,7 @@ private fun FileRow(
                 if (checked) Color(palette.accent).copy(alpha = 0.14f)
                 else Color(StyleConfigStore.surfaceColor(androidx.compose.ui.platform.LocalContext.current, palette))
             )
-            .then(labBorder(borderColor, shape))
+            .labBorder(borderColor, shape)
             .clickable { onToggle() }
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -445,10 +455,10 @@ private fun FileRow(
             Modifier
                 .size(20.dp)
                 .clip(CircleShape)
-                .then(labBorder(
+                .labBorder(
                     if (checked) Color(palette.accent) else Color(palette.stroke),
                     CircleShape
-                )),
+                ),
             contentAlignment = Alignment.Center
         ) {
             if (checked) {
@@ -530,7 +540,7 @@ private fun ImportOutcomesDialog(
                         .fillMaxWidth()
                         .clip(shape)
                         .background(color.copy(alpha = 0.10f))
-                        .then(labBorder(color.copy(alpha = 0.55f), shape))
+                        .labBorder(color.copy(alpha = 0.55f), shape)
                         .padding(10.dp)
                 ) {
                     Text(

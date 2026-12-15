@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import androidx.core.content.edit
 import android.content.Context
 import android.util.Log
 
@@ -36,10 +37,11 @@ object ExperimentalAudio {
     fun guardar(context: Context, activo: Boolean): Boolean {
         if (context == null) return false
         return try {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(PREF_KEY, activo)
-                .commit()
+            // commit=true: el contrato devuelve si el guardado en disco
+            // tuvo éxito; apply() no puede informar del fallo.
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs.edit(commit = true) { putBoolean(PREF_KEY, activo) }
+            prefs.getBoolean(PREF_KEY, !activo) == activo
         } catch (e: RuntimeException) {
             Log.w(TAG, "No se pudo guardar la preferencia experimental", e)
             false

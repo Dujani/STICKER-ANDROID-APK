@@ -7,7 +7,6 @@ import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.view.Gravity
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -128,7 +127,7 @@ object PackPreview {
             1,
             Math.round(sizeDp * view.resources.displayMetrics.density)
         )
-        if (animate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (animate) {
             try {
                 val source = ImageDecoder.createSource(file)
                 return ImageDecoder.decodeDrawable(source) { decoder, info, _ ->
@@ -253,7 +252,7 @@ object PackPreview {
             1,
             Math.round(sizeDp * view.resources.displayMetrics.density)
         )
-        if (animate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (animate) {
             try {
                 val source = ImageDecoder.createSource(file)
                 val drawable = ImageDecoder.decodeDrawable(source) { decoder, info, _ ->

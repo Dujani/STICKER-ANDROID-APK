@@ -1,5 +1,8 @@
 package com.dujani.soundsticker
 
+import android.content.Context
+import android.os.storage.StorageManager
+
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
@@ -38,7 +41,7 @@ object FileGuard {
 
     fun sha256(datos: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(datos)
-            .joinToString("") { "%02x".format(it) }
+            .joinToString("") { "%02x".format(java.util.Locale.US, it) }
 
     fun sha256(archivo: File): String {
         val md = MessageDigest.getInstance("SHA-256")
@@ -50,7 +53,60 @@ object FileGuard {
                 md.update(bufer, 0, leidos)
             }
         }
-        return md.digest().joinToString("") { "%02x".format(it) }
+        return md.digest().joinToString("") { "%02x".format(java.util.Locale.US, it) }
+    }
+
+    @Volatile
+    private var gestor: StorageManager? = null
+
+    /**
+     * Servicio de almacenamiento del sistema (sin él, usableSpace). Se
+     * guarda el servicio, no el Context: nada de contextos en estáticos.
+     */
+    fun iniciar(context: Context) {
+        gestor = context.applicationContext
+            .getSystemService(StorageManager::class.java)
+    }
+
+    private fun gestorAlmacenamiento(): StorageManager? = gestor
+
+    /**
+     * Espacio realmente asignable en la carpeta: el mayor entre el libre
+     * físico (usableSpace) y el que StorageManager puede asignar
+     * liberando caché borrable (getAllocatableBytes). Sin contexto o sin
+     * volumen conocido se usa solo el libre físico.
+     */
+    private fun espacioAsignable(carpeta: File): Long {
+        val libre = carpeta.usableSpace
+        val gestor = gestorAlmacenamiento() ?: return libre
+        val asignable = runCatchingSeguro {
+            gestor.getAllocatableBytes(gestor.getUuidForPath(carpeta))
+        }.getOrDefault(0L)
+        return maxOf(libre, asignable)
+    }
+
+    /**
+     * Asegura [necesario] bytes: si el libre físico no basta pero
+     * StorageManager puede asignarlos liberando caché, se le pide con
+     * allocateBytes y se reverifica el libre real antes de escribir.
+     */
+    private fun asegurarEspacio(carpeta: File, necesario: Long): Boolean {
+        if (carpeta.usableSpace >= necesario) return true
+        val gestor = gestorAlmacenamiento() ?: return false
+        return runCatchingSeguro {
+            val uuid = gestor.getUuidForPath(carpeta)
+            if (gestor.getAllocatableBytes(uuid) < necesario) {
+                false
+            } else {
+                gestor.allocateBytes(uuid, necesario)
+                carpeta.usableSpace >= necesario
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun bytesNecesarios(destino: File, bytesNuevos: Long): Long {
+        val anterior = if (destino.isFile) destino.length() else 0L
+        return bytesNuevos + anterior + 64 * 1024L
     }
 
     /**
@@ -59,9 +115,7 @@ object FileGuard {
      */
     fun espacioSuficiente(destino: File, bytesNuevos: Long): Boolean {
         val carpeta = destino.absoluteFile.parentFile ?: return false
-        val anterior = if (destino.isFile) destino.length() else 0L
-        val necesario = bytesNuevos + anterior + 64 * 1024L
-        return carpeta.usableSpace >= necesario
+        return espacioAsignable(carpeta) >= bytesNecesarios(destino, bytesNuevos)
     }
 
     // Candados por destino: dos reemplazos del mismo archivo no se
@@ -95,11 +149,13 @@ object FileGuard {
         if (!carpeta.exists() && !carpeta.mkdirs()) {
             return ResultadoGuardia(false, "No se pudo crear ${carpeta.path}.")
         }
-        if (!espacioSuficiente(destino, contenido.size.toLong())) {
+        val necesario = bytesNecesarios(destino, contenido.size.toLong())
+        if (!asegurarEspacio(carpeta, necesario)) {
             return ResultadoGuardia(
                 false,
-                "Espacio insuficiente (${carpeta.usableSpace} bytes libres); " +
-                    "operación detenida sin tocar el original."
+                "Espacio insuficiente (${espacioAsignable(carpeta)} bytes " +
+                    "asignables, se necesitan $necesario); operación " +
+                    "detenida sin tocar el original."
             )
         }
         val shaContenido = sha256(contenido)

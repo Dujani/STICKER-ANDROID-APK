@@ -14,8 +14,8 @@ android {
         applicationId = "com.dujani.soundsticker"
         minSdk = 31
         targetSdk = 36
-        versionCode = 228
-        versionName = "2.65.89"
+        versionCode = 229
+        versionName = "2.65.90"
         testInstrumentationRunner = "com.dujani.soundsticker.SoundStickerTestRunner"
         // Timeout por prueba instrumentada (residual 138): un cuelgue
         // falla esa prueba a los 120 s en vez de colgar toda la suite.
@@ -88,16 +88,24 @@ android {
     }
 
     lint {
-        // Falla 137 localizada: el lint de AGP 8.10 escanea las
-        // plataformas del SDK y muere con For input string: "37.0"
-        // porque android-37.0 declara ApiLevel=37.0. La red de
-        // seguridad es tools/lint-termux.sh, que ejecuta lintDebug
-        // con una vista del SDK solo con android-36 y la línea base
-        // app/lint-baseline.xml (errores previos documentados; un
-        // error nuevo sí rompe). assembleRelease no lo ejecuta para
-        // poder publicar desde Termux sin ese rodeo.
+        // El lint de AGP escanea las plataformas del SDK y muere con
+        // For input string: "37.0" porque android-37.0 declara
+        // ApiLevel=37.0. La red de seguridad es tools/lint-termux.sh,
+        // que ejecuta lint con una vista del SDK solo con android-36.
+        // Sin línea base: la deuda anterior quedó corregida y cualquier
+        // aviso nuevo se ve en el informe. assembleRelease no lo
+        // ejecuta para poder publicar desde Termux sin ese rodeo.
         checkReleaseBuilds = false
-        baseline = file("lint-baseline.xml")
+    }
+
+    // El idioma se cambia dentro de la app (LocaleManager) y la
+    // distribución es APK directo, no bundle de Play: sin división por
+    // idioma, todos los idiomas viajan siempre en el APK
+    // (AppBundleLocaleChanges).
+    bundle {
+        language {
+            enableSplit = false
+        }
     }
 
     packaging {

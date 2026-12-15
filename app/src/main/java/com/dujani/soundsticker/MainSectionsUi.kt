@@ -45,6 +45,8 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -144,10 +146,10 @@ object SeccionesPrincipalesCompose {
         var fragmentoInfo by mutableStateOf("")
         var inicioEtiqueta by mutableStateOf("INICIO")
         var finalEtiqueta by mutableStateOf("FINAL")
-        var inicioProgreso by mutableStateOf(0)
-        var finProgreso by mutableStateOf(10000)
-        var inicioFraccion by mutableStateOf(0f)
-        var finFraccion by mutableStateOf(1f)
+        var inicioProgreso by mutableIntStateOf(0)
+        var finProgreso by mutableIntStateOf(10000)
+        var inicioFraccion by mutableFloatStateOf(0f)
+        var finFraccion by mutableFloatStateOf(1f)
         var seleccionVisible by mutableStateOf(false)
         var seleccionTexto by mutableStateOf(
             "AÑADIR STICKERS SELECCIONADOS"
@@ -188,15 +190,15 @@ object SeccionesPrincipalesCompose {
         var posterVisible by mutableStateOf(true)
         var posterBitmap by mutableStateOf<Bitmap?>(null)
         var guiaVisible by mutableStateOf(true)
-        var videoAncho by mutableStateOf(0)
-        var videoAlto by mutableStateOf(0)
+        var videoAncho by mutableIntStateOf(0)
+        var videoAlto by mutableIntStateOf(0)
         // Sin texto: las leyendas «FOTOGRAMA ELEGIDO · …» e
         // «IMAGEN/VÍDEO X … % · Y … %» se retiraron de ENTREGA para
         // que el vídeo ocupe ese espacio.
         var etiquetaFotograma by mutableStateOf("")
         var repetir by mutableStateOf(true)
         var progresoVisible by mutableStateOf(false)
-        var progresoPorcentaje by mutableStateOf(0)
+        var progresoPorcentaje by mutableIntStateOf(0)
         var progresoEtapa by mutableStateOf("")
         /** Instante mostrado al arrastrar INICIO/FIN del fragmento. */
         var vistaPreviaFragmento by mutableStateOf("")
@@ -267,7 +269,7 @@ object SeccionesPrincipalesCompose {
 
     /** Tema, tipografía, contorno y estilo en tiempo real. */
     @Composable
-    private fun observarApariencia() {
+    private fun ObservarApariencia() {
         val apariencia by AppearanceStore.estado.collectAsState()
         val estilo by StyleConfigStore.estado.collectAsState()
         @Suppress("UNUSED_EXPRESSION")
@@ -278,11 +280,11 @@ object SeccionesPrincipalesCompose {
     private fun TextoPrincipal(
         texto: String,
         color: Int,
+        modifier: Modifier = Modifier,
         tamanoBase: Float = 11f,
         descripcion: Boolean = false,
         literal: Boolean = false,
         espaciadoEm: Float = 0f,
-        modifier: Modifier = Modifier,
         maxLineas: Int = Int.MAX_VALUE,
         seleccionable: Boolean = false,
         centrado: Boolean = false,
@@ -338,7 +340,7 @@ object SeccionesPrincipalesCompose {
         content: @Composable () -> Unit
     ) {
         val context = LocalContext.current
-        observarApariencia()
+        ObservarApariencia()
         val forma = RoundedCornerShape(
             (22f * ThemeManager.cornerScale(context)).dp
         )
@@ -358,12 +360,10 @@ object SeccionesPrincipalesCompose {
                 .shadow(elevacion.dp, forma)
                 .clip(forma)
                 .background(Brush.linearGradient(colores))
-                .then(
-                    labBorder(
-                        labBlend(palette.accent, palette.text, 0.30f)
-                            .copy(alpha = 0x66 / 255f),
-                        forma, 1.dp
-                    )
+                .labBorder(
+                    labBlend(palette.accent, palette.text, 0.30f)
+                        .copy(alpha = 0x66 / 255f),
+                    forma, 1.dp
                 )
                 .padding(16.dp)
         ) {
@@ -406,7 +406,7 @@ object SeccionesPrincipalesCompose {
                 )
                 .clip(forma)
                 .then(fondo)
-                .then(labBorder(estilo.borde, forma, estilo.anchoBordeDp.dp))
+                .labBorder(estilo.borde, forma, estilo.anchoBordeDp.dp)
                 .clickable(
                     interactionSource = interaccion,
                     indication = ripple(
@@ -445,7 +445,7 @@ object SeccionesPrincipalesCompose {
     ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
-        observarApariencia()
+        ObservarApariencia()
         val logoAncho = if (compacta) 56 else 64
         Row(
             Modifier
@@ -541,12 +541,10 @@ object SeccionesPrincipalesCompose {
                 .background(
                     Color(palette.card).copy(alpha = opacidad / 255f)
                 )
-                .then(
-                    labBorder(
-                        labBlend(palette.accent, palette.text, 0.35f)
-                            .copy(alpha = 0xAA / 255f),
-                        forma, 1.5.dp
-                    )
+                .labBorder(
+                    labBlend(palette.accent, palette.text, 0.35f)
+                        .copy(alpha = 0xAA / 255f),
+                    forma, 1.5.dp
                 )
                 .clickable(
                     interactionSource = remember {
@@ -580,7 +578,7 @@ object SeccionesPrincipalesCompose {
         alModo: Runnable
     ) {
         val palette = rememberLabPalette()
-        observarApariencia()
+        ObservarApariencia()
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -611,7 +609,7 @@ object SeccionesPrincipalesCompose {
     ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
-        observarApariencia()
+        ObservarApariencia()
         val info = estado.info
         if (info != null) {
             val forma = RoundedCornerShape(
@@ -622,7 +620,7 @@ object SeccionesPrincipalesCompose {
                     .fillMaxWidth()
                     .clip(forma)
                     .background(Color(palette.card))
-                    .then(labBorder(Color(palette.amber), forma, 2.dp))
+                    .labBorder(Color(palette.amber), forma, 2.dp)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 TextoPrincipal(
@@ -681,7 +679,7 @@ object SeccionesPrincipalesCompose {
         pista: String
     ) {
         val palette = rememberLabPalette()
-        observarApariencia()
+        ObservarApariencia()
         Column(
             Modifier
                 .fillMaxWidth()
@@ -760,7 +758,7 @@ object SeccionesPrincipalesCompose {
     ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
-        observarApariencia()
+        ObservarApariencia()
         val forma = RoundedCornerShape(
             (18f * ThemeManager.cornerScale(context)).dp
         )
@@ -780,7 +778,7 @@ object SeccionesPrincipalesCompose {
                 .background(
                     Color(palette.card).copy(alpha = opacidad / 255f)
                 )
-                .then(labBorder(borde, forma, 1.dp))
+                .labBorder(borde, forma, 1.dp)
                 .padding(
                     start = 16.dp, top = 14.dp, end = 16.dp, bottom = 16.dp
                 )
@@ -802,7 +800,7 @@ object SeccionesPrincipalesCompose {
     @Composable
     fun NotaFinal() {
         val palette = rememberLabPalette()
-        observarApariencia()
+        ObservarApariencia()
         TextoPrincipal(
             "El audio va dentro del MP4 y puedes comprobarlo reproduciendo " +
                 "el archivo exportado. " +
@@ -838,7 +836,7 @@ object SeccionesPrincipalesCompose {
         alPulsarLargo: (() -> Unit)? = null
     ) {
         val context = LocalContext.current
-        observarApariencia()
+        ObservarApariencia()
         val forma = RoundedCornerShape(
             (14f * ThemeManager.cornerScale(context)).dp
         )
@@ -857,7 +855,7 @@ object SeccionesPrincipalesCompose {
             modifier
                 .clip(forma)
                 .background(fondo)
-                .then(labBorder(borde, forma, 1.dp))
+                .labBorder(borde, forma, 1.dp)
                 .combinedClickable(
                     interactionSource = remember {
                         MutableInteractionSource()
@@ -896,7 +894,7 @@ object SeccionesPrincipalesCompose {
         alPulsarLargo: () -> Unit
     ) {
         val context = LocalContext.current
-        observarApariencia()
+        ObservarApariencia()
         val forma = RoundedCornerShape(
             (12f * ThemeManager.cornerScale(context)).dp
         )
@@ -913,7 +911,7 @@ object SeccionesPrincipalesCompose {
                 .size(78.dp)
                 .clip(forma)
                 .background(Color(color).copy(alpha = alfa / 255f))
-                .then(labBorder(Color(color), forma, grosor))
+                .labBorder(Color(color), forma, grosor)
                 .combinedClickable(
                     interactionSource = remember {
                         MutableInteractionSource()
@@ -1094,7 +1092,7 @@ object SeccionesPrincipalesCompose {
     ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
-        observarApariencia()
+        ObservarApariencia()
         TarjetaPrincipal(palette) {
             if (!estado.modoVideo) {
                 TextoPrincipal(
@@ -1244,10 +1242,8 @@ object SeccionesPrincipalesCompose {
                                 Color(palette.card)
                                     .copy(alpha = opacidad / 255f)
                             )
-                            .then(
-                                labBorder(
-                                    bordeCancelar, formaCancelar, 1.dp
-                                )
+                            .labBorder(
+                                bordeCancelar, formaCancelar, 1.dp
                             )
                             .clickable(
                                 interactionSource = remember {
@@ -1324,7 +1320,7 @@ object SeccionesPrincipalesCompose {
                 .height(46.dp)
                 .clip(forma)
                 .then(fondo)
-                .then(labBorder(estilo.borde, forma, estilo.anchoBordeDp.dp))
+                .labBorder(estilo.borde, forma, estilo.anchoBordeDp.dp)
                 .clickable(
                     interactionSource = interaccion,
                     indication = ripple(
@@ -1363,7 +1359,7 @@ object SeccionesPrincipalesCompose {
         palette: ThemeManager.Palette
     ) {
         val context = LocalContext.current
-        observarApariencia()
+        ObservarApariencia()
         val modo = StyleConfigStore.progressStyle(context)
         val alto = if (modo == StyleVisuals.PROGRESS_LINE) 3.dp else 5.5.dp
         val forma = RoundedCornerShape(50)
@@ -1374,7 +1370,7 @@ object SeccionesPrincipalesCompose {
             Modifier
                 .fillMaxWidth()
                 .height(alto)
-                .then(labBorder(Color(palette.accent), forma, 1.dp))
+                .labBorder(Color(palette.accent), forma, 1.dp)
         ) {
             val radio = size.height / 2f
             val esquina = CornerRadius(radio, radio)
@@ -1477,7 +1473,7 @@ object SeccionesPrincipalesCompose {
     ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
-        observarApariencia()
+        ObservarApariencia()
         TarjetaPrincipal(palette) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val anchoMaximo = maxWidth
@@ -1545,10 +1541,8 @@ object SeccionesPrincipalesCompose {
                                             alpha = opacidad / 255f
                                         )
                                     )
-                                    .then(
-                                        labBorder(
-                                            bordeVideo, formaVideo, 1.dp
-                                        )
+                                    .labBorder(
+                                        bordeVideo, formaVideo, 1.dp
                                     )
                             ) {
                                 val bitmap = estado.posterBitmap
@@ -1659,7 +1653,7 @@ object SeccionesPrincipalesCompose {
         alPulsar: () -> Unit
     ) {
         val context = LocalContext.current
-        observarApariencia()
+        ObservarApariencia()
         val forma = RoundedCornerShape(
             (12f * ThemeManager.cornerScale(context)).dp
         )
@@ -1691,7 +1685,7 @@ object SeccionesPrincipalesCompose {
                 )
                 .clip(forma)
                 .background(fondo)
-                .then(labBorder(borde, forma, 1.dp))
+                .labBorder(borde, forma, 1.dp)
                 .clickable(
                     interactionSource = remember {
                         MutableInteractionSource()
@@ -1746,7 +1740,7 @@ object SeccionesPrincipalesCompose {
     ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
-        observarApariencia()
+        ObservarApariencia()
         TarjetaPrincipal(palette) {
             TextoPrincipal(
                 "DURACIÓN DE CADA STICKER", palette.muted,
@@ -1804,7 +1798,7 @@ object SeccionesPrincipalesCompose {
                     .background(
                         Color(palette.card).copy(alpha = opacidad / 255f)
                     )
-                    .then(labBorder(bordePlan, formaPlan, 1.dp))
+                    .labBorder(bordePlan, formaPlan, 1.dp)
                     .padding(10.dp)
             ) {
                 TextoPrincipal(

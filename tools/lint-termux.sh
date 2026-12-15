@@ -4,8 +4,8 @@
 # android-37.0 declara ApiLevel=37.0. Este guion crea una vista del
 # SDK solo con android-36 (la plataforma de compileSdk), apunta
 # local.properties a ella durante la ejecución y lo restaura al salir.
-# La línea base app/lint-baseline.xml documenta los errores previos;
-# un error nuevo sí hace fallar lintDebug.
+# Sin línea base: la deuda anterior quedó corregida y cualquier aviso
+# nuevo se ve en el informe; un error hace fallar la tarea.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SDK="${ANDROID_SDK_ROOT:-$HOME/android-sdk}"

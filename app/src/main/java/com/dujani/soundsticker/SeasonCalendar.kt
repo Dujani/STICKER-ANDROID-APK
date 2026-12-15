@@ -170,7 +170,7 @@ object SeasonCalendar {
     }
 
     fun formatear(fecha: MonthDay?): String =
-        fecha?.let { "%02d-%02d".format(it.monthValue, it.dayOfMonth) } ?: ""
+        fecha?.let { "%02d-%02d".format(java.util.Locale.US, it.monthValue, it.dayOfMonth) } ?: ""
 
     private fun dentro(actual: MonthDay, inicio: MonthDay, fin: MonthDay): Boolean =
         if (inicio <= fin) {

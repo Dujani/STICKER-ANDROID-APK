@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import androidx.core.content.edit
 import android.content.Context
 import java.security.MessageDigest
 
@@ -44,8 +45,9 @@ object InformesApp {
     }
 
     private fun marcarInformado(context: Context, clave: String) {
-        prefs(context).edit()
-            .putLong("inf_$clave", System.currentTimeMillis()).apply()
+        prefs(context).edit {
+            putLong("inf_$clave", System.currentTimeMillis())
+        }
     }
 
     private fun registrar(
@@ -67,10 +69,10 @@ object InformesApp {
     /** Versión subida al repositorio detectada por la app. */
     fun actualizacionDetectada(context: Context, info: Actualizaciones.Info) {
         // Guardar notas para incluirlas al abrir tras actualizar.
-        prefs(context).edit()
-            .putString("notas_${sufijo(info.version)}", info.notas)
-            .putString("publicada_${sufijo(info.version)}", info.publicada)
-            .apply()
+        prefs(context).edit {
+            putString("notas_${sufijo(info.version)}", info.notas)
+            putString("publicada_${sufijo(info.version)}", info.publicada)
+        }
         val instalada = Actualizaciones.versionInstalada(context)
         registrar(
             context, "detectada_${sufijo(info.version)}", ventanaMs = 0L,
@@ -234,16 +236,16 @@ object InformesApp {
     }
 
     fun instalacionIniciada(context: Context, versionDestino: String) {
-        prefs(context).edit()
-            .putString("instalacion_pendiente_version", versionDestino)
-            .putString(
+        prefs(context).edit {
+            putString("instalacion_pendiente_version", versionDestino)
+            putString(
                 "instalacion_pendiente_desde",
                 Actualizaciones.versionInstalada(context)
             )
-            .putLong(
+            putLong(
                 "instalacion_pendiente_ms", System.currentTimeMillis()
             )
-            .apply()
+        }
         registrar(
             context, "instalacion_iniciada_${sufijo(versionDestino)}",
             ventanaMs = 60 * 60_000L,
@@ -358,11 +360,11 @@ object InformesApp {
                             "arrancar contra la registrada antes."
                     )
                 )
-                prefs.edit()
-                    .remove("instalacion_pendiente_version")
-                    .remove("instalacion_pendiente_desde")
-                    .remove("instalacion_pendiente_ms")
-                    .apply()
+                prefs.edit {
+                    remove("instalacion_pendiente_version")
+                    remove("instalacion_pendiente_desde")
+                    remove("instalacion_pendiente_ms")
+                }
             } else {
                 // Instalación pendiente antigua sin cambio de versión:
                 // se canceló o falló en el instalador del sistema.
@@ -377,11 +379,11 @@ object InformesApp {
                     System.currentTimeMillis() - pendienteMs >
                     30 * 60_000L
                 ) {
-                    prefs.edit()
-                        .remove("instalacion_pendiente_version")
-                        .remove("instalacion_pendiente_desde")
-                        .remove("instalacion_pendiente_ms")
-                        .apply()
+                    prefs.edit {
+                        remove("instalacion_pendiente_version")
+                        remove("instalacion_pendiente_desde")
+                        remove("instalacion_pendiente_ms")
+                    }
                     registrar(
                         context,
                         "instalacion_no_completada_${sufijo(pendiente)}_" +
@@ -417,10 +419,10 @@ object InformesApp {
                     )
                 }
             }
-            prefs.edit()
-                .putString("ultima_version_nombre", instalada)
-                .putLong("ultima_version_codigo", codigo)
-                .apply()
+            prefs.edit {
+                putString("ultima_version_nombre", instalada)
+                putLong("ultima_version_codigo", codigo)
+            }
         }
     }
 
@@ -429,7 +431,7 @@ object InformesApp {
     private fun hash(texto: String): String =
         MessageDigest.getInstance("SHA-256")
             .digest(texto.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+            .joinToString("") { "%02x".format(java.util.Locale.US, it) }
             .take(16)
 
     /**

@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.core.content.edit
 import android.content.SharedPreferences
 import android.graphics.Color
-import android.os.Build
 
 /**
  * Temas de la app: personalizado, Material AMOLED y Material You.
@@ -170,10 +169,9 @@ object ThemeManager {
 
     @JvmStatic
     fun setBackgroundStyle(context: Context, style: Int) {
-        prefs(context).edit().putInt(
-            "bg_style",
-            Math.max(0, Math.min(BG_NAMES.size - 1, style))
-        ).apply()
+        prefs(context).edit {
+            putInt("bg_style", Math.max(0, Math.min(BG_NAMES.size - 1, style)))
+        }
         notificarCambio()
     }
 
@@ -278,13 +276,13 @@ object ThemeManager {
     @JvmStatic
     fun clearOptionOverrides(context: Context) {
         val prefs = prefs(context)
-        val editor = prefs.edit()
-        for (key in prefs.all.keys) {
-            if (key.startsWith("opt_") && !key.startsWith("opt_global_")) {
-                editor.remove(key)
+        prefs.edit {
+            for (key in prefs.all.keys) {
+                if (key.startsWith("opt_") && !key.startsWith("opt_global_")) {
+                    remove(key)
+                }
             }
         }
-        editor.apply()
         notificarCambio()
     }
 
@@ -393,41 +391,26 @@ object ThemeManager {
     @JvmStatic
     fun you(context: Context): Palette {
         val p = Palette()
-        if (Build.VERSION.SDK_INT >= 31) {
-            val neutral900 = sys(context, android.R.color.system_neutral1_900, 0xFF111318.toInt())
-            val neutral50 = sys(context, android.R.color.system_neutral1_50, 0xFFE3E2E9.toInt())
-            val accent200 = sys(context, android.R.color.system_accent1_200, 0xFFC9C0FF.toInt())
-            val accent400 = sys(context, android.R.color.system_accent1_400, 0xFFA79AFF.toInt())
-            val accent2 = sys(context, android.R.color.system_accent2_200, 0xFFB8E6C8.toInt())
-            val accent3 = sys(context, android.R.color.system_accent3_200, 0xFFF5D3A6.toInt())
-            p.bg = neutral900
-            p.card = blend(neutral900, accent400, 0.10f)
-            p.stroke = blend(neutral900, neutral50, 0.22f)
-            p.text = neutral50
-            p.muted = blend(neutral50, neutral900, 0.42f)
-            p.accent = accent200
-            p.green = accent2
-            p.amber = accent3
-            p.red = 0xFFF2B8B5.toInt()
-            p.section[0] = accent200
-            p.section[1] = accent2
-            p.section[2] = accent3
-            p.section[3] = accent400
-        } else {
-            p.bg = 0xFF101014.toInt()
-            p.card = 0xFF1B1B22.toInt()
-            p.stroke = 0xFF32323E.toInt()
-            p.text = 0xFFE7E0EC.toInt()
-            p.muted = 0xFFA9A2B6.toInt()
-            p.accent = 0xFFD0BCFF.toInt()
-            p.green = 0xFFB8E6C8.toInt()
-            p.amber = 0xFFF5D3A6.toInt()
-            p.red = 0xFFF2B8B5.toInt()
-            p.section[0] = 0xFFD0BCFF.toInt()
-            p.section[1] = 0xFFB8E6C8.toInt()
-            p.section[2] = 0xFFF5D3A6.toInt()
-            p.section[3] = 0xFFA79AFF.toInt()
-        }
+        // minSdk 31: los colores dinámicos del sistema siempre existen.
+        val neutral900 = sys(context, android.R.color.system_neutral1_900, 0xFF111318.toInt())
+        val neutral50 = sys(context, android.R.color.system_neutral1_50, 0xFFE3E2E9.toInt())
+        val accent200 = sys(context, android.R.color.system_accent1_200, 0xFFC9C0FF.toInt())
+        val accent400 = sys(context, android.R.color.system_accent1_400, 0xFFA79AFF.toInt())
+        val accent2 = sys(context, android.R.color.system_accent2_200, 0xFFB8E6C8.toInt())
+        val accent3 = sys(context, android.R.color.system_accent3_200, 0xFFF5D3A6.toInt())
+        p.bg = neutral900
+        p.card = blend(neutral900, accent400, 0.10f)
+        p.stroke = blend(neutral900, neutral50, 0.22f)
+        p.text = neutral50
+        p.muted = blend(neutral50, neutral900, 0.42f)
+        p.accent = accent200
+        p.green = accent2
+        p.amber = accent3
+        p.red = 0xFFF2B8B5.toInt()
+        p.section[0] = accent200
+        p.section[1] = accent2
+        p.section[2] = accent3
+        p.section[3] = accent400
         return p
     }
 
@@ -439,22 +422,22 @@ object ThemeManager {
 
     @JvmStatic
     fun resetCustom(context: Context) {
-        prefs(context).edit()
-            .putInt("custom_$KEY_BG", COLOR_BG)
-            .putInt("custom_$KEY_CARD", COLOR_CARD)
-            .putInt("custom_$KEY_STROKE", COLOR_STROKE)
-            .putInt("custom_$KEY_TEXT", COLOR_TEXT)
-            .putInt("custom_$KEY_MUTED", COLOR_MUTED)
-            .putInt("custom_$KEY_ACCENT", COLOR_ACCENT)
-            .putInt("custom_$KEY_GREEN", COLOR_GREEN)
-            .putInt("custom_$KEY_AMBER", COLOR_AMBER)
-            .putInt("custom_$KEY_RED", COLOR_RED)
-            .putInt("custom_$KEY_SEC1", COLOR_SEC1)
-            .putInt("custom_$KEY_SEC2", COLOR_SEC2)
-            .putInt("custom_$KEY_SEC3", COLOR_SEC3)
-            .putInt("custom_$KEY_SEC4", COLOR_SEC4)
-            .putInt("theme_mode", MODE_CUSTOM)
-            .apply()
+        prefs(context).edit {
+            putInt("custom_$KEY_BG", COLOR_BG)
+            putInt("custom_$KEY_CARD", COLOR_CARD)
+            putInt("custom_$KEY_STROKE", COLOR_STROKE)
+            putInt("custom_$KEY_TEXT", COLOR_TEXT)
+            putInt("custom_$KEY_MUTED", COLOR_MUTED)
+            putInt("custom_$KEY_ACCENT", COLOR_ACCENT)
+            putInt("custom_$KEY_GREEN", COLOR_GREEN)
+            putInt("custom_$KEY_AMBER", COLOR_AMBER)
+            putInt("custom_$KEY_RED", COLOR_RED)
+            putInt("custom_$KEY_SEC1", COLOR_SEC1)
+            putInt("custom_$KEY_SEC2", COLOR_SEC2)
+            putInt("custom_$KEY_SEC3", COLOR_SEC3)
+            putInt("custom_$KEY_SEC4", COLOR_SEC4)
+            putInt("theme_mode", MODE_CUSTOM)
+        }
         notificarCambio()
     }
 

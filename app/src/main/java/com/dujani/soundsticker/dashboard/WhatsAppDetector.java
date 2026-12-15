@@ -6,7 +6,6 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.os.Build;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -70,8 +69,7 @@ public final class WhatsAppDetector {
             } catch (RuntimeException ignored) {
             }
 
-            long code = Build.VERSION.SDK_INT >= 28
-                    ? info.getLongVersionCode() : info.versionCode;
+            long code = info.getLongVersionCode();
             String version = info.versionName == null ? "N/D" : info.versionName;
             WhatsAppInfo.Status status = enabled && intentCompatible
                     ? WhatsAppInfo.Status.LISTO : WhatsAppInfo.Status.INCOMPATIBLE;

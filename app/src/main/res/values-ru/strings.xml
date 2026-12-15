@@ -16,9 +16,30 @@
     <string name="finder_date">ДАТА</string>
     <string name="finder_size">РАЗМЕР</string>
     <string name="finder_results">РЕЗУЛЬТАТЫ</string>
-    <string name="finder_results_count">Результатов: %1$d · выбрано: %2$d</string>
-    <string name="finder_analyzing">Анализ… файлов: %1$d</string>
-    <string name="finder_analyzing_current">Анализ… файлов: %1$d · %2$s</string>
+    <plurals name="finder_results_count">
+        <item quantity="one">%1$d результат</item>
+        <item quantity="few">%1$d результата</item>
+        <item quantity="many">%1$d результатов</item>
+        <item quantity="other">%1$d результата</item>
+    </plurals>
+    <plurals name="finder_selected_count">
+        <item quantity="one">выбран %1$d</item>
+        <item quantity="few">выбрано %1$d</item>
+        <item quantity="many">выбрано %1$d</item>
+        <item quantity="other">выбрано %1$d</item>
+    </plurals>
+    <plurals name="finder_analyzing">
+        <item quantity="one">Анализ… %1$d файл</item>
+        <item quantity="few">Анализ… %1$d файла</item>
+        <item quantity="many">Анализ… %1$d файлов</item>
+        <item quantity="other">Анализ… %1$d файла</item>
+    </plurals>
+    <plurals name="finder_analyzing_current">
+        <item quantity="one">Анализ… %1$d файл · %2$s</item>
+        <item quantity="few">Анализ… %1$d файла · %2$s</item>
+        <item quantity="many">Анализ… %1$d файлов · %2$s</item>
+        <item quantity="other">Анализ… %1$d файла · %2$s</item>
+    </plurals>
     <string name="finder_cancel">ОТМЕНИТЬ ПОИСК</string>
     <string name="finder_searching">Поиск пакетов…</string>
     <string name="finder_empty">Нет результатов. Выберите папку или нажмите «Поиск».</string>
@@ -37,15 +58,26 @@
     <string name="finder_err_open">Не удалось открыть выбранную папку</string>
     <string name="finder_err_too_big">Папка слишком большая (более 30 000 элементов)</string>
     <string name="finder_empty_folder">В этой папке не найдены файлы .zip или .stk.</string>
+    <string name="finder_partial_limits">Частичный поиск: %1$s. Показанные результаты — те, что найдены до этого предела.</string>
     <string name="finder_cancelled_partial">Поиск отменён. Частичные результаты сохранены.</string>
     <string name="finder_error">Ошибка поиска: %1$s</string>
     <string name="finder_need_access">Чтобы искать во всех папках, предоставьте приложению «Доступ ко всем файлам». Он используется только для чтения .zip и .stk на этом устройстве.</string>
     <string name="finder_empty_all">В хранилище не найдены .zip или .stk. Используйте ВЫБРАТЬ ПАПКУ, чтобы открыть нужную папку.</string>
     <string name="finder_cancelled">Поиск отменён.</string>
     <string name="finder_error_walk">Не удалось просмотреть хранилище. Используйте ВЫБРАТЬ ПАПКУ и выберите папку. (%1$s)</string>
-    <string name="finder_media_imported">Медиаэлементов импортировано в хранилище приложения: %1$d.</string>
+    <plurals name="finder_media_imported">
+        <item quantity="one">В хранилище приложения импортирован %1$d медиаэлемент.</item>
+        <item quantity="few">В хранилище приложения импортировано %1$d медиаэлемента.</item>
+        <item quantity="many">В хранилище приложения импортировано %1$d медиаэлементов.</item>
+        <item quantity="other">В хранилище приложения импортировано %1$d медиаэлемента.</item>
+    </plurals>
     <string name="finder_no_compatible">Пакет не содержит совместимых стикеров или медиа.</string>
-    <string name="finder_import_summary">Успешно импортировано файлов: %1$d из %2$d.</string>
+    <plurals name="finder_import_summary">
+        <item quantity="one">Успешно импортировано файлов: %1$d из %2$d.</item>
+        <item quantity="few">Успешно импортировано файлов: %1$d из %2$d.</item>
+        <item quantity="many">Успешно импортировано файлов: %1$d из %2$d.</item>
+        <item quantity="other">Успешно импортировано файлов: %1$d из %2$d.</item>
+    </plurals>
     <string name="finder_root_folder">папка</string>
     <string name="theme_title">ТЕМЫ И ФОНЫ</string>
     <string name="theme_subtitle">БЕСКОНЕЧНЫЕ КОМБИНАЦИИ · 28 ФОНОВ · ГЛОБАЛЬНОЕ ИЗМЕНЕНИЕ</string>
@@ -66,6 +98,36 @@
     <string name="theme_reset_confirm">Вернуться к теме по умолчанию? Текущие настройки темы будут удалены. Стикеры и сеансы WhatsApp не затрагиваются.</string>
     <string name="theme_cancel">ОТМЕНА</string>
     <string name="theme_reset_do">СБРОСИТЬ</string>
+    <string name="typography_card">ТИПОГРАФИКА</string>
+    <string name="typography_help">Размер, семейство, насыщенность и стиль всего приложения, без исключений и исключённых экранов.</string>
+    <string name="typography_size">РАЗМЕР ШРИФТА</string>
+    <string name="typography_size_help">Применяется в реальном времени ко всем текстам на всех экранах, включая Лабораторию.</string>
+    <string name="typography_reset">СБРОСИТЬ</string>
+    <string name="typography_family">СЕМЕЙСТВО ШРИФТА</string>
+    <string name="typography_search_hint">ПОИСК ШРИФТА</string>
+    <string name="typography_favorites">ИЗБРАННОЕ</string>
+    <string name="typography_preview_text">Аа Бб Вв · Гг Дд Ее Ёё Жж Зз 0123456789</string>
+    <string name="typography_weight">НАСЫЩЕННОСТЬ</string>
+    <string name="typography_style">СТИЛЬ</string>
+    <string name="typography_normal">ОБЫЧНЫЙ</string>
+    <string name="typography_italic">КУРСИВ</string>
+    <string name="typography_bold_italic">ЖИРНЫЙ КУРСИВ</string>
+    <string name="typography_download">СКАЧАТЬ</string>
+    <string name="typography_download_ok">Шрифт скачан и применён.</string>
+    <string name="typography_download_error">Не удалось скачать: %1$s</string>
+    <plurals name="typography_total">
+        <item quantity="one">Доступен %1$d настоящий шрифт</item>
+        <item quantity="few">Доступно %1$d настоящих шрифта</item>
+        <item quantity="many">Доступно %1$d настоящих шрифтов</item>
+        <item quantity="other">Доступно %1$d настоящих шрифта</item>
+    </plurals>
+    <string name="typography_no_results">Ни один шрифт не соответствует поиску.</string>
+    <string name="typography_contour_card">ГЛОБАЛЬНЫЕ КОНТУРЫ</string>
+    <string name="typography_contour_help">Глобальные контуры для меню, подменю, параметров, кнопок, диалогов, уведомлений и настроек. Интенсивность управляет яркостью (0 скрывает их), а толщина задаёт линию от 0 до 10 во всём интерфейсе.</string>
+    <string name="typography_contour">ИНТЕНСИВНОСТЬ КОНТУРА</string>
+    <string name="typography_contour_thickness">ТОЛЩИНА КОНТУРА</string>
+    <string name="typography_corner_help" formatted="false">Один процент скругляет карточки, диалоги, кнопки и элементы управления во всём приложении. 1 % — квадрат, 100 % — форма таблетки; сохраняется с темой и не дублирует управление контурами.</string>
+    <string name="ui_style_card">СТИЛЬ ИНТЕРФЕЙСА</string>
     <string name="language_card">ЯЗЫК ПРИЛОЖЕНИЯ</string>
     <string name="language_help">Применяется ко всему интерфейсу. При смене экран перезапускается.</string>
     <string name="language_system">СИСТЕМА</string>

@@ -130,8 +130,8 @@ internal fun MiuixLabCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .then(labBorder(sectionColor.copy(alpha = 0.55f),
-                RoundedCornerShape(radius))),
+            .labBorder(sectionColor.copy(alpha = 0.55f),
+            RoundedCornerShape(radius)),
         cornerRadius = radius,
         colors = CardDefaults.defaultColors(
             color = Color(StyleConfigStore.surfaceColor(contexto, palette)),
@@ -187,9 +187,9 @@ internal fun MiuixLabSurface(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .then(labBorder(Color(palette.accent).copy(alpha = 0.45f),
-                RoundedCornerShape(
-                    (20f * ThemeManager.cornerScale(contexto)).dp))),
+            .labBorder(Color(palette.accent).copy(alpha = 0.45f),
+            RoundedCornerShape(
+                (20f * ThemeManager.cornerScale(contexto)).dp)),
         cornerRadius = (20f * ThemeManager.cornerScale(contexto)).dp,
         colors = CardDefaults.defaultColors(
             color = Color(StyleConfigStore.surfaceColor(contexto, palette)),

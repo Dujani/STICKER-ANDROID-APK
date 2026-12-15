@@ -843,7 +843,7 @@ object Vinculacion {
         val datos = "vinculacion:$botId:${normalizar(codigo)}"
             .toByteArray(Charsets.UTF_8)
         return java.security.MessageDigest.getInstance("SHA-256")
-            .digest(datos).joinToString("") { "%02x".format(it) }
+            .digest(datos).joinToString("") { "%02x".format(java.util.Locale.US, it) }
     }
 
     /** Extrae el código de «/vincular XXXX-XXXX» (lógica pura). */

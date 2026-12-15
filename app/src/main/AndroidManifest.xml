@@ -17,7 +17,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- BUSCAR recorre todas las carpetas del dispositivo. Android 11+ exige
@@ -40,8 +39,10 @@
     <application
         android:name=".SoundStickerApplication"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/full_backup_content"
         android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
@@ -75,8 +76,9 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="dujani.github.io"
-                    android:pathPattern="/sticker-pack|/sticker-pack/" />
+                <data android:scheme="https" />
+                <data android:host="dujani.github.io" />
+                <data android:pathPattern="/sticker-pack|/sticker-pack/" />
             </intent-filter>
 
             <!-- Enlace propio de respaldo si la verificación web no está disponible. -->
@@ -84,20 +86,19 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="stickerapp" android:host="pack" />
+                <data android:scheme="stickerapp" />
+                <data android:host="pack" />
             </intent-filter>
 
             <!-- Abrir archivos .wastickers descargados desde WhatsApp. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" android:host="*"
-                    android:mimeType="application/wastickers" />
-                <data android:scheme="content" android:host="*"
-                    android:pathPattern=".*\\.wastickers" />
-                <data android:scheme="content" android:host="*"
-                    android:mimeType="application/octet-stream"
-                    android:pathPattern=".*\\.wastickers" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="application/wastickers" />
+                <data android:pathPattern=".*\\.wastickers" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
 
 
@@ -106,36 +107,38 @@
             <intent-filter android:priority="999">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" android:host="*"
-                    android:mimeType="application/x-sticker-whatsapp" />
-                <data android:scheme="content" android:host="*"
-                    android:pathPattern=".*\\.[sS][tT][kK]" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="application/x-sticker-whatsapp" />
+                <data android:pathPattern=".*\\.[sS][tT][kK]" />
             </intent-filter>
 
             <!-- ZIP universal: pack WebP + vídeo/audio; se valida al abrirlo. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" android:host="*"
-                    android:mimeType="application/zip" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="application/zip" />
             </intent-filter>
 
             <!-- Stickers WebP individuales compartidos como archivo. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" android:host="*"
-                    android:mimeType="image/webp" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="image/webp" />
             </intent-filter>
 
             <!-- Imágenes sueltas: se convierten a WebP 512×512 al importar. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" android:host="*"
-                    android:mimeType="image/png" />
-                <data android:scheme="content" android:host="*"
-                    android:mimeType="image/jpeg" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="image/png" />
+                <data android:mimeType="image/jpeg" />
             </intent-filter>
 
             <!-- Compartir un vídeo con la app: se carga como fuente. -->
@@ -160,8 +163,9 @@
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" android:host="*"
-                    android:mimeType="video/mp4" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="video/mp4" />
             </intent-filter>
         </activity>
 
@@ -278,6 +282,20 @@
             android:exported="true"
             android:readPermission="com.whatsapp.sticker.READ" />
 
+
+        <!-- WorkManager on-demand: la configuración la da
+             SoundStickerApplication (Configuration.Provider); el
+             inicializador por defecto debe retirarse. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
 
         <!-- Receptor de diagnóstico de WorkManager: exportado por la
              librería y no necesario; se retira del manifiesto fusionado. -->

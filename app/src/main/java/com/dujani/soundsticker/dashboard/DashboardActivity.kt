@@ -9,7 +9,7 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
-import android.graphics.drawable.ColorDrawable
+import androidx.core.graphics.drawable.toDrawable
 import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
@@ -78,7 +78,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -174,16 +174,14 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
         val window = window
         // La ventana no pinta ningún color fijo: deja ver el fondo animado del
         // tema activo que se dibuja en GlobalBackgroundView.
-        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         try {
             window.navigationBarDividerColor = Color.TRANSPARENT
         } catch (ignored: RuntimeException) {
         }
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false)
-        }
+        window.setDecorFitsSystemWindows(false)
         var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
@@ -363,8 +361,11 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
         Spacer(Modifier.height(24.dp))
         EtiquetaSeccion(scheme, "GUÍA RÁPIDA")
         Spacer(Modifier.height(8.dp))
-        val columnas =
-            if (LocalConfiguration.current.screenWidthDp < 360) 1 else 2
+        val contenedor = LocalWindowInfo.current.containerSize
+        val anchoVentana = with(LocalDensity.current) {
+            contenedor.width.toDp()
+        }
+        val columnas = if (anchoVentana < 360.dp) 1 else 2
         val compatValue: String
         val compatColor: Int
         if (compatibility == null || compatibility.minSdk <= 0) {
@@ -468,14 +469,12 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                 Modifier
                     .size(38.dp)
                     .clip(formaCerrar)
-                    .then(
-                        bordeContorno(
-                            OutlineIntensity.color(
-                                DashboardTheme.withAlpha(scheme.accent, 0x88),
-                                0x88
-                            ),
-                            formaCerrar
-                        )
+                    .bordeContorno(
+                        OutlineIntensity.color(
+                            DashboardTheme.withAlpha(scheme.accent, 0x88),
+                            0x88
+                        ),
+                        formaCerrar
                     )
                     .semantics {
                         contentDescription = "Cerrar dashboard"
@@ -518,14 +517,12 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                             DashboardTheme.withAlpha(scheme.cyan, 0x26)
                         )
                     )
-                    .then(
-                        bordeContorno(
-                            OutlineIntensity.color(
-                                DashboardTheme.withAlpha(scheme.cyan, 0x88),
-                                0x88
-                            ),
-                            formaPildora
-                        )
+                    .bordeContorno(
+                        OutlineIntensity.color(
+                            DashboardTheme.withAlpha(scheme.cyan, 0x88),
+                            0x88
+                        ),
+                        formaPildora
                     )
                     .semantics {
                         contentDescription = "Actualizar datos del dashboard"
@@ -652,14 +649,12 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                                 DashboardTheme.withAlpha(statusColor, 0x26)
                             )
                         )
-                        .then(
-                            bordeContorno(
-                                OutlineIntensity.color(
-                                    DashboardTheme.withAlpha(statusColor, 0x88),
-                                    0x88
-                                ),
-                                formaPildora
-                            )
+                        .bordeContorno(
+                            OutlineIntensity.color(
+                                DashboardTheme.withAlpha(statusColor, 0x88),
+                                0x88
+                            ),
+                            formaPildora
                         )
                         .padding(horizontal = 9.dp, vertical = 5.dp),
                     contentAlignment = Alignment.Center
@@ -849,10 +844,8 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                     min = StyleConfigStore.controlHeightBaseDp(context, 40).dp
                 )
                 .clip(forma)
-                .then(
-                    bordeContorno(
-                        OutlineIntensity.color(scheme.accent), forma
-                    )
+                .bordeContorno(
+                    OutlineIntensity.color(scheme.accent), forma
                 )
                 .semantics { role = Role.Button }
                 .clickable(
@@ -893,10 +886,8 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                     .shadow(2.dp, forma, clip = false)
                     .clip(forma)
                     .background(ComposeColor(scheme.accent))
-                    .then(
-                        bordeContorno(
-                            OutlineIntensity.color(scheme.accent), forma
-                        )
+                    .bordeContorno(
+                        OutlineIntensity.color(scheme.accent), forma
                     )
                     .semantics {
                         contentDescription =
@@ -1049,7 +1040,7 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
             .shadow(elevacion, forma, clip = false)
             .clip(forma)
             .background(ComposeColor(scheme.glassStrong))
-            .then(bordeContorno(scheme.stroke, forma))
+            .bordeContorno(scheme.stroke, forma)
         if (descripcion != null) {
             modificador = modificador.semantics {
                 contentDescription = descripcion
@@ -1204,13 +1195,16 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
      * A 0 en cualquiera de los dos controles no se dibuja nada.
      */
     @Composable
-    private fun bordeContorno(colorBase: Int, forma: Shape): Modifier {
+    private fun Modifier.bordeContorno(
+        colorBase: Int,
+        forma: Shape
+    ): Modifier {
         val apariencia by AppearanceStore.estado.collectAsState()
         val ancho = OutlineIntensity.ancho(1f)
         if (apariencia.outlineIntensity <= 0 || ancho <= 0f) {
-            return Modifier
+            return this
         }
-        return Modifier.border(ancho.dp, ComposeColor(colorBase), forma)
+        return border(ancho.dp, ComposeColor(colorBase), forma)
     }
 
     private fun deviceSub(device: DeviceSnapshot?): String {
@@ -1275,10 +1269,8 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                     .shadow(8.dp, forma, clip = false)
                     .clip(forma)
                     .background(ComposeColor(scheme.glassStrong))
-                    .then(
-                        bordeContorno(
-                            OutlineIntensity.color(scheme.accent), forma
-                        )
+                    .bordeContorno(
+                        OutlineIntensity.color(scheme.accent), forma
                     )
                     .padding(horizontal = 18.dp, vertical = 16.dp)
             ) {

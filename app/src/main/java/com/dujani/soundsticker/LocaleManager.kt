@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
@@ -86,9 +87,7 @@ object LocaleManager {
     @JvmStatic
     fun set(context: Context, language: AppLanguage?) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_LANGUAGE, language?.tag ?: SYSTEM)
-            .apply()
+            .edit { putString(KEY_LANGUAGE, language?.tag ?: SYSTEM) }
     }
 
     /** Devuelve un Context con el idioma y la dirección (RTL) aplicados. */

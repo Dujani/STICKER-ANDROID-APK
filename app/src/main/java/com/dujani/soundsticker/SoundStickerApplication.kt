@@ -1,15 +1,29 @@
 package com.dujani.soundsticker
 
 import android.app.Application
+import androidx.work.Configuration
 
 /**
  * Arranque del proceso: vigilante de diagnóstico (excepciones, latido,
  * ANR) y recogida de órdenes de terminal por archivo. No cambia ninguna
  * pantalla ni comportamiento visible.
  */
-class SoundStickerApplication : Application() {
+class SoundStickerApplication : Application(), Configuration.Provider {
+
+    /**
+     * Rango de JobScheduler reservado a WorkManager: 100000–101000.
+     * Los trabajos propios de ArranqueJob usan 4210/4211, fuera del
+     * rango, así nunca colisionan (SpecifyJobSchedulerIdRange). El
+     * inicializador por defecto de WorkManager respeta este Provider.
+     */
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setJobSchedulerJobIdRange(100_000, 101_000)
+            .build()
+
     override fun onCreate() {
         super.onCreate()
+        FileGuard.iniciar(this)
         VigilanteDiagnostico.iniciar(this)
         // Informe automático al abrir tras actualizar (anterior →
         // nueva) o si una instalación quedó sin completar.

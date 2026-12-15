@@ -125,7 +125,7 @@ public final class PackUploader {
         byte[] aleatorio = new byte[16];
         new java.security.SecureRandom().nextBytes(aleatorio);
         StringBuilder hex = new StringBuilder();
-        for (byte b : aleatorio) hex.append(String.format("%02x", b));
+        for (byte b : aleatorio) hex.append(String.format(java.util.Locale.US, "%02x", b));
         String boundary = "----StickerBoundary" + hex;
         HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
         connection.setConnectTimeout(20000);

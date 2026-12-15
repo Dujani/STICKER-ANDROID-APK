@@ -1038,15 +1038,11 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 ? Color.TRANSPARENT : navColor;
         window.setStatusBarColor(BG);
         window.setNavigationBarColor(navFinal);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.setNavigationBarDividerColor(
-                    bottomStyle == ThemeManager.BOTTOM_GLASS
-                            ? withAlpha(ACCENT, 0x70) : Color.TRANSPARENT);
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.setStatusBarContrastEnforced(false);
-            window.setNavigationBarContrastEnforced(false);
-        }
+        window.setNavigationBarDividerColor(
+                bottomStyle == ThemeManager.BOTTOM_GLASS
+                        ? withAlpha(ACCENT, 0x70) : Color.TRANSPARENT);
+        window.setStatusBarContrastEnforced(false);
+        window.setNavigationBarContrastEnforced(false);
         window.setBackgroundDrawable(new ColorDrawable(BG));
         int flags = 0;
         if (luminance(BG) > 0.5) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
@@ -4362,7 +4358,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
     private int motionStickerCount(int seconds) {
         int raw = rawMotionStickerCount(seconds);
         if (raw <= 0) return 0;
-        return Math.max(3, Math.min(30, raw));
+        // Cantidad real, sin mínimo heredado de 3: un fragmento para un
+        // solo sticker cuenta 1 (el mínimo de 3 es solo para importar el
+        // pack a la bandeja de WhatsApp y se avisa en esa ruta).
+        return Math.min(30, raw);
     }
 
     private static boolean isValidMotionSegment(int seconds) {
@@ -9214,9 +9213,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
         values.put(MediaStore.Video.Media.RELATIVE_PATH,
                 Environment.DIRECTORY_MOVIES + "/SoundStickerStudio");
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            values.put(MediaStore.Video.Media.IS_PENDING, 1);
-        }
+        values.put(MediaStore.Video.Media.IS_PENDING, 1);
 
         Uri dest = getContentResolver().insert(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
@@ -9231,11 +9228,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 while ((read = in.read(chunk)) > 0) os.write(chunk, 0, read);
                 os.flush();
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ContentValues done = new ContentValues();
-                done.put(MediaStore.Video.Media.IS_PENDING, 0);
-                getContentResolver().update(dest, done, null, null);
-            }
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.Video.Media.IS_PENDING, 0);
+            getContentResolver().update(dest, done, null, null);
             return dest;
         } catch (IOException | RuntimeException e) {
             try {

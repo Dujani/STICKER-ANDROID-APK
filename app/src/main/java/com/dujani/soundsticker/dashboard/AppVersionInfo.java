@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.os.Build;
 
 /** Versión real de la app instalada (PackageInfo; no BuildConfig manual). */
 public final class AppVersionInfo {
@@ -33,8 +32,7 @@ public final class AppVersionInfo {
             PackageInfo info = pm.getPackageInfo(pkg, 0);
             ApplicationInfo ai = info.applicationInfo;
             String label = ai == null ? pkg : pm.getApplicationLabel(ai).toString();
-            long code = Build.VERSION.SDK_INT >= 28
-                    ? info.getLongVersionCode() : info.versionCode;
+            long code = info.getLongVersionCode();
             String buildType = "N/D";
             if (ai != null) {
                 buildType = (ai.flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0

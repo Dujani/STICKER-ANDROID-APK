@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -120,8 +121,8 @@ private fun fechaTexto(ms: Long): String =
 @Composable
 internal fun RectanguloDiagnostico(
     palette: ThemeManager.Palette,
-    accent: Color = Color(palette.accent),
     modifier: Modifier = Modifier,
+    accent: Color = Color(palette.accent),
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -143,7 +144,7 @@ internal fun RectanguloDiagnostico(
                     )
                 )
             )
-            .then(labBorder(accent.copy(alpha = 0.45f), shape))
+            .labBorder(accent.copy(alpha = 0.45f), shape)
             .then(
                 if (onClick != null) Modifier.clickable { onClick() }
                 else Modifier
@@ -205,7 +206,7 @@ internal fun TextoRectangulo(
     centrado: Boolean = false,
     negrita: Boolean = false
 ) {
-    RectanguloDiagnostico(palette, accent) {
+    RectanguloDiagnostico(palette, accent = accent) {
         Text(
             texto,
             color = color,
@@ -268,7 +269,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
         )
     }
     var busqueda by remember { mutableStateOf("") }
-    var pagina by remember { mutableStateOf(0) }
+    var pagina by remember { mutableIntStateOf(0) }
     var eventoAbierto by remember { mutableStateOf<String?>(null) }
     var tecnicoAbierto by remember { mutableStateOf<String?>(null) }
     var apartadoAbierto by remember { mutableStateOf<String?>(null) }

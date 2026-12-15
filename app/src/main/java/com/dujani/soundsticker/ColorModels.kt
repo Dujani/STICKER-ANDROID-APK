@@ -217,7 +217,7 @@ enum class ColorFormat(
         RGB -> "rgb(${color.r}, ${color.g}, ${color.b})"
         RGBA -> "rgba(${color.r}, ${color.g}, ${color.b}, " +
             String.format(java.util.Locale.US, "%.3f", color.a / 255f) + ")"
-        HEX -> String.format("#%02X%02X%02X", color.r, color.g, color.b)
+        HEX -> String.format(java.util.Locale.US, "#%02X%02X%02X", color.r, color.g, color.b)
         ARGB -> String.format(
             "#%02X%02X%02X%02X", color.a, color.r, color.g, color.b
         )

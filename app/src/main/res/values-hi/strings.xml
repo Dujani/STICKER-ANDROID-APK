@@ -16,9 +16,22 @@
     <string name="finder_date">तारीख़</string>
     <string name="finder_size">आकार</string>
     <string name="finder_results">परिणाम</string>
-    <string name="finder_results_count">%1$d परिणाम · %2$d चयनित</string>
-    <string name="finder_analyzing">विश्लेषण… %1$d फ़ाइलें</string>
-    <string name="finder_analyzing_current">विश्लेषण… %1$d फ़ाइलें · %2$s</string>
+    <plurals name="finder_results_count">
+        <item quantity="one">%1$d परिणाम</item>
+        <item quantity="other">%1$d परिणाम</item>
+    </plurals>
+    <plurals name="finder_selected_count">
+        <item quantity="one">%1$d चयनित</item>
+        <item quantity="other">%1$d चयनित</item>
+    </plurals>
+    <plurals name="finder_analyzing">
+        <item quantity="one">विश्लेषण… %1$d फ़ाइल</item>
+        <item quantity="other">विश्लेषण… %1$d फ़ाइलें</item>
+    </plurals>
+    <plurals name="finder_analyzing_current">
+        <item quantity="one">विश्लेषण… %1$d फ़ाइल · %2$s</item>
+        <item quantity="other">विश्लेषण… %1$d फ़ाइलें · %2$s</item>
+    </plurals>
     <string name="finder_cancel">खोज रद्द करें</string>
     <string name="finder_searching">पैकेज खोजे जा रहे हैं…</string>
     <string name="finder_empty">कोई परिणाम नहीं। फ़ोल्डर चुनें या खोजें दबाएँ।</string>
@@ -37,15 +50,22 @@
     <string name="finder_err_open">चुना गया फ़ोल्डर खोल नहीं सका</string>
     <string name="finder_err_too_big">फ़ोल्डर बहुत बड़ा है (30,000 से अधिक आइटम)</string>
     <string name="finder_empty_folder">उस फ़ोल्डर में कोई .zip या .stk फ़ाइल नहीं मिली।</string>
+    <string name="finder_partial_limits">आंशिक खोज: %1$s। दिखाए गए परिणाम उस सीमा तक मिले परिणाम हैं।</string>
     <string name="finder_cancelled_partial">खोज रद्द हुई। आंशिक परिणाम सुरक्षित हैं।</string>
     <string name="finder_error">खोज त्रुटि: %1$s</string>
     <string name="finder_need_access">सभी फ़ोल्डरों में खोजने के लिए ऐप को “सभी फ़ाइलों तक पहुँच” दें। इसका उपयोग केवल इस डिवाइस पर .zip और .stk पढ़ने के लिए होता है।</string>
     <string name="finder_empty_all">स्टोरेज में कोई .zip या .stk नहीं मिला। किसी विशेष फ़ोल्डर को खोलने के लिए फ़ोल्डर चुनें का उपयोग करें।</string>
     <string name="finder_cancelled">खोज रद्द हुई।</string>
     <string name="finder_error_walk">स्टोरेज स्कैन नहीं हो सका। फ़ोल्डर चुनें का उपयोग करके फ़ोल्डर चुनें। (%1$s)</string>
-    <string name="finder_media_imported">ऐप स्टोरेज में %1$d मीडिया आइटम इम्पोर्ट किए गए।</string>
+    <plurals name="finder_media_imported">
+        <item quantity="one">ऐप स्टोरेज में %1$d मीडिया आइटम इम्पोर्ट किया गया।</item>
+        <item quantity="other">ऐप स्टोरेज में %1$d मीडिया आइटम इम्पोर्ट किए गए।</item>
+    </plurals>
     <string name="finder_no_compatible">पैकेज में कोई संगत स्टिकर या मीडिया नहीं है।</string>
-    <string name="finder_import_summary">%1$d/%2$d फ़ाइलें सफलतापूर्वक इम्पोर्ट हुईं।</string>
+    <plurals name="finder_import_summary">
+        <item quantity="one">%1$d/%2$d फ़ाइल सफलतापूर्वक इम्पोर्ट हुई।</item>
+        <item quantity="other">%1$d/%2$d फ़ाइलें सफलतापूर्वक इम्पोर्ट हुईं।</item>
+    </plurals>
     <string name="finder_root_folder">फ़ोल्डर</string>
     <string name="theme_title">थीम और बैकग्राउंड</string>
     <string name="theme_subtitle">असीमित संयोजन · 28 बैकग्राउंड · ग्लोबल बदलाव</string>
@@ -66,6 +86,34 @@
     <string name="theme_reset_confirm">डिफ़ॉल्ट थीम पर लौटें? मौजूदा थीम सेटिंग्स मिट जाएंगी। स्टिकर और WhatsApp सत्र नहीं छुए जाएंगे।</string>
     <string name="theme_cancel">रद्द करें</string>
     <string name="theme_reset_do">रीसेट करें</string>
+    <string name="typography_card">टाइपोग्राफी</string>
+    <string name="typography_help">पूरे ऐप का आकार, परिवार, भार और शैली, बिना किसी अपवाद या छूट वाली स्क्रीन के।</string>
+    <string name="typography_size">अक्षर आकार</string>
+    <string name="typography_size_help">लैब सहित सभी स्क्रीन के सभी टेक्स्ट पर रीयल टाइम में लागू होता है।</string>
+    <string name="typography_reset">रीसेट करें</string>
+    <string name="typography_family">फ़ॉन्ट परिवार</string>
+    <string name="typography_search_hint">टाइपोग्राफी खोजें</string>
+    <string name="typography_favorites">पसंदीदा</string>
+    <string name="typography_preview_text">अ आ इ ई · क ख ग घ ङ च छ ज झ ०१२३४५६७८९</string>
+    <string name="typography_weight">भार</string>
+    <string name="typography_style">शैली</string>
+    <string name="typography_normal">सामान्य</string>
+    <string name="typography_italic">इटैलिक</string>
+    <string name="typography_bold_italic">बोल्ड इटैलिक</string>
+    <string name="typography_download">डाउनलोड करें</string>
+    <string name="typography_download_ok">टाइपोग्राफी डाउनलोड और लागू हो गई।</string>
+    <string name="typography_download_error">डाउनलोड नहीं हो सका: %1$s</string>
+    <plurals name="typography_total">
+        <item quantity="one">%1$d वास्तविक फ़ॉन्ट उपलब्ध है</item>
+        <item quantity="other">%1$d वास्तविक फ़ॉन्ट उपलब्ध हैं</item>
+    </plurals>
+    <string name="typography_no_results">खोज से कोई टाइपोग्राफी मेल नहीं खाती।</string>
+    <string name="typography_contour_card">वैश्विक आउटलाइन</string>
+    <string name="typography_contour_help">मेनू, सबमेनू, विकल्प, बटन, डायलॉग, नोटिस और सेटिंग्स के लिए वैश्विक आउटलाइन। तीव्रता चमक नियंत्रित करती है (0 उन्हें छिपा देती है) और मोटाई पूरे इंटरफ़ेस में 0 से 10 तक की रेखा तय करती है।</string>
+    <string name="typography_contour">आउटलाइन तीव्रता</string>
+    <string name="typography_contour_thickness">आउटलाइन मोटाई</string>
+    <string name="typography_corner_help" formatted="false">एक ही प्रतिशत पूरे ऐप के कार्ड, डायलॉग, बटन और नियंत्रणों को गोल करता है। 1 % चौकोर है और 100 % गोली जैसा आकार है; यह थीम के साथ सहेजा जाता है और आउटलाइन नियंत्रण की नकल नहीं करता।</string>
+    <string name="ui_style_card">इंटरफ़ेस शैली</string>
     <string name="language_card">ऐप की भाषा</string>
     <string name="language_help">पूरे इंटरफ़ेस पर लागू होती है। बदलने पर स्क्रीन फिर से शुरू होती है।</string>
     <string name="language_system">सिस्टम</string>

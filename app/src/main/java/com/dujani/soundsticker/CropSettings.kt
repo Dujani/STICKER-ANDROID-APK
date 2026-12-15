@@ -42,16 +42,38 @@ class CropSettings(
     }
 
     fun sourceRect(width: Int, height: Int): Rect {
-        val c = copy().clampFor(width, height)
-        val side = min(width, height) / max(1f, c.zoom)
-        var left = (c.centerX * width - side / 2f).roundToInt()
-        var top = (c.centerY * height - side / 2f).roundToInt()
+        val result = Rect()
+        sourceRectInto(width, height, result)
+        return result
+    }
+
+    /** Igual que [sourceRect] sin asignar (ni copiar el ajuste): onDraw. */
+    fun sourceRectInto(width: Int, height: Int, out: Rect) {
+        // Réplica exacta de copy().clampFor(width, height) sobre locales:
+        // clamp() del constructor y después clampFor.
+        var cx = centerX
+        var cy = centerY
+        var z = max(1f, min(3f, zoom))
+        if (cx.isNaN()) cx = 0.5f
+        if (cy.isNaN()) cy = 0.5f
+        cx = max(0f, min(1f, cx))
+        cy = max(0f, min(1f, cy))
+        if (width > 0 && height > 0) {
+            val lado = min(width, height) / max(1f, z)
+            val halfX = lado / 2f / width
+            val halfY = lado / 2f / height
+            cx = max(halfX, min(1f - halfX, cx))
+            cy = max(halfY, min(1f - halfY, cy))
+        }
+        val side = min(width, height) / max(1f, z)
+        var left = (cx * width - side / 2f).roundToInt()
+        var top = (cy * height - side / 2f).roundToInt()
         val roundedSide = side.roundToInt()
         left = max(0, min(width - roundedSide, left))
         top = max(0, min(height - roundedSide, top))
         val right = min(width, left + roundedSide)
         val bottom = min(height, top + roundedSide)
-        return Rect(left, top, right, bottom)
+        out.set(left, top, right, bottom)
     }
 
     private fun clamp() {

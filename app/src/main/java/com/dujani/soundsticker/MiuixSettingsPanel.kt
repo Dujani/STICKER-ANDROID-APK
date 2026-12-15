@@ -89,12 +89,12 @@ fun MiuixSettingsPanel(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             TemaOption(
-                                "Botón", true, palette, Color(palette.accent),
+                                "Botón", true, palette, accent = Color(palette.accent),
                                 modifier = Modifier.weight(1f)
                             ) { }
                             TemaOption(
                                 "Secundario", false, palette,
-                                Color(palette.accent),
+                                accent = Color(palette.accent),
                                 modifier = Modifier.weight(1f)
                             ) { }
                             ThinSwitch(
@@ -155,7 +155,7 @@ fun MiuixSettingsPanel(
                     listOf("TONAL", "VIBRANTE", "NEUTRA", "EXPRESIVA").forEachIndexed { index, nombre ->
                         TemaOption(
                             nombre, ajustes.variant == index, palette,
-                            Color(palette.accent)
+                            accent = Color(palette.accent)
                         ) { onCambio { it.copy(variant = index) } }
                     }
                 }
@@ -191,7 +191,7 @@ fun MiuixSettingsPanel(
                                             }
                                         )
                                     )
-                                    .then(labBorder(Color(color), forma))
+                                    .labBorder(Color(color), forma)
                                     .clickable {
                                         onCambio { it.copy(seed = color) }
                                     },
@@ -254,7 +254,7 @@ fun MiuixSettingsPanel(
                     listOf("CRISTAL", "SÓLIDA", "MÍNIMA").forEachIndexed { index, nombre ->
                         TemaOption(
                             nombre, ajustes.bottomStyle == index, palette,
-                            Color(palette.accent)
+                            accent = Color(palette.accent)
                         ) { onCambio { it.copy(bottomStyle = index) } }
                     }
                 }
@@ -270,7 +270,7 @@ fun MiuixSettingsPanel(
                             nombre,
                             ajustes.controlSizePercent == index * 50,
                             palette,
-                            Color(palette.accent)
+                            accent = Color(palette.accent)
                         ) {
                             onCambio {
                                 it.copy(

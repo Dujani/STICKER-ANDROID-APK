@@ -109,14 +109,25 @@ public final class AnimatedWebpEncoder {
 
         synchronized boolean reservar(long bytes) {
             liberarInterno();
-            if (bytes > PRESUPUESTO) return false;
-            long actual = BYTES.get();
-            while (actual + bytes > PRESUPUESTO) return false;
-            if (!BYTES.compareAndSet(actual, actual + bytes)) {
-                return reservar(bytes);
+            if (bytes <= 0 || bytes > PRESUPUESTO) return false;
+            // Iterativo, nunca recursivo: con varios segmentos en paralelo
+            // compitiendo por el presupuesto global, cada CAS perdido antes
+            // sumaba un marco de pila (reservar -> reservar -> ...) sin
+            // cota, hasta agotar la pila del hilo («stack size 4109KB»).
+            while (true) {
+                long actual = BYTES.get();
+                if (actual + bytes > PRESUPUESTO) return false;
+                if (BYTES.compareAndSet(actual, actual + bytes)) {
+                    reservado = bytes;
+                    return true;
+                }
+                // Otro segmento ganó la carrera: se reintenta en el bucle.
             }
-            reservado = bytes;
-            return true;
+        }
+
+        /** Bytes reservados ahora mismo en el presupuesto global. */
+        static long bytesReservados() {
+            return BYTES.get();
         }
 
         private void liberarInterno() {

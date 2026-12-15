@@ -190,10 +190,8 @@ class PackSendController(private val activity: Activity) {
                             .size(240.dp)
                             .clip(formaPreview)
                             .background(Color(palette.bg))
-                            .then(
-                                labBorder(
-                                    Color(palette.stroke), formaPreview, 1.dp
-                                )
+                            .labBorder(
+                                Color(palette.stroke), formaPreview, 1.dp
                             )
                     ) {
                         StickerImageCompose(
@@ -699,10 +697,10 @@ class PackSendController(private val activity: Activity) {
                         .fillMaxWidth()
                         .clip(formaEnlace)
                         .background(Color(palette.bg))
-                        .then(labBorder(Color(palette.stroke), formaEnlace, 1.dp))
+                        .labBorder(Color(palette.stroke), formaEnlace, 1.dp)
                         .padding(10.dp)
                 ) {
-                    TextoEnvio(link, palette.accent, 9f, seleccionable = true)
+                    TextoEnvio(link, palette.accent, tamanoBase = 9f, seleccionable = true)
                 }
                 BotonEnvio(
                     "ENVIAR ENLACE POR WHATSAPP",

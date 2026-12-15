@@ -86,6 +86,10 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
     private fun str(id: Int, vararg args: Any): String =
         getApplication<Application>().getString(id, *args)
 
+    private fun plural(id: Int, quantity: Int, vararg args: Any): String =
+        getApplication<Application>().resources
+            .getQuantityString(id, quantity, *args)
+
     fun setFilter(filter: StickerFileKind?) {
         _state.update { it.copy(filter = filter) }
     }
@@ -212,7 +216,9 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                             current = "",
                             files = parciales,
                             parcial = true,
-                            message = str(R.string.finder_cancelled_partial) +
+                            message = if (parciales.isEmpty())
+                                str(R.string.finder_cancelled)
+                            else str(R.string.finder_cancelled_partial) +
                                 " (" + parciales.size + ")"
                         )
                     }
@@ -295,7 +301,9 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                             current = "",
                             files = parciales,
                             parcial = true,
-                            message = str(R.string.finder_cancelled_partial) +
+                            message = if (parciales.isEmpty())
+                                str(R.string.finder_cancelled)
+                            else str(R.string.finder_cancelled_partial) +
                                 " (" + parciales.size + ")"
                         )
                     }
@@ -494,8 +502,9 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                             StickerImportOutcome(
                                 name = file.name,
                                 ok = true,
-                                message = str(
-                                    R.string.finder_media_imported,
+                                message = plural(
+                                    R.plurals.finder_media_imported,
+                                    content.media.size,
                                     content.media.size
                                 )
                             )
@@ -529,8 +538,9 @@ class StickerFinderViewModel(application: Application) : AndroidViewModel(applic
                     importing = false,
                     selected = emptySet(),
                     outcomes = outcomes,
-                    message = str(
-                        R.string.finder_import_summary,
+                    message = plural(
+                        R.plurals.finder_import_summary,
+                        outcomes.size,
                         outcomes.count { o -> o.ok },
                         outcomes.size
                     )

@@ -120,12 +120,58 @@ public final class LastStickerStore {
                 ? (pack.animated ? KIND_ANIMATED : KIND_STATIC)
                 : KIND_AUDIO) : kind;
         registro.savedAt = System.currentTimeMillis();
-        // commit(): si no se guarda, no se declara registrado.
-        prefs(context).edit().putString(KEY, toJson(registro).toString()).commit();
+        // «Reenviable» debe sobrevivir a la muerte del proceso: el
+        // registro se escribe en archivo temporal, se sincroniza a disco
+        // y se renombra atómicamente; las preferencias quedan de espejo.
+        String json = toJson(registro).toString();
+        escribirRegistroDurable(context, json);
+        prefs(context).edit().putString(KEY, json).apply();
     }
 
     public static void clear(Context context) {
+        archivoRegistro(context).delete();
         prefs(context).edit().remove(KEY).apply();
+    }
+
+    private static File archivoRegistro(Context context) {
+        return new File(context.getFilesDir(), "last_sticker_store.json");
+    }
+
+    private static void escribirRegistroDurable(Context context, String json) {
+        File destino = archivoRegistro(context);
+        File temporal = new File(context.getFilesDir(),
+                "last_sticker_store.json.tmp-" + System.nanoTime());
+        try (FileOutputStream out = new FileOutputStream(temporal)) {
+            out.write(json.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            out.getFD().sync();
+        } catch (Exception e) {
+            temporal.delete();
+            return;
+        }
+        if (!temporal.renameTo(destino)) {
+            temporal.delete();
+        }
+    }
+
+    private static String leerRegistroDurable(Context context) {
+        File archivo = archivoRegistro(context);
+        if (!archivo.isFile() || archivo.length() <= 0
+                || archivo.length() > 64 * 1024) {
+            return null;
+        }
+        try (FileInputStream in = new FileInputStream(archivo)) {
+            byte[] datos = new byte[(int) archivo.length()];
+            int leidos = 0;
+            while (leidos < datos.length) {
+                int n = in.read(datos, leidos, datos.length - leidos);
+                if (n < 0) break;
+                leidos += n;
+            }
+            return new String(datos, 0, leidos, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /**
@@ -158,7 +204,11 @@ public final class LastStickerStore {
     }
 
     public static Registro load(Context context) {
-        String json = prefs(context).getString(KEY, null);
+        String json = leerRegistroDurable(context);
+        if (json == null || json.isEmpty()) {
+            // Migración: instalaciones anteriores guardaban solo en prefs.
+            json = prefs(context).getString(KEY, null);
+        }
         if (json == null || json.isEmpty()) return null;
         try {
             JSONObject object = new JSONObject(json);

@@ -16,9 +16,18 @@
     <string name="finder_date">日付</string>
     <string name="finder_size">サイズ</string>
     <string name="finder_results">結果</string>
-    <string name="finder_results_count">%1$d 件の結果 · %2$d 件選択中</string>
-    <string name="finder_analyzing">分析中… %1$d ファイル</string>
-    <string name="finder_analyzing_current">分析中… %1$d ファイル · %2$s</string>
+    <plurals name="finder_results_count">
+        <item quantity="other">%1$d 件の結果</item>
+    </plurals>
+    <plurals name="finder_selected_count">
+        <item quantity="other">%1$d 件選択中</item>
+    </plurals>
+    <plurals name="finder_analyzing">
+        <item quantity="other">分析中… %1$d ファイル</item>
+    </plurals>
+    <plurals name="finder_analyzing_current">
+        <item quantity="other">分析中… %1$d ファイル · %2$s</item>
+    </plurals>
     <string name="finder_cancel">検索をキャンセル</string>
     <string name="finder_searching">パッケージを検索中…</string>
     <string name="finder_empty">結果はありません。フォルダーを選ぶか検索を押してください。</string>
@@ -37,15 +46,20 @@
     <string name="finder_err_open">選択したフォルダーを開けませんでした</string>
     <string name="finder_err_too_big">フォルダーが大きすぎます（30,000 項目以上）</string>
     <string name="finder_empty_folder">そのフォルダーに .zip または .stk ファイルは見つかりませんでした。</string>
+    <string name="finder_partial_limits">部分検索: %1$s。表示されている結果は、その上限までに見つかったものです。</string>
     <string name="finder_cancelled_partial">検索をキャンセルしました。部分的な結果は保持されます。</string>
     <string name="finder_error">検索エラー: %1$s</string>
     <string name="finder_need_access">すべてのフォルダーを検索するには、アプリに「すべてのファイルへのアクセス」を許可してください。この端末で .zip と .stk を読み取るためだけに使われます。</string>
     <string name="finder_empty_all">ストレージに .zip または .stk が見つかりません。「フォルダーを選択」で特定のフォルダーを開いてください。</string>
     <string name="finder_cancelled">検索をキャンセルしました。</string>
     <string name="finder_error_walk">ストレージを走査できませんでした。「フォルダーを選択」でフォルダーを選んでください。(%1$s)</string>
-    <string name="finder_media_imported">%1$d 件のメディアをアプリのストレージにインポートしました。</string>
+    <plurals name="finder_media_imported">
+        <item quantity="other">%1$d 件のメディアをアプリのストレージにインポートしました。</item>
+    </plurals>
     <string name="finder_no_compatible">パッケージに互換性のあるステッカーやメディアがありません。</string>
-    <string name="finder_import_summary">%1$d/%2$d ファイルを正常にインポートしました。</string>
+    <plurals name="finder_import_summary">
+        <item quantity="other">%1$d/%2$d ファイルを正常にインポートしました。</item>
+    </plurals>
     <string name="finder_root_folder">フォルダー</string>
     <string name="theme_title">テーマと背景</string>
     <string name="theme_subtitle">無限の組み合わせ · 28 背景 · 全体変更</string>
@@ -66,6 +80,33 @@
     <string name="theme_reset_confirm">既定のテーマに戻しますか？現在のテーマ設定は消去されます。ステッカーとWhatsAppのセッションは影響を受けません。</string>
     <string name="theme_cancel">キャンセル</string>
     <string name="theme_reset_do">リセット</string>
+    <string name="typography_card">タイポグラフィ</string>
+    <string name="typography_help">アプリ全体のサイズ、ファミリー、太さ、スタイル。例外や除外画面はありません。</string>
+    <string name="typography_size">文字サイズ</string>
+    <string name="typography_size_help">ラボを含むすべての画面のすべてのテキストにリアルタイムで適用されます。</string>
+    <string name="typography_reset">リセット</string>
+    <string name="typography_family">フォントファミリー</string>
+    <string name="typography_search_hint">フォントを検索</string>
+    <string name="typography_favorites">お気に入り</string>
+    <string name="typography_preview_text">あいうえお · かきくけこ さしすせそ 0123456789</string>
+    <string name="typography_weight">太さ</string>
+    <string name="typography_style">スタイル</string>
+    <string name="typography_normal">レギュラー</string>
+    <string name="typography_italic">イタリック</string>
+    <string name="typography_bold_italic">ボールドイタリック</string>
+    <string name="typography_download">ダウンロード</string>
+    <string name="typography_download_ok">フォントをダウンロードして適用しました。</string>
+    <string name="typography_download_error">ダウンロードできませんでした: %1$s</string>
+    <plurals name="typography_total">
+        <item quantity="other">%1$d 種類の実フォントが利用可能</item>
+    </plurals>
+    <string name="typography_no_results">検索に一致するフォントがありません。</string>
+    <string name="typography_contour_card">グローバル輪郭</string>
+    <string name="typography_contour_help">メニュー、サブメニュー、オプション、ボタン、ダイアログ、通知、設定のためのグローバル輪郭。強さは明るさを制御し（0で非表示）、太さはインターフェース全体で0から10までの線を決めます。</string>
+    <string name="typography_contour">輪郭の強さ</string>
+    <string name="typography_contour_thickness">輪郭の太さ</string>
+    <string name="typography_corner_help" formatted="false">1つのパーセンテージでアプリ全体のカード、ダイアログ、ボタン、コントロールを丸くします。1 %は四角、100 %はピル型です。テーマと一緒に保存され、輪郭コントロールを重複させません。</string>
+    <string name="ui_style_card">インターフェーススタイル</string>
     <string name="language_card">アプリの言語</string>
     <string name="language_help">インターフェース全体に適用されます。変更時に画面が再起動します。</string>
     <string name="language_system">システム</string>

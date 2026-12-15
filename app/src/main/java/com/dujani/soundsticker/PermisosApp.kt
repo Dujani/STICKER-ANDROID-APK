@@ -36,7 +36,7 @@ object PermisosApp {
             PackageManager.PERMISSION_GRANTED
 
     fun todosArchivos(context: Context): Boolean =
-        Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+        Environment.isExternalStorageManager()
 
     fun contactos(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.READ_CONTACTS) ==
@@ -44,8 +44,7 @@ object PermisosApp {
 
     /** Instalar la actualización descargada (fuentes desconocidas). */
     fun instalar(context: Context): Boolean =
-        Build.VERSION.SDK_INT < 26 ||
-            context.packageManager.canRequestPackageInstalls()
+        context.packageManager.canRequestPackageInstalls()
 
     fun abrirInstalar(context: Context) {
         runCatchingSeguro {
@@ -179,26 +178,20 @@ object PermisosApp {
         }
     }
 
-    /** Pide excluir la app de la optimización de batería. */
+    /**
+     * Abre la lista del sistema de optimización de batería para que la
+     * persona excluya la app manualmente. No se usa
+     * ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: la política de Play
+     * solo lo admite en casos muy concretos y lint lo marca
+     * (BatteryLife); la pantalla general cumple sin pedir la exención
+     * directamente.
+     */
     fun pedirBateria(context: Context) {
-        val paquete = "package:${context.packageName}".toUri()
-        val directo = Intent(
-            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            paquete
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(directo)
-        } catch (t: Throwable) {
-            if (t.esFatal()) throw t
-            try {
-                context.startActivity(
-                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            } catch (t: Throwable) {
-                if (t.esFatal()) throw t
-                /* el fabricante no expone esta pantalla */
-            }
+        runCatchingSeguro {
+            context.startActivity(
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         }
     }
 }

@@ -16,9 +16,26 @@
     <string name="finder_date">DATA</string>
     <string name="finder_size">DIMENSIONE</string>
     <string name="finder_results">RISULTATI</string>
-    <string name="finder_results_count">%1$d risultato/i · %2$d selezionato/i</string>
-    <string name="finder_analyzing">Analisi… %1$d file</string>
-    <string name="finder_analyzing_current">Analisi… %1$d file · %2$s</string>
+    <plurals name="finder_results_count">
+        <item quantity="one">%1$d risultato</item>
+        <item quantity="many">%1$d risultati</item>
+        <item quantity="other">%1$d risultati</item>
+    </plurals>
+    <plurals name="finder_selected_count">
+        <item quantity="one">%1$d selezionato</item>
+        <item quantity="many">%1$d selezionati</item>
+        <item quantity="other">%1$d selezionati</item>
+    </plurals>
+    <plurals name="finder_analyzing">
+        <item quantity="one">Analisi… %1$d file</item>
+        <item quantity="many">Analisi… %1$d file</item>
+        <item quantity="other">Analisi… %1$d file</item>
+    </plurals>
+    <plurals name="finder_analyzing_current">
+        <item quantity="one">Analisi… %1$d file · %2$s</item>
+        <item quantity="many">Analisi… %1$d file · %2$s</item>
+        <item quantity="other">Analisi… %1$d file · %2$s</item>
+    </plurals>
     <string name="finder_cancel">ANNULLA RICERCA</string>
     <string name="finder_searching">Ricerca pacchetti…</string>
     <string name="finder_empty">Nessun risultato. Scegli una cartella o tocca Cerca.</string>
@@ -37,15 +54,24 @@
     <string name="finder_err_open">Impossibile aprire la cartella scelta</string>
     <string name="finder_err_too_big">La cartella è troppo grande (oltre 30.000 elementi)</string>
     <string name="finder_empty_folder">Nessun file .zip o .stk trovato in quella cartella.</string>
+    <string name="finder_partial_limits">Ricerca parziale: %1$s. I risultati mostrati sono quelli trovati fino a quel limite.</string>
     <string name="finder_cancelled_partial">Ricerca annullata. I risultati parziali vengono conservati.</string>
     <string name="finder_error">Errore di ricerca: %1$s</string>
     <string name="finder_need_access">Per cercare in tutte le cartelle, concedi all’app “Accesso a tutti i file”. Viene usato solo per leggere .zip e .stk su questo dispositivo.</string>
     <string name="finder_empty_all">Nessun .zip o .stk trovato nella memoria. Usa SCEGLI CARTELLA per aprire una cartella specifica.</string>
     <string name="finder_cancelled">Ricerca annullata.</string>
     <string name="finder_error_walk">Impossibile analizzare la memoria. Usa SCEGLI CARTELLA e seleziona la cartella. (%1$s)</string>
-    <string name="finder_media_imported">%1$d elemento/i multimediale/i importato/i nella memoria dell’app.</string>
+    <plurals name="finder_media_imported">
+        <item quantity="one">%1$d elemento multimediale importato nella memoria dell’app.</item>
+        <item quantity="many">%1$d elementi multimediali importati nella memoria dell’app.</item>
+        <item quantity="other">%1$d elementi multimediali importati nella memoria dell’app.</item>
+    </plurals>
     <string name="finder_no_compatible">Il pacchetto non contiene sticker o contenuti multimediali compatibili.</string>
-    <string name="finder_import_summary">%1$d/%2$d file importati correttamente.</string>
+    <plurals name="finder_import_summary">
+        <item quantity="one">%1$d/%2$d file importato correttamente.</item>
+        <item quantity="many">%1$d/%2$d file importati correttamente.</item>
+        <item quantity="other">%1$d/%2$d file importati correttamente.</item>
+    </plurals>
     <string name="finder_root_folder">cartella</string>
     <string name="theme_title">TEMI E SFONDI</string>
     <string name="theme_subtitle">COMBINAZIONI INFINITE · 28 SFONDI · CAMBIO GLOBALE</string>
@@ -66,6 +92,35 @@
     <string name="theme_reset_confirm">Tornare al tema predefinito? Le impostazioni attuali del tema verranno cancellate. Gli sticker e le sessioni WhatsApp non vengono toccati.</string>
     <string name="theme_cancel">ANNULLA</string>
     <string name="theme_reset_do">AZZERA</string>
+    <string name="typography_card">TIPOGRAFIA</string>
+    <string name="typography_help">Dimensione, famiglia, peso e stile di tutta l’app, senza eccezioni né schermate escluse.</string>
+    <string name="typography_size">DIMENSIONE DEL TESTO</string>
+    <string name="typography_size_help">Si applica in tempo reale a tutti i testi di tutte le schermate, incluso il Laboratorio.</string>
+    <string name="typography_reset">RIPRISTINA</string>
+    <string name="typography_family">FAMIGLIA TIPOGRAFICA</string>
+    <string name="typography_search_hint">CERCA CARATTERE</string>
+    <string name="typography_favorites">PREFERITI</string>
+    <string name="typography_preview_text">Aa Bb Cc · ÀÈÉÌÒÙ àèéìòù 0123456789</string>
+    <string name="typography_weight">PESO</string>
+    <string name="typography_style">STILE</string>
+    <string name="typography_normal">NORMALE</string>
+    <string name="typography_italic">CORSIVO</string>
+    <string name="typography_bold_italic">GRASSETTO CORSIVO</string>
+    <string name="typography_download">SCARICA</string>
+    <string name="typography_download_ok">Carattere scaricato e applicato.</string>
+    <string name="typography_download_error">Impossibile scaricare: %1$s</string>
+    <plurals name="typography_total">
+        <item quantity="one">%1$d carattere reale disponibile</item>
+        <item quantity="many">%1$d caratteri reali disponibili</item>
+        <item quantity="other">%1$d caratteri reali disponibili</item>
+    </plurals>
+    <string name="typography_no_results">Nessun carattere corrisponde alla ricerca.</string>
+    <string name="typography_contour_card">CONTORNI GLOBALI</string>
+    <string name="typography_contour_help">Contorni globali per menu, sottomenu, opzioni, pulsanti, finestre di dialogo, avvisi e impostazioni. L’intensità controlla la luminosità (0 li nasconde) e lo spessore definisce il tratto da 0 a 10 in tutta l’interfaccia.</string>
+    <string name="typography_contour">INTENSITÀ DEL CONTORNO</string>
+    <string name="typography_contour_thickness">SPESSORE DEL CONTORNO</string>
+    <string name="typography_corner_help" formatted="false">Un’unica percentuale arrotonda schede, finestre di dialogo, pulsanti e controlli di tutta l’app. 1 % è squadrato e 100 % è a pillola; viene salvata con il tema e non duplica il controllo dei contorni.</string>
+    <string name="ui_style_card">STILE DELL’INTERFACCIA</string>
     <string name="language_card">LINGUA DELL’APP</string>
     <string name="language_help">Si applica a tutta l’interfaccia. La schermata si riavvia al cambio.</string>
     <string name="language_system">SISTEMA</string>

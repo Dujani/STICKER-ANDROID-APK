@@ -16,9 +16,18 @@
     <string name="finder_date">날짜</string>
     <string name="finder_size">크기</string>
     <string name="finder_results">결과</string>
-    <string name="finder_results_count">%1$d개 결과 · %2$d개 선택됨</string>
-    <string name="finder_analyzing">분석 중… %1$d개 파일</string>
-    <string name="finder_analyzing_current">분석 중… %1$d개 파일 · %2$s</string>
+    <plurals name="finder_results_count">
+        <item quantity="other">%1$d개 결과</item>
+    </plurals>
+    <plurals name="finder_selected_count">
+        <item quantity="other">%1$d개 선택됨</item>
+    </plurals>
+    <plurals name="finder_analyzing">
+        <item quantity="other">분석 중… %1$d개 파일</item>
+    </plurals>
+    <plurals name="finder_analyzing_current">
+        <item quantity="other">분석 중… %1$d개 파일 · %2$s</item>
+    </plurals>
     <string name="finder_cancel">검색 취소</string>
     <string name="finder_searching">패키지 찾는 중…</string>
     <string name="finder_empty">결과가 없습니다. 폴더를 선택하거나 검색을 누르세요.</string>
@@ -37,15 +46,20 @@
     <string name="finder_err_open">선택한 폴더를 열 수 없습니다</string>
     <string name="finder_err_too_big">폴더가 너무 큽니다(30,000개 이상 항목)</string>
     <string name="finder_empty_folder">해당 폴더에서 .zip 또는 .stk 파일을 찾지 못했습니다.</string>
+    <string name="finder_partial_limits">부분 검색: %1$s. 표시된 결과는 해당 한도까지 찾은 결과입니다.</string>
     <string name="finder_cancelled_partial">검색이 취소되었습니다. 부분 결과는 유지됩니다.</string>
     <string name="finder_error">검색 오류: %1$s</string>
     <string name="finder_need_access">모든 폴더를 검색하려면 앱에 “모든 파일 액세스”를 부여하세요. 이 기기에서 .zip 및 .stk를 읽는 데만 사용됩니다.</string>
     <string name="finder_empty_all">저장소에서 .zip 또는 .stk를 찾지 못했습니다. 폴더 선택으로 특정 폴더를 여세요.</string>
     <string name="finder_cancelled">검색이 취소되었습니다.</string>
     <string name="finder_error_walk">저장소를 스캔할 수 없습니다. 폴더 선택으로 폴더를 선택하세요. (%1$s)</string>
-    <string name="finder_media_imported">%1$d개 미디어 항목을 앱 저장소로 가져왔습니다.</string>
+    <plurals name="finder_media_imported">
+        <item quantity="other">%1$d개 미디어 항목을 앱 저장소로 가져왔습니다.</item>
+    </plurals>
     <string name="finder_no_compatible">패키지에 호환되는 스티커나 미디어가 없습니다.</string>
-    <string name="finder_import_summary">%1$d/%2$d개 파일을 가져왔습니다.</string>
+    <plurals name="finder_import_summary">
+        <item quantity="other">%1$d/%2$d개 파일을 성공적으로 가져왔습니다.</item>
+    </plurals>
     <string name="finder_root_folder">폴더</string>
     <string name="theme_title">테마 및 배경</string>
     <string name="theme_subtitle">무한 조합 · 28가지 배경 · 전체 변경</string>
@@ -66,6 +80,33 @@
     <string name="theme_reset_confirm">기본 테마로 돌아갈까요? 현재 테마 설정이 삭제됩니다. 스티커와 WhatsApp 세션은 건드리지 않습니다.</string>
     <string name="theme_cancel">취소</string>
     <string name="theme_reset_do">초기화</string>
+    <string name="typography_card">타이포그래피</string>
+    <string name="typography_help">예외나 제외 화면 없이 앱 전체의 크기, 패밀리, 굵기, 스타일입니다.</string>
+    <string name="typography_size">글자 크기</string>
+    <string name="typography_size_help">실험실을 포함해 모든 화면의 모든 텍스트에 실시간으로 적용됩니다.</string>
+    <string name="typography_reset">재설정</string>
+    <string name="typography_family">글꼴 패밀리</string>
+    <string name="typography_search_hint">글꼴 검색</string>
+    <string name="typography_favorites">즐겨찾기</string>
+    <string name="typography_preview_text">가나다라 · 마바사아 자차카타 0123456789</string>
+    <string name="typography_weight">굵기</string>
+    <string name="typography_style">스타일</string>
+    <string name="typography_normal">레귤러</string>
+    <string name="typography_italic">이탤릭</string>
+    <string name="typography_bold_italic">볼드 이탤릭</string>
+    <string name="typography_download">다운로드</string>
+    <string name="typography_download_ok">글꼴을 다운로드하여 적용했습니다.</string>
+    <string name="typography_download_error">다운로드할 수 없습니다: %1$s</string>
+    <plurals name="typography_total">
+        <item quantity="other">실제 글꼴 %1$d개 사용 가능</item>
+    </plurals>
+    <string name="typography_no_results">검색과 일치하는 글꼴이 없습니다.</string>
+    <string name="typography_contour_card">전역 윤곽선</string>
+    <string name="typography_contour_help">메뉴, 하위 메뉴, 옵션, 버튼, 대화상자, 알림 및 설정을 위한 전역 윤곽선입니다. 강도는 밝기를 조절하고(0이면 숨김) 두께는 전체 인터페이스에서 0부터 10까지의 선을 정합니다.</string>
+    <string name="typography_contour">윤곽선 강도</string>
+    <string name="typography_contour_thickness">윤곽선 두께</string>
+    <string name="typography_corner_help" formatted="false">하나의 백분율이 앱 전체의 카드, 대화상자, 버튼 및 컨트롤을 둥글게 만듭니다. 1 %는 사각형이고 100 %는 알약 모양이며 테마와 함께 저장되고 윤곽선 컨트롤을 중복하지 않습니다.</string>
+    <string name="ui_style_card">인터페이스 스타일</string>
     <string name="language_card">앱 언어</string>
     <string name="language_help">전체 인터페이스에 적용됩니다. 변경하면 화면이 다시 시작됩니다.</string>
     <string name="language_system">시스템</string>

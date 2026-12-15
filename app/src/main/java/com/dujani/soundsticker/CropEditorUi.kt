@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -264,7 +267,7 @@ object EditorRecorteCompose {
             val palette = rememberLabPalette()
             var editor by remember { mutableStateOf<CropEditorView?>(null) }
             var zoomValor by remember {
-                mutableStateOf(
+                mutableIntStateOf(
                     Math.round((recorteInicial.zoom - 1f) * 100f)
                 )
             }
@@ -272,10 +275,10 @@ object EditorRecorteCompose {
                 mutableStateOf(textoZoom(recorteInicial.zoom))
             }
             var tiempoActual by remember {
-                mutableStateOf(maxOf(0L, tiempoInicialMs))
+                mutableLongStateOf(maxOf(0L, tiempoInicialMs))
             }
             var posicionValor by remember {
-                mutableStateOf(
+                mutableFloatStateOf(
                     (maxOf(0L, tiempoInicialMs) * 1000L /
                         maxOf(1L, duracionMs)).toFloat()
                         .coerceIn(0f, 1000f)

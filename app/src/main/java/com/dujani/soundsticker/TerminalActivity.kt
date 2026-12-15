@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -211,6 +212,7 @@ private fun TerminalScreen(
 
     // Tamaño de letra de la consola: en sp, persistido y ajustable en pantalla.
     // Antes eran 10 px reales (≈3,8 sp), ilegibles en pantallas de alta densidad.
+    val recursos = LocalResources.current
     val prefs = remember { context.getSharedPreferences("terminal", Context.MODE_PRIVATE) }
     var letrasSp by remember {
         mutableIntStateOf(prefs.getInt("font_sp", 9).coerceIn(MIN_LETRAS_SP, MAX_LETRAS_SP))
@@ -223,7 +225,7 @@ private fun TerminalScreen(
         TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_SP,
             (valorSp * factorGlobal).coerceIn(MIN_LETRAS_SP.toFloat(), 40f),
-            context.resources.displayMetrics
+            recursos.displayMetrics
         ).toInt()
     // Nombre del prompt («sticker>» por defecto), personalizable desde
     // PERSONALIZAR y persistido entre aperturas.

@@ -17,9 +17,26 @@
     <string name="finder_date">FECHA</string>
     <string name="finder_size">TAMAÑO</string>
     <string name="finder_results">RESULTADOS</string>
-    <string name="finder_results_count">%1$d resultado(s) · %2$d seleccionado(s)</string>
-    <string name="finder_analyzing">Analizando… %1$d archivos</string>
-    <string name="finder_analyzing_current">Analizando… %1$d archivos · %2$s</string>
+    <plurals name="finder_results_count">
+        <item quantity="one">%1$d resultado</item>
+        <item quantity="many">%1$d resultados</item>
+        <item quantity="other">%1$d resultados</item>
+    </plurals>
+    <plurals name="finder_selected_count">
+        <item quantity="one">%1$d seleccionado</item>
+        <item quantity="many">%1$d seleccionados</item>
+        <item quantity="other">%1$d seleccionados</item>
+    </plurals>
+    <plurals name="finder_analyzing">
+        <item quantity="one">Analizando… %1$d archivo</item>
+        <item quantity="many">Analizando… %1$d archivos</item>
+        <item quantity="other">Analizando… %1$d archivos</item>
+    </plurals>
+    <plurals name="finder_analyzing_current">
+        <item quantity="one">Analizando… %1$d archivo · %2$s</item>
+        <item quantity="many">Analizando… %1$d archivos · %2$s</item>
+        <item quantity="other">Analizando… %1$d archivos · %2$s</item>
+    </plurals>
     <string name="finder_cancel">CANCELAR BÚSQUEDA</string>
     <string name="finder_searching">Buscando paquetes…</string>
     <string name="finder_empty">Sin resultados. Elige una carpeta o pulsa Buscar.</string>
@@ -45,9 +62,17 @@
     <string name="finder_empty_all">No se encontraron .zip ni .stk en el almacenamiento. Usa ELEGIR CARPETA para abrir una carpeta concreta.</string>
     <string name="finder_cancelled">Búsqueda cancelada.</string>
     <string name="finder_error_walk">No se pudo recorrer el almacenamiento. Usa ELEGIR CARPETA y selecciona la carpeta. (%1$s)</string>
-    <string name="finder_media_imported">%1$d elemento(s) multimedia importados al almacenamiento de la app.</string>
+    <plurals name="finder_media_imported">
+        <item quantity="one">%1$d elemento multimedia importado al almacenamiento de la app.</item>
+        <item quantity="many">%1$d elementos multimedia importados al almacenamiento de la app.</item>
+        <item quantity="other">%1$d elementos multimedia importados al almacenamiento de la app.</item>
+    </plurals>
     <string name="finder_no_compatible">El paquete no contiene stickers ni medios compatibles.</string>
-    <string name="finder_import_summary">%1$d/%2$d archivo(s) importados correctamente.</string>
+    <plurals name="finder_import_summary">
+        <item quantity="one">%1$d/%2$d archivo importado correctamente.</item>
+        <item quantity="many">%1$d/%2$d archivos importados correctamente.</item>
+        <item quantity="other">%1$d/%2$d archivos importados correctamente.</item>
+    </plurals>
     <string name="finder_root_folder">carpeta</string>
     <string name="theme_title">TEMAS Y FONDOS</string>
     <string name="theme_subtitle">COMBINACIONES INFINITAS · 28 FONDOS · CAMBIO GLOBAL</string>
@@ -85,7 +110,11 @@
     <string name="typography_download">DESCARGAR</string>
     <string name="typography_download_ok">Tipografía descargada y aplicada.</string>
     <string name="typography_download_error">No se pudo descargar: %1$s</string>
-    <string name="typography_total">%1$d tipografías reales disponibles</string>
+    <plurals name="typography_total">
+        <item quantity="one">%1$d tipografía real disponible</item>
+        <item quantity="many">%1$d tipografías reales disponibles</item>
+        <item quantity="other">%1$d tipografías reales disponibles</item>
+    </plurals>
     <string name="typography_no_results">Ninguna tipografía coincide con la búsqueda.</string>
     <string name="typography_contour_card">CONTORNOS GLOBALES</string>
     <string name="typography_contour_help">Contornos globales para menús, submenús, opciones, botones, diálogos, avisos y ajustes. La intensidad controla el brillo (0 los oculta) y el grosor fija el trazo de 0 a 10 en toda la interfaz.</string>

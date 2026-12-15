@@ -753,7 +753,7 @@ private fun ThemePresetScreen(
                             if (ajustes.enabled) "ACTIVADO" else "DESACTIVADO",
                             ajustes.enabled,
                             palette,
-                            Color(palette.green)
+                            accent = Color(palette.green)
                         ) {
                             onAjustes { it.copy(enabled = !it.enabled) }
                         }
@@ -777,7 +777,7 @@ private fun ThemePresetScreen(
                                         tema.label,
                                         ajustes.effect == tema.id,
                                         palette,
-                                        Color(palette.green)
+                                        accent = Color(palette.green)
                                     ) {
                                         // Elegir un fondo a mano desactiva la temporada
                                         // automática y conserva la selección manual.
@@ -845,7 +845,7 @@ private fun ThemePresetScreen(
                                             etiqueta,
                                             ajustes.direction == valor,
                                             palette,
-                                            Color(palette.accent)
+                                            accent = Color(palette.accent)
                                         ) { onAjustes { it.copy(direction = valor) } }
                                     }
                                 }
@@ -874,7 +874,7 @@ private fun ThemePresetScreen(
                                             (if (principal) ajustes.colorPrimary
                                             else ajustes.colorSecondary) == valor,
                                             palette,
-                                            Color(
+                                            accent = Color(
                                                 if (valor == 0) {
                                                     if (principal) palette.accent
                                                     else palette.green
@@ -908,7 +908,7 @@ private fun ThemePresetScreen(
                                     else "AUTOMÁTICA: NO",
                                     ajustes.autoSeason,
                                     palette,
-                                    Color(palette.amber)
+                                    accent = Color(palette.amber)
                                 ) { onAjustes { it.copy(autoSeason = !it.autoSeason) } }
                                 1 -> TemaOption(
                                     "HEMISFERIO NORTE",
@@ -916,7 +916,7 @@ private fun ThemePresetScreen(
                                         ajustes.hemisphere ==
                                         BackgroundSettings.HEMISFERIO_NORTE,
                                     palette,
-                                    Color(palette.amber)
+                                    accent = Color(palette.amber)
                                 ) {
                                     onAjustes {
                                         it.copy(
@@ -931,7 +931,7 @@ private fun ThemePresetScreen(
                                         ajustes.hemisphere ==
                                         BackgroundSettings.HEMISFERIO_SUR,
                                     palette,
-                                    Color(palette.amber)
+                                    accent = Color(palette.amber)
                                 ) {
                                     // México está en el hemisferio norte: elegir sur
                                     // cambia la región en lugar de dejar un estado
@@ -948,7 +948,7 @@ private fun ThemePresetScreen(
                                     "REGIÓN: MÉXICO",
                                     ajustes.region == "MX",
                                     palette,
-                                    Color(palette.amber)
+                                    accent = Color(palette.amber)
                                 ) {
                                     onAjustes {
                                         it.copy(
@@ -962,7 +962,7 @@ private fun ThemePresetScreen(
                                     "OTRA REGIÓN",
                                     ajustes.region != "MX",
                                     palette,
-                                    Color(palette.amber)
+                                    accent = Color(palette.amber)
                                 ) { onAjustes { it.copy(region = "OTRA") } }
                             }
                         }
@@ -992,8 +992,8 @@ private fun ThemePresetScreen(
                             },
                             "INICIO MM-DD",
                             palette,
-                            KeyboardType.Text,
-                            Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            keyboardType = KeyboardType.Text
                         )
                         LabTextField(
                             ajustes.customEnd,
@@ -1004,8 +1004,8 @@ private fun ThemePresetScreen(
                             },
                             "FIN MM-DD",
                             palette,
-                            KeyboardType.Text,
-                            Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            keyboardType = KeyboardType.Text
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -1025,7 +1025,7 @@ private fun ThemePresetScreen(
                             tema.label,
                             efectoRango == tema.id,
                             palette,
-                            Color(palette.amber)
+                            accent = Color(palette.amber)
                         ) {
                             onAjustes { it.copy(customEffect = tema.id) }
                         }
@@ -1052,14 +1052,14 @@ private fun ThemePresetScreen(
                                 stringResource(R.string.language_system),
                                 followSystem,
                                 palette,
-                                Color(palette.red)
+                                accent = Color(palette.red)
                             ) { onLanguage(null) }
                         } else {
                             TemaOption(
                                 language.nativeName,
                                 !followSystem && currentLanguage == language,
                                 palette,
-                                Color(palette.red)
+                                accent = Color(palette.red)
                             ) { onLanguage(language) }
                         }
                     }
@@ -1164,4 +1164,4 @@ private fun ThemePresetScreen(
     }
 }
 
-private fun hex(color: Int): String = String.format("#%06X", color and 0xFFFFFF)
+private fun hex(color: Int): String = String.format(java.util.Locale.US, "#%06X", color and 0xFFFFFF)

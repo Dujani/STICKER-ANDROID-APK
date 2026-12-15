@@ -156,7 +156,7 @@ fun firmaPaletaIcono(palette: ThemeManager.Palette): String =
 @Composable
 fun IconoLaboratorioAnimado(
     palette: ThemeManager.Palette,
-    modifier: Modifier = Modifier.size(64.dp)
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val forma = RoundedCornerShape(
@@ -164,14 +164,13 @@ fun IconoLaboratorioAnimado(
     )
     Box(
         modifier
+            .size(64.dp)
             .clip(forma)
             .background(Color(palette.card))
-            .then(
-                labBorder(
-                    labBlend(palette.card, palette.text, 0.35f)
-                        .copy(alpha = 0xAA / 255f),
-                    forma, 1.dp
-                )
+            .labBorder(
+                labBlend(palette.card, palette.text, 0.35f)
+                    .copy(alpha = 0xAA / 255f),
+                forma, 1.dp
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -239,11 +238,9 @@ fun LabHeader(
                         .size(38.dp)
                         .clip(shape)
                         .background(Color(palette.accent).copy(alpha = 0.10f))
-                        .then(
-                            labBorder(
-                                Color(palette.accent).copy(alpha = 0.55f),
-                                shape
-                            )
+                        .labBorder(
+                            Color(palette.accent).copy(alpha = 0.55f),
+                            shape
                         )
                         .clickable { onBack() },
                     contentAlignment = Alignment.Center
@@ -305,7 +302,7 @@ fun LabCard(
             .fillMaxWidth()
             .clip(shape)
             .background(Color(StyleConfigStore.surfaceColor(context, palette)))
-            .then(labBorder(sectionColor.copy(alpha = 0.55f), shape))
+            .labBorder(sectionColor.copy(alpha = 0.55f), shape)
             .padding(16.dp)
     ) {
         if (number.isNotEmpty() || title.isNotEmpty()) Row(
@@ -405,9 +402,9 @@ fun TemaGrid2(
 @Composable
 fun TemaTile(
     palette: ThemeManager.Palette,
+    modifier: Modifier = Modifier,
     accent: Color = Color(palette.accent),
     selected: Boolean = false,
-    modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -434,12 +431,10 @@ fun TemaTile(
                     )
                 )
             )
-            .then(
-                labBorder(
-                    if (selected) accent else accent.copy(alpha = 0.45f),
-                    shape,
-                    if (selected) 1.5.dp else 1.dp
-                )
+            .labBorder(
+                if (selected) accent else accent.copy(alpha = 0.45f),
+                shape,
+                if (selected) 1.5.dp else 1.dp
             )
             .then(
                 if (onClick != null) Modifier.clickable { onClick() }
@@ -464,10 +459,10 @@ fun TemaOption(
     label: String,
     selected: Boolean,
     palette: ThemeManager.Palette,
+    modifier: Modifier = Modifier,
     accent: Color = Color(palette.accent),
     enabled: Boolean = true,
     hint: String? = null,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -485,13 +480,11 @@ fun TemaOption(
                 if (selected) accent.copy(alpha = 0.18f)
                 else Color(palette.bg).copy(alpha = 0.35f)
             )
-            .then(
-                labBorder(
-                    if (selected) accent else Color(palette.stroke)
-                        .copy(alpha = 0.55f),
-                    shape,
-                    if (selected) 1.5.dp else 1.dp
-                )
+            .labBorder(
+                if (selected) accent else Color(palette.stroke)
+                    .copy(alpha = 0.55f),
+                shape,
+                if (selected) 1.5.dp else 1.dp
             )
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -526,9 +519,9 @@ fun TemaAction(
     style: LabActionStyle,
     palette: ThemeManager.Palette,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    compact: Boolean = false,
-    modifier: Modifier = Modifier
+    compact: Boolean = false
 ) {
     val color = when (style) {
         LabActionStyle.FILLED_ACCENT, LabActionStyle.OUTLINE_ACCENT -> palette.accent
@@ -559,13 +552,11 @@ fun TemaAction(
                 if (principal) Color(color).copy(alpha = 0.18f)
                 else Color(palette.bg).copy(alpha = 0.35f)
             )
-            .then(
-                labBorder(
-                    if (principal) Color(color)
-                    else Color(palette.stroke).copy(alpha = 0.55f),
-                    shape,
-                    if (principal) 1.5.dp else 1.dp
-                )
+            .labBorder(
+                if (principal) Color(color)
+                else Color(palette.stroke).copy(alpha = 0.55f),
+                shape,
+                if (principal) 1.5.dp else 1.dp
             )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(
@@ -651,7 +642,7 @@ fun LabSurface(
             .fillMaxWidth()
             .clip(shape)
             .background(Color(StyleConfigStore.surfaceColor(context, palette)))
-            .then(labBorder(Color(palette.accent).copy(alpha = 0.45f), shape))
+            .labBorder(Color(palette.accent).copy(alpha = 0.45f), shape)
             .padding(14.dp),
         content = content
     )
@@ -666,8 +657,8 @@ fun LabSurface(
 fun LabProgress(
     progress: Float?,
     palette: ThemeManager.Palette,
-    color: Color = Color.Unspecified,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified
 ) {
     val paletaViva = rememberLabPalette()
     val color = if (color == Color.Unspecified) {
@@ -681,7 +672,7 @@ fun LabProgress(
     // La densidad global (tamaño de controles) ya escala el grosor.
     val alto = 2f
     val formaBarra = RoundedCornerShape(50)
-    val bordeBarra = labBorder(color.copy(alpha = 0.55f), formaBarra)
+    val bordeBarra = Modifier.labBorder(color.copy(alpha = 0.55f), formaBarra)
     if (LocalMiuixActive.current) {
         top.yukonga.miuix.kmp.basic.LinearProgressIndicator(
             progress = progress,
@@ -713,8 +704,8 @@ fun LabProgress(
 @Composable
 fun LabSpinner(
     palette: ThemeManager.Palette,
-    color: Color = Color.Unspecified,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified
 ) {
     val paletaViva = rememberLabPalette()
     val color = if (color == Color.Unspecified) {
@@ -762,9 +753,9 @@ fun LabAction(
     style: LabActionStyle,
     palette: ThemeManager.Palette,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     compact: Boolean = false,
-    modifier: Modifier = Modifier,
     mini: Boolean = false
 ) {
     if (LocalMiuixActive.current) {
@@ -800,7 +791,7 @@ fun LabAction(
             .background(
                 if (filled) Color(color).copy(alpha = alpha) else Color.Transparent
             )
-            .then(labBorder(Color(color).copy(alpha = alpha), shape, 1.5.dp))
+            .labBorder(Color(color).copy(alpha = alpha), shape, 1.5.dp)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(
                 horizontal = if (mini) 6.dp else if (compact) 8.dp else 14.dp,
@@ -829,9 +820,9 @@ fun LabChip(
     selected: Boolean,
     palette: ThemeManager.Palette,
     color: Color,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     hint: String? = null,
-    modifier: Modifier = Modifier,
     tamanoEtiqueta: Float? = null,
     onClick: () -> Unit
 ) {
@@ -853,11 +844,9 @@ fun LabChip(
             .alpha(if (enabled) 1f else 0.35f)
             .clip(shape)
             .background(if (selected) color.copy(alpha = 0.18f) else Color.Transparent)
-            .then(
-                labBorder(
-                    if (selected) color else Color(palette.stroke),
-                    shape
-                )
+            .labBorder(
+                if (selected) color else Color(palette.stroke),
+                shape
             )
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 6.dp, vertical = 8.dp),
@@ -932,8 +921,8 @@ fun LabTextField(
     onValueChange: (String) -> Unit,
     hint: String,
     palette: ThemeManager.Palette,
-    keyboardType: KeyboardType = KeyboardType.Text,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text
 ) {
     if (LocalMiuixActive.current) {
         MiuixLabTextField(value, onValueChange, hint, keyboardType, modifier)
@@ -948,7 +937,7 @@ fun LabTextField(
         modifier
             .fillMaxWidth()
             .background(Color(palette.bg), shape)
-            .then(labBorder(Color(palette.stroke), shape))
+            .labBorder(Color(palette.stroke), shape)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         if (value.isEmpty()) {
@@ -992,7 +981,7 @@ fun LabMessage(
             .fillMaxWidth()
             .clip(shape)
             .background(color.copy(alpha = 0.12f))
-            .then(labBorder(color.copy(alpha = 0.55f), shape))
+            .labBorder(color.copy(alpha = 0.55f), shape)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1085,11 +1074,9 @@ fun LabDialog(
                     ) { }
                     .clip(shape)
                     .background(Color(StyleConfigStore.surfaceColor(context, palette)))
-                    .then(
-                        labBorder(
-                            Color(palette.accent).copy(alpha = 0.45f),
-                            shape
-                        )
+                    .labBorder(
+                        Color(palette.accent).copy(alpha = 0.45f),
+                        shape
                     )
                     .padding(20.dp)
             ) {

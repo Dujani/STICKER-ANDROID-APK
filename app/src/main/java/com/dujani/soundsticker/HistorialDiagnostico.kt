@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import androidx.core.content.edit
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
@@ -110,10 +111,10 @@ object AlmacenDiagnostico {
         gravedad: GravedadDiagnostico?,
         tipo: TipoHallazgo?
     ) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("filtro_gravedad", gravedad?.name ?: "")
-            .putString("filtro_tipo", tipo?.name ?: "")
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString("filtro_gravedad", gravedad?.name ?: "")
+            putString("filtro_tipo", tipo?.name ?: "")
+        }
     }
 
     private fun leerEventosSinCandado(context: Context): List<EventoDiagnostico> {
@@ -249,10 +250,10 @@ object AlmacenDiagnostico {
     // -- Última ejecución y versión vista ---------------------------------
 
     fun guardarUltimaEjecucion(context: Context, modo: String, marcaMs: Long) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("ultimo_modo", modo)
-            .putLong("ultima_ejecucion", marcaMs)
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString("ultimo_modo", modo)
+            putLong("ultima_ejecucion", marcaMs)
+        }
     }
 
     fun ultimaEjecucion(context: Context): Pair<String, Long>? {
@@ -272,7 +273,7 @@ object AlmacenDiagnostico {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val anterior = prefs.getLong("version_vista", -1L)
         if (anterior != versionCode) {
-            prefs.edit().putLong("version_vista", versionCode).apply()
+            prefs.edit { putLong("version_vista", versionCode) }
         }
         return anterior
     }

@@ -118,7 +118,7 @@ object TerminalEnvironment {
                 md.update(bufer, 0, leidos)
             }
         }
-        return md.digest().joinToString("") { "%02x".format(it) }
+        return md.digest().joinToString("") { "%02x".format(java.util.Locale.US, it) }
     }
 
     private fun escribirIntegridad(destino: File) {

@@ -95,10 +95,8 @@ private fun AvisoConexionAutomatico() {
                     .background(
                         Color(StyleConfigStore.surfaceColor(context, palette))
                     )
-                    .then(
-                        labBorder(
-                            Color(palette.red).copy(alpha = 0.55f), shape
-                        )
+                    .labBorder(
+                        Color(palette.red).copy(alpha = 0.55f), shape
                     )
                     .padding(18.dp)
             ) {
@@ -166,10 +164,8 @@ private fun ConsentimientoInformesPrimerUso() {
                     .background(
                         Color(StyleConfigStore.surfaceColor(context, palette))
                     )
-                    .then(
-                        labBorder(
-                            Color(palette.accent).copy(alpha = 0.55f), shape
-                        )
+                    .labBorder(
+                        Color(palette.accent).copy(alpha = 0.55f), shape
                     )
                     .padding(18.dp)
             ) {

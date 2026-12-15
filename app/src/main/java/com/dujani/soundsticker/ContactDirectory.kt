@@ -1,7 +1,5 @@
 package com.dujani.soundsticker
 
-import android.annotation.SuppressLint
-
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -45,8 +43,6 @@ object ContactDirectory {
      * Búsqueda paginada en la agenda: solo se materializa la página
      * pedida (máx. 500), no la agenda entera para filtrar en memoria.
      */
-    // El cursor se cierra con use {}; lint no lo ve (falso positivo B4).
-    @SuppressLint("Recycle")
     @JvmStatic
     fun buscar(
         context: Context, texto: String, limite: Int = 200
@@ -55,8 +51,9 @@ object ContactDirectory {
         val tope = limite.coerceIn(1, 500)
         val resultado = mutableListOf<Contacto>()
         val vistos = mutableSetOf<String>()
+        var cursor: android.database.Cursor? = null
         try {
-            context.contentResolver.query(
+            cursor = context.contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 arrayOf(
                     ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
@@ -67,7 +64,9 @@ object ContactDirectory {
                     " LIKE ? ESCAPE '\\'",
                 arrayOf(patronBusqueda(texto)),
                 ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
-            )?.use { cursor ->
+            )
+            if (cursor != null) {
+                val cursor = cursor
                 val colNombre = cursor.getColumnIndexOrThrow(
                     ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
                 val colNumero = cursor.getColumnIndexOrThrow(
@@ -102,6 +101,8 @@ object ContactDirectory {
             }
         } catch (_: RuntimeException) {
             return resultado
+        } finally {
+            cursor?.close()
         }
         return resultado
     }
@@ -118,14 +119,17 @@ object ContactDirectory {
             ContactsContract.CommonDataKinds.Phone.NUMBER,
             ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER
         )
+        var cursor: android.database.Cursor? = null
         try {
-            context.contentResolver.query(
+            cursor = context.contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 proyeccion,
                 null,
                 null,
                 "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
-            )?.use { cursor ->
+            )
+            if (cursor != null) {
+                val cursor = cursor
                 val colNombre = cursor.getColumnIndexOrThrow(
                     ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
                 val colNumero = cursor.getColumnIndexOrThrow(
@@ -161,6 +165,8 @@ object ContactDirectory {
             // destinos que sí conoce WhatsApp (grupos y chat propio).
             return Resultado(lista,
                 "No se pudo leer la agenda completa; pueden faltar contactos.")
+        } finally {
+            cursor?.close()
         }
         val avisos = mutableListOf<String>()
         if (truncado) avisos.add(

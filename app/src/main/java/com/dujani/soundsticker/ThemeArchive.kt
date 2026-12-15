@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import androidx.core.content.edit
 import android.content.Context
 import android.net.Uri
 import org.json.JSONObject
@@ -134,7 +135,10 @@ object ThemeArchive {
     }
 
     fun resetear(context: Context): Resultado {
-        if (!prefs(context).edit().clear().commit()) {
+        // commit=true comprobado: no se declara restablecido si el
+        // borrado no llegó a disco.
+        prefs(context).edit(commit = true) { clear() }
+        if (prefs(context).all.isNotEmpty()) {
             return Resultado(false, "No se pudo borrar el tema actual.")
         }
         // El estilo de interfaz vive en DataStore: borrar SharedPreferences no
@@ -246,49 +250,51 @@ object ThemeArchive {
         val valores = json.optJSONObject("preferencias")
             ?: throw IllegalArgumentException("El tema no contiene preferencias.")
 
-        val editor = prefs(context).edit().clear()
-        val claves = valores.keys()
-        var aplicadas = 0
+        // commit=true comprobado: la restauración solo se declara si
+        // llegó a disco; si la validación lanza dentro, no se confirma
+        // ni el clear() ni ningún valor.
         var estiloRestaurado: Int? = null
-        while (claves.hasNext()) {
-            val clave = claves.next()
-            if (!esClaveTema(clave)) continue
-            val valor = valores.opt(clave)
-            when {
-                clave.endsWith("_outline") -> {
-                    if (valor !is Boolean) {
-                        throw IllegalArgumentException("Valor no válido para $clave.")
+        prefs(context).edit(commit = true) {
+            clear()
+            val claves = valores.keys()
+            var aplicadas = 0
+            while (claves.hasNext()) {
+                val clave = claves.next()
+                if (!esClaveTema(clave)) continue
+                val valor = valores.opt(clave)
+                when {
+                    clave.endsWith("_outline") -> {
+                        if (valor !is Boolean) {
+                            throw IllegalArgumentException("Valor no válido para $clave.")
+                        }
+                        putBoolean(clave, valor)
                     }
-                    editor.putBoolean(clave, valor)
-                }
-                valor is Int -> {
-                    validarRango(clave, valor)
-                    if (clave == "ui_style") {
-                        // Ya no se persiste en SharedPreferences: se aplica a
-                        // DataStore al terminar, para no tener dos verdades.
-                        estiloRestaurado = valor
-                    } else {
-                        editor.putInt(clave, valor)
+                    valor is Int -> {
+                        validarRango(clave, valor)
+                        if (clave == "ui_style") {
+                            // Ya no se persiste en SharedPreferences: se aplica a
+                            // DataStore al terminar, para no tener dos verdades.
+                            estiloRestaurado = valor
+                        } else {
+                            putInt(clave, valor)
+                        }
                     }
-                }
-                valor is Number -> {
-                    val numero = valor.toInt()
-                    validarRango(clave, numero)
-                    if (clave == "ui_style") {
-                        estiloRestaurado = numero
-                    } else {
-                        editor.putInt(clave, numero)
+                    valor is Number -> {
+                        val numero = valor.toInt()
+                        validarRango(clave, numero)
+                        if (clave == "ui_style") {
+                            estiloRestaurado = numero
+                        } else {
+                            putInt(clave, numero)
+                        }
                     }
+                    else -> throw IllegalArgumentException("Valor no válido para $clave.")
                 }
-                else -> throw IllegalArgumentException("Valor no válido para $clave.")
+                aplicadas++
             }
-            aplicadas++
-        }
-        if (aplicadas == 0) {
-            throw IllegalArgumentException("El tema no tiene ajustes compatibles.")
-        }
-        if (!editor.commit()) {
-            throw IllegalStateException("No se pudo aplicar el tema.")
+            if (aplicadas == 0) {
+                throw IllegalArgumentException("El tema no tiene ajustes compatibles.")
+            }
         }
         // `ui_style` es la única clave que ya no vive en SharedPreferences:
         // se materializa en DataStore y se sincroniza con los ajustes MIUIX.

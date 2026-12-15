@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -63,6 +64,9 @@ fun TypographyCard(palette: ThemeManager.Palette) {
     val fuentes by AppearanceStore.fuentes.collectAsStateWithLifecycle()
 
     val catalogo = remember(recarga) { AppearanceStore.Catalogo.cargar(context) }
+    val totalTipografias = remember(recarga) {
+        AppearanceStore.Catalogo.total(context)
+    }
     val categorias = remember(recarga) { AppearanceStore.Catalogo.categorias(context) }
     val resultados = remember(recarga, busqueda, categoria, soloFavoritos) {
         val consulta = busqueda.trim().lowercase()
@@ -106,12 +110,13 @@ fun TypographyCard(palette: ThemeManager.Palette) {
         )
         Spacer(Modifier.height(10.dp))
         TemaHelp(
-            androidx.compose.ui.res.stringResource(
-                R.string.typography_total,
-                AppearanceStore.Catalogo.total(context)
+            pluralStringResource(
+                R.plurals.typography_total,
+                totalTipografias,
+                totalTipografias
             ),
             palette,
-            Color(palette.green)
+            color = Color(palette.green)
         )
 
         Spacer(Modifier.height(10.dp))
@@ -130,7 +135,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 }
                 // Valor centrado uniformemente entre los botones − y +.
                 Text(
-                    "%.0f sp".format(tipografia.sizeSp),
+                    "%.0f sp".format(java.util.Locale.getDefault(), tipografia.sizeSp),
                     color = Color(palette.accent),
                     fontSize = fsp(12f),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -156,7 +161,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 tipografia.sizeSp,
                 AppearanceStore.TAMANO_MIN..AppearanceStore.TAMANO_MAX,
                 palette,
-                formato = { "%.0f sp".format(it) }
+                formato = { "%.0f sp".format(java.util.Locale.getDefault(), it) }
             ) { AppearanceStore.setTamano(context, it) }
             TemaHelp(
                 androidx.compose.ui.res.stringResource(R.string.typography_size_help),
@@ -176,7 +181,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                         AppearanceStore.setFunciones(context, tipografia.functionsSp - 1f)
                     }
                     Text(
-                        "%.0f sp".format(tipografia.functionsSp),
+                        "%.0f sp".format(java.util.Locale.getDefault(), tipografia.functionsSp),
                         color = Color(palette.accent),
                         fontSize = fsp(12f),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -203,7 +208,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                     tipografia.functionsSp,
                     AppearanceStore.FUNCIONES_MIN..AppearanceStore.FUNCIONES_MAX,
                     palette,
-                    formato = { "%.0f sp".format(it) }
+                    formato = { "%.0f sp".format(java.util.Locale.getDefault(), it) }
                 ) { AppearanceStore.setFunciones(context, it) }
                 TemaHelp(
                     "Un único tamaño para todos los botones y accesos principales. " +
@@ -224,7 +229,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                     AppearanceStore.setDescripciones(context, tipografia.descriptionsSp - 1f)
                 }
                 Text(
-                    "%.0f sp".format(tipografia.descriptionsSp),
+                    "%.0f sp".format(java.util.Locale.getDefault(), tipografia.descriptionsSp),
                     color = Color(palette.green),
                     fontSize = fsp(12f),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -251,7 +256,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 tipografia.descriptionsSp,
                 AppearanceStore.DESCRIPCIONES_MIN..AppearanceStore.DESCRIPCIONES_MAX,
                 palette,
-                formato = { "%.0f sp".format(it) }
+                formato = { "%.0f sp".format(java.util.Locale.getDefault(), it) }
             ) { AppearanceStore.setDescripciones(context, it) }
             TemaHelp(
                 "Un único tamaño para las descripciones situadas bajo las funciones. " +
@@ -290,7 +295,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                                 etiqueta,
                                 tipografia.weight == peso,
                                 palette,
-                                Color(palette.accent)
+                                accent = Color(palette.accent)
                             ) {
                                 AppearanceStore.setTipografia(
                                     context,
@@ -313,7 +318,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             androidx.compose.ui.res.stringResource(R.string.typography_normal),
                             !tipografia.italic,
                             palette,
-                            Color(palette.green)
+                            accent = Color(palette.green)
                         ) {
                             AppearanceStore.setTipografia(context, tipografia.copy(italic = false))
                             recarga += 1
@@ -326,7 +331,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             androidx.compose.ui.res.stringResource(R.string.typography_italic),
                             tipografia.italic && tipografia.weight < 700,
                             palette,
-                            Color(palette.green)
+                            accent = Color(palette.green)
                         ) {
                             AppearanceStore.setTipografia(
                                 context,
@@ -342,7 +347,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             androidx.compose.ui.res.stringResource(R.string.typography_bold_italic),
                             tipografia.italic && tipografia.weight >= 700,
                             palette,
-                            Color(palette.green)
+                            accent = Color(palette.green)
                         ) {
                             AppearanceStore.setTipografia(
                                 context,
@@ -358,7 +363,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             "CONDENSADA",
                             tipografia.widthStyle == 1,
                             palette,
-                            Color(palette.amber),
+                            accent = Color(palette.amber),
                         ) {
                             AppearanceStore.setTipografia(
                                 context,
@@ -370,7 +375,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                             "EXPANDIDA",
                             tipografia.widthStyle == 2,
                             palette,
-                            Color(palette.amber),
+                            accent = Color(palette.amber),
                         ) {
                             AppearanceStore.setTipografia(
                                 context,
@@ -396,7 +401,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
             Modifier
                 .fillMaxWidth()
                 .background(Color(palette.bg), previewShape)
-                .then(labBorder(Color(palette.accent).copy(alpha = 0.55f), previewShape))
+                .labBorder(Color(palette.accent).copy(alpha = 0.55f), previewShape)
                 .padding(14.dp)
         ) {
             Text(
@@ -432,7 +437,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 "TODAS",
                 categoria == null && !soloFavoritos,
                 palette,
-                Color(palette.accent)
+                accent = Color(palette.accent)
             ) {
                 categoria = null
                 soloFavoritos = false
@@ -442,7 +447,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 "★ " + androidx.compose.ui.res.stringResource(R.string.typography_favorites),
                 soloFavoritos,
                 palette,
-                Color(palette.amber)
+                accent = Color(palette.amber)
             ) {
                 soloFavoritos = !soloFavoritos
                 categoria = null
@@ -453,7 +458,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                     nombre,
                     categoria == nombre,
                     palette,
-                    Color(palette.green)
+                    accent = Color(palette.green)
                 ) {
                     categoria = if (categoria == nombre) null else nombre
                     soloFavoritos = false
@@ -565,7 +570,7 @@ private fun SizeButton(
             // toque se conserva con el relleno de la fila.
             .size(28.dp)
             .background(color.copy(alpha = 0.10f), shape)
-            .then(labBorder(color.copy(alpha = 0.65f), shape))
+            .labBorder(color.copy(alpha = 0.65f), shape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -608,14 +613,12 @@ private fun FontRow(
                 else Color(palette.bg).copy(alpha = 0.35f),
                 shape
             )
-            .then(
-                labBorder(
+            .labBorder(
                     if (seleccionada) Color(palette.accent)
                     else Color(palette.stroke).copy(alpha = 0.55f),
                     shape,
                     if (seleccionada) 1.5.dp else 1.dp
                 )
-            )
             .clickable { onApply(tipografia.weight, tipografia.italic) }
             .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -682,6 +685,7 @@ private fun EstadoFuenteEtiqueta(
     }
     val reintentable = estado.estado == EstadoFuente.ERROR ||
         estado.estado == EstadoFuente.INCOMPATIBLE
+    val textoDescargar = stringResource(R.string.typography_download)
     Column(
         modifier = Modifier
             .widthIn(min = 66.dp)
@@ -697,7 +701,7 @@ private fun EstadoFuenteEtiqueta(
             estado.estado == EstadoFuente.VERIFICANDO -> "VERIFICANDO…"
             estado.estado == EstadoFuente.INCOMPATIBLE -> "INCOMPATIBLE"
             estado.estado == EstadoFuente.ERROR -> "ERROR"
-            else -> "DISPONIBLE ↓"
+            else -> "$textoDescargar ↓"
         }
         Text(
             etiqueta,
@@ -850,7 +854,7 @@ fun ContourCard(palette: ThemeManager.Palette) {
                         estado.outlineIntensity.toFloat(),
                         0f..100f,
                         palette,
-                        formato = { "%.0f %%".format(it) }
+                        formato = { "%.0f %%".format(java.util.Locale.getDefault(), it) }
                     ) { AppearanceStore.setContorno(context, it.toInt()) }
                     Spacer(Modifier.height(6.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -859,7 +863,7 @@ fun ContourCard(palette: ThemeManager.Palette) {
                                 "$valor%",
                                 estado.outlineIntensity == valor,
                                 palette,
-                                Color(palette.green)
+                                accent = Color(palette.green)
                             ) { AppearanceStore.setContorno(context, valor) }
                         }
                     }
@@ -875,7 +879,7 @@ fun ContourCard(palette: ThemeManager.Palette) {
                         estado.outlineThickness.toFloat(),
                         0f..10f,
                         palette,
-                        formato = { "%.0f".format(it) },
+                        formato = { "%.0f".format(java.util.Locale.getDefault(), it) },
                         steps = 9
                     ) { AppearanceStore.setGrosor(context, it.toInt()) }
                     Spacer(Modifier.height(6.dp))
@@ -885,7 +889,7 @@ fun ContourCard(palette: ThemeManager.Palette) {
                                 "$valor",
                                 estado.outlineThickness == valor,
                                 palette,
-                                Color(palette.green)
+                                accent = Color(palette.green)
                             ) { AppearanceStore.setGrosor(context, valor) }
                         }
                     }
@@ -899,6 +903,13 @@ fun ContourCard(palette: ThemeManager.Palette) {
         TemaHelp(
             "El redondeo de esquinas se configura por estilo en " +
                 "ESTILO DE INTERFAZ.",
+            palette
+        )
+        Spacer(Modifier.height(8.dp))
+        TemaHelp(
+            androidx.compose.ui.res.stringResource(
+                R.string.typography_corner_help
+            ),
             palette
         )
     }

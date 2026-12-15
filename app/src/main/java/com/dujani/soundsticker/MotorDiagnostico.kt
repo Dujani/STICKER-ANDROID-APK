@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import androidx.core.graphics.createBitmap
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
@@ -257,13 +258,6 @@ object MotorDiagnostico {
     }
 
     private fun salidasProceso(context: Context): ResultadoApartado {
-        if (Build.VERSION.SDK_INT < 30) {
-            return resultado(
-                "salidas-proceso", EstadoApartado.NO_VERIFICABLE,
-                "Android anterior a 11 no expone ApplicationExitInfo.",
-                "API ${Build.VERSION.SDK_INT}"
-            )
-        }
         val am = context.getSystemService(Context.ACTIVITY_SERVICE)
             as ActivityManager
         val salidas = am.getHistoricalProcessExitReasons(context.packageName, 0, 20)
@@ -579,13 +573,9 @@ object MotorDiagnostico {
         val codificadores = ejecutarTexto(ffmpeg, listOf("-hide_banner", "-encoders"))
         val tieneLibwebp = codificadores?.contains("libwebp") == true
         // Prueba real: codificar un 512×512 con Android y medir bytes.
-        val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(512, 512)
         val salida = ByteArrayOutputStream()
-        val formato = if (Build.VERSION.SDK_INT >= 30) {
-            Bitmap.CompressFormat.WEBP_LOSSY
-        } else {
-            @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
-        }
+        val formato = Bitmap.CompressFormat.WEBP_LOSSY
         val codificado = runCatchingSeguro {
             bitmap.compress(formato, 80, salida)
         }.getOrDefault(false)
@@ -834,7 +824,7 @@ object MotorDiagnostico {
             ?: info.signingInfo?.signingCertificateHistory?.firstOrNull()
             ?: return null
         MessageDigest.getInstance("SHA-256").digest(firma.toByteArray())
-            .joinToString("") { "%02x".format(it) }
+            .joinToString("") { "%02x".format(java.util.Locale.US, it) }
     }.getOrNull()
 
     private fun integridadApp(context: Context): ResultadoApartado {
@@ -918,7 +908,7 @@ object MotorDiagnostico {
                 digest.update(buffer, 0, leidos)
             }
         }
-        digest.digest().joinToString("") { "%02x".format(it) }
+        digest.digest().joinToString("") { "%02x".format(java.util.Locale.US, it) }
     }.getOrNull()
 
     private fun integridadArchivos(context: Context, completo: Boolean): ResultadoApartado {
@@ -1171,13 +1161,8 @@ object MotorDiagnostico {
 
     private fun recursos(context: Context): ResultadoApartado {
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        val termico = if (Build.VERSION.SDK_INT >= 29) {
-            pm.currentThermalStatus
-        } else {
-            null
-        }
+        val termico: Int = pm.currentThermalStatus
         val nombreTermico = when (termico) {
-            null -> "no disponible"
             PowerManager.THERMAL_STATUS_NONE -> "sin restricción"
             PowerManager.THERMAL_STATUS_LIGHT -> "leve"
             PowerManager.THERMAL_STATUS_MODERATE -> "moderado"
@@ -1202,7 +1187,7 @@ object MotorDiagnostico {
             File("/proc/loadavg").readText().trim().split(" ").take(3)
                 .joinToString(" ")
         }.getOrDefault("no disponible")
-        val grave = (termico ?: 0) >= PowerManager.THERMAL_STATUS_MODERATE ||
+        val grave = termico >= PowerManager.THERMAL_STATUS_MODERATE ||
             (tempBateria ?: 0.0) >= 45.0
         return resultado(
             "recursos",

@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,7 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
@@ -121,14 +123,17 @@ object DialogoPrincipalCompose {
     ) {
         val palette = rememberLabPalette()
         val context = LocalContext.current
-        val altoPantalla = LocalConfiguration.current.screenHeightDp
+        val contenedor = LocalWindowInfo.current.containerSize
+        val altoPantalla = with(LocalDensity.current) {
+            contenedor.height.toDp()
+        }
         // Scroll propio con tope del 88 %: en diálogos largos el gesto
         // desplaza el contenido, nunca la interfaz principal de fondo;
         // los cortos se ven exactamente como antes (altura del panel).
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = (altoPantalla * 0.88f).dp)
+                .heightIn(max = altoPantalla * 0.88f)
                 .verticalScroll(rememberScrollState())
         ) {
             PanelEnvio(
@@ -164,10 +169,8 @@ object DialogoPrincipalCompose {
                                         )
                                     )
                                 )
-                                .then(
-                                    labBorder(
-                                        Color(palette.stroke), forma, 1.dp
-                                    )
+                                .labBorder(
+                                    Color(palette.stroke), forma, 1.dp
                                 )
                                 .padding(10.dp)
                         ) {
@@ -389,11 +392,14 @@ object DestinosCompose {
         val orden = remember {
             mutableStateListOf<String>()
         }
-        val altoPantalla = LocalConfiguration.current.screenHeightDp
+        val contenedor = LocalWindowInfo.current.containerSize
+        val altoPantalla = with(LocalDensity.current) {
+            contenedor.height.toDp()
+        }
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = (altoPantalla * 0.88f).dp)
+                .heightIn(max = altoPantalla * 0.88f)
                 .verticalScroll(rememberScrollState())
         ) {
             PanelEnvio(
@@ -736,11 +742,14 @@ object DestinosCompose {
                 androidx.compose.ui.focus.FocusRequester()
             }
         }
-        val altoPantalla = LocalConfiguration.current.screenHeightDp
+        val contenedor = LocalWindowInfo.current.containerSize
+        val altoPantalla = with(LocalDensity.current) {
+            contenedor.height.toDp()
+        }
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = (altoPantalla * 0.88f).dp)
+                .heightIn(max = altoPantalla * 0.88f)
                 .verticalScroll(rememberScrollState())
         ) {
             PanelEnvio(
@@ -907,10 +916,8 @@ object AyudaModoActualizacionCompose {
                                 )
                             )
                         )
-                        .then(
-                            labBorder(
-                                Color(palette.stroke), formaCerrar, 1.dp
-                            )
+                        .labBorder(
+                            Color(palette.stroke), formaCerrar, 1.dp
                         )
                         .clickable { atras() }
                         .padding(horizontal = 10.dp),
@@ -998,11 +1005,14 @@ object AyudaModoActualizacionCompose {
     ): Dialog? = mostrarDialogoCompose(activity) { atras, cerrar ->
         val palette = rememberLabPalette()
         val context = LocalContext.current
-        val altoPantalla = LocalConfiguration.current.screenHeightDp
+        val contenedor = LocalWindowInfo.current.containerSize
+        val altoPantalla = with(LocalDensity.current) {
+            contenedor.height.toDp()
+        }
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = (altoPantalla * 0.88f).dp)
+                .heightIn(max = altoPantalla * 0.88f)
                 .verticalScroll(rememberScrollState())
         ) {
             PanelEnvio(
@@ -1142,17 +1152,20 @@ object AyudaModoActualizacionCompose {
             )
         }
         var colorEstado by remember { mutableStateOf("muted") }
-        var porcentaje by remember { mutableStateOf(-1) }
+        var porcentaje by remember { mutableIntStateOf(-1) }
         var etiquetaDescargar by remember {
             mutableStateOf("DESCARGAR E INSTALAR")
         }
         var descargando by remember { mutableStateOf(false) }
         var listo by remember { mutableStateOf(false) }
-        val altoPantalla = LocalConfiguration.current.screenHeightDp
+        val contenedor = LocalWindowInfo.current.containerSize
+        val altoPantalla = with(LocalDensity.current) {
+            contenedor.height.toDp()
+        }
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = (altoPantalla * 0.88f).dp)
+                .heightIn(max = altoPantalla * 0.88f)
                 .verticalScroll(rememberScrollState())
         ) {
             PanelEnvio(
@@ -1471,7 +1484,7 @@ object TemaCompose {
                 )
                 .clip(forma)
                 .background(relleno)
-                .then(labBorder(borde, forma, 1.5.dp))
+                .labBorder(borde, forma, 1.5.dp)
                 .clickable { onClick() }
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             contentAlignment = androidx.compose.ui.Alignment.Center
@@ -1531,14 +1544,12 @@ object TemaCompose {
                         Color(palette.card)
                     }
                 )
-                .then(
-                    labBorder(
-                        Color(
-                            if (seleccionada) palette.accent
-                            else palette.stroke
-                        ),
-                        forma, 1.dp
-                    )
+                .labBorder(
+                    Color(
+                        if (seleccionada) palette.accent
+                        else palette.stroke
+                    ),
+                    forma, 1.dp
                 )
                 .clickable { onClick() }
                 .padding(10.dp),
@@ -1586,7 +1597,7 @@ object TemaCompose {
                         )
                     )
                 )
-                .then(labBorder(Color(palette.stroke), forma, 1.dp))
+                .labBorder(Color(palette.stroke), forma, 1.dp)
                 .clickable { onClick() }
                 .padding(
                     horizontal = 10.dp,
@@ -1619,11 +1630,9 @@ object TemaCompose {
                     .height(altoMuestra.dp)
                     .clip(formaMuestra)
                     .background(Color(colorMuestra))
-                    .then(
-                        labBorder(
-                            Color(colorMuestra).copy(alpha = 0xAA / 255f),
-                            formaMuestra, 1.5.dp
-                        )
+                    .labBorder(
+                        Color(colorMuestra).copy(alpha = 0xAA / 255f),
+                        formaMuestra, 1.5.dp
                     )
             )
         }
@@ -1664,14 +1673,12 @@ object TemaCompose {
                                 )
                             }
                         )
-                        .then(
-                            labBorder(
-                                Color(
-                                    if (elegido) palette.accent
-                                    else palette.stroke
-                                ),
-                                forma, 1.dp
-                            )
+                        .labBorder(
+                            Color(
+                                if (elegido) palette.accent
+                                else palette.stroke
+                            ),
+                            forma, 1.dp
                         )
                         .clickable { onElegir(i) }
                         .padding(horizontal = 4.dp, vertical = 10.dp),
@@ -1981,19 +1988,19 @@ object TemaCompose {
         val estilo = remember(clave) {
             ThemeManager.optionStyle(context, clave)
         }
-        var modo by remember(clave) { mutableStateOf(estilo.mode) }
+        var modo by remember(clave) { mutableIntStateOf(estilo.mode) }
         var c1 by remember(clave) {
-            mutableStateOf(
+            mutableIntStateOf(
                 if (estilo.custom) estilo.color1 else palette.accent
             )
         }
         var c2 by remember(clave) {
-            mutableStateOf(
+            mutableIntStateOf(
                 if (estilo.custom) estilo.color2 else palette.green
             )
         }
         var borde by remember(clave) {
-            mutableStateOf(
+            mutableIntStateOf(
                 if (estilo.custom) estilo.stroke else palette.accent
             )
         }
@@ -2109,13 +2116,13 @@ object TemaCompose {
         val palette = rememberLabPalette()
         val context = LocalContext.current
         var rojo by remember(inicial) {
-            mutableStateOf(android.graphics.Color.red(inicial))
+            mutableIntStateOf(android.graphics.Color.red(inicial))
         }
         var verde by remember(inicial) {
-            mutableStateOf(android.graphics.Color.green(inicial))
+            mutableIntStateOf(android.graphics.Color.green(inicial))
         }
         var azul by remember(inicial) {
-            mutableStateOf(android.graphics.Color.blue(inicial))
+            mutableIntStateOf(android.graphics.Color.blue(inicial))
         }
         val color = android.graphics.Color.rgb(rojo, verde, azul)
         PanelEnvio(
@@ -2138,11 +2145,9 @@ object TemaCompose {
                     .height(54.dp)
                     .clip(formaPreview)
                     .background(Color(color))
-                    .then(
-                        labBorder(
-                            Color(color).copy(alpha = 0xAA / 255f),
-                            formaPreview, 1.5.dp
-                        )
+                    .labBorder(
+                        Color(color).copy(alpha = 0xAA / 255f),
+                        formaPreview, 1.5.dp
                     )
             )
             TextoEnvio(
@@ -2205,13 +2210,11 @@ object TemaCompose {
                                     .height(30.dp)
                                     .clip(forma)
                                     .background(Color(muestra))
-                                    .then(
-                                        labBorder(
-                                            Color(muestra).copy(
-                                                alpha = 0xAA / 255f
-                                            ),
-                                            forma, 1.5.dp
-                                        )
+                                    .labBorder(
+                                        Color(muestra).copy(
+                                            alpha = 0xAA / 255f
+                                        ),
+                                        forma, 1.5.dp
                                     )
                                     .clickable {
                                         rojo = android.graphics.Color

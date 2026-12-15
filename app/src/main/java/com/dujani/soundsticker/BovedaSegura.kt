@@ -1,7 +1,6 @@
 package com.dujani.soundsticker
 
 import android.content.Context
-import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
@@ -95,11 +94,7 @@ object BovedaSegura {
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .setRandomizedEncryptionRequired(true)
-            .apply {
-                if (Build.VERSION.SDK_INT >= 28) {
-                    setUnlockedDeviceRequired(false)
-                }
-            }
+            .setUnlockedDeviceRequired(false)
             .build()
         generador.init(spec)
         return generador.generateKey()

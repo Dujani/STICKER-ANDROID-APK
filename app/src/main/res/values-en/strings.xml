@@ -16,9 +16,22 @@
     <string name="finder_date">DATE</string>
     <string name="finder_size">SIZE</string>
     <string name="finder_results">RESULTS</string>
-    <string name="finder_results_count">%1$d result(s) · %2$d selected</string>
-    <string name="finder_analyzing">Scanning… %1$d files</string>
-    <string name="finder_analyzing_current">Scanning… %1$d files · %2$s</string>
+    <plurals name="finder_results_count">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <plurals name="finder_selected_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="finder_analyzing">
+        <item quantity="one">Scanning… %1$d file</item>
+        <item quantity="other">Scanning… %1$d files</item>
+    </plurals>
+    <plurals name="finder_analyzing_current">
+        <item quantity="one">Scanning… %1$d file · %2$s</item>
+        <item quantity="other">Scanning… %1$d files · %2$s</item>
+    </plurals>
     <string name="finder_cancel">CANCEL SEARCH</string>
     <string name="finder_searching">Looking for packages…</string>
     <string name="finder_empty">No results. Choose a folder or tap Search.</string>
@@ -44,9 +57,15 @@
     <string name="finder_empty_all">No .zip or .stk files were found in storage. Use CHOOSE FOLDER to open a specific folder.</string>
     <string name="finder_cancelled">Search cancelled.</string>
     <string name="finder_error_walk">Could not scan storage. Use CHOOSE FOLDER and select the folder. (%1$s)</string>
-    <string name="finder_media_imported">%1$d media item(s) imported into the app storage.</string>
+    <plurals name="finder_media_imported">
+        <item quantity="one">%1$d media item imported into the app storage.</item>
+        <item quantity="other">%1$d media items imported into the app storage.</item>
+    </plurals>
     <string name="finder_no_compatible">The package contains no compatible stickers or media.</string>
-    <string name="finder_import_summary">%1$d/%2$d file(s) imported successfully.</string>
+    <plurals name="finder_import_summary">
+        <item quantity="one">%1$d/%2$d file imported successfully.</item>
+        <item quantity="other">%1$d/%2$d files imported successfully.</item>
+    </plurals>
     <string name="finder_root_folder">folder</string>
     <string name="theme_title">THEMES AND BACKGROUNDS</string>
     <string name="theme_subtitle">INFINITE COMBINATIONS · 28 BACKGROUNDS · GLOBAL CHANGE</string>
@@ -65,8 +84,36 @@
     <string name="theme_reset_ok">Theme reset to the default values.</string>
     <string name="theme_archive_error">Could not complete: %1$s</string>
     <string name="theme_reset_confirm">Return to the default theme? Current theme settings will be erased. Stickers and WhatsApp sessions are not touched.</string>
-    <string name="theme_cancel">CANCEL</string>
+    <string name="theme_cancel">Cancel</string>
     <string name="theme_reset_do">RESET</string>
+    <string name="typography_card">TYPOGRAPHY</string>
+    <string name="typography_help">Font size, family, weight and style for the whole app, with no exceptions or excluded screens.</string>
+    <string name="typography_size">TEXT SIZE</string>
+    <string name="typography_size_help">Applies in real time to every text on every screen, including the Laboratory.</string>
+    <string name="typography_reset">RESET</string>
+    <string name="typography_family">FONT FAMILY</string>
+    <string name="typography_search_hint">SEARCH FONTS</string>
+    <string name="typography_favorites">FAVORITES</string>
+    <string name="typography_preview_text">Aa Bb Cc · Dd Ee Ff Gg 0123456789</string>
+    <string name="typography_weight">WEIGHT</string>
+    <string name="typography_style">STYLE</string>
+    <string name="typography_normal">REGULAR</string>
+    <string name="typography_italic">ITALIC</string>
+    <string name="typography_bold_italic">BOLD ITALIC</string>
+    <string name="typography_download">DOWNLOAD</string>
+    <string name="typography_download_ok">Font downloaded and applied.</string>
+    <string name="typography_download_error">Could not download: %1$s</string>
+    <plurals name="typography_total">
+        <item quantity="one">%1$d real font available</item>
+        <item quantity="other">%1$d real fonts available</item>
+    </plurals>
+    <string name="typography_no_results">No font matches the search.</string>
+    <string name="typography_contour_card">GLOBAL OUTLINES</string>
+    <string name="typography_contour_help">Global outlines for menus, submenus, options, buttons, dialogs, notices and settings. Intensity controls brightness (0 hides them) and thickness sets the stroke from 0 to 10 across the whole interface.</string>
+    <string name="typography_contour">OUTLINE INTENSITY</string>
+    <string name="typography_contour_thickness">OUTLINE THICKNESS</string>
+    <string name="typography_corner_help" formatted="false">A single percentage rounds cards, dialogs, buttons and controls across the whole app. 1 % is square and 100 % is a pill shape; it is saved with the theme and does not duplicate the outline control.</string>
+    <string name="ui_style_card">INTERFACE STYLE</string>
     <string name="language_card">APP LANGUAGE</string>
     <string name="language_help">Applies to the whole interface. The screen restarts when changed.</string>
     <string name="language_system">SYSTEM</string>

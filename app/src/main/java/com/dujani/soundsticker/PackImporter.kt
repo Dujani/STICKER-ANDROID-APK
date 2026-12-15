@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import androidx.core.graphics.scale
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -451,7 +452,7 @@ object PackImporter {
         val bitmap = BitmapFactory.decodeFile(
             tray.absolutePath, opcionesDecodificar
         ) ?: throw IOException("No se pudo leer la portada")
-        val scaled = Bitmap.createScaledBitmap(bitmap, 96, 96, true)
+        val scaled = bitmap.scale(96, 96)
         if (scaled !== bitmap) bitmap.recycle()
         try {
             FileOutputStream(tray).use { out ->

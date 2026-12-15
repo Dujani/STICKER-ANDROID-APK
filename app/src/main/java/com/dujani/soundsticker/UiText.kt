@@ -1,7 +1,6 @@
 package com.dujani.soundsticker
 
 import android.graphics.Typeface
-import android.os.Build
 import android.graphics.text.LineBreaker
 import android.text.method.TransformationMethod
 import android.util.TypedValue
@@ -94,16 +93,12 @@ object UiText {
             // letras, sin relleno de fuente y con el padding final
             // igualado al inicial.
             if (raiz.text.length >= 90) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    raiz.justificationMode =
-                        LineBreaker.JUSTIFICATION_MODE_INTER_WORD
-                }
+                raiz.justificationMode =
+                    LineBreaker.JUSTIFICATION_MODE_INTER_WORD
                 raiz.setLineSpacing(0f, 1f)
                 raiz.includeFontPadding = false
                 raiz.textScaleX = 1f
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    raiz.letterSpacing = 0f
-                }
+                raiz.letterSpacing = 0f
                 if (raiz.paddingEnd != raiz.paddingStart) {
                     raiz.setPaddingRelative(
                         raiz.paddingStart, raiz.paddingTop,

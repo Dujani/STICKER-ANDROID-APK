@@ -73,11 +73,19 @@ public final class WebpOptimizer {
 
     /** Rota webp-intentos.log a .1 al pasar de 512 KB (sin fuga). */
     private static File archivoTrazas(Context context) {
-        File f = archivoTrazas(context);
+        return archivoTrazasEn(context.getFilesDir());
+    }
+
+    static File archivoTrazasEn(File carpeta) {
+        // Antes esta línea era «File f = archivoTrazas(context);»: el
+        // método se llamaba a sí mismo sin condición de parada, así que
+        // volcarTrazas() (en el finally de optimizar, con la animación ya
+        // creada) recursaba hasta agotar la pila y el usuario veía
+        // «stack size 4109KB» abortando toda la creación.
+        File f = new File(carpeta, "webp-intentos.log");
         try {
             if (f.isFile() && f.length() > 512 * 1024) {
-                File rotado = new File(context.getFilesDir(),
-                        "webp-intentos.log.1");
+                File rotado = new File(carpeta, "webp-intentos.log.1");
                 if (rotado.exists()) rotado.delete();
                 f.renameTo(rotado);
             }
@@ -99,7 +107,8 @@ public final class WebpOptimizer {
                 try (FileOutputStream out = new FileOutputStream(f, true)) {
                     out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
                 }
-            } catch (Exception ignored) {
+            } catch (Exception | StackOverflowError ignored) {
+                // La traza es diagnóstico: jamás debe tumbar la creación.
             }
         }
     }
@@ -110,7 +119,7 @@ public final class WebpOptimizer {
             try (FileOutputStream out = new FileOutputStream(f, true)) {
                 out.write((texto + "\n").getBytes(StandardCharsets.UTF_8));
             }
-        } catch (Exception ignored) {
+        } catch (Exception | StackOverflowError ignored) {
         }
     }
 
@@ -334,6 +343,10 @@ public final class WebpOptimizer {
         // y los perfiles al mismo FPS reutilizan los YUV exactos.
         final AnimatedWebpEncoder.FrameCache cacheFotogramas =
                 new AnimatedWebpEncoder.FrameCache();
+        // Si la pila se agota codificando, se reintenta sin caché y el
+        // resto de perfiles de este sticker sigue sin caché: un sticker
+        // recuperable no aborta la creación entera.
+        boolean sinCachePorPila = false;
         try {
         for (Perfil perfil : ordenPerfiles) {
             if (perfil.nivel < nivelInicial) continue;
@@ -362,42 +375,17 @@ public final class WebpOptimizer {
                 // límite para poder bajar el bitrate y reintentar.
                 opciones.maxBytes = 4_000_000;
                 opciones.sampleFrames = 4;
-                opciones.cache = cacheFotogramas;
+                opciones.cache = sinCachePorPila ? null : cacheFotogramas;
                 final Metricas metricas = new Metricas();
                 opciones.qualitySink = (indice, referencia, codificada) -> {
                     metricas.agregar(referencia, codificada);
                     referencia.recycle();
                 };
-                long duracionCandidatoMs = -1L;
-                try {
-                    duracionCandidatoMs = AnimatedWebpEncoder.encode(
-                            context, source, startUs, endUs,
-                            temporal, opciones, progreso);
-                } catch (IllegalStateException e) {
-                    trazaArchivo(context, "codec nivel " + perfil.nivel + " " + e + " " + java.util.Arrays.toString(e.getStackTrace()));
-                    // Códec liberado por el sistema a mitad de codificación
-                    // (medido en emulador a 30 s): un reintento controlado
-                    // con códecs nuevos, nunca dar el sticker por perdido.
-                    temporal.delete();
-                    try { Thread.sleep(600); } catch (InterruptedException ie) {
-                        Thread.currentThread().interrupt();
-                    }
-                    try {
-                        duracionCandidatoMs = AnimatedWebpEncoder.encode(
-                                context, source, startUs, endUs,
-                                temporal, opciones, progreso);
-                    } catch (IllegalStateException e2) {
-                        temporal.delete();
-                        // Este nivel hace fallar al códec de forma
-                        // determinista en algunos inicios (medido a 30 s):
-                        // se abandona el nivel y se prueba el siguiente,
-                        // nunca se da el sticker por perdido.
-                        codecFalloEnPerfil = true;
-                    }
-                } catch (IOException e) {
-                    temporal.delete();
-                    throw e;
-                }
+                long duracionCandidatoMs = codificarCandidato(context, source,
+                        startUs, endUs, temporal, opciones, progreso,
+                        cacheFotogramas, perfil.nivel);
+                if (opciones.cache == null) sinCachePorPila = true;
+                if (duracionCandidatoMs < 0) codecFalloEnPerfil = true;
                 if (codecFalloEnPerfil) break;
                 Intento registro = new Intento();
                 registro.nivel = perfil.nivel;
@@ -485,6 +473,12 @@ public final class WebpOptimizer {
             }
         }
         if (mejor == null) {
+            if (sinCachePorPila) {
+                throw new IOException("No se pudo crear el sticker animado: "
+                        + "se agotó la pila de codificación incluso "
+                        + "reintentando sin caché y con perfiles menores. "
+                        + "Prueba una duración menor o un fragmento más corto.");
+            }
             throw new IOException("No se pudo generar un WebP animado por debajo de "
                     + objetivo + " bytes. Prueba un objetivo mayor o un fragmento más corto.");
         }
@@ -527,6 +521,76 @@ public final class WebpOptimizer {
         resultado.informe = construirInforme(resultado);
         guardarInforme(context, resultado.informe);
         return resultado;
+    }
+
+    /**
+     * Codifica un candidato con recuperación acotada. Devuelve la duración
+     * real en ms, o -1 si este perfil debe abandonarse para probar el
+     * siguiente (menor). Un StackOverflowError ya no sube tal cual
+     * («stack size 4109KB» abortando todo): al desenrollarse la pila se
+     * reintenta una vez sin caché de fotogramas y, si aun así falla, se
+     * baja de perfil. IOException se propaga como antes.
+     */
+    private static long codificarCandidato(Context context, File source,
+            long startUs, long endUs, File temporal,
+            AnimatedWebpEncoder.EncodeOptions opciones,
+            AnimatedWebpEncoder.Listener progreso,
+            AnimatedWebpEncoder.FrameCache cache, int nivel)
+            throws IOException {
+        try {
+            return AnimatedWebpEncoder.encode(context, source, startUs,
+                    endUs, temporal, opciones, progreso);
+        } catch (StackOverflowError e) {
+            return reintentarSinCache(context, source, startUs, endUs,
+                    temporal, opciones, progreso, cache, nivel);
+        } catch (IOException e) {
+            temporal.delete();
+            throw e;
+        } catch (IllegalStateException e) {
+            trazaArchivo(context, "codec nivel " + nivel + " " + e + " "
+                    + java.util.Arrays.toString(e.getStackTrace()));
+            // Códec liberado por el sistema a mitad de codificación
+            // (medido en emulador a 30 s): un reintento controlado
+            // con códecs nuevos, nunca dar el sticker por perdido.
+            temporal.delete();
+            try { Thread.sleep(600); } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+            try {
+                return AnimatedWebpEncoder.encode(context, source, startUs,
+                        endUs, temporal, opciones, progreso);
+            } catch (StackOverflowError e2) {
+                return reintentarSinCache(context, source, startUs, endUs,
+                        temporal, opciones, progreso, cache, nivel);
+            } catch (IllegalStateException e2) {
+                temporal.delete();
+                // Este nivel hace fallar al códec de forma determinista en
+                // algunos inicios (medido a 30 s): se abandona el nivel y
+                // se prueba el siguiente, nunca se da el sticker por perdido.
+                return -1L;
+            }
+        }
+    }
+
+    /** Reintento único sin caché tras agotar la pila; -1 = bajar de perfil. */
+    private static long reintentarSinCache(Context context, File source,
+            long startUs, long endUs, File temporal,
+            AnimatedWebpEncoder.EncodeOptions opciones,
+            AnimatedWebpEncoder.Listener progreso,
+            AnimatedWebpEncoder.FrameCache cache, int nivel)
+            throws IOException {
+        trazaArchivo(context, "pila agotada en nivel " + nivel
+                + "; reintento sin caché de fotogramas");
+        temporal.delete();
+        if (cache != null) cache.liberar();
+        opciones.cache = null;
+        try {
+            return AnimatedWebpEncoder.encode(context, source, startUs,
+                    endUs, temporal, opciones, progreso);
+        } catch (StackOverflowError | IllegalStateException e) {
+            temporal.delete();
+            return -1L;
+        }
     }
 
     private static boolean esMejor(Intento candidato, Intento actual) {

@@ -178,7 +178,7 @@ fun InfiniteThemePanel(
                         "gradientes" to "GRADIENTES",
                         "efectos" to "EFECTOS"
                     ).forEach { (clave, etiqueta) ->
-                        TemaOption(etiqueta, false, palette, Color(palette.accent)) {
+                        TemaOption(etiqueta, false, palette, accent = Color(palette.accent)) {
                             onRegenerar(clave)
                         }
                     }
@@ -200,7 +200,7 @@ fun InfiniteThemePanel(
                             (if (clave in settings.locks) "🔒 " else "") + etiqueta,
                             clave in settings.locks,
                             palette,
-                            Color(palette.amber)
+                            accent = Color(palette.amber)
                         ) { onBloqueo(clave) }
                     }
                 }
@@ -220,7 +220,7 @@ fun InfiniteThemePanel(
         Spacer(Modifier.height(6.dp))
         TemaGrid2(12) { indice ->
             if (indice == 0) {
-                TemaOption("ALEATORIA", settings.harmony < 0, palette, Color(palette.accent)) {
+                TemaOption("ALEATORIA", settings.harmony < 0, palette, accent = Color(palette.accent)) {
                     onAjustes { it.copy(harmony = -1) }
                 }
             } else {
@@ -229,7 +229,7 @@ fun InfiniteThemePanel(
                     InfiniteThemeLab.nombreArmonia(h),
                     settings.harmony == h,
                     palette,
-                    Color(palette.accent)
+                    accent = Color(palette.accent)
                 ) { onAjustes { it.copy(harmony = h) } }
             }
         }
@@ -271,12 +271,12 @@ fun InfiniteThemePanel(
         if (indice == 0) {
             TemaOption(
                 if (settings.autoApply) "AUTO-APLICAR: SÍ" else "AUTO-APLICAR: NO",
-                settings.autoApply, palette, Color(palette.green)
+                settings.autoApply, palette, accent = Color(palette.green)
             ) { onAjustes { it.copy(autoApply = !it.autoApply) } }
         } else {
             TemaOption(
                 if (settings.autoBackgrounds) "FONDOS AUTO: SÍ" else "FONDOS AUTO: NO",
-                settings.autoBackgrounds, palette, Color(palette.green)
+                settings.autoBackgrounds, palette, accent = Color(palette.green)
             ) { onAjustes { it.copy(autoBackgrounds = !it.autoBackgrounds) } }
         }
     }
@@ -344,7 +344,7 @@ fun InfiniteThemePanel(
             Spacer(Modifier.height(6.dp))
             TemaGrid2(ColorFormat.values().size) { indice ->
                 val f = ColorFormat.values()[indice]
-                TemaOption(f.label, formatoAccion == f, palette, Color(palette.accent)) {
+                TemaOption(f.label, formatoAccion == f, palette, accent = Color(palette.accent)) {
                     formatoAccion = f
                 }
             }
@@ -432,7 +432,7 @@ fun InfiniteThemePanel(
                     c.name.takeLast(4),
                     c.seed == combinacion?.seed,
                     palette,
-                    Color(c.accent)
+                    accent = Color(c.accent)
                 ) { onAplicar(c) }
             }
         }
@@ -454,7 +454,7 @@ fun InfiniteThemePanel(
                             c.name.takeLast(4),
                             c.seed == combinacion?.seed,
                             palette,
-                            Color(c.accent)
+                            accent = Color(c.accent)
                         ) { onAplicar(c) }
                     }
                     Box(
@@ -510,7 +510,7 @@ private fun PrevisualizacionCombinacion(
             .fillMaxWidth()
             .clip(RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
             .background(Color(p.card))
-            .then(labBorder(Color(p.stroke), RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)))
+            .labBorder(Color(p.stroke), RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
             .padding(12.dp)
     ) {
         Text(
@@ -560,7 +560,7 @@ private fun PrevisualizacionCombinacion(
                             .size(20.dp)
                             .clip(CircleShape)
                             .background(Color(color))
-                            .then(labBorder(Color(p.stroke), CircleShape))
+                            .labBorder(Color(p.stroke), CircleShape)
                     )
                 }
         }
@@ -602,7 +602,7 @@ private fun PrevisualizacionCombinacion(
                         .background(
                             if (activo) Color(p.accent) else Color(p.card)
                         )
-                        .then(labBorder(Color(p.stroke), RoundedCornerShape((5f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)))
+                        .labBorder(Color(p.stroke), RoundedCornerShape((5f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
                 )
             }
         }
@@ -626,7 +626,7 @@ private fun PrevisualizacionCombinacion(
                     .height(7.dp)
                     .clip(RoundedCornerShape((4f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
                     .background(Color(p.accent).copy(alpha = 0.35f))
-                    .then(labBorder(Color(p.accent), RoundedCornerShape((4f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)))
+                    .labBorder(Color(p.accent), RoundedCornerShape((4f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
             )
             else -> Box(
                 Modifier

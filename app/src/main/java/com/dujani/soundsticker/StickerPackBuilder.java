@@ -9,7 +9,6 @@ import android.graphics.ImageDecoder;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.media.MediaMetadataRetriever;
-import android.os.Build;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -675,7 +674,46 @@ public final class StickerPackBuilder {
         }
     }
 
-    /** Crea un pack animado: 3 fragmentos VP8/WebP de la misma duración. */
+    /**
+     * Cantidad real de stickers animados a crear, sin mínimo heredado:
+     * crear 1 o 2 stickers (enviar a un chat, con audio) es válido y el
+     * progreso debe decir 1/1 o 1/2…2/2. El mínimo de 3 es solo de
+     * WhatsApp para importar un pack a la bandeja, y se comprueba en esa
+     * ruta, no inflando aquí la cantidad (antes Math.max(3, ...) hacía
+     * anunciar «1/3» creando un solo sticker).
+     */
+    static int totalSegmentosAnimados(int stickerCount, int desired) {
+        return stickerCount > 0 ? stickerCount : Math.max(1, desired);
+    }
+
+    /**
+     * Numerador coherente con el paralelismo: el primer sticker aún sin
+     * terminar (1-based), no «terminados + 1». Si el 3.º acaba antes que
+     * el 1.º, sigue siendo el sticker 1 el que está en curso; al acabar
+     * todos, el numerador es el total.
+     */
+    static int stickerActualEnProgreso(int[] progresoSegmento) {
+        if (progresoSegmento == null || progresoSegmento.length == 0) return 1;
+        for (int i = 0; i < progresoSegmento.length; i++) {
+            if (progresoSegmento[i] < 100) return i + 1;
+        }
+        return progresoSegmento.length;
+    }
+
+    /** Texto «Sticker X/Y · Z s · creando animación…» con la cantidad real. */
+    static String textoProgresoAnimado(int[] progresoSegmento,
+                                       int[] duracionesSegundos) {
+        int total = progresoSegmento == null ? 1
+                : Math.max(1, progresoSegmento.length);
+        int actual = Math.min(total, stickerActualEnProgreso(progresoSegmento));
+        int duracion = duracionesSegundos != null
+                && actual - 1 < duracionesSegundos.length
+                ? duracionesSegundos[actual - 1] : 0;
+        return "Sticker " + actual + "/" + total + " · " + duracion
+                + " s · creando animación…";
+    }
+
+    /** Crea un pack animado: fragmentos VP8/WebP de la misma duración. */
     public static Pack buildAnimated(Context context, File source, String sourceName,
                                      int segmentSeconds, int totalSeconds,
                                      AnimatedWebpEncoder.Listener listener) throws IOException {
@@ -718,9 +756,7 @@ public final class StickerPackBuilder {
             int effectiveSegment = Math.max(1, Math.min(segmentSeconds, totalSeconds));
             int desired = Math.max(1,
                     (totalSeconds + effectiveSegment - 1) / effectiveSegment);
-            int totalSegments = stickerCount > 0
-                    ? Math.max(3, stickerCount)
-                    : Math.max(3, desired);
+            int totalSegments = totalSegmentosAnimados(stickerCount, desired);
             pack.name = "Sticker animado";
             if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
             pack.publisher = "Laboratorio de stickers";
@@ -860,9 +896,25 @@ public final class StickerPackBuilder {
         // tiempo crecía linealmente con el número de stickers.
         final WebpOptimizer.Ajustes ajustes = WebpOptimizer.leerAjustes(context);
         final int[] progresoSegmento = new int[total];
+        final int[] duracionesSegmento = new int[total];
+        for (int i = 0; i < total; i++) {
+            duracionesSegmento[i] = segments.get(i).durationSeconds;
+        }
+        // Hilos con pila amplia (8 MB) como defensa: la codificación VP8
+        // y el optimizador anidan muchas llamadas y la pila por defecto
+        // de un hilo de pool es justa. La causa raíz de la recursión sin
+        // cota ya está eliminada; esto solo da margen.
+        final java.util.concurrent.atomic.AtomicInteger numeroHilo =
+                new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.ExecutorService poolSegmentos =
                 java.util.concurrent.Executors.newFixedThreadPool(
-                        Math.max(1, Math.min(4, total)));
+                        Math.max(1, Math.min(4, total)), runnable -> {
+                            Thread hilo = new Thread(null, runnable,
+                                    "segmento-sticker-"
+                                            + numeroHilo.incrementAndGet(),
+                                    8L * 1024 * 1024);
+                            return hilo;
+                        });
         try {
             java.util.List<java.util.concurrent.Future<?>> futuros =
                     new java.util.ArrayList<>();
@@ -888,18 +940,19 @@ public final class StickerPackBuilder {
                                         progresoSegmento[index] = percent;
                                     }
                                     int suma = 0;
-                                    int hechos = 0;
                                     for (int valor : progresoSegmento) {
                                         suma += valor;
-                                        if (valor >= 100) hechos++;
                                     }
                                     if (listener != null) {
-                                        int actual = Math.min(total, hechos + 1);
+                                        // Total = segmentos reales del plan
+                                        // (1 -> 1/1, 2 -> 1/2 y 2/2) y
+                                        // numerador/duración del primer
+                                        // sticker sin terminar, no del hilo
+                                        // que casualmente reporta.
                                         listener.onProgress(suma / total,
-                                                "Sticker " + actual + "/"
-                                                        + total + " · "
-                                                        + segment.durationSeconds
-                                                        + " s · creando animación…");
+                                                textoProgresoAnimado(
+                                                        progresoSegmento,
+                                                        duracionesSegmento));
                                     }
                                 }
                             });
@@ -918,9 +971,23 @@ public final class StickerPackBuilder {
                 try {
                     futuro.get();
                 } catch (Exception e) {
+                    // No seguir creando en segundo plano tras el error.
+                    for (java.util.concurrent.Future<?> pendiente : futuros) {
+                        pendiente.cancel(false);
+                    }
+                    if (e instanceof InterruptedException) {
+                        Thread.currentThread().interrupt();
+                    }
                     Throwable causa = e.getCause() == null ? e : e.getCause();
                     if (causa instanceof IOException) {
                         throw (IOException) causa;
+                    }
+                    if (causa instanceof StackOverflowError) {
+                        throw new IOException("No se pudo crear el sticker "
+                                + "animado: se agotó la pila de codificación "
+                                + "incluso reintentando sin caché. Prueba una "
+                                + "duración menor o un fragmento más corto.",
+                                causa);
                     }
                     throw new IOException("No se pudo crear un sticker animado: "
                             + causa.getMessage(), causa);
@@ -1009,14 +1076,12 @@ public final class StickerPackBuilder {
             throw new IOException("El WebP no es 512×512 ("
                     + options.outWidth + "×" + options.outHeight + ")");
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                ImageDecoder.Source source = ImageDecoder.createSource(file);
-                ImageDecoder.decodeBitmap(source,
-                        (decoder, info, s) -> decoder.setTargetSize(64, 64));
-            } catch (Exception e) {
-                throw new IOException("WebP inválido: " + e.getMessage(), e);
-            }
+        try {
+            ImageDecoder.Source source = ImageDecoder.createSource(file);
+            ImageDecoder.decodeBitmap(source,
+                    (decoder, info, s) -> decoder.setTargetSize(64, 64));
+        } catch (Exception e) {
+            throw new IOException("WebP inválido: " + e.getMessage(), e);
         }
     }
 
@@ -1025,16 +1090,13 @@ public final class StickerPackBuilder {
         // busca la mayor calidad con pérdida que sí quepa. Todo se comprime en
         // memoria y el archivo se escribe una sola vez: antes se reescribía en
         // disco hasta 15 veces por sticker.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            ByteArrayOutputStream lossless = new ByteArrayOutputStream();
-            bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, lossless);
-            if (lossless.size() <= STATIC_LIMIT_BYTES) {
-                writeBytes(out, lossless.toByteArray());
-                return;
-            }
+        ByteArrayOutputStream lossless = new ByteArrayOutputStream();
+        bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, lossless);
+        if (lossless.size() <= STATIC_LIMIT_BYTES) {
+            writeBytes(out, lossless.toByteArray());
+            return;
         }
-        Bitmap.CompressFormat format = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-                ? Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.WEBP;
+        Bitmap.CompressFormat format = Bitmap.CompressFormat.WEBP_LOSSY;
         int[] qualities = {100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30};
         int low = 0;
         int high = qualities.length - 1;

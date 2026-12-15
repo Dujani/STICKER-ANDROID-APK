@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import androidx.core.content.edit
 import android.content.Context
 import java.net.HttpURLConnection
 import java.net.URL
@@ -61,17 +62,17 @@ object PruebaConexionAutomatica {
         }
         val resultado = probar()
         val antesOk = prefs.getBoolean("ultimo_ok", true)
-        prefs.edit()
-            .putLong("ultima_marca", resultado.marcaMs)
-            .putBoolean("ultimo_ok", resultado.ok)
-            .putString("ultimo_detalle", resultado.detalle)
-            .apply()
+        prefs.edit {
+            putLong("ultima_marca", resultado.marcaMs)
+            putBoolean("ultimo_ok", resultado.ok)
+            putString("ultimo_detalle", resultado.detalle)
+        }
         if (resultado.ok) {
             if (!antesOk) resolverEvento(context)
         } else {
             val ultimoRegistro = prefs.getLong("ultimo_registro", 0L)
             if (antesOk || ahora - ultimoRegistro >= VENTANA_REGISTRO_MS) {
-                prefs.edit().putLong("ultimo_registro", ahora).apply()
+                prefs.edit { putLong("ultimo_registro", ahora) }
                 registrarFallo(context, resultado)
             }
         }
@@ -88,9 +89,9 @@ object PruebaConexionAutomatica {
     }
 
     fun marcarDialogoMostrado(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putLong("ultimo_dialogo", System.currentTimeMillis())
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putLong("ultimo_dialogo", System.currentTimeMillis())
+        }
     }
 
     private fun probar(): Resultado {

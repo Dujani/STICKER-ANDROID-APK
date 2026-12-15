@@ -4,7 +4,7 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color as AndroidColor
-import android.graphics.drawable.ColorDrawable
+import androidx.core.graphics.drawable.toDrawable
 import android.view.Gravity
 import android.view.Window
 import android.view.WindowManager
@@ -41,7 +41,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.AnnotatedString
@@ -185,7 +186,7 @@ fun mostrarDialogoCompose(
         propietario.resumir()
         val window = dialog.window
         if (window != null) {
-            window.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
+            window.setBackgroundDrawable(AndroidColor.TRANSPARENT.toDrawable())
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             val params = window.attributes
             params.dimAmount = 0.7f
@@ -392,10 +393,10 @@ fun estiloAccionPrincipal(
 @Composable
 fun PanelEnvio(
     palette: ThemeManager.Palette,
+    modifier: Modifier = Modifier,
     variantePrincipal: Boolean = false,
     rellenoHorizontal: Int = 18,
     rellenoVertical: Int = 16,
-    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val context = LocalContext.current
@@ -436,7 +437,7 @@ fun PanelEnvio(
             .fillMaxWidth()
             .clip(forma)
             .background(Brush.linearGradient(colores))
-            .then(labBorder(borde, forma, if (neon) 2.dp else 1.dp))
+            .labBorder(borde, forma, if (neon) 2.dp else 1.dp)
             .padding(
                 horizontal = rellenoHorizontal.dp,
                 vertical = rellenoVertical.dp
@@ -477,8 +478,8 @@ fun TituloEnvio(texto: String, color: Int, tamanoBase: Float = 13f) {
 fun TextoEnvio(
     texto: String,
     color: Int,
-    tamanoBase: Float = 9f,
     modifier: Modifier = Modifier,
+    tamanoBase: Float = 9f,
     centrado: Boolean = false,
     seleccionable: Boolean = false,
     descripcion: Boolean = false
@@ -565,7 +566,7 @@ fun BotonEnvio(
                 )
                 .clip(forma)
                 .then(fondo)
-                .then(labBorder(estilo.borde, forma, estilo.anchoBordeDp.dp))
+                .labBorder(estilo.borde, forma, estilo.anchoBordeDp.dp)
                 .clickable(
                     interactionSource = interaccion,
                     indication = ripple(
@@ -702,11 +703,14 @@ object MenuEnvioCompose {
         ) { atras, cerrar ->
             val palette = rememberLabPalette()
             val context = LocalContext.current
-            val altoPantalla = LocalConfiguration.current.screenHeightDp
+            val contenedor = LocalWindowInfo.current.containerSize
+            val altoPantalla = with(LocalDensity.current) {
+                contenedor.height.toDp()
+            }
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .height((altoPantalla * 0.88f).dp)
+                    .height(altoPantalla * 0.88f)
                     .verticalScroll(rememberScrollState())
             ) {
                 PanelEnvio(
@@ -739,12 +743,10 @@ object MenuEnvioCompose {
                                         )
                                     )
                                 )
-                                .then(
-                                    labBorder(
-                                        Color(palette.stroke),
-                                        formaPreview,
-                                        1.dp
-                                    )
+                                .labBorder(
+                                    Color(palette.stroke),
+                                    formaPreview,
+                                    1.dp
                                 )
                         ) {
                             StickerImageCompose(

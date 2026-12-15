@@ -32,6 +32,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,7 +45,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -140,7 +143,7 @@ object DialogosInternosCompose {
                     StyleConfigStore.conOpacidadTarjeta(context, palette.card)
                 )
             )
-            .then(labBorder(Color(contorno), forma, 1.dp))
+            .labBorder(Color(contorno), forma, 1.dp)
     }
 
     /** Réplica de `roundStroke(color, radio, contorno, ancho)`. */
@@ -158,7 +161,7 @@ object DialogosInternosCompose {
         return this
             .clip(forma)
             .background(Color(relleno))
-            .then(labBorder(Color(contorno), forma, anchoDp.dp))
+            .labBorder(Color(contorno), forma, anchoDp.dp)
     }
 
     /** Panel de diálogo principal con scroll propio (tope 88 %). */
@@ -167,11 +170,14 @@ object DialogosInternosCompose {
         palette: ThemeManager.Palette,
         content: @Composable ColumnScope.() -> Unit
     ) {
-        val altoPantalla = LocalConfiguration.current.screenHeightDp
+        val contenedor = LocalWindowInfo.current.containerSize
+        val altoPantalla = with(LocalDensity.current) {
+            contenedor.height.toDp()
+        }
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = (altoPantalla * 0.88f).dp)
+                .heightIn(max = altoPantalla * 0.88f)
                 .verticalScroll(rememberScrollState())
         ) {
             PanelEnvio(
@@ -679,12 +685,10 @@ object DialogosInternosCompose {
                         )
                         .clip(forma)
                         .background(Color(conAlfa(palette.bg, 0x59)))
-                        .then(
-                            labBorder(
-                                Color(conAlfa(palette.stroke, 0x8C)),
-                                forma,
-                                1.5.dp
-                            )
+                        .labBorder(
+                            Color(conAlfa(palette.stroke, 0x8C)),
+                            forma,
+                            1.5.dp
                         )
                         .clickable { atras() }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -742,7 +746,7 @@ object DialogosInternosCompose {
         fun decimaExacta(ms: Long): Long =
             maxOf(0L, ((ms + 50) / 100) * 100)
         var fin by remember {
-            mutableStateOf(
+            mutableLongStateOf(
                 run {
                     val limitado = (if (finMs <= 0L) {
                         duracionMs
@@ -759,7 +763,7 @@ object DialogosInternosCompose {
             )
         }
         var inicio by remember {
-            mutableStateOf(
+            mutableLongStateOf(
                 decimaExacta(
                     (if (inicioMs < 0) 0L else inicioMs)
                         .coerceIn(0L, maxOf(0L, fin - 300))
@@ -775,10 +779,10 @@ object DialogosInternosCompose {
         // con la búsqueda limitada a una cada 80 ms y la posición
         // final siempre aplicada al soltar.
         val contexto = LocalContext.current
-        var vistaPreviaMs by remember { mutableStateOf(inicioEfectivo) }
+        var vistaPreviaMs by remember { mutableLongStateOf(inicioEfectivo) }
         var vistaPreviaEsInicio by remember { mutableStateOf(true) }
-        var videoAncho by remember { mutableStateOf(0) }
-        var videoAlto by remember { mutableStateOf(0) }
+        var videoAncho by remember { mutableIntStateOf(0) }
+        var videoAlto by remember { mutableIntStateOf(0) }
         val reproductor = remember(videoUri) {
             if (videoUri == null) {
                 null
@@ -805,8 +809,8 @@ object DialogosInternosCompose {
         var busquedaPendiente by remember {
             mutableStateOf<Runnable?>(null)
         }
-        var ultimaBusqueda by remember { mutableStateOf(0L) }
-        var generacionBusqueda by remember { mutableStateOf(0) }
+        var ultimaBusqueda by remember { mutableLongStateOf(0L) }
+        var generacionBusqueda by remember { mutableIntStateOf(0) }
         fun buscarVistaPrevia(destinoMs: Long, esInicio: Boolean,
                              forzar: Boolean,
                              generacionPendiente: Int = -1) {

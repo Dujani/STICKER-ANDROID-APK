@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import androidx.core.content.edit
 import android.content.Context
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -39,8 +40,9 @@ object ServicioInformes {
     fun guardarEndpoint(context: Context, url: String): Boolean {
         val limpia = url.trim()
         if (limpia.isNotEmpty() && !esEndpointValido(limpia)) return false
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("endpoint", limpia).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString("endpoint", limpia)
+        }
         if (limpia.isNotEmpty()) TelegramWorker.programarInmediato(context)
         return true
     }
@@ -75,8 +77,9 @@ object ServicioInformes {
     fun guardarConsentimiento(
         context: Context, valor: Consentimiento
     ) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("consentimiento", valor.name).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString("consentimiento", valor.name)
+        }
         if (valor == Consentimiento.ACEPTADO) {
             TelegramWorker.programarInmediato(context)
         }
@@ -90,8 +93,9 @@ object ServicioInformes {
     /** Borra el identificador de instalación (se genera otro solo
      * si se vuelve a aceptar el envío). */
     fun borrarInstalacionId(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .remove("instalacion").apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            remove("instalacion")
+        }
     }
 
     /**
@@ -116,7 +120,7 @@ object ServicioInformes {
         val existente = prefs.getString("instalacion", null)
         if (!existente.isNullOrBlank()) return existente
         val nuevo = UUID.randomUUID().toString()
-        prefs.edit().putString("instalacion", nuevo).apply()
+        prefs.edit { putString("instalacion", nuevo) }
         return nuevo
     }
 

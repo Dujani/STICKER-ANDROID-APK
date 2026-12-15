@@ -1,5 +1,9 @@
 package com.dujani.soundsticker
 
+import androidx.core.graphics.withRotation
+import androidx.core.graphics.withSave
+import androidx.core.graphics.withScale
+import androidx.core.graphics.withTranslation
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -868,138 +872,138 @@ class BackgroundRenderer {
         canvas.drawCircle(cx, cy, r, p)
         p.shader = null
         // Detalles de superficie recortados al disco.
-        canvas.save()
-        camino.reset()
-        camino.addCircle(cx, cy, r, Path.Direction.CW)
-        canvas.clipPath(camino)
-        val deriva = sin(t * 0.05f + fase) * r * 0.16f
-        when (tipo) {
-            0, 3, 5 -> {
-                // Bandas horizontales onduladas que se desplazan despacio.
-                for (i in 0 until 7) {
-                    val by = cy - r + (i + 0.5f) * (2f * r / 7f)
-                    val tono = if (i % 2 == 0) claro else oscuro
-                    p.color = conAlfa(tono, if (tipo == 5) 0.20f else 0.30f)
-                    camino.reset()
-                    camino.moveTo(cx - r, by)
-                    var x = cx - r
-                    while (x <= cx + r) {
-                        camino.lineTo(
-                            x,
-                            by + sin((x - cx) / r * 3.1f + t * 0.25f + i * 1.7f) * r * 0.045f
-                        )
-                        x += r / 6f
+        canvas.withSave {
+            camino.reset()
+            camino.addCircle(cx, cy, r, Path.Direction.CW)
+            canvas.clipPath(camino)
+            val deriva = sin(t * 0.05f + fase) * r * 0.16f
+            when (tipo) {
+                0, 3, 5 -> {
+                    // Bandas horizontales onduladas que se desplazan despacio.
+                    for (i in 0 until 7) {
+                        val by = cy - r + (i + 0.5f) * (2f * r / 7f)
+                        val tono = if (i % 2 == 0) claro else oscuro
+                        p.color = conAlfa(tono, if (tipo == 5) 0.20f else 0.30f)
+                        camino.reset()
+                        camino.moveTo(cx - r, by)
+                        var x = cx - r
+                        while (x <= cx + r) {
+                            camino.lineTo(
+                                x,
+                                by + sin((x - cx) / r * 3.1f + t * 0.25f + i * 1.7f) * r * 0.045f
+                            )
+                            x += r / 6f
+                        }
+                        camino.lineTo(cx + r, by + r * 0.30f)
+                        camino.lineTo(cx - r, by + r * 0.30f)
+                        camino.close()
+                        canvas.drawPath(camino, p)
                     }
-                    camino.lineTo(cx + r, by + r * 0.30f)
-                    camino.lineTo(cx - r, by + r * 0.30f)
-                    camino.close()
-                    canvas.drawPath(camino, p)
+                    if (tipo == 3) {
+                        // Gran mancha tormentosa.
+                        p.color = conAlfa(0xFFC63D1E.toInt(), 0.75f)
+                        rect.set(
+                            cx + deriva - r * 0.10f, cy + r * 0.16f,
+                            cx + deriva + r * 0.42f, cy + r * 0.44f
+                        )
+                        canvas.drawOval(rect, p)
+                        p.color = conAlfa(0xFFFF8A65.toInt(), 0.55f)
+                        rect.set(
+                            cx + deriva + r * 0.02f, cy + r * 0.23f,
+                            cx + deriva + r * 0.32f, cy + r * 0.37f
+                        )
+                        canvas.drawOval(rect, p)
+                    }
                 }
-                if (tipo == 3) {
-                    // Gran mancha tormentosa.
-                    p.color = conAlfa(0xFFC63D1E.toInt(), 0.75f)
-                    rect.set(
-                        cx + deriva - r * 0.10f, cy + r * 0.16f,
-                        cx + deriva + r * 0.42f, cy + r * 0.44f
-                    )
+                1 -> {
+                    // Llanuras oscuras, cráteres con sombra y casquete polar.
+                    p.color = conAlfa(oscuro, 0.38f)
+                    for (i in 0 until 5) {
+                        val bx = cx + sin(fase + i * 2.39f) * r * 0.62f + deriva
+                        val by = cy + cos(fase * 1.3f + i * 1.71f) * r * 0.55f
+                        canvas.drawCircle(bx, by, r * (0.16f + 0.05f * (i % 3)), p)
+                    }
+                    for (i in 0 until 7) {
+                        val bx = cx + sin(fase * 2.1f + i * 1.93f) * r * 0.72f
+                        val by = cy + cos(fase + i * 2.57f) * r * 0.68f
+                        val cr = r * (0.05f + 0.035f * (i % 3))
+                        p.color = conAlfa(oscuro, 0.55f)
+                        canvas.drawCircle(bx + cr * 0.35f, by + cr * 0.35f, cr, p)
+                        p.color = conAlfa(claro, 0.40f)
+                        canvas.drawCircle(bx - cr * 0.25f, by - cr * 0.25f, cr * 0.8f, p)
+                    }
+                    p.color = conAlfa(Color.WHITE, 0.80f)
+                    rect.set(cx - r * 0.42f, cy - r * 1.02f, cx + r * 0.42f, cy - r * 0.72f)
                     canvas.drawOval(rect, p)
-                    p.color = conAlfa(0xFFFF8A65.toInt(), 0.55f)
-                    rect.set(
-                        cx + deriva + r * 0.02f, cy + r * 0.23f,
-                        cx + deriva + r * 0.32f, cy + r * 0.37f
-                    )
+                }
+                2 -> {
+                    // Continentes y nubes en espiral.
+                    for (i in 0 until 6) {
+                        val bx = cx + sin(fase + i * 2.17f) * r * 0.60f + deriva
+                        val by = cy + cos(fase * 1.7f + i * 1.53f) * r * 0.58f
+                        p.color = conAlfa(
+                            if (i % 2 == 0) 0xFF2E7D32.toInt() else 0xFF9E9D24.toInt(),
+                            0.78f
+                        )
+                        canvas.drawCircle(bx, by, r * 0.24f, p)
+                        canvas.drawCircle(bx + r * 0.16f, by + r * 0.08f, r * 0.16f, p)
+                        canvas.drawCircle(bx - r * 0.12f, by + r * 0.13f, r * 0.13f, p)
+                    }
+                    trazo.color = conAlfa(Color.WHITE, 0.55f)
+                    trazo.strokeWidth = max(1f, r * 0.09f)
+                    for (i in 0 until 5) {
+                        val by = cy - r * 0.7f + i * r * 0.34f
+                        camino.reset()
+                        camino.moveTo(cx - r * 0.85f, by)
+                        camino.quadTo(
+                            cx + deriva, by - r * 0.16f,
+                            cx + r * 0.85f, by + sin(t * 0.3f + i) * r * 0.05f
+                        )
+                        canvas.drawPath(camino, trazo)
+                    }
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(Color.WHITE, 0.85f)
+                    rect.set(cx - r * 0.45f, cy - r * 1.04f, cx + r * 0.45f, cy - r * 0.74f)
                     canvas.drawOval(rect, p)
                 }
-            }
-            1 -> {
-                // Llanuras oscuras, cráteres con sombra y casquete polar.
-                p.color = conAlfa(oscuro, 0.38f)
-                for (i in 0 until 5) {
-                    val bx = cx + sin(fase + i * 2.39f) * r * 0.62f + deriva
-                    val by = cy + cos(fase * 1.3f + i * 1.71f) * r * 0.55f
-                    canvas.drawCircle(bx, by, r * (0.16f + 0.05f * (i % 3)), p)
-                }
-                for (i in 0 until 7) {
-                    val bx = cx + sin(fase * 2.1f + i * 1.93f) * r * 0.72f
-                    val by = cy + cos(fase + i * 2.57f) * r * 0.68f
-                    val cr = r * (0.05f + 0.035f * (i % 3))
-                    p.color = conAlfa(oscuro, 0.55f)
-                    canvas.drawCircle(bx + cr * 0.35f, by + cr * 0.35f, cr, p)
-                    p.color = conAlfa(claro, 0.40f)
-                    canvas.drawCircle(bx - cr * 0.25f, by - cr * 0.25f, cr * 0.8f, p)
-                }
-                p.color = conAlfa(Color.WHITE, 0.80f)
-                rect.set(cx - r * 0.42f, cy - r * 1.02f, cx + r * 0.42f, cy - r * 0.72f)
-                canvas.drawOval(rect, p)
-            }
-            2 -> {
-                // Continentes y nubes en espiral.
-                for (i in 0 until 6) {
-                    val bx = cx + sin(fase + i * 2.17f) * r * 0.60f + deriva
-                    val by = cy + cos(fase * 1.7f + i * 1.53f) * r * 0.58f
-                    p.color = conAlfa(
-                        if (i % 2 == 0) 0xFF2E7D32.toInt() else 0xFF9E9D24.toInt(),
-                        0.78f
-                    )
-                    canvas.drawCircle(bx, by, r * 0.24f, p)
-                    canvas.drawCircle(bx + r * 0.16f, by + r * 0.08f, r * 0.16f, p)
-                    canvas.drawCircle(bx - r * 0.12f, by + r * 0.13f, r * 0.13f, p)
-                }
-                trazo.color = conAlfa(Color.WHITE, 0.55f)
-                trazo.strokeWidth = max(1f, r * 0.09f)
-                for (i in 0 until 5) {
-                    val by = cy - r * 0.7f + i * r * 0.34f
-                    camino.reset()
-                    camino.moveTo(cx - r * 0.85f, by)
-                    camino.quadTo(
-                        cx + deriva, by - r * 0.16f,
-                        cx + r * 0.85f, by + sin(t * 0.3f + i) * r * 0.05f
-                    )
-                    canvas.drawPath(camino, trazo)
-                }
-                p.style = Paint.Style.FILL
-                p.color = conAlfa(Color.WHITE, 0.85f)
-                rect.set(cx - r * 0.45f, cy - r * 1.04f, cx + r * 0.45f, cy - r * 0.74f)
-                canvas.drawOval(rect, p)
-            }
-            else -> {
-                // Grietas y placas de hielo.
-                trazo.color = conAlfa(Color.WHITE, 0.55f)
-                trazo.strokeWidth = max(0.8f, r * 0.035f)
-                for (i in 0 until 6) {
-                    val y0 = cy - r * 0.75f + i * r * 0.30f
-                    camino.reset()
-                    camino.moveTo(cx - r * 0.9f, y0)
-                    camino.lineTo(cx - r * 0.3f + deriva, y0 + r * 0.10f)
-                    camino.lineTo(cx + r * 0.25f, y0 - r * 0.06f)
-                    camino.lineTo(cx + r * 0.9f, y0 + r * 0.08f)
-                    canvas.drawPath(camino, trazo)
-                }
-                p.style = Paint.Style.FILL
-                p.color = conAlfa(0xFF4FC3F7.toInt(), 0.30f)
-                for (i in 0 until 4) {
-                    canvas.drawCircle(
-                        cx + sin(fase + i * 2.8f) * r * 0.55f,
-                        cy + cos(fase + i * 2.1f) * r * 0.55f,
-                        r * 0.20f, p
-                    )
+                else -> {
+                    // Grietas y placas de hielo.
+                    trazo.color = conAlfa(Color.WHITE, 0.55f)
+                    trazo.strokeWidth = max(0.8f, r * 0.035f)
+                    for (i in 0 until 6) {
+                        val y0 = cy - r * 0.75f + i * r * 0.30f
+                        camino.reset()
+                        camino.moveTo(cx - r * 0.9f, y0)
+                        camino.lineTo(cx - r * 0.3f + deriva, y0 + r * 0.10f)
+                        camino.lineTo(cx + r * 0.25f, y0 - r * 0.06f)
+                        camino.lineTo(cx + r * 0.9f, y0 + r * 0.08f)
+                        canvas.drawPath(camino, trazo)
+                    }
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(0xFF4FC3F7.toInt(), 0.30f)
+                    for (i in 0 until 4) {
+                        canvas.drawCircle(
+                            cx + sin(fase + i * 2.8f) * r * 0.55f,
+                            cy + cos(fase + i * 2.1f) * r * 0.55f,
+                            r * 0.20f, p
+                        )
+                    }
                 }
             }
+            // Terminador: el lado nocturno cae en sombra suave.
+            p.style = Paint.Style.FILL
+            p.shader = LinearGradient(
+                cx - r * 0.25f, cy - r * 0.35f, cx + r * 1.05f, cy + r * 0.55f,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    conAlfa(Color.BLACK, 0.28f),
+                    conAlfa(Color.BLACK, 0.78f)
+                ),
+                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(cx - r, cy - r, cx + r, cy + r, p)
+            p.shader = null
         }
-        // Terminador: el lado nocturno cae en sombra suave.
-        p.style = Paint.Style.FILL
-        p.shader = LinearGradient(
-            cx - r * 0.25f, cy - r * 0.35f, cx + r * 1.05f, cy + r * 0.55f,
-            intArrayOf(
-                Color.TRANSPARENT,
-                conAlfa(Color.BLACK, 0.28f),
-                conAlfa(Color.BLACK, 0.78f)
-            ),
-            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(cx - r, cy - r, cx + r, cy + r, p)
-        p.shader = null
-        canvas.restore()
         // Luz de borde atmosférica en el lado iluminado.
         trazo.color = conAlfa(atmosfera, 0.65f)
         trazo.strokeWidth = max(1f, r * 0.045f)
@@ -1012,21 +1016,20 @@ class BackgroundRenderer {
     private fun anilloPlaneta(
         canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int, frente: Boolean
     ) {
-        canvas.save()
-        canvas.rotate(-14f, cx, cy)
-        for (i in 0 until 4) {
-            val rx = r * (1.38f + i * 0.17f)
-            val ry = rx * 0.30f
-            trazo.color = conAlfa(
-                if (i % 2 == 0) color else Color.WHITE,
-                if (frente) 0.52f - i * 0.09f else 0.34f - i * 0.06f
-            )
-            trazo.strokeWidth = max(1f, r * (0.085f - i * 0.014f))
-            rect.set(cx - rx, cy - ry, cx + rx, cy + ry)
-            if (frente) canvas.drawArc(rect, 4f, 172f, false, trazo)
-            else canvas.drawArc(rect, 184f, 172f, false, trazo)
+        canvas.withRotation(-14f, cx, cy) {
+            for (i in 0 until 4) {
+                val rx = r * (1.38f + i * 0.17f)
+                val ry = rx * 0.30f
+                trazo.color = conAlfa(
+                    if (i % 2 == 0) color else Color.WHITE,
+                    if (frente) 0.52f - i * 0.09f else 0.34f - i * 0.06f
+                )
+                trazo.strokeWidth = max(1f, r * (0.085f - i * 0.014f))
+                rect.set(cx - rx, cy - ry, cx + rx, cy + ry)
+                if (frente) canvas.drawArc(rect, 4f, 172f, false, trazo)
+                else canvas.drawArc(rect, 184f, 172f, false, trazo)
+            }
         }
-        canvas.restore()
     }
 
     /** Cometa con cabeza brillante, cola de iones recta y cola de polvo curva. */
@@ -1109,86 +1112,86 @@ class BackgroundRenderer {
             atan2((y1 - y0).toDouble(), (x1 - x0).toDouble())
         ).toFloat()
         val s = min(w, h) * 0.052f * escalaTamano
-        canvas.save()
-        canvas.translate(cx, cy)
-        canvas.rotate(angulo)
-        // Paneles solares azules con celdas.
-        for (lado in intArrayOf(-1, 1)) {
-            val px0 = if (lado < 0) -s * 2.55f else s * 0.62f
-            val px1 = if (lado < 0) -s * 0.62f else s * 2.55f
-            p.style = Paint.Style.FILL
-            p.shader = LinearGradient(
-                px0, -s * 0.52f, px1, s * 0.52f,
-                intArrayOf(
-                    conAlfa(0xFF1565C0.toInt(), 0.92f),
-                    conAlfa(0xFF42A5F5.toInt(), 0.92f),
-                    conAlfa(0xFF0D2E5C.toInt(), 0.92f)
-                ),
-                null, Shader.TileMode.CLAMP
-            )
-            rect.set(px0, -s * 0.52f, px1, s * 0.52f)
-            canvas.drawRoundRect(rect, s * 0.08f, s * 0.08f, p)
-            p.shader = null
-            trazo.color = conAlfa(0xFFBBDEFB.toInt(), 0.55f)
-            trazo.strokeWidth = max(0.7f, s * 0.035f)
-            for (i in 1 until 4) {
-                val gx = px0 + (px1 - px0) * i / 4f
-                canvas.drawLine(gx, -s * 0.52f, gx, s * 0.52f, trazo)
+        canvas.withTranslation(cx, cy) {
+            canvas.withRotation(angulo) {
+                // Paneles solares azules con celdas.
+                for (lado in intArrayOf(-1, 1)) {
+                    val px0 = if (lado < 0) -s * 2.55f else s * 0.62f
+                    val px1 = if (lado < 0) -s * 0.62f else s * 2.55f
+                    p.style = Paint.Style.FILL
+                    p.shader = LinearGradient(
+                        px0, -s * 0.52f, px1, s * 0.52f,
+                        intArrayOf(
+                            conAlfa(0xFF1565C0.toInt(), 0.92f),
+                            conAlfa(0xFF42A5F5.toInt(), 0.92f),
+                            conAlfa(0xFF0D2E5C.toInt(), 0.92f)
+                        ),
+                        null, Shader.TileMode.CLAMP
+                    )
+                    rect.set(px0, -s * 0.52f, px1, s * 0.52f)
+                    canvas.drawRoundRect(rect, s * 0.08f, s * 0.08f, p)
+                    p.shader = null
+                    trazo.color = conAlfa(0xFFBBDEFB.toInt(), 0.55f)
+                    trazo.strokeWidth = max(0.7f, s * 0.035f)
+                    for (i in 1 until 4) {
+                        val gx = px0 + (px1 - px0) * i / 4f
+                        canvas.drawLine(gx, -s * 0.52f, gx, s * 0.52f, trazo)
+                    }
+                    canvas.drawLine(px0, 0f, px1, 0f, trazo)
+                    rect.set(px0, -s * 0.52f, px1, s * 0.52f)
+                    trazo.color = conAlfa(0xFFCFD8DC.toInt(), 0.80f)
+                    canvas.drawRoundRect(rect, s * 0.08f, s * 0.08f, trazo)
+                }
+                // Brazos hacia los paneles.
+                trazo.color = conAlfa(0xFFB0BEC5.toInt(), 0.90f)
+                trazo.strokeWidth = max(1f, s * 0.10f)
+                canvas.drawLine(-s * 0.62f, 0f, -s * 0.30f, 0f, trazo)
+                canvas.drawLine(s * 0.30f, 0f, s * 0.62f, 0f, trazo)
+                // Cuerpo metálico con sección dorada.
+                p.style = Paint.Style.FILL
+                p.shader = LinearGradient(
+                    -s * 0.42f, -s * 0.55f, s * 0.42f, s * 0.55f,
+                    intArrayOf(
+                        conAlfa(0xFFECEFF1.toInt(), 0.97f),
+                        conAlfa(0xFF90A4AE.toInt(), 0.97f),
+                        conAlfa(0xFF455A64.toInt(), 0.97f)
+                    ),
+                    null, Shader.TileMode.CLAMP
+                )
+                rect.set(-s * 0.42f, -s * 0.55f, s * 0.42f, s * 0.55f)
+                canvas.drawRoundRect(rect, s * 0.16f, s * 0.16f, p)
+                p.shader = null
+                p.color = conAlfa(0xFFFFB300.toInt(), 0.88f)
+                rect.set(-s * 0.42f, s * 0.08f, s * 0.42f, s * 0.55f)
+                canvas.drawRoundRect(rect, s * 0.14f, s * 0.14f, p)
+                trazo.color = conAlfa(0xFF37474F.toInt(), 0.65f)
+                trazo.strokeWidth = max(0.7f, s * 0.04f)
+                rect.set(-s * 0.42f, -s * 0.55f, s * 0.42f, s * 0.55f)
+                canvas.drawRoundRect(rect, s * 0.16f, s * 0.16f, trazo)
+                // Antena parabólica y mástil.
+                trazo.color = conAlfa(0xFFECEFF1.toInt(), 0.90f)
+                trazo.strokeWidth = max(1f, s * 0.07f)
+                canvas.drawLine(0f, -s * 0.55f, 0f, -s * 0.95f, trazo)
+                rect.set(-s * 0.34f, -s * 1.28f, s * 0.34f, -s * 0.72f)
+                canvas.drawArc(rect, 25f, 130f, false, trazo)
+                p.style = Paint.Style.FILL
+                p.color = conAlfa(Color.WHITE, 0.95f)
+                canvas.drawCircle(0f, -s * 0.98f, s * 0.07f, p)
+                // Baliza roja parpadeante con halo.
+                val baliza = max(0f, sin(t * 5.2f)).let { it * it }
+                if (baliza > 0.04f) {
+                    p.shader = RadialGradient(
+                        s * 0.42f, -s * 0.55f, s * 0.55f,
+                        intArrayOf(conAlfa(0xFFFF1744.toInt(), baliza * 0.85f), Color.TRANSPARENT),
+                        null, Shader.TileMode.CLAMP
+                    )
+                    canvas.drawCircle(s * 0.42f, -s * 0.55f, s * 0.55f, p)
+                    p.shader = null
+                    p.color = conAlfa(0xFFFF1744.toInt(), baliza)
+                    canvas.drawCircle(s * 0.42f, -s * 0.55f, s * 0.09f, p)
+                }
             }
-            canvas.drawLine(px0, 0f, px1, 0f, trazo)
-            rect.set(px0, -s * 0.52f, px1, s * 0.52f)
-            trazo.color = conAlfa(0xFFCFD8DC.toInt(), 0.80f)
-            canvas.drawRoundRect(rect, s * 0.08f, s * 0.08f, trazo)
         }
-        // Brazos hacia los paneles.
-        trazo.color = conAlfa(0xFFB0BEC5.toInt(), 0.90f)
-        trazo.strokeWidth = max(1f, s * 0.10f)
-        canvas.drawLine(-s * 0.62f, 0f, -s * 0.30f, 0f, trazo)
-        canvas.drawLine(s * 0.30f, 0f, s * 0.62f, 0f, trazo)
-        // Cuerpo metálico con sección dorada.
-        p.style = Paint.Style.FILL
-        p.shader = LinearGradient(
-            -s * 0.42f, -s * 0.55f, s * 0.42f, s * 0.55f,
-            intArrayOf(
-                conAlfa(0xFFECEFF1.toInt(), 0.97f),
-                conAlfa(0xFF90A4AE.toInt(), 0.97f),
-                conAlfa(0xFF455A64.toInt(), 0.97f)
-            ),
-            null, Shader.TileMode.CLAMP
-        )
-        rect.set(-s * 0.42f, -s * 0.55f, s * 0.42f, s * 0.55f)
-        canvas.drawRoundRect(rect, s * 0.16f, s * 0.16f, p)
-        p.shader = null
-        p.color = conAlfa(0xFFFFB300.toInt(), 0.88f)
-        rect.set(-s * 0.42f, s * 0.08f, s * 0.42f, s * 0.55f)
-        canvas.drawRoundRect(rect, s * 0.14f, s * 0.14f, p)
-        trazo.color = conAlfa(0xFF37474F.toInt(), 0.65f)
-        trazo.strokeWidth = max(0.7f, s * 0.04f)
-        rect.set(-s * 0.42f, -s * 0.55f, s * 0.42f, s * 0.55f)
-        canvas.drawRoundRect(rect, s * 0.16f, s * 0.16f, trazo)
-        // Antena parabólica y mástil.
-        trazo.color = conAlfa(0xFFECEFF1.toInt(), 0.90f)
-        trazo.strokeWidth = max(1f, s * 0.07f)
-        canvas.drawLine(0f, -s * 0.55f, 0f, -s * 0.95f, trazo)
-        rect.set(-s * 0.34f, -s * 1.28f, s * 0.34f, -s * 0.72f)
-        canvas.drawArc(rect, 25f, 130f, false, trazo)
-        p.style = Paint.Style.FILL
-        p.color = conAlfa(Color.WHITE, 0.95f)
-        canvas.drawCircle(0f, -s * 0.98f, s * 0.07f, p)
-        // Baliza roja parpadeante con halo.
-        val baliza = max(0f, sin(t * 5.2f)).let { it * it }
-        if (baliza > 0.04f) {
-            p.shader = RadialGradient(
-                s * 0.42f, -s * 0.55f, s * 0.55f,
-                intArrayOf(conAlfa(0xFFFF1744.toInt(), baliza * 0.85f), Color.TRANSPARENT),
-                null, Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(s * 0.42f, -s * 0.55f, s * 0.55f, p)
-            p.shader = null
-            p.color = conAlfa(0xFFFF1744.toInt(), baliza)
-            canvas.drawCircle(s * 0.42f, -s * 0.55f, s * 0.09f, p)
-        }
-        canvas.restore()
     }
 
     /**
@@ -1234,17 +1237,16 @@ class BackgroundRenderer {
         canvas.drawCircle(lunaX, lunaY, lunaR, p)
         p.shader = null
         // Anillo inclinado.
-        canvas.save()
-        canvas.rotate(-14f, lunaX, lunaY)
-        trazo.color = conAlfa(neon[0], 0.35f)
-        trazo.strokeWidth = 5f * densidadPx
-        rect.set(lunaX - lunaR * 1.7f, lunaY - lunaR * 0.34f,
-            lunaX + lunaR * 1.7f, lunaY + lunaR * 0.34f)
-        canvas.drawArc(rect, 8f, 164f, false, trazo)
-        trazo.color = conAlfa(neon[1], 0.45f)
-        trazo.strokeWidth = 1.8f * densidadPx
-        canvas.drawArc(rect, 8f, 164f, false, trazo)
-        canvas.restore()
+        canvas.withRotation(-14f, lunaX, lunaY) {
+            trazo.color = conAlfa(neon[0], 0.35f)
+            trazo.strokeWidth = 5f * densidadPx
+            rect.set(lunaX - lunaR * 1.7f, lunaY - lunaR * 0.34f,
+                lunaX + lunaR * 1.7f, lunaY + lunaR * 0.34f)
+            canvas.drawArc(rect, 8f, 164f, false, trazo)
+            trazo.color = conAlfa(neon[1], 0.45f)
+            trazo.strokeWidth = 1.8f * densidadPx
+            canvas.drawArc(rect, 8f, 164f, false, trazo)
+        }
 
         // Estrellas tenues sobre la ciudad (titileo suave y estrecho).
         for (el in e.elements) {
@@ -1673,30 +1675,29 @@ class BackgroundRenderer {
             val ly = h * (0.975f - (i % 2) * 0.018f)
             val largo = w * 0.24f
             val grueso = h * 0.030f
-            canvas.save()
-            canvas.rotate(if (i % 2 == 0) -7f else 6f, lx + largo / 2f, ly)
-            p.style = Paint.Style.FILL
-            p.shader = LinearGradient(
-                lx, ly - grueso / 2f, lx, ly + grueso / 2f,
-                intArrayOf(
-                    conAlfa(0xFF4E342E.toInt(), 0.95f),
-                    conAlfa(0xFF1B100B.toInt(), 0.97f)
-                ),
-                null, Shader.TileMode.CLAMP
-            )
-            rect.set(lx, ly - grueso / 2f, lx + largo, ly + grueso / 2f)
-            canvas.drawRoundRect(rect, grueso / 2f, grueso / 2f, p)
-            p.shader = null
-            trazo.strokeWidth = max(1f, grueso * 0.10f)
-            for (g in 0 until 4) {
-                val gx = lx + largo * (0.18f + g * 0.22f)
-                trazo.color = conAlfa(
-                    0xFFFF6D00.toInt(),
-                    (0.35f + 0.45f * abs(sin(t * 2.8f + i + g * 1.9f)))
+            canvas.withRotation(if (i % 2 == 0) -7f else 6f, lx + largo / 2f, ly) {
+                p.style = Paint.Style.FILL
+                p.shader = LinearGradient(
+                    lx, ly - grueso / 2f, lx, ly + grueso / 2f,
+                    intArrayOf(
+                        conAlfa(0xFF4E342E.toInt(), 0.95f),
+                        conAlfa(0xFF1B100B.toInt(), 0.97f)
+                    ),
+                    null, Shader.TileMode.CLAMP
                 )
-                canvas.drawLine(gx, ly - grueso * 0.22f, gx + largo * 0.10f, ly + grueso * 0.18f, trazo)
+                rect.set(lx, ly - grueso / 2f, lx + largo, ly + grueso / 2f)
+                canvas.drawRoundRect(rect, grueso / 2f, grueso / 2f, p)
+                p.shader = null
+                trazo.strokeWidth = max(1f, grueso * 0.10f)
+                for (g in 0 until 4) {
+                    val gx = lx + largo * (0.18f + g * 0.22f)
+                    trazo.color = conAlfa(
+                        0xFFFF6D00.toInt(),
+                        (0.35f + 0.45f * abs(sin(t * 2.8f + i + g * 1.9f)))
+                    )
+                    canvas.drawLine(gx, ly - grueso * 0.22f, gx + largo * 0.10f, ly + grueso * 0.18f, trazo)
+                }
             }
-            canvas.restore()
         }
         // Ascuas con halo que suben y parpadean.
         for (el in e.elements) {
@@ -2381,14 +2382,13 @@ class BackgroundRenderer {
                         el.x + sin(t * 0.3f * el.velocidad + el.fase) * 0.04f
                     ) * w
                     val py = envolver(el.y + t * el.velocidad * 0.025f * signoY()) * h
-                    canvas.save()
-                    canvas.rotate(el.giro + t * 30f * el.velocidad, px, py)
-                    p.style = Paint.Style.FILL
-                    p.color = conAlfa(0xFFFFA726.toInt(), 0.45f + 0.35f * el.profundidad)
-                    rect.set(px - el.tamano, py - el.tamano * 0.45f,
-                        px + el.tamano, py + el.tamano * 0.45f)
-                    canvas.drawOval(rect, p)
-                    canvas.restore()
+                    canvas.withRotation(el.giro + t * 30f * el.velocidad, px, py) {
+                        p.style = Paint.Style.FILL
+                        p.color = conAlfa(0xFFFFA726.toInt(), 0.45f + 0.35f * el.profundidad)
+                        rect.set(px - el.tamano, py - el.tamano * 0.45f,
+                            px + el.tamano, py + el.tamano * 0.45f)
+                        canvas.drawOval(rect, p)
+                    }
                 }
                 2 -> {
                     val px = envolver(el.x + t * 0.006f) * w
@@ -2426,14 +2426,13 @@ class BackgroundRenderer {
                 1 -> {
                     val px = envolver(el.x + sin(t * 0.4f + el.fase) * 0.05f) * w
                     val py = envolver(el.y + t * el.velocidad * 0.025f * signoY()) * h
-                    canvas.save()
-                    canvas.rotate(el.giro + t * 45f, px, py)
-                    p.style = Paint.Style.FILL
-                    p.color = conAlfa(colorElemento(el.color), 0.35f + 0.35f * el.profundidad)
-                    rect.set(px - el.tamano, py - el.tamano * 0.42f,
-                        px + el.tamano, py + el.tamano * 0.42f)
-                    canvas.drawOval(rect, p)
-                    canvas.restore()
+                    canvas.withRotation(el.giro + t * 45f, px, py) {
+                        p.style = Paint.Style.FILL
+                        p.color = conAlfa(colorElemento(el.color), 0.35f + 0.35f * el.profundidad)
+                        rect.set(px - el.tamano, py - el.tamano * 0.42f,
+                            px + el.tamano, py + el.tamano * 0.42f)
+                        canvas.drawOval(rect, p)
+                    }
                 }
                 2 -> {
                     val px = envolver(
@@ -2463,18 +2462,17 @@ class BackgroundRenderer {
         for (el in e.elements) {
             if (el.variante == 1) {
                 val giro = -0.55f + el.x * 1.1f + sin(t * 0.08f + el.fase) * 0.05f
-                canvas.save()
-                canvas.rotate(giro * 57.2958f, origenX, -h * 0.1f)
-                camino.reset()
-                camino.moveTo(origenX - el.tamano * 0.3f, -h * 0.1f)
-                camino.lineTo(origenX + el.tamano * 0.3f, -h * 0.1f)
-                camino.lineTo(origenX + el.tamano * 1.3f, h * 1.1f)
-                camino.lineTo(origenX - el.tamano * 1.3f, h * 1.1f)
-                camino.close()
-                p.style = Paint.Style.FILL
-                p.color = conAlfa(0xFFFFE082.toInt(), 0.035f + 0.02f * el.profundidad)
-                canvas.drawPath(camino, p)
-                canvas.restore()
+                canvas.withRotation(giro * 57.2958f, origenX, -h * 0.1f) {
+                    camino.reset()
+                    camino.moveTo(origenX - el.tamano * 0.3f, -h * 0.1f)
+                    camino.lineTo(origenX + el.tamano * 0.3f, -h * 0.1f)
+                    camino.lineTo(origenX + el.tamano * 1.3f, h * 1.1f)
+                    camino.lineTo(origenX - el.tamano * 1.3f, h * 1.1f)
+                    camino.close()
+                    p.style = Paint.Style.FILL
+                    p.color = conAlfa(0xFFFFE082.toInt(), 0.035f + 0.02f * el.profundidad)
+                    canvas.drawPath(camino, p)
+                }
             } else if (el.variante == 0) {
                 val px = envolver(el.x + sin(t * 0.25f + el.fase) * 0.03f) * w
                 val py = envolver(el.y - t * el.velocidad * 0.018f) * h
@@ -2602,14 +2600,13 @@ class BackgroundRenderer {
                         el.x + sin(t * 0.6f + el.fase) * 0.035f
                     ) * w
                     val py = envolver(el.y + t * el.velocidad * 0.045f * signoY()) * h
-                    canvas.save()
-                    canvas.rotate(el.giro + t * 120f * el.velocidad, px, py)
-                    p.style = Paint.Style.FILL
-                    p.color = conAlfa(colorFiesta(el.color), 0.55f + 0.35f * el.profundidad)
-                    rect.set(px - el.tamano * 0.5f, py - el.tamano * 0.22f,
-                        px + el.tamano * 0.5f, py + el.tamano * 0.22f)
-                    canvas.drawRect(rect, p)
-                    canvas.restore()
+                    canvas.withRotation(el.giro + t * 120f * el.velocidad, px, py) {
+                        p.style = Paint.Style.FILL
+                        p.color = conAlfa(colorFiesta(el.color), 0.55f + 0.35f * el.profundidad)
+                        rect.set(px - el.tamano * 0.5f, py - el.tamano * 0.22f,
+                            px + el.tamano * 0.5f, py + el.tamano * 0.22f)
+                        canvas.drawRect(rect, p)
+                    }
                 }
                 1 -> {
                     val fase = envolver(t * 0.11f + el.fase)
@@ -2773,27 +2770,27 @@ class BackgroundRenderer {
         ).toFloat().coerceIn(-14f, 14f)
         val escala = (minOf(w, h) * 0.30f * escalaTamano)
             .coerceIn(60f, minOf(w, h) * 0.46f)
-        canvas.save()
-        canvas.translate(cx, cy)
-        canvas.rotate(giro)
-        canvas.scale(escala / 100f, escala / 100f)
-        dibujarAguilaMexicana(canvas)
-        canvas.restore()
+        canvas.withTranslation(cx, cy) {
+            canvas.withRotation(giro) {
+                canvas.withScale(escala / 100f, escala / 100f) {
+                    dibujarAguilaMexicana(canvas)
+                }
+            }
+        }
         // Confeti tenue sobre la bandera (elementos de la escena).
         for (el in e.elements) {
             if (el.variante != 0) continue
             val px = envolver(el.x + sin(t * 0.5f + el.fase) * 0.035f) * w
             val py = envolver(el.y + t * el.velocidad * 0.045f * signoY()) * h
-            canvas.save()
-            canvas.rotate(el.giro + t * 110f * el.velocidad, px, py)
-            p.style = Paint.Style.FILL
-            p.color = conAlfa(colorMexico(el.color), 0.30f + 0.25f * el.profundidad)
-            rect.set(
-                px - el.tamano * 0.5f, py - el.tamano * 0.22f,
-                px + el.tamano * 0.5f, py + el.tamano * 0.22f
-            )
-            canvas.drawRect(rect, p)
-            canvas.restore()
+            canvas.withRotation(el.giro + t * 110f * el.velocidad, px, py) {
+                p.style = Paint.Style.FILL
+                p.color = conAlfa(colorMexico(el.color), 0.30f + 0.25f * el.profundidad)
+                rect.set(
+                    px - el.tamano * 0.5f, py - el.tamano * 0.22f,
+                    px + el.tamano * 0.5f, py + el.tamano * 0.22f
+                )
+                canvas.drawRect(rect, p)
+            }
         }
     }
 
@@ -3054,41 +3051,40 @@ class BackgroundRenderer {
         giro: Float = 0f
     ) {
         if (r <= 0f) return
-        canvas.save()
-        canvas.rotate(giro, cx, cy)
-        trazo.color = color
-        trazo.strokeWidth = max(0.8f, r * 0.13f)
-        for (i in 0 until 6) {
-            val ang = i * Math.PI / 3
-            val dx = (cos(ang) * r).toFloat()
-            val dy = (sin(ang) * r).toFloat()
-            canvas.drawLine(cx, cy, cx + dx, cy + dy, trazo)
-            // Dos niveles de ramitas en V: copo detallado, no una cruz.
-            for (nivel in 0 until 2) {
-                val base = 0.38f + nivel * 0.30f
-                val largo = r * (0.34f - nivel * 0.10f)
-                val bx = cx + dx * base
-                val by = cy + dy * base
-                canvas.drawLine(
-                    bx, by,
-                    bx + (cos(ang + 0.85f) * largo).toFloat(),
-                    by + (sin(ang + 0.85f) * largo).toFloat(), trazo
-                )
-                canvas.drawLine(
-                    bx, by,
-                    bx + (cos(ang - 0.85f) * largo).toFloat(),
-                    by + (sin(ang - 0.85f) * largo).toFloat(), trazo
-                )
+        canvas.withRotation(giro, cx, cy) {
+            trazo.color = color
+            trazo.strokeWidth = max(0.8f, r * 0.13f)
+            for (i in 0 until 6) {
+                val ang = i * Math.PI / 3
+                val dx = (cos(ang) * r).toFloat()
+                val dy = (sin(ang) * r).toFloat()
+                canvas.drawLine(cx, cy, cx + dx, cy + dy, trazo)
+                // Dos niveles de ramitas en V: copo detallado, no una cruz.
+                for (nivel in 0 until 2) {
+                    val base = 0.38f + nivel * 0.30f
+                    val largo = r * (0.34f - nivel * 0.10f)
+                    val bx = cx + dx * base
+                    val by = cy + dy * base
+                    canvas.drawLine(
+                        bx, by,
+                        bx + (cos(ang + 0.85f) * largo).toFloat(),
+                        by + (sin(ang + 0.85f) * largo).toFloat(), trazo
+                    )
+                    canvas.drawLine(
+                        bx, by,
+                        bx + (cos(ang - 0.85f) * largo).toFloat(),
+                        by + (sin(ang - 0.85f) * largo).toFloat(), trazo
+                    )
+                }
+                // Punta en rombo.
+                p.style = Paint.Style.FILL
+                p.color = color
+                canvas.drawCircle(cx + dx, cy + dy, max(0.7f, r * 0.07f), p)
             }
-            // Punta en rombo.
             p.style = Paint.Style.FILL
             p.color = color
-            canvas.drawCircle(cx + dx, cy + dy, max(0.7f, r * 0.07f), p)
+            canvas.drawCircle(cx, cy, max(0.8f, r * 0.10f), p)
         }
-        p.style = Paint.Style.FILL
-        p.color = color
-        canvas.drawCircle(cx, cy, max(0.8f, r * 0.10f), p)
-        canvas.restore()
     }
 
     private fun cristal(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
@@ -3165,49 +3161,48 @@ class BackgroundRenderer {
         color: Int
     ) {
         if (r <= 0f) return
-        canvas.save()
-        canvas.rotate(giro, cx, cy)
-        val hueso = 0xFFF5F0E6.toInt()
-        p.style = Paint.Style.FILL
-        p.color = conAlfa(hueso, 0.90f)
-        canvas.drawCircle(cx, cy - r * 0.18f, r * 0.52f, p)
-        rect.set(cx - r * 0.34f, cy + r * 0.02f, cx + r * 0.34f, cy + r * 0.58f)
-        canvas.drawRoundRect(rect, r * 0.18f, r * 0.18f, p)
-        // Cuencas.
-        p.color = conAlfa(0xFF1A1020.toInt(), 0.92f)
-        canvas.drawCircle(cx - r * 0.22f, cy - r * 0.18f, r * 0.16f, p)
-        canvas.drawCircle(cx + r * 0.22f, cy - r * 0.18f, r * 0.16f, p)
-        camino.reset()
-        camino.moveTo(cx, cy + r * 0.02f)
-        camino.lineTo(cx - r * 0.10f, cy + r * 0.20f)
-        camino.lineTo(cx + r * 0.10f, cy + r * 0.20f)
-        camino.close()
-        canvas.drawPath(camino, p)
-        // Dientes.
-        trazo.color = conAlfa(0xFF1A1020.toInt(), 0.65f)
-        trazo.strokeWidth = max(0.7f, r * 0.045f)
-        for (i in -2..2) {
-            canvas.drawLine(
-                cx + i * r * 0.11f, cy + r * 0.30f,
-                cx + i * r * 0.11f, cy + r * 0.52f, trazo
+        canvas.withRotation(giro, cx, cy) {
+            val hueso = 0xFFF5F0E6.toInt()
+            p.style = Paint.Style.FILL
+            p.color = conAlfa(hueso, 0.90f)
+            canvas.drawCircle(cx, cy - r * 0.18f, r * 0.52f, p)
+            rect.set(cx - r * 0.34f, cy + r * 0.02f, cx + r * 0.34f, cy + r * 0.58f)
+            canvas.drawRoundRect(rect, r * 0.18f, r * 0.18f, p)
+            // Cuencas.
+            p.color = conAlfa(0xFF1A1020.toInt(), 0.92f)
+            canvas.drawCircle(cx - r * 0.22f, cy - r * 0.18f, r * 0.16f, p)
+            canvas.drawCircle(cx + r * 0.22f, cy - r * 0.18f, r * 0.16f, p)
+            camino.reset()
+            camino.moveTo(cx, cy + r * 0.02f)
+            camino.lineTo(cx - r * 0.10f, cy + r * 0.20f)
+            camino.lineTo(cx + r * 0.10f, cy + r * 0.20f)
+            camino.close()
+            canvas.drawPath(camino, p)
+            // Dientes.
+            trazo.color = conAlfa(0xFF1A1020.toInt(), 0.65f)
+            trazo.strokeWidth = max(0.7f, r * 0.045f)
+            for (i in -2..2) {
+                canvas.drawLine(
+                    cx + i * r * 0.11f, cy + r * 0.30f,
+                    cx + i * r * 0.11f, cy + r * 0.52f, trazo
+                )
+            }
+            // Decoración floral de cempasúchil.
+            val colores = intArrayOf(
+                0xFFFFA000.toInt(), 0xFFE91E63.toInt(), 0xFF7C4DFF.toInt()
             )
+            for (i in 0 until 6) {
+                val ang = i * Math.PI / 3 + giro * 0.02f
+                val px = cx + (cos(ang) * r * 0.72f).toFloat()
+                val py = cy - r * 0.12f + (sin(ang) * r * 0.55f).toFloat()
+                p.color = conAlfa(colores[i % colores.size], 0.75f)
+                canvas.drawCircle(px, py, r * 0.10f, p)
+                p.color = conAlfa(0xFFFFF176.toInt(), 0.85f)
+                canvas.drawCircle(px, py, r * 0.035f, p)
+            }
+            p.color = conAlfa(colores[color % colores.size], 0.9f)
+            canvas.drawCircle(cx, cy - r * 0.48f, r * 0.09f, p)
         }
-        // Decoración floral de cempasúchil.
-        val colores = intArrayOf(
-            0xFFFFA000.toInt(), 0xFFE91E63.toInt(), 0xFF7C4DFF.toInt()
-        )
-        for (i in 0 until 6) {
-            val ang = i * Math.PI / 3 + giro * 0.02f
-            val px = cx + (cos(ang) * r * 0.72f).toFloat()
-            val py = cy - r * 0.12f + (sin(ang) * r * 0.55f).toFloat()
-            p.color = conAlfa(colores[i % colores.size], 0.75f)
-            canvas.drawCircle(px, py, r * 0.10f, p)
-            p.color = conAlfa(0xFFFFF176.toInt(), 0.85f)
-            canvas.drawCircle(px, py, r * 0.035f, p)
-        }
-        p.color = conAlfa(colores[color % colores.size], 0.9f)
-        canvas.drawCircle(cx, cy - r * 0.48f, r * 0.09f, p)
-        canvas.restore()
     }
 
     private fun flor(
@@ -3220,28 +3215,27 @@ class BackgroundRenderer {
         indice: Int
     ) {
         if (r <= 0f) return
-        canvas.save()
-        canvas.rotate(giro, cx, cy)
-        p.style = Paint.Style.FILL
-        for (i in 0 until 5) {
-            val ang = i * Math.PI * 2 / 5
-            val px = cx + (cos(ang) * r * 0.52f).toFloat()
-            val py = cy + (sin(ang) * r * 0.52f).toFloat()
-            p.color = conAlfa(color, 0.55f)
-            canvas.drawCircle(px, py, r * 0.38f, p)
+        canvas.withRotation(giro, cx, cy) {
+            p.style = Paint.Style.FILL
+            for (i in 0 until 5) {
+                val ang = i * Math.PI * 2 / 5
+                val px = cx + (cos(ang) * r * 0.52f).toFloat()
+                val py = cy + (sin(ang) * r * 0.52f).toFloat()
+                p.color = conAlfa(color, 0.55f)
+                canvas.drawCircle(px, py, r * 0.38f, p)
+            }
+            p.color = conAlfa(if (indice % 2 == 0) 0xFFFFF176.toInt() else 0xFFFFB300.toInt(), 0.9f)
+            canvas.drawCircle(cx, cy, r * 0.24f, p)
+            p.color = conAlfa(0xFF8D6E00.toInt(), 0.55f)
+            for (i in 0 until 5) {
+                val ang = i * Math.PI * 2 / 5
+                canvas.drawCircle(
+                    cx + (cos(ang) * r * 0.11f).toFloat(),
+                    cy + (sin(ang) * r * 0.11f).toFloat(),
+                    r * 0.035f, p
+                )
+            }
         }
-        p.color = conAlfa(if (indice % 2 == 0) 0xFFFFF176.toInt() else 0xFFFFB300.toInt(), 0.9f)
-        canvas.drawCircle(cx, cy, r * 0.24f, p)
-        p.color = conAlfa(0xFF8D6E00.toInt(), 0.55f)
-        for (i in 0 until 5) {
-            val ang = i * Math.PI * 2 / 5
-            canvas.drawCircle(
-                cx + (cos(ang) * r * 0.11f).toFloat(),
-                cy + (sin(ang) * r * 0.11f).toFloat(),
-                r * 0.035f, p
-            )
-        }
-        canvas.restore()
     }
 
     private fun mariposa(
@@ -3282,43 +3276,38 @@ class BackgroundRenderer {
 
     private fun hoja(canvas: Canvas, cx: Float, cy: Float, r: Float, giro: Float, color: Int) {
         if (r <= 0f) return
-        canvas.save()
-        canvas.rotate(giro, cx, cy)
-        camino.reset()
-        camino.moveTo(cx, cy - r * 0.65f)
-        camino.quadTo(cx + r * 0.62f, cy - r * 0.10f, cx, cy + r * 0.65f)
-        camino.quadTo(cx - r * 0.62f, cy - r * 0.10f, cx, cy - r * 0.65f)
-        camino.close()
-        p.style = Paint.Style.FILL
-        p.color = conAlfa(color, 0.55f)
-        canvas.drawPath(camino, p)
-        trazo.color = conAlfa(0xFF3E2723.toInt(), 0.35f)
-        trazo.strokeWidth = max(0.6f, r * 0.05f)
-        canvas.drawLine(cx, cy - r * 0.6f, cx, cy + r * 0.6f, trazo)
-        canvas.restore()
+        canvas.withRotation(giro, cx, cy) {
+            camino.reset()
+            camino.moveTo(cx, cy - r * 0.65f)
+            camino.quadTo(cx + r * 0.62f, cy - r * 0.10f, cx, cy + r * 0.65f)
+            camino.quadTo(cx - r * 0.62f, cy - r * 0.10f, cx, cy - r * 0.65f)
+            camino.close()
+            p.style = Paint.Style.FILL
+            p.color = conAlfa(color, 0.55f)
+            canvas.drawPath(camino, p)
+            trazo.color = conAlfa(0xFF3E2723.toInt(), 0.35f)
+            trazo.strokeWidth = max(0.6f, r * 0.05f)
+            canvas.drawLine(cx, cy - r * 0.6f, cx, cy + r * 0.6f, trazo)
+        }
     }
 
     private fun hojaTropical(canvas: Canvas, w: Float, h: Float, el: BackgroundScene.Element, t: Float) {
         val px = (if (el.x < 0.5f) 0.06f else 0.94f) * w
         val py = (0.55f + el.y * 0.4f) * h
         val r = el.tamano * densidadPx * escalaTamano
-        canvas.save()
-        canvas.rotate(
-            (if (el.x < 0.5f) -25f else 25f) + sin(t * 0.3f + el.fase) * 6f,
-            px, py
-        )
-        camino.reset()
-        camino.moveTo(px, py + r * 0.7f)
-        camino.quadTo(px - r * 0.55f, py, px, py - r * 0.8f)
-        camino.quadTo(px + r * 0.55f, py, px, py + r * 0.7f)
-        camino.close()
-        p.style = Paint.Style.FILL
-        p.color = conAlfa(0xFF2E7D32.toInt(), 0.28f + 0.15f * el.profundidad)
-        canvas.drawPath(camino, p)
-        trazo.color = conAlfa(0xFF66BB6A.toInt(), 0.35f)
-        trazo.strokeWidth = 1.2f * densidadPx
-        canvas.drawLine(px, py + r * 0.6f, px, py - r * 0.7f, trazo)
-        canvas.restore()
+        canvas.withRotation((if (el.x < 0.5f) -25f else 25f) + sin(t * 0.3f + el.fase) * 6f, px, py) {
+            camino.reset()
+            camino.moveTo(px, py + r * 0.7f)
+            camino.quadTo(px - r * 0.55f, py, px, py - r * 0.8f)
+            camino.quadTo(px + r * 0.55f, py, px, py + r * 0.7f)
+            camino.close()
+            p.style = Paint.Style.FILL
+            p.color = conAlfa(0xFF2E7D32.toInt(), 0.28f + 0.15f * el.profundidad)
+            canvas.drawPath(camino, p)
+            trazo.color = conAlfa(0xFF66BB6A.toInt(), 0.35f)
+            trazo.strokeWidth = 1.2f * densidadPx
+            canvas.drawLine(px, py + r * 0.6f, px, py - r * 0.7f, trazo)
+        }
     }
 
     private fun corazon(
@@ -3363,58 +3352,57 @@ class BackgroundRenderer {
         variante: Int
     ) {
         if (r <= 0f) return
-        canvas.save()
-        canvas.rotate(giro, cx, cy)
-        // Tronco.
-        p.style = Paint.Style.FILL
-        p.color = conAlfa(0xFF6D4C41.toInt(), 0.9f)
-        rect.set(cx - r * 0.10f, cy + r * 0.72f, cx + r * 0.10f, cy + r * 1.02f)
-        canvas.drawRect(rect, p)
-        // Tres pisos de ramas verdes, de abajo hacia arriba.
-        val verdes = intArrayOf(
-            0xFF1B5E20.toInt(), 0xFF2E7D32.toInt(), 0xFF43A047.toInt()
-        )
-        for (piso in 0 until 3) {
-            val ancho = r * (0.95f - piso * 0.26f)
-            val baseY = cy + r * (0.82f - piso * 0.52f)
-            val puntaY = baseY - r * 0.78f
-            camino.reset()
-            camino.moveTo(cx, puntaY)
-            camino.quadTo(cx + ancho * 0.55f, baseY - r * 0.28f, cx + ancho, baseY)
-            camino.quadTo(cx + ancho * 0.45f, baseY - r * 0.10f, cx, baseY - r * 0.06f)
-            camino.quadTo(cx - ancho * 0.45f, baseY - r * 0.10f, cx - ancho, baseY)
-            camino.quadTo(cx - ancho * 0.55f, baseY - r * 0.28f, cx, puntaY)
-            camino.close()
-            p.color = conAlfa(verdes[piso], 0.92f)
-            canvas.drawPath(camino, p)
-        }
-        // Esferas rojas con brillo (alguna dorada/azul según la variante).
-        val esferas = arrayOf(
-            floatArrayOf(-0.52f, 0.58f), floatArrayOf(0.30f, 0.66f),
-            floatArrayOf(0.62f, 0.38f), floatArrayOf(-0.28f, 0.24f),
-            floatArrayOf(0.12f, 0.02f), floatArrayOf(-0.42f, -0.28f),
-            floatArrayOf(0.34f, -0.42f), floatArrayOf(-0.10f, -0.62f)
-        )
-        for ((i, pos) in esferas.withIndex()) {
-            val ex = cx + pos[0] * r
-            val ey = cy + pos[1] * r
-            val color = when {
-                i % 4 == 3 && variante == 1 -> 0xFFFFCA28.toInt()
-                i % 4 == 3 && variante == 2 -> 0xFF42A5F5.toInt()
-                else -> 0xFFE53935.toInt()
+        canvas.withRotation(giro, cx, cy) {
+            // Tronco.
+            p.style = Paint.Style.FILL
+            p.color = conAlfa(0xFF6D4C41.toInt(), 0.9f)
+            rect.set(cx - r * 0.10f, cy + r * 0.72f, cx + r * 0.10f, cy + r * 1.02f)
+            canvas.drawRect(rect, p)
+            // Tres pisos de ramas verdes, de abajo hacia arriba.
+            val verdes = intArrayOf(
+                0xFF1B5E20.toInt(), 0xFF2E7D32.toInt(), 0xFF43A047.toInt()
+            )
+            for (piso in 0 until 3) {
+                val ancho = r * (0.95f - piso * 0.26f)
+                val baseY = cy + r * (0.82f - piso * 0.52f)
+                val puntaY = baseY - r * 0.78f
+                camino.reset()
+                camino.moveTo(cx, puntaY)
+                camino.quadTo(cx + ancho * 0.55f, baseY - r * 0.28f, cx + ancho, baseY)
+                camino.quadTo(cx + ancho * 0.45f, baseY - r * 0.10f, cx, baseY - r * 0.06f)
+                camino.quadTo(cx - ancho * 0.45f, baseY - r * 0.10f, cx - ancho, baseY)
+                camino.quadTo(cx - ancho * 0.55f, baseY - r * 0.28f, cx, puntaY)
+                camino.close()
+                p.color = conAlfa(verdes[piso], 0.92f)
+                canvas.drawPath(camino, p)
             }
-            p.color = conAlfa(color, 0.95f)
-            canvas.drawCircle(ex, ey, r * 0.11f, p)
-            p.color = conAlfa(Color.WHITE, 0.75f)
-            canvas.drawCircle(ex - r * 0.035f, ey - r * 0.035f, r * 0.032f, p)
+            // Esferas rojas con brillo (alguna dorada/azul según la variante).
+            val esferas = arrayOf(
+                floatArrayOf(-0.52f, 0.58f), floatArrayOf(0.30f, 0.66f),
+                floatArrayOf(0.62f, 0.38f), floatArrayOf(-0.28f, 0.24f),
+                floatArrayOf(0.12f, 0.02f), floatArrayOf(-0.42f, -0.28f),
+                floatArrayOf(0.34f, -0.42f), floatArrayOf(-0.10f, -0.62f)
+            )
+            for ((i, pos) in esferas.withIndex()) {
+                val ex = cx + pos[0] * r
+                val ey = cy + pos[1] * r
+                val color = when {
+                    i % 4 == 3 && variante == 1 -> 0xFFFFCA28.toInt()
+                    i % 4 == 3 && variante == 2 -> 0xFF42A5F5.toInt()
+                    else -> 0xFFE53935.toInt()
+                }
+                p.color = conAlfa(color, 0.95f)
+                canvas.drawCircle(ex, ey, r * 0.11f, p)
+                p.color = conAlfa(Color.WHITE, 0.75f)
+                canvas.drawCircle(ex - r * 0.035f, ey - r * 0.035f, r * 0.032f, p)
+            }
+            // Estrellita dorada en la punta, parpadeando.
+            estrella(
+                canvas, cx, cy - r * 1.28f,
+                r * (0.20f + 0.13f * parpadeo),
+                0xFFFFD54F.toInt(), 0.45f + 0.55f * parpadeo
+            )
         }
-        // Estrellita dorada en la punta, parpadeando.
-        estrella(
-            canvas, cx, cy - r * 1.28f,
-            r * (0.20f + 0.13f * parpadeo),
-            0xFFFFD54F.toInt(), 0.45f + 0.55f * parpadeo
-        )
-        canvas.restore()
     }
 
     /**
@@ -3496,48 +3484,46 @@ class BackgroundRenderer {
 
     private fun trebol(canvas: Canvas, cx: Float, cy: Float, r: Float, giro: Float, color: Int) {
         if (r <= 0f) return
-        canvas.save()
-        canvas.rotate(giro, cx, cy)
-        p.style = Paint.Style.FILL
-        p.color = color
-        for (i in 0 until 3) {
-            val ang = -Math.PI / 2 + i * Math.PI * 2 / 3
-            val px = cx + (cos(ang) * r * 0.42f).toFloat()
-            val py = cy + (sin(ang) * r * 0.42f).toFloat()
-            canvas.drawCircle(px, py, r * 0.40f, p)
+        canvas.withRotation(giro, cx, cy) {
+            p.style = Paint.Style.FILL
+            p.color = color
+            for (i in 0 until 3) {
+                val ang = -Math.PI / 2 + i * Math.PI * 2 / 3
+                val px = cx + (cos(ang) * r * 0.42f).toFloat()
+                val py = cy + (sin(ang) * r * 0.42f).toFloat()
+                canvas.drawCircle(px, py, r * 0.40f, p)
+            }
+            trazo.color = color
+            trazo.strokeWidth = max(0.8f, r * 0.12f)
+            canvas.drawLine(cx, cy + r * 0.25f, cx, cy + r * 1.05f, trazo)
         }
-        trazo.color = color
-        trazo.strokeWidth = max(0.8f, r * 0.12f)
-        canvas.drawLine(cx, cy + r * 0.25f, cx, cy + r * 1.05f, trazo)
-        canvas.restore()
     }
 
     private fun huevo(canvas: Canvas, cx: Float, cy: Float, r: Float, giro: Float, color: Int) {
         if (r <= 0f) return
-        canvas.save()
-        canvas.rotate(giro, cx, cy)
-        val colores = intArrayOf(
-            0xFFEF5350.toInt(), 0xFF42A5F5.toInt(), 0xFF66BB6A.toInt(),
-            0xFFFFCA28.toInt(), 0xFFAB47BC.toInt()
-        )
-        val base = colores[color % colores.size]
-        p.style = Paint.Style.FILL
-        p.color = conAlfa(0xFFFFF8E1.toInt(), 0.85f)
-        rect.set(cx - r * 0.48f, cy - r * 0.68f, cx + r * 0.48f, cy + r * 0.68f)
-        canvas.drawOval(rect, p)
-        camino.reset()
-        camino.addOval(rect, Path.Direction.CW)
-        canvas.save()
-        canvas.clipPath(camino)
-        p.color = conAlfa(base, 0.75f)
-        canvas.drawRect(cx - r * 0.55f, cy - r * 0.18f, cx + r * 0.55f, cy - r * 0.02f, p)
-        canvas.drawRect(cx - r * 0.55f, cy + r * 0.20f, cx + r * 0.55f, cy + r * 0.34f, p)
-        for (i in -1..1) {
-            canvas.drawCircle(cx + i * r * 0.24f, cy - r * 0.40f, r * 0.07f, p)
-            canvas.drawCircle(cx + i * r * 0.24f, cy + r * 0.48f, r * 0.07f, p)
+        canvas.withRotation(giro, cx, cy) {
+            val colores = intArrayOf(
+                0xFFEF5350.toInt(), 0xFF42A5F5.toInt(), 0xFF66BB6A.toInt(),
+                0xFFFFCA28.toInt(), 0xFFAB47BC.toInt()
+            )
+            val base = colores[color % colores.size]
+            p.style = Paint.Style.FILL
+            p.color = conAlfa(0xFFFFF8E1.toInt(), 0.85f)
+            rect.set(cx - r * 0.48f, cy - r * 0.68f, cx + r * 0.48f, cy + r * 0.68f)
+            canvas.drawOval(rect, p)
+            camino.reset()
+            camino.addOval(rect, Path.Direction.CW)
+            canvas.withSave {
+                canvas.clipPath(camino)
+                p.color = conAlfa(base, 0.75f)
+                canvas.drawRect(cx - r * 0.55f, cy - r * 0.18f, cx + r * 0.55f, cy - r * 0.02f, p)
+                canvas.drawRect(cx - r * 0.55f, cy + r * 0.20f, cx + r * 0.55f, cy + r * 0.34f, p)
+                for (i in -1..1) {
+                    canvas.drawCircle(cx + i * r * 0.24f, cy - r * 0.40f, r * 0.07f, p)
+                    canvas.drawCircle(cx + i * r * 0.24f, cy + r * 0.48f, r * 0.07f, p)
+                }
+            }
         }
-        canvas.restore()
-        canvas.restore()
     }
 
     private fun conejo(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int) {

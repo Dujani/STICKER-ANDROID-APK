@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Menú de selección de texto de la terminal. -->
+    <string name="paste_text">Colar</string>
+    <string name="copy_text">Copiar</string>
+    <string name="text_selection_more">Mais…</string>
+</resources>

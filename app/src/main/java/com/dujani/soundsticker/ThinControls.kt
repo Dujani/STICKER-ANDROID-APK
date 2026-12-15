@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 
 /**
@@ -55,9 +56,9 @@ fun ThinSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     palette: ThemeManager.Palette,
+    modifier: Modifier = Modifier,
     steps: Int = 0,
     color: Color = Color.Unspecified,
-    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     descripcion: String? = null,
     onFinished: (() -> Unit)? = null,
@@ -158,10 +159,8 @@ fun ThinSlider(
                 .align(Alignment.Center)
                 .clip(formaPista)
                 .background(pistaColor.copy(alpha = 0.30f * alfa))
-                .then(
-                    labBorder(
-                        colorEfectivo.copy(alpha = 0.55f * alfa), formaPista
-                    )
+                .labBorder(
+                    colorEfectivo.copy(alpha = 0.55f * alfa), formaPista
                 )
         ) {
             Box(
@@ -175,15 +174,13 @@ fun ThinSlider(
         // Círculo con el mismo centro vertical que la pista.
         Box(
             Modifier
-                .offset(x = anchoUtil * fraccion)
+                .offset { IntOffset((anchoUtil * fraccion).roundToPx(), 0) }
                 .align(Alignment.CenterStart)
                 .size(10.dp)
                 .clip(CircleShape)
                 .background(colorEfectivo.copy(alpha = alfa))
-                .then(
-                    labBorder(
-                        colorEfectivo.copy(alpha = 0.75f * alfa), CircleShape
-                    )
+                .labBorder(
+                    colorEfectivo.copy(alpha = 0.75f * alfa), CircleShape
                 )
         )
     }
@@ -213,8 +210,8 @@ private fun valorDesdeX(
 fun ThinSwitch(
     checked: Boolean,
     palette: ThemeManager.Palette,
-    color: Color = Color.Unspecified,
     modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
     descripcion: String? = null,
     onChange: ((Boolean) -> Unit)? = null
 ) {
@@ -271,26 +268,27 @@ fun ThinSwitch(
                         Color(palette.stroke).copy(alpha = 0.30f)
                     }
                 )
-                .then(
-                    labBorder(
-                        if (checked) color.copy(alpha = 0.65f)
-                        else Color(palette.stroke).copy(alpha = 0.65f),
-                        forma
-                    )
+                .labBorder(
+                    if (checked) color.copy(alpha = 0.65f)
+                    else Color(palette.stroke).copy(alpha = 0.65f),
+                    forma
                 )
         ) {
             Box(
                 Modifier
-                    .offset(x = desplazamiento, y = 2.dp)
+                    .offset {
+                        IntOffset(
+                            desplazamiento.roundToPx(),
+                            2.dp.roundToPx()
+                        )
+                    }
                     .size(12.dp)
                     .clip(CircleShape)
                     .background(if (checked) color else Color(palette.muted))
-                    .then(
-                        labBorder(
-                            if (checked) color.copy(alpha = 0.75f)
-                            else Color(palette.muted).copy(alpha = 0.75f),
-                            CircleShape
-                        )
+                    .labBorder(
+                        if (checked) color.copy(alpha = 0.75f)
+                        else Color(palette.muted).copy(alpha = 0.75f),
+                        CircleShape
                     )
             )
         }

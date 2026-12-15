@@ -71,8 +71,7 @@ public final class WhatsAppCapabilities {
                     }
                 } catch (RuntimeException ignored) {
                 }
-                long code = android.os.Build.VERSION.SDK_INT >= 28
-                        ? info.getLongVersionCode() : info.versionCode;
+                long code = info.getLongVersionCode();
                 list.add(new Target(packages[i], label,
                         info.versionName == null ? "N/D" : info.versionName,
                         code, enabled, importOk));

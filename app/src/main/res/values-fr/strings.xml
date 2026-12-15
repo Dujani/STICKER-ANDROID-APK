@@ -16,9 +16,26 @@
     <string name="finder_date">DATE</string>
     <string name="finder_size">TAILLE</string>
     <string name="finder_results">RÉSULTATS</string>
-    <string name="finder_results_count">%1$d résultat(s) · %2$d sélectionné(s)</string>
-    <string name="finder_analyzing">Analyse… %1$d fichiers</string>
-    <string name="finder_analyzing_current">Analyse… %1$d fichiers · %2$s</string>
+    <plurals name="finder_results_count">
+        <item quantity="one">%1$d résultat</item>
+        <item quantity="many">%1$d résultats</item>
+        <item quantity="other">%1$d résultats</item>
+    </plurals>
+    <plurals name="finder_selected_count">
+        <item quantity="one">%1$d sélectionné</item>
+        <item quantity="many">%1$d sélectionnés</item>
+        <item quantity="other">%1$d sélectionnés</item>
+    </plurals>
+    <plurals name="finder_analyzing">
+        <item quantity="one">Analyse… %1$d fichier</item>
+        <item quantity="many">Analyse… %1$d fichiers</item>
+        <item quantity="other">Analyse… %1$d fichiers</item>
+    </plurals>
+    <plurals name="finder_analyzing_current">
+        <item quantity="one">Analyse… %1$d fichier · %2$s</item>
+        <item quantity="many">Analyse… %1$d fichiers · %2$s</item>
+        <item quantity="other">Analyse… %1$d fichiers · %2$s</item>
+    </plurals>
     <string name="finder_cancel">ANNULER LA RECHERCHE</string>
     <string name="finder_searching">Recherche de packs…</string>
     <string name="finder_empty">Aucun résultat. Choisissez un dossier ou appuyez sur Rechercher.</string>
@@ -37,15 +54,24 @@
     <string name="finder_err_open">Impossible d’ouvrir le dossier choisi</string>
     <string name="finder_err_too_big">Le dossier est trop volumineux (plus de 30 000 éléments)</string>
     <string name="finder_empty_folder">Aucun fichier .zip ou .stk n’a été trouvé dans ce dossier.</string>
+    <string name="finder_partial_limits">Recherche partielle : %1$s. Les résultats affichés sont ceux trouvés jusqu’à cette limite.</string>
     <string name="finder_cancelled_partial">Recherche annulée. Les résultats partiels sont conservés.</string>
     <string name="finder_error">Erreur de recherche : %1$s</string>
     <string name="finder_need_access">Pour rechercher dans tous les dossiers, accordez “Accès à tous les fichiers” à l’app. Il sert uniquement à lire les .zip et .stk sur cet appareil.</string>
     <string name="finder_empty_all">Aucun .zip ou .stk trouvé dans le stockage. Utilisez CHOISIR UN DOSSIER pour ouvrir un dossier précis.</string>
     <string name="finder_cancelled">Recherche annulée.</string>
     <string name="finder_error_walk">Impossible de parcourir le stockage. Utilisez CHOISIR UN DOSSIER et sélectionnez le dossier. (%1$s)</string>
-    <string name="finder_media_imported">%1$d élément(s) multimédia importé(s) dans le stockage de l’app.</string>
+    <plurals name="finder_media_imported">
+        <item quantity="one">%1$d élément multimédia importé dans le stockage de l’app.</item>
+        <item quantity="many">%1$d éléments multimédias importés dans le stockage de l’app.</item>
+        <item quantity="other">%1$d éléments multimédias importés dans le stockage de l’app.</item>
+    </plurals>
     <string name="finder_no_compatible">Le pack ne contient aucun sticker ni média compatible.</string>
-    <string name="finder_import_summary">%1$d/%2$d fichier(s) importé(s) avec succès.</string>
+    <plurals name="finder_import_summary">
+        <item quantity="one">%1$d/%2$d fichier importé avec succès.</item>
+        <item quantity="many">%1$d/%2$d fichiers importés avec succès.</item>
+        <item quantity="other">%1$d/%2$d fichiers importés avec succès.</item>
+    </plurals>
     <string name="finder_root_folder">dossier</string>
     <string name="theme_title">THÈMES ET FONDS</string>
     <string name="theme_subtitle">COMBINAISONS INFINIES · 28 FONDS · CHANGEMENT GLOBAL</string>
@@ -66,6 +92,35 @@
     <string name="theme_reset_confirm">Revenir au thème par défaut ? Les réglages actuels du thème seront effacés. Les stickers et les sessions WhatsApp ne sont pas touchés.</string>
     <string name="theme_cancel">ANNULER</string>
     <string name="theme_reset_do">RÉINITIALISER</string>
+    <string name="typography_card">TYPOGRAPHIE</string>
+    <string name="typography_help">Taille, famille, graisse et style de toute l’app, sans exceptions ni écrans exclus.</string>
+    <string name="typography_size">TAILLE DU TEXTE</string>
+    <string name="typography_size_help">S’applique en temps réel à tous les textes de tous les écrans, y compris le Laboratoire.</string>
+    <string name="typography_reset">RÉINITIALISER</string>
+    <string name="typography_family">FAMILLE DE POLICE</string>
+    <string name="typography_search_hint">RECHERCHER UNE POLICE</string>
+    <string name="typography_favorites">FAVORIS</string>
+    <string name="typography_preview_text">Aa Bb Cc · ÀÂÉÈÊËÎÏÔÙÛÜŸÇ àâéèêëîïôùûüÿç 0123456789</string>
+    <string name="typography_weight">GRAISSE</string>
+    <string name="typography_style">STYLE</string>
+    <string name="typography_normal">NORMAL</string>
+    <string name="typography_italic">ITALIQUE</string>
+    <string name="typography_bold_italic">GRAS ITALIQUE</string>
+    <string name="typography_download">TÉLÉCHARGER</string>
+    <string name="typography_download_ok">Police téléchargée et appliquée.</string>
+    <string name="typography_download_error">Échec du téléchargement : %1$s</string>
+    <plurals name="typography_total">
+        <item quantity="one">%1$d police réelle disponible</item>
+        <item quantity="many">%1$d polices réelles disponibles</item>
+        <item quantity="other">%1$d polices réelles disponibles</item>
+    </plurals>
+    <string name="typography_no_results">Aucune police ne correspond à la recherche.</string>
+    <string name="typography_contour_card">CONTOURS GLOBAUX</string>
+    <string name="typography_contour_help">Contours globaux pour les menus, sous-menus, options, boutons, dialogues, avis et réglages. L’intensité contrôle la luminosité (0 les masque) et l’épaisseur définit le trait de 0 à 10 dans toute l’interface.</string>
+    <string name="typography_contour">INTENSITÉ DU CONTOUR</string>
+    <string name="typography_contour_thickness">ÉPAISSEUR DU CONTOUR</string>
+    <string name="typography_corner_help" formatted="false">Un seul pourcentage arrondit les cartes, dialogues, boutons et contrôles de toute l’app. 1 % est carré et 100 % est en forme de pilule ; il est enregistré avec le thème et ne duplique pas le contrôle des contours.</string>
+    <string name="ui_style_card">STYLE D’INTERFACE</string>
     <string name="language_card">LANGUE DE L’APP</string>
     <string name="language_help">S’applique à toute l’interface. L’écran redémarre lors du changement.</string>
     <string name="language_system">SYSTÈME</string>

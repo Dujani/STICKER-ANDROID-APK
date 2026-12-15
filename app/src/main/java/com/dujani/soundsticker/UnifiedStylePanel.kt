@@ -122,15 +122,13 @@ Color(palette.card).copy(
                                     )
                                 )
                             )
-                            .then(
-                                labBorder(
-                                    if (valor == ThemeManager.STYLE_GLASS) {
-                                        Color(palette.accent).copy(alpha = 0.7f)
-                                    } else {
-                                        Color(palette.stroke)
-                                    },
-                                    previewShape
-                                )
+                            .labBorder(
+                                if (valor == ThemeManager.STYLE_GLASS) {
+                                    Color(palette.accent).copy(alpha = 0.7f)
+                                } else {
+                                    Color(palette.stroke)
+                                },
+                                previewShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -194,7 +192,7 @@ Color(palette.card).copy(
                     nombres[estilo],
                     editingStyle == estilo,
                     palette,
-                    Color(palette.accent)
+                    accent = Color(palette.accent)
                 ) { onEditingStyle(estilo) }
             }
         }
@@ -409,7 +407,7 @@ private fun CategoriaChips(
         // color de la categoría, como en la captura de referencia.
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             opciones.forEach { (etiqueta, valor) ->
-                TemaOption(etiqueta, seleccionado == valor, palette, color) {
+                TemaOption(etiqueta, seleccionado == valor, palette, accent = color) {
                     onElegir(valor)
                 }
             }
@@ -444,13 +442,13 @@ fun ColorChannelEditor(
                     .size(28.dp, 20.dp)
                     .clip(RoundedCornerShape((6f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
                     .background(Color(color.toArgb()))
-                    .then(labBorder(Color(palette.stroke), RoundedCornerShape((6f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)))
+                    .labBorder(Color(palette.stroke), RoundedCornerShape((6f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp))
             )
         }
         Spacer(Modifier.height(6.dp))
         TemaGrid2(ColorFormat.values().size) { indice ->
             val opcion = ColorFormat.values()[indice]
-            TemaOption(opcion.label, opcion == formato, palette, Color(palette.accent)) {
+            TemaOption(opcion.label, opcion == formato, palette, accent = Color(palette.accent)) {
                 onFormato(opcion)
             }
         }
@@ -460,7 +458,7 @@ fun ColorChannelEditor(
             Modifier
                 .fillMaxWidth()
                 .background(Color(palette.bg), shape)
-                .then(labBorder(Color(palette.stroke), shape))
+                .labBorder(Color(palette.stroke), shape)
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             BasicTextField(

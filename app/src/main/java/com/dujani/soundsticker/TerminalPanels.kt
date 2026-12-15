@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -872,14 +873,12 @@ private fun PanelPerfil(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .then(
-                                labBorder(
-                                    Color(
-                                        if (enUso) palette.accent
-                                        else palette.stroke
-                                    ),
-                                    RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
-                                )
+                            .labBorder(
+                                Color(
+                                    if (enUso) palette.accent
+                                    else palette.stroke
+                                ),
+                                RoundedCornerShape((12f * ThemeManager.cornerScale(androidx.compose.ui.platform.LocalContext.current)).dp)
                             )
                             .padding(10.dp)
                     ) {
@@ -1325,7 +1324,7 @@ private fun CampoTexto(
         Modifier
             .fillMaxWidth()
             .background(Color(palette.bg), forma)
-            .then(labBorder(Color(palette.stroke), forma))
+            .labBorder(Color(palette.stroke), forma)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         if (valor.isEmpty()) {
@@ -1369,7 +1368,7 @@ internal fun PanelPermisos(
     onCerrar: () -> Unit
 ) {
     val context = LocalContext.current
-    var version by remember { mutableStateOf(0) }
+    var version by remember { mutableIntStateOf(0) }
     val lanzador = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { version += 1 }
@@ -1393,7 +1392,7 @@ internal fun PanelPermisos(
     }
 
     @Composable
-    fun estado(nombre: String, concedido: Boolean) {
+    fun Estado(nombre: String, concedido: Boolean) {
         Text(
             "$nombre: ${if (concedido) "CONCEDIDO" else "PENDIENTE"}",
             color = Color(if (concedido) palette.green else palette.amber),
@@ -1418,13 +1417,13 @@ internal fun PanelPermisos(
             Spacer(Modifier.height(12.dp))
             LabSectionLabel("ESTADO REAL", palette)
             Spacer(Modifier.height(4.dp))
-            estado("Notificaciones", notificaciones)
-            estado("Vídeos", medios)
-            estado("Todos los archivos", archivos)
-            estado("Batería sin restricciones", bateria)
-            estado("Autoarranque del sistema", autoarranque)
-            estado("Contactos (destinatarios)", contactos)
-            estado("Instalar actualizaciones", instalar)
+            Estado("Notificaciones", notificaciones)
+            Estado("Vídeos", medios)
+            Estado("Todos los archivos", archivos)
+            Estado("Batería sin restricciones", bateria)
+            Estado("Autoarranque del sistema", autoarranque)
+            Estado("Contactos (destinatarios)", contactos)
+            Estado("Instalar actualizaciones", instalar)
 
             Spacer(Modifier.height(12.dp))
             LabAction(

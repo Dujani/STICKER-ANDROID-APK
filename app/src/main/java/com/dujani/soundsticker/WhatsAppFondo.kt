@@ -125,8 +125,9 @@ object WhatsAppFondo {
             detalle = "Iniciando el servicio en primer plano…",
             error = ""
         )
-        val intent = Intent(context, WhatsAppFondoService::class.java)
-            .setAction(WhatsAppFondoService.ACCION_INICIAR)
+        val intent = WhatsAppFondoService.intentPara(
+            context, WhatsAppFondoService.ACCION_INICIAR
+        )
         try {
             ContextCompat.startForegroundService(context, intent)
         } catch (t: Throwable) {
@@ -156,14 +157,15 @@ object WhatsAppFondo {
                 ultimaComprobacion = System.currentTimeMillis()
             )
         }
-        val intent = Intent(context, WhatsAppFondoService::class.java)
-            .setAction(WhatsAppFondoService.ACCION_DETENER)
+        val intent = WhatsAppFondoService.intentPara(
+            context, WhatsAppFondoService.ACCION_DETENER
+        )
         try {
             context.startService(intent)
         } catch (t: Throwable) {
             if (t.esFatal()) throw t
             runCatchingSeguro {
-                context.stopService(Intent(context, WhatsAppFondoService::class.java))
+                context.stopService(WhatsAppFondoService.intentPara(context))
             }
         }
         pid(context)?.let { numero ->
@@ -214,6 +216,17 @@ class WhatsAppFondoService : Service() {
         @Volatile
         var activa: Boolean = false
             private set
+
+        /**
+         * Único intent del servicio: explícito, con componente exacto.
+         * Arrancar y detener usan siempre esta factoría, de modo que
+         * stopService recibe el mismo componente que se arrancó (nunca
+         * una instancia suelta que no coincida con nada).
+         */
+        fun intentPara(context: Context, accion: String? = null): Intent =
+            Intent(context, WhatsAppFondoService::class.java).apply {
+                if (accion != null) setAction(accion)
+            }
     }
 
     private val handler = Handler(Looper.getMainLooper())

@@ -1108,12 +1108,10 @@ private fun SelectableRow(
             .background(
                 if (selected) accent.copy(alpha = 0.16f) else Color(StyleConfigStore.surfaceColor(androidx.compose.ui.platform.LocalContext.current, palette))
             )
-            .then(
-                labBorder(
-                    if (selected) accent else Color(palette.stroke),
-                    shape,
-                    if (selected) 2.dp else 1.dp
-                )
+            .labBorder(
+                if (selected) accent else Color(palette.stroke),
+                shape,
+                if (selected) 2.dp else 1.dp
             )
             .clickable(onClick = onClick)
             .padding(10.dp),
@@ -1159,7 +1157,7 @@ private fun FileCenterRow(
             .fillMaxWidth()
             .clip(shape)
             .background(Color(StyleConfigStore.surfaceColor(androidx.compose.ui.platform.LocalContext.current, palette)))
-            .then(labBorder(Color(palette.stroke), shape))
+            .labBorder(Color(palette.stroke), shape)
             .padding(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -71,6 +71,8 @@ class ArranqueJobService : JobService() {
 
 object ArranqueJob {
 
+    // Fuera del rango 100000–101000 reservado a WorkManager en
+    // SoundStickerApplication.workManagerConfiguration.
     const val ID = 4210
     const val ID_INMEDIATO = 4211
 

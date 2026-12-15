@@ -3,8 +3,6 @@ package com.dujani.soundsticker
 import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.Context
-import android.content.Intent
-import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -462,8 +460,9 @@ object WhatsAppFondoManager {
             detalle = "Iniciando el servicio en primer plano…",
             error = ""
         )
-        val intent = Intent(context, WhatsAppFondoService::class.java)
-            .setAction(WhatsAppFondoService.ACCION_INICIAR)
+        val intent = WhatsAppFondoService.intentPara(
+            context, WhatsAppFondoService.ACCION_INICIAR
+        )
         try {
             ContextCompat.startForegroundService(context, intent)
         } catch (t: Throwable) {
@@ -510,13 +509,14 @@ object WhatsAppFondoManager {
             error = ""
         )
 
-        val intent = Intent(context, WhatsAppFondoService::class.java)
-            .setAction(WhatsAppFondoService.ACCION_DETENER)
+        val intent = WhatsAppFondoService.intentPara(
+            context, WhatsAppFondoService.ACCION_DETENER
+        )
         try {
             context.startService(intent)
         } catch (t: Throwable) {
             if (t.esFatal()) throw t
-            runCatchingSeguro { context.stopService(Intent(context, WhatsAppFondoService::class.java)) }
+            runCatchingSeguro { context.stopService(WhatsAppFondoService.intentPara(context)) }
         }
 
         // Si el servicio ya no existe, el PID puede quedar huérfano. Se
@@ -531,7 +531,7 @@ object WhatsAppFondoManager {
             delay(180)
         }
         if (servicioActivo(context)) {
-            runCatchingSeguro { context.stopService(Intent(context, WhatsAppFondoService::class.java)) }
+            runCatchingSeguro { context.stopService(WhatsAppFondoService.intentPara(context)) }
             val fin2 = System.currentTimeMillis() + 4_000L
             while (System.currentTimeMillis() < fin2 && servicioActivo(context)) delay(150)
         }
@@ -648,7 +648,7 @@ object WhatsAppFondoManager {
             appendLine("Permisos")
             appendLine("  Notificaciones: ${if (PermisosApp.notificaciones(context)) "concedido" else "faltante"}")
             appendLine("  Batería sin restricciones: ${if (PermisosApp.bateria(context)) "sí" else "no"}")
-            appendLine("  Servicio en primer plano: ${if (Build.VERSION.SDK_INT >= 28) "declarado" else "n/d"}")
+            appendLine("  Servicio en primer plano: declarado")
             appendLine()
             appendLine("Archivos")
             appendLine("  Estado: ${File(WhatsAppFondo.almacen(context), ARCHIVO_ESTADO).absolutePath}")

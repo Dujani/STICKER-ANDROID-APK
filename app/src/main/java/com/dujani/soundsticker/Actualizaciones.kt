@@ -513,7 +513,7 @@ object Actualizaciones {
                 )
             verificarPaquete(context, archivo, versionArchivo)
             verificarArquitectura(archivo)
-            if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+            if (!context.packageManager.canRequestPackageInstalls()) {
                 context.startActivity(
                     Intent(
                         Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -784,12 +784,7 @@ object Actualizaciones {
     }
 
     private fun huellasFirma(info: android.content.pm.PackageInfo): Set<String> {
-        val firmas = if (Build.VERSION.SDK_INT >= 28) {
-            info.signingInfo?.apkContentsSigners
-        } else {
-            @Suppress("DEPRECATION")
-            info.signatures
-        } ?: return emptySet()
+        val firmas = info.signingInfo?.apkContentsSigners ?: return emptySet()
         return firmas.map { sha256(it.toByteArray()) }.toSet()
     }
 
@@ -854,18 +849,18 @@ object Actualizaciones {
                 md.update(buffer, 0, n)
             }
         }
-        return md.digest().joinToString("") { "%02x".format(it) }
+        return md.digest().joinToString("") { "%02x".format(java.util.Locale.US, it) }
     }
 
     private fun sha256(datos: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(datos)
-            .joinToString("") { "%02x".format(it) }
+            .joinToString("") { "%02x".format(java.util.Locale.US, it) }
 
     fun formatoBytes(bytes: Long): String = when {
         bytes >= 1024L * 1024 * 1024 ->
-            String.format("%.2f GB", bytes / (1024.0 * 1024 * 1024))
-        bytes >= 1024L * 1024 -> String.format("%.1f MB", bytes / (1024.0 * 1024))
-        bytes >= 1024L -> String.format("%.0f KB", bytes / 1024.0)
+            String.format(java.util.Locale.getDefault(), "%.2f GB", bytes / (1024.0 * 1024 * 1024))
+        bytes >= 1024L * 1024 -> String.format(java.util.Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024))
+        bytes >= 1024L -> String.format(java.util.Locale.getDefault(), "%.0f KB", bytes / 1024.0)
         else -> "$bytes B"
     }
 

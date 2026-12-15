@@ -53,7 +53,7 @@ class StickerFinderUiTest {
         val buscar = rule.activity.getString(R.string.finder_search)
         val filtros = rule.activity.getString(R.string.finder_filters)
         val resultados = rule.activity.getString(R.string.finder_results)
-        val cero = rule.activity.getString(R.string.finder_results_count, 0, 0)
+        val cero = rule.activity.resources.getQuantityString(R.plurals.finder_results_count, 0, 0)
         val importarCero = rule.activity.getString(R.string.finder_import_count, 0)
 
         rule.onNodeWithText(titulo).assertIsDisplayed()

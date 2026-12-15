@@ -151,7 +151,7 @@ object OrdenesTerminalFondo {
     private fun nonceNuevo(carpeta: File, nonce: String): Boolean {
         val hash = java.security.MessageDigest.getInstance("SHA-256")
             .digest(nonce.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+            .joinToString("") { "%02x".format(java.util.Locale.US, it) }
         val archivo = File(carpeta, ARCHIVO_VISTAS)
         val vistas = runCatchingSeguro {
             archivo.readLines().filter { it.isNotBlank() }

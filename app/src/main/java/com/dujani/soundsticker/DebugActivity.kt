@@ -1,6 +1,5 @@
 package com.dujani.soundsticker
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -173,7 +172,7 @@ private fun PantallaDebug() {
                             end = Offset.Infinite
                         )
                     )
-                    .then(bordeClasico(palette.stroke, forma))
+                    .bordeClasico(palette.stroke, forma)
                     .padding(16.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -242,7 +241,7 @@ private fun BotonDebug(
                     StyleConfigStore.conOpacidadTarjeta(context, palette.card)
                 )
             )
-            .then(bordeClasico(palette.stroke, forma))
+            .bordeClasico(palette.stroke, forma)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(color = Color(palette.accent)),
@@ -268,12 +267,12 @@ private fun BotonDebug(
  * A 0 en cualquiera de los dos controles no se dibuja nada.
  */
 @Composable
-private fun bordeClasico(colorBase: Int, forma: Shape): Modifier {
+private fun Modifier.bordeClasico(colorBase: Int, forma: Shape): Modifier {
     val apariencia by AppearanceStore.estado.collectAsState()
     if (apariencia.outlineIntensity <= 0 || apariencia.outlineThickness <= 0) {
-        return Modifier
+        return this
     }
-    return Modifier.border(
+    return border(
         apariencia.outlineThickness.dp,
         Color(OutlineIntensity.color(colorBase)),
         forma
@@ -340,7 +339,7 @@ private fun generarInforme(context: Context): String {
 
     sb.append("\nPermisos:\n")
     sb.append("  READ_MEDIA_VIDEO: ")
-        .append(permiso(context, Manifest.permission.READ_MEDIA_VIDEO))
+        .append(permiso(context, "android.permission.READ_MEDIA_VIDEO"))
         .append('\n')
 
     return sb.toString()
@@ -400,11 +399,11 @@ private fun carpetaExports(context: Context): File {
 
 private fun abrirGaleria(context: Context) {
     try {
-        val intent = Intent(
-            Intent.ACTION_PICK,
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        )
-        intent.type = "video/*"
+        val intent = Intent(Intent.ACTION_PICK).apply {
+            setDataAndType(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video/*"
+            )
+        }
         context.startActivity(intent)
     } catch (e: Exception) {
         Toast.makeText(

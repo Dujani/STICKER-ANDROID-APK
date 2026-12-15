@@ -1,5 +1,6 @@
 package com.dujani.soundsticker
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.SharedPreferences
 import java.io.File
@@ -62,10 +63,12 @@ object FileNaming {
                     PREFS, Context.MODE_PRIVATE
                 )
                 if (prefs.getInt(category.counterKey, 0) == number) {
-                    prefs.edit().putInt(
-                        category.counterKey,
-                        Math.max(0, number - 1)
-                    ).commit()
+                    // apply(): si el proceso muere antes de volcar, el
+                    // contador queda alto y solo se salta un número;
+                    // nunca se reutiliza uno ya entregado.
+                    prefs.edit {
+                        putInt(category.counterKey, Math.max(0, number - 1))
+                    }
                 }
             }
             if (file.exists()) file.delete()
@@ -102,7 +105,12 @@ object FileNaming {
                     )
                 }
             }
-            if (!prefs.edit().putInt(category.counterKey, number).commit()) {
+            // commit=true: la reserva no se entrega hasta que el contador
+            // está en disco; si no, un reinicio reutilizaría el número.
+            prefs.edit(commit = true) {
+                putInt(category.counterKey, number)
+            }
+            if (prefs.getInt(category.counterKey, -1) != number) {
                 file.delete()
                 throw IllegalStateException(
                     "No se pudo guardar el contador de exportación"
