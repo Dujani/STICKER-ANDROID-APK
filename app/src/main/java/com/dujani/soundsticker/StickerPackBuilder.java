@@ -101,6 +101,21 @@ public final class StickerPackBuilder {
     private StickerPackBuilder() {
     }
 
+    /**
+     * Pack que se añade a la bandeja de WhatsApp: la vista individual
+     * de REENVIAR ÚLTIMO tiene 1 sticker y WhatsApp exige mínimo 3,
+     * así que la bandeja usa el pack completo original, igual que el
+     * menú de creación. El resto de opciones opera sobre el último.
+     */
+    public static Pack packParaBandeja(Pack vista, Pack completo) {
+        if (vista != null && vista.vistaIndividual && completo != null
+                && completo.stickers != null
+                && completo.stickers.size() >= 3) {
+            return completo;
+        }
+        return vista;
+    }
+
     public static File dir(Context context, String id) {
         return new File(new File(context.getFilesDir(), "stickerpacks"), id);
     }

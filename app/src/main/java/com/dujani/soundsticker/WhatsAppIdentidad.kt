@@ -33,7 +33,12 @@ import java.util.UUID
 data class IdentidadWhatsApp(
     val id: String,
     val tipo: String,
-    /** Componente visible de la aplicación: Chrome, Edge, Android… */
+    /**
+     * Navegador/agente que WhatsApp pone delante: conocido (Chrome,
+     * Edge, Firefox…) o personalizado («Mi agente»). Con nombre
+     * personalizado y sistema personalizado se ve tal cual:
+     * «Mi agente (Mi sistema)», sin Chrome ni otro predeterminado.
+     */
     val nombre: String,
     /** Sistema mostrado o, en Android, nombre del dispositivo. */
     val sistema: String,
@@ -42,9 +47,9 @@ data class IdentidadWhatsApp(
 ) {
     val esAndroid: Boolean get() = tipo == TIPO_ANDROID
 
-    /** Lo que WhatsApp mostrará en Dispositivos vinculados. */
+    /** Lo que WhatsApp mostrará en Dispositivos vinculados, exacto. */
     val etiqueta: String
-        get() = if (esAndroid) "Android ($sistema)" else "$nombre ($sistema)"
+        get() = WhatsAppIdentidad.identidadAnunciada(this)
 
     /**
      * Tipo que se muestra en la interfaz: una identidad personalizada
@@ -85,6 +90,7 @@ data class IdentidadWhatsApp(
         // Alias que también entiende el motor Node de versiones anteriores.
         .put("plataforma", tipo)
         .put("aplicacion", nombre)
+        .put("navegador", nombre)
         .put("dispositivo", if (esAndroid) sistema else "")
         .put("anunciada", WhatsAppIdentidad.identidadAnunciada(this))
 
@@ -234,7 +240,7 @@ object WhatsAppIdentidad {
             return Result.failure(IllegalArgumentException(
                 if (tipo == IdentidadWhatsApp.TIPO_ANDROID)
                     "El nombre del dispositivo debe tener entre 1 y 40 caracteres."
-                else "La aplicación debe tener entre 1 y 40 caracteres."
+                else "El navegador/agente debe tener entre 1 y 40 caracteres."
             ))
         }
         if (sistema.length !in 1..MAX_TEXTO) {

@@ -922,15 +922,16 @@ private fun PanelPerfil(
                 "QUÉ SE VE EN DISPOSITIVOS VINCULADOS\n" +
                     "· El nombre lo decide la tupla que el motor anuncia " +
                     "al vincular: aplicación + sistema entre paréntesis.\n" +
-                    "· Aplicación: el protocolo solo admite las " +
-                    "conocidas (Chrome, Edge, Firefox, IE, Opera, " +
-                    "Safari, Desktop; o Android con el nombre del " +
-                    "teléfono).\n" +
-                    "· Nombre personalizado: se anuncia solo, tal " +
-                    "como se escribió, sin Chrome ni ningún nombre " +
-                    "delante (p. ej. «Sistema (Oficial)» se ve " +
-                    "«Sistema (Oficial)» y «Mi app» con sistema " +
-                    "Ubuntu se ve «Mi app», sin Ubuntu/Linux).\n" +
+                    "· Navegador/agente: campo propio en el editor " +
+                    "(CREAR IDENTIDAD o EDITAR, abajo). Conocido " +
+                    "(Chrome, Edge, Firefox, IE, Opera, Safari, " +
+                    "Desktop) se anuncia como tal; personalizado " +
+                    "se anuncia tal como se escribió: «Mi agente» " +
+                    "con sistema «Mi sistema» se ve «Mi agente " +
+                    "(Mi sistema)», sin Chrome ni otro nombre " +
+                    "delante. «Sistema (Oficial)» se ve «Sistema " +
+                    "(Oficial)» y «Mi app» con sistema Ubuntu se " +
+                    "ve «Mi app», sin Ubuntu/Linux.\n" +
                     "· Sistema: texto libre; con navegador conocido " +
                     "se refleja entre paréntesis (p. ej. Chrome (Mi " +
                     "equipo)) y en Android se ve solo el nombre del " +
@@ -1266,7 +1267,7 @@ private fun EditorIdentidad(
     Spacer(Modifier.height(10.dp))
     if (tipo == IdentidadWhatsApp.TIPO_ANDROID) {
         Text(
-            "Nombre del teléfono (se verá como «Android (nombre)»)",
+            "Nombre del teléfono (se verá solo ese nombre)",
             color = Color(palette.muted),
             fontSize = fsp(9f)
         )
@@ -1281,7 +1282,7 @@ private fun EditorIdentidad(
         )
     } else {
         Text(
-            "Aplicación conocida (Chrome, Edge, Firefox, IE, Opera, Safari, Desktop)",
+            "Navegador / agente (conocido o personalizado)",
             color = Color(palette.muted),
             fontSize = fsp(9f)
         )
@@ -1289,10 +1290,19 @@ private fun EditorIdentidad(
         CampoTexto(
             valor = nombre,
             onCambio = { nombre = it.take(WhatsAppIdentidad.MAX_TEXTO) },
-            pista = "Chrome",
+            pista = "Chrome o Mi agente",
             palette = palette,
             tipoTeclado = KeyboardType.Text,
-            etiquetaPrueba = "identidad-aplicacion"
+            etiquetaPrueba = "identidad-navegador"
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Conocido (Chrome, Edge, Firefox, IE, Opera, Safari, " +
+                "Desktop) se anuncia como tal. Personalizado con " +
+                "sistema personalizado se ve tal cual: «Mi agente " +
+                "(Mi sistema)», sin Chrome delante.",
+            color = Color(palette.muted),
+            fontSize = fsp(9f)
         )
         Spacer(Modifier.height(6.dp))
         Text(

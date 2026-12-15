@@ -8162,9 +8162,12 @@ public abstract class MainActivityControlador extends ComponentActivity {
         addAnimatedPackWithAudio(pack, sound, mediaParaPack(pack));
     }
 
-    void addAnimatedPackWithAudio(final StickerPackBuilder.Pack pack,
+    void addAnimatedPackWithAudio(final StickerPackBuilder.Pack packVista,
                                   final SoundStickerWriter.SoundSticker sound,
                                   final File mediaSource) {
+        // REENVIAR ÚLTIMO: mismo menú y mismas opciones que al crear;
+        // la bandeja necesita el pack completo (mínimo 3 de WhatsApp).
+        final StickerPackBuilder.Pack pack = packParaBandeja(packVista);
         MediaTrace.log(this, "PACK-AUDIO", "pack=" + (pack == null ? "null" : pack.id)
                 + " animated=" + (pack != null && pack.animated)
                 + " media=" + mediaSource
@@ -8279,7 +8282,16 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 opciones);
     }
 
-    private void confirmSilentPack(final StickerPackBuilder.Pack pack) {
+    /** Pack completo para la bandeja si el menú es la vista individual. */
+    private StickerPackBuilder.Pack packParaBandeja(
+            StickerPackBuilder.Pack pack) {
+        if (pack == null || !pack.vistaIndividual) return pack;
+        return StickerPackBuilder.packParaBandeja(pack,
+                StickerPackBuilder.load(this, pack.id));
+    }
+
+    private void confirmSilentPack(final StickerPackBuilder.Pack packVista) {
+        final StickerPackBuilder.Pack pack = packParaBandeja(packVista);
         DialogoPrincipalCompose.mostrar(this,
                 "AÑADIR PACK A WHATSAPP", "amber", 13f,
                 java.util.Collections.singletonList(

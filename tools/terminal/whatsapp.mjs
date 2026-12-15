@@ -1566,7 +1566,8 @@ function tipoIdentidad(datos, nombre, sistema) {
 function perfilActual() {
   const datos = leerJson(PERFIL)
   if (!datos) return { ...PERFIL_POR_DEFECTO }
-  const nombre = String(datos.nombre || '').trim()
+  // El campo navegador/agente viaja como nombre/navegador/aplicacion.
+  const nombre = String(datos.nombre || datos.navegador || datos.aplicacion || '').trim()
   const sistema = String(datos.sistema || '').trim()
   const tipo = tipoIdentidad(datos, nombre, sistema)
   if (tipo === 'android') {
@@ -1823,7 +1824,7 @@ function describirNavegador(navegador) {
 }
 
 async function perfil() {
-  const nombre = parametro('--nombre')
+  const nombre = parametro('--navegador') || parametro('--nombre')
   const sistema = parametro('--sistema')
   const version = parametro('--version')
   const tipoPedido = parametro('--tipo')
@@ -1832,7 +1833,7 @@ async function perfil() {
     process.stdout.write('PERFIL DE DISPOSITIVO\n')
     process.stdout.write('─────────────────────\n')
     process.stdout.write(`Tipo:         ${actual.tipo}\n`)
-    process.stdout.write(`Nombre:       ${actual.nombre}\n`)
+    process.stdout.write(`Navegador:    ${actual.nombre}\n`)
     process.stdout.write(`Sistema:      ${actual.sistema}\n`)
     process.stdout.write(`Versión:      ${actual.version || '(sin versión)'} ` +
       '(viaja en deviceProps al vincular; mostrarla lo decide WhatsApp)\n')
@@ -1843,8 +1844,8 @@ async function perfil() {
     process.stdout.write('              permite renombrar un dispositivo ya vinculado.\n')
     process.stdout.write('Tipos:        ubuntu, windows, macOS, android, baileys\n')
     process.stdout.write('Presets:      WhatsApp Web, Android, Linux, Chrome, Ubuntu\n')
-    process.stdout.write('Cambiar:      sticker whatsapp perfil --nombre «Mi equipo»\n')
-    process.stdout.write('Avanzado:     sticker whatsapp perfil --tipo windows --nombre Edge\n')
+    process.stdout.write('Cambiar:      sticker whatsapp perfil --navegador «Mi agente» --sistema «Mi sistema»\n')
+    process.stdout.write('Avanzado:     sticker whatsapp perfil --tipo windows --navegador Edge\n')
     return SALIDA_OK
   }
   const limpio = (valor) => String(valor || '').replace(/[\r\n\t]/g, ' ').trim()
@@ -1867,6 +1868,8 @@ async function perfil() {
   const perfil = {
     tipo,
     nombre: tipo === 'android' ? 'Android' : nuevoNombre,
+    navegador: tipo === 'android' ? 'Android' : nuevoNombre,
+    aplicacion: tipo === 'android' ? 'Android' : nuevoNombre,
     sistema: tipo === 'android' ? nuevoSistema : nuevoSistema,
     version: tipo === 'android' ? '' : nuevaVersion,
     dispositivo: tipo === 'android' ? nuevoSistema : ''
@@ -1874,7 +1877,7 @@ async function perfil() {
   guardarPerfil(perfil)
   process.stdout.write('PERFIL GUARDADO\n')
   process.stdout.write(`Tipo:         ${tipo}\n`)
-  process.stdout.write(`Nombre:       ${perfil.nombre}\n`)
+  process.stdout.write(`Navegador:    ${perfil.nombre}\n`)
   process.stdout.write(`Sistema:      ${perfil.sistema}\n`)
   process.stdout.write('Se usará en la próxima vinculación.\n')
   return SALIDA_OK

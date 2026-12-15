@@ -256,6 +256,6 @@ class Ajustes26595Test {
         ).getOrThrow()
         assertEquals("Android", android.nombre)
         assertEquals("", android.version)
-        assertEquals("Android (Mi teléfono)", android.etiqueta)
+        assertEquals("Mi teléfono", android.etiqueta)
     }
 }
