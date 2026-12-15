@@ -1922,6 +1922,25 @@ function crearSocket(state, version, navegadorElegido = null, extra = {}) {
   return socket
 }
 
+/**
+ * Clasificación del cierre durante la vinculación.
+ *
+ * 515 (restartRequired) es el reinicio normal tras pair-success.
+ * 516 es un stream:error sin motivo que WhatsApp envía a veces
+ * justo después de pair-success/pair-device-sign en lugar del 515:
+ * el dispositivo ya quedó confirmado y lo correcto es guardar las
+ * credenciales nuevas y reconectar con ellas, no declarar un
+ * rechazo ni borrar la sesión. Solo un 401 posterior significa que
+ * el servidor invalidó esas credenciales.
+ */
+function clasificarCierreVinculacion(codigo) {
+  if (codigo === DisconnectReason.loggedOut) return 'sesion-cerrada'
+  if (codigo === DisconnectReason.restartRequired || codigo === 516) {
+    return 'reiniciar'
+  }
+  return 'transitoria'
+}
+
 class ErrorConexion extends Error {
   constructor(mensaje, tipo, codigo) {
     super(mensaje)
@@ -1953,7 +1972,7 @@ function esperarConexion(sock, limiteMs) {
         clearTimeout(limite)
         if (codigo === DisconnectReason.loggedOut) {
           reject(new ErrorConexion('la sesión fue cerrada desde el teléfono', 'sesion-cerrada', codigo))
-        } else if (codigo === DisconnectReason.restartRequired) {
+        } else if (clasificarCierreVinculacion(codigo) === 'reiniciar') {
           reject(new ErrorConexion('el servidor pidió reiniciar la conexión', 'reiniciar', codigo))
         } else {
           reject(
@@ -2301,15 +2320,27 @@ async function iniciar() {
   let qrImpreso = false
   let codigoMostrado = false
   let authActual = null
-  const MAX_INTENTOS = 4
+  // pair-success recibido: el dispositivo ya está confirmado y un
+  // cierre 515/516 es el reinicio para completar, no un rechazo.
+  let confirmado = false
+  let ultimoTipo = null
+  const MAX_INTENTOS = 8
 
   for (let intento = 1; intento <= MAX_INTENTOS; intento += 1) {
     if (intento > 1) {
-      const espera = Math.min(8000, 1000 * 2 ** (intento - 2))
-      process.stdout.write(
-        `\nReconectando (intento ${intento}/${MAX_INTENTOS}) en ${Math.round(espera / 1000)} s…\n`
-      )
-      await dormir(espera)
+      if (ultimoTipo === 'reiniciar') {
+        process.stdout.write(
+          '\nReiniciando la conexión con las credenciales nuevas ' +
+          'para completar la vinculación…\n'
+        )
+        await dormir(1000)
+      } else {
+        const espera = Math.min(8000, 1000 * 2 ** (intento - 2))
+        process.stdout.write(
+          `\nReconectando (intento ${intento}/${MAX_INTENTOS}) en ${Math.round(espera / 1000)} s…\n`
+        )
+        await dormir(espera)
+      }
     }
 
     authActual = await crearAuthAtomica(AUTH, {
@@ -2428,6 +2459,13 @@ async function iniciar() {
 
       sock.ev.on('connection.update', async (u) => {
         if (resuelto) return
+        if (u.isNewLogin) {
+          confirmado = true
+          process.stdout.write(
+            '\nWhatsApp confirmó el dispositivo. Completando la ' +
+            'vinculación…\n'
+          )
+        }
         if (u.connection === 'connecting' && !qrImpreso && !codigoMostrado) {
           process.stdout.write('Conectando con WhatsApp…\n')
         }
@@ -2454,17 +2492,19 @@ async function iniciar() {
         if (u.connection === 'close') {
           const codigo = u.lastDisconnect?.error?.output?.statusCode
           depurar('vinculación cerrada', codigo, u.lastDisconnect?.error)
-          if (codigo === DisconnectReason.loggedOut) {
-            terminar({ tipo: 'sesion-cerrada' })
-          } else if (codigo === DisconnectReason.restartRequired) {
-            terminar({ tipo: 'reiniciar' })
-          } else {
-            terminar({ tipo: 'transitoria', codigo })
+          if (sock.authState?.creds?.registered
+              && sock.authState?.creds?.me?.id) {
+            confirmado = true
           }
+          terminar({
+            tipo: clasificarCierreVinculacion(codigo),
+            codigo
+          })
         }
       })
     })
 
+    ultimoTipo = resultado.tipo
     if (resultado.tipo === 'abierta') {
       try {
         await authActual.saveCreds()
@@ -2497,7 +2537,30 @@ async function iniciar() {
     }
 
     if (resultado.tipo === 'sesion-cerrada') {
-      error('WhatsApp rechazó la vinculación (sesión cerrada desde el teléfono).')
+      if (confirmado) {
+        // 516/515 tras pair-success y luego 401: el servidor
+        // invalidó las credenciales recién creadas. No fue un
+        // cierre desde el teléfono y no se finge otra cosa.
+        error(
+          'WhatsApp confirmó el dispositivo pero después invalidó ' +
+          'las credenciales nuevas (401). La vinculación no quedó ' +
+          'completada en el servidor.'
+        )
+        process.stdout.write(
+          '       Se guarda un respaldo privado de lo recibido y se ' +
+          'limpia el intento para poder vincular de nuevo.\n' +
+          '       Espera unos minutos y reintenta; si se repite, ' +
+          'prueba con QR o con una identidad estándar ' +
+          '(Chrome/Firefox).\n'
+        )
+        try {
+          respaldarAuth(AUTH, RESPALDOS, { completo: true })
+        } catch (_) {
+          /* el respaldo es de cortesía; el error ya se dijo */
+        }
+      } else {
+        error('WhatsApp rechazó la vinculación (sesión cerrada desde el teléfono).')
+      }
       fs.rmSync(AUTH, { recursive: true, force: true })
       fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
       guardarEstado('sin-sesion')
@@ -2552,6 +2615,19 @@ async function iniciar() {
       fs.mkdirSync(AUTH, { recursive: true, mode: 0o700 })
       borrarCodigo()
       return SALIDA_OPERACION
+    }
+    if (resultado.tipo === 'reiniciar') {
+      try {
+        await authActual.saveCreds()
+      } catch (_) {
+        /* creds.update ya las fue guardando */
+      }
+      process.stdout.write(
+        `\nWhatsApp pidió reiniciar la conexión (código ` +
+        `${resultado.codigo ?? 515}) tras confirmar el dispositivo. ` +
+        'Es el paso normal para completar la vinculación: no se ' +
+        'cancela ni se borra la sesión.\n'
+      )
     }
     if (resultado.tipo === 'transitoria') {
       process.stdout.write(
