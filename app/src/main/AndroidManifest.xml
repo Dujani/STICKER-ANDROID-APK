@@ -298,5 +298,20 @@
             android:exported="true"
             android:readPermission="com.whatsapp.sticker.READ" />
 
+
+        <!-- Archivos generados (ZIP, .STK, WebP, MP4, OGG) y APK de
+             actualización para compartir/instalar con permiso temporal
+             de lectura en Android 11+ / 16. Rutas acotadas en
+             @xml/file_paths: nunca todo files/ ni cache/. -->
+        <provider
+            android:name=".SharedFileProvider"
+            android:authorities="com.dujani.soundsticker.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
     </application>
 </manifest>
