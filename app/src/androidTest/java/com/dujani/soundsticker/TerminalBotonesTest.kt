@@ -2,6 +2,7 @@ package com.dujani.soundsticker
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -105,7 +106,7 @@ class TerminalBotonesTest {
         rule.onNodeWithText("PERSONALIZAR").performClick()
         rule.onNodeWithText(
             "Nombre que aparecerá en la terminal", substring = true
-        ).assertIsDisplayed()
+        ).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -121,8 +122,8 @@ class TerminalBotonesTest {
         esperarSesion()
         rule.onNodeWithText("PERMISOS").performClick()
         rule.onNodeWithText("ESTADO REAL").assertIsDisplayed()
-        rule.onNodeWithText("Notificaciones:", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Todos los archivos:", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Notificaciones:", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Todos los archivos:", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -133,6 +134,7 @@ class TerminalBotonesTest {
         assertTrue("La pantalla debería mostrar el diagnóstico", pantalla().contains("DIAGNÓSTICO"))
 
         rule.onNodeWithText("LIMPIAR").performClick()
+        rule.onNodeWithText("SÍ, CONTINUAR").assertIsDisplayed().performClick()
         // LIMPIAR borra la pantalla y los restos de vinculaciones; el resumen
         // real de lo limpiado debe quedar visible junto al indicador.
         rule.waitUntil(20_000) { pantalla().contains("LIMPIEZA DE RESTOS") }
@@ -242,8 +244,8 @@ class TerminalBotonesTest {
             .performClick()
         rule.onNodeWithText("PAÍS DEL NÚMERO").assertIsDisplayed()
         // El catálogo compartido con la CLI incluye los 250 países y territorios.
-        rule.onNodeWithText("250 países o territorios").assertIsDisplayed()
-        rule.onNodeWithText("México").assertIsDisplayed().performClick()
+        rule.onNodeWithText("250 países o territorios").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("México").performScrollTo().assertIsDisplayed().performClick()
         rule.onNodeWithText("PAÍS: 🇲🇽 México (+52)").assertIsDisplayed()
     }
 
@@ -251,45 +253,43 @@ class TerminalBotonesTest {
     fun elPerfilPersonalizadoSeGuardaYSeLeeDeVerdad() {
         esperarSesion()
         rule.onNodeWithText("WHATSAPP").performClick()
-        rule.onNodeWithText("ELEGIR PERFIL").assertIsDisplayed().performClick()
-        rule.onNodeWithText("PERSONALIZAR").assertIsDisplayed().performClick()
-        rule.onNodeWithTag("perfil-nombre").performTextClearance()
-        rule.onNodeWithTag("perfil-nombre").performTextInput("Mi equipo")
-        rule.onNodeWithTag("perfil-sistema").performTextClearance()
-        rule.onNodeWithTag("perfil-sistema").performTextInput("Linux")
-        rule.onNodeWithText("GUARDAR PERFIL").performScrollTo()
+        rule.onNodeWithText("ELEGIR PERFIL").performScrollTo()
+            .assertIsDisplayed().performClick()
+        rule.onNodeWithText("CREAR IDENTIDAD").performScrollTo()
+            .assertIsDisplayed().performClick()
+        rule.onNodeWithTag("identidad-navegador").performScrollTo()
+            .performTextInput("Mi equipo")
+        rule.onNodeWithTag("identidad-sistema").performScrollTo()
+            .performTextInput("Linux")
+        rule.onNodeWithText("GUARDAR").performScrollTo()
             .assertIsDisplayed().performClick()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         rule.waitUntil(10_000) {
-            WhatsAppPerfil.leer(context).nombre == "Mi equipo"
+            WhatsAppIdentidad.leer(context).actual.nombre == "Mi equipo"
         }
-        val leido = WhatsAppPerfil.leer(context)
+        val leido = WhatsAppIdentidad.leer(context).actual
         assertEquals("Mi equipo", leido.nombre)
         assertEquals("Linux", leido.sistema)
-        assertEquals("Mi equipo (Linux)", leido.etiqueta)
-        // El motor Node usa exactamente este JSON en la próxima vinculación.
-        val json = org.json.JSONObject(WhatsAppPerfil.archivo(context).readText())
-        assertEquals("Mi equipo", json.getString("nombre"))
-        assertEquals("Linux", json.getString("sistema"))
-        WhatsAppPerfil.guardar(context, WhatsAppPerfil.POR_DEFECTO)
+        WhatsAppIdentidad.restaurar(context)
     }
 
     @Test
     fun perfilOfreceOpcionesYGuardaLaElegida() {
         esperarSesion()
         rule.onNodeWithText("WHATSAPP").performClick()
-        rule.onNodeWithText("ELEGIR PERFIL").assertIsDisplayed().performClick()
-        rule.onNodeWithText("WHATSAPP WEB").assertIsDisplayed()
-        rule.onNodeWithText("ANDROID").assertIsDisplayed()
-        rule.onNodeWithText("LINUX").assertIsDisplayed()
-        rule.onNodeWithText("CHROME").assertIsDisplayed()
-        rule.onNodeWithText("UBUNTU").assertIsDisplayed()
-        rule.onNodeWithText("PERSONALIZAR").assertIsDisplayed()
-
-        rule.onNodeWithText("LINUX").performClick()
+        rule.onNodeWithText("ELEGIR PERFIL").performScrollTo()
+            .assertIsDisplayed().performClick()
+        rule.onNodeWithText("IDENTIDAD DE WHATSAPP").assertIsDisplayed()
+        rule.onNodeWithText("CREAR IDENTIDAD").performScrollTo()
+            .assertIsDisplayed()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        rule.waitUntil(10_000) { WhatsAppPerfil.leer(context).nombre == "Linux" }
-        // Se restaura el perfil con el que se vinculó la sesión real.
-        WhatsAppPerfil.guardar(context, WhatsAppPerfil.POR_DEFECTO)
+        val antes = WhatsAppIdentidad.leer(context)
+        assertTrue("Debe haber perfiles preset", antes.perfiles.size >= 2)
+        rule.onAllNodesWithText("USAR")[0].performScrollTo()
+            .assertIsDisplayed().performClick()
+        rule.waitUntil(10_000) {
+            WhatsAppIdentidad.leer(context).actual.id != antes.actual.id
+        }
+        WhatsAppIdentidad.restaurar(context)
     }
 }
