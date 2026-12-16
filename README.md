@@ -59,4 +59,4 @@ consentimiento elegido en la aplicación.
 
 ## Licencia
 
-Sin licencia declarada. Todos los derechos reservados por su autor.
+Todos los derechos reservados © 2026 Dujani. No se concede licencia de uso, copia, modificación ni redistribución sin permiso escrito de su autor; consulta el archivo [LICENSE](LICENSE). Los componentes de terceros conservan sus propias licencias.
