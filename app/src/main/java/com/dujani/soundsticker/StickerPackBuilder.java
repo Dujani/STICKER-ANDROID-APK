@@ -309,6 +309,19 @@ public final class StickerPackBuilder {
     public static Pack buildSubset(Context context, Pack source,
                                    List<StickerFile> chosen,
                                    FrameListener listener) throws IOException {
+        return buildSubset(context, source, chosen, listener, true);
+    }
+
+    /**
+     * Subconjunto con o sin pares de audio. Sin pares: la selección
+     * se detectó animada/estática SIN audio y el menú avanzado no
+     * debe resucitar el audio del pack de origen (Baileys, reproducir
+     * sticker + audio ni pack con audio).
+     */
+    public static Pack buildSubset(Context context, Pack source,
+                                   List<StickerFile> chosen,
+                                   FrameListener listener,
+                                   boolean copiarPares) throws IOException {
         if (source == null || chosen == null || chosen.isEmpty()) {
             throw new IOException("No hay stickers seleccionados");
         }
@@ -335,8 +348,12 @@ public final class StickerPackBuilder {
             if (!from.isFile()) throw new IOException("Falta " + sticker.fileName);
             String name = "sticker_" + index + ".webp";
             copyFile(from, new File(dir, name));
-            // El par WebP+Ogg del elegido viaja con él (antes se perdía).
-            if (copiarParElegido(context, source, sticker, dir, index)) conPar++;
+            // El par WebP+Ogg del elegido viaja con él (antes se perdía),
+            // salvo selección sin audio: ahí no viaja ningún par.
+            if (copiarPares
+                    && copiarParElegido(context, source, sticker, dir, index)) {
+                conPar++;
+            }
             pack.stickers.add(new StickerFile(name, sticker.emoji, sticker.accessibility));
             if (listener != null) listener.onProgress(index, chosen.size());
             index++;
@@ -353,7 +370,9 @@ public final class StickerPackBuilder {
             StickerFile repetido = chosen.get((index - 1) % chosen.size());
             copyFile(new File(sourceDir, repetido.fileName),
                     new File(dir, name));
-            copiarParElegido(context, source, repetido, dir, index);
+            if (copiarPares) {
+                copiarParElegido(context, source, repetido, dir, index);
+            }
             pack.stickers.add(new StickerFile(name, first.emoji, first.accessibility));
             index++;
         }

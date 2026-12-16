@@ -566,8 +566,16 @@ private fun FileCenterScreen(
                             // audio, nativo sin audio/estático).
                             val elegidos = seleccionados
                             scope.launch {
+                                val sinAudio =
+                                    tipoSeleccion ==
+                                        TipoArchivoGuardado
+                                            .MOVIMIENTO_SIN_AUDIO ||
+                                        tipoSeleccion ==
+                                        TipoArchivoGuardado.ESTATICO
                                 val pack = withContext(Dispatchers.IO) {
-                                    resolverPackSeleccion(context, elegidos)
+                                    resolverPackSeleccion(
+                                        context, elegidos, sinAudio
+                                    )
                                 }
                                 if (pack != null) {
                                     val intent = Intent(
@@ -1723,7 +1731,8 @@ private fun formatDate(millis: Long): String =
  */
 private fun resolverPackSeleccion(
     context: Context,
-    seleccionados: List<FileCenterItem>
+    seleccionados: List<FileCenterItem>,
+    sinAudio: Boolean = false
 ): StickerPackBuilder.Pack? {
     if (seleccionados.isEmpty()) return null
     val primero = seleccionados.first()
@@ -1744,8 +1753,15 @@ private fun resolverPackSeleccion(
                     it.fileName in nombres
                 }
                 if (elegidos.isEmpty()) null
-                else if (elegidos.size == pack.stickers.size) pack
-                else StickerPackBuilder.buildSubset(context, pack, elegidos)
+                else if (elegidos.size == pack.stickers.size && !sinAudio) {
+                    pack
+                } else {
+                    // Sin audio: subconjunto sin pares, para que el
+                    // menú no muestre Baileys ni pack con audio.
+                    StickerPackBuilder.buildSubset(
+                        context, pack, elegidos, null, !sinAudio
+                    )
+                }
             }
             seleccionados.all { it.extension == "webp" } -> {
                 val pack = StickerPackBuilder.Pack()
@@ -1764,7 +1780,11 @@ private fun resolverPackSeleccion(
                 seleccionados.forEachIndexed { i, item ->
                     val n = i + 1
                     item.file.copyTo(File(dir, "sticker_$n.webp"), true)
-                    val ogg = DetectorTipoArchivo.oggPar(item.file)
+                    val ogg = if (sinAudio) {
+                        null
+                    } else {
+                        DetectorTipoArchivo.oggPar(item.file)
+                    }
                     if (ogg != null) {
                         item.file.copyTo(
                             File(dir, "sound_sticker_$n.webp"), true

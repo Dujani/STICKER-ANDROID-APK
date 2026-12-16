@@ -1668,7 +1668,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         if (!exporting) {
             setStatus(video
                     ? "MODO VÍDEO\nAjusta el fragmento con los marcadores rojos."
-                    : "MODO FOTOGRAMA\nSe usará el fotograma elegido como sticker fijo.");
+                    : "MODO IMÁGENES\nSe usará la imagen elegida como sticker fijo.");
         }
     }
 
@@ -2012,6 +2012,13 @@ public abstract class MainActivityControlador extends ComponentActivity {
     }
 
     private void updateFragmentUi() {
+        // Modo VÍDEO de FOTOGRAMAS: el vídeo fuente a lo largo.
+        estadoFotogramas.setVideoUri(
+                selectedVideo == null ? null : selectedVideo.toString());
+        if (entregVideoWidth > 0 && entregVideoHeight > 0) {
+            estadoFotogramas.setVideoAncho(entregVideoWidth);
+            estadoFotogramas.setVideoAlto(entregVideoHeight);
+        }
         boolean visible = stickerModeVideo && selectedVideo != null && sourceDurationMs > 0;
         // La tira de fotogramas y las barritas INICIO/FINAL no viven
         // en la interfaz principal: solo aparecen en el menú

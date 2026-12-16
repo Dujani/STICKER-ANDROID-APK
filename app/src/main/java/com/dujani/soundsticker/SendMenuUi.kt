@@ -331,6 +331,7 @@ fun claveOpcionPrincipal(etiqueta: String?): String {
         text.contains("MOVIMIENTO PARA COMPARTIR") -> "sharemotion"
         text.contains("ENVIAR PACK") -> "send"
         text.contains("DURACIÓN") -> "duration"
+        text.contains("IMÁGENES") -> "modeframe"
         text.contains("FOTOGRAMA") -> "modeframe"
         text.contains("VÍDEO") -> "modevideo"
         text.contains("TEMA") -> "theme"

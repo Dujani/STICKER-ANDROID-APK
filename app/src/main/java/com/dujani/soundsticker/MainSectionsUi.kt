@@ -9,6 +9,7 @@
 package com.dujani.soundsticker
 
 import android.graphics.Bitmap
+import android.net.Uri
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.view.View
@@ -51,6 +52,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -149,6 +151,10 @@ object SeccionesPrincipalesCompose {
         )
         var pistaColorRol by mutableStateOf("muted")
         var modoVideo by mutableStateOf(false)
+        /** Vídeo fuente para mostrarlo a lo largo en modo VÍDEO. */
+        var videoUri by mutableStateOf<String?>(null)
+        var videoAncho by mutableIntStateOf(0)
+        var videoAlto by mutableIntStateOf(0)
         var miniaturas by mutableStateOf<List<MiniaturaFotograma>>(
             emptyList()
         )
@@ -172,6 +178,9 @@ object SeccionesPrincipalesCompose {
             pistaTexto = "Selecciona un vídeo para extraer los fotogramas."
             pistaColorRol = "muted"
             modoVideo = false
+            videoUri = null
+            videoAncho = 0
+            videoAlto = 0
             miniaturas = emptyList()
             tiraFragmento = emptyList()
             fragmentoVisible = false
@@ -1130,10 +1139,15 @@ object SeccionesPrincipalesCompose {
                     }
                 }
             }
+            if (estado.modoVideo) {
+                // Modo VÍDEO: únicamente el vídeo, a lo largo, en el
+                // sitio de las miniaturas, como aparecía antes.
+                VideoAnchoFotogramas(estado, palette)
+            }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth()) {
                 ChipModo(
-                    "FOTOGRAMA", !estado.modoVideo, palette,
+                    "IMÁGENES", !estado.modoVideo, palette,
                     modifier = Modifier.weight(1f),
                     alPulsar = { alModo.accept(false) }
                 )
@@ -1460,6 +1474,91 @@ object SeccionesPrincipalesCompose {
                         )
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Vídeo fuente a todo el ancho de la tarjeta FOTOGRAMAS en modo
+     * VÍDEO: solo el vídeo, en bucle y sin sonido (el sonido es de
+     * ENTREGA), toque para pausar/reanudar. Se libera al salir del
+     * modo o de la pantalla.
+     */
+    @Composable
+    private fun VideoAnchoFotogramas(
+        estado: EstadoFotogramas,
+        palette: ThemeManager.Palette
+    ) {
+        val uriTexto = estado.videoUri ?: return
+        val context = LocalContext.current
+        var ancho by remember(uriTexto) {
+            mutableIntStateOf(estado.videoAncho)
+        }
+        var alto by remember(uriTexto) {
+            mutableIntStateOf(estado.videoAlto)
+        }
+        val reproductor = remember(uriTexto) {
+            NativeVideoPlayer(context).apply {
+                setListener(object : NativeVideoPlayer.Listener {
+                    override fun onPrepared(width: Int, height: Int) {
+                        if (width > 0 && height > 0) {
+                            ancho = width
+                            alto = height
+                        }
+                    }
+
+                    override fun onCompletion() {
+                        seekTo(0)
+                        start()
+                    }
+
+                    override fun onError(message: String?) = Unit
+                })
+                setVolume(0f)
+                setVideoURI(Uri.parse(uriTexto))
+            }
+        }
+        DisposableEffect(reproductor) {
+            reproductor.start()
+            onDispose {
+                reproductor.pause()
+                reproductor.release()
+            }
+        }
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp)
+        ) {
+            val aspecto = if (ancho > 0 && alto > 0) {
+                ancho / alto.toFloat()
+            } else {
+                16f / 9f
+            }
+            val altoVideo = (maxWidth / aspecto)
+                .coerceIn(140.dp, maxWidth * 1.25f)
+            val forma = RoundedCornerShape(
+                (14f * ThemeManager.cornerScale(context)).dp
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(altoVideo)
+                    .clip(forma)
+                    .background(Color(palette.card))
+                    .labBorder(Color(palette.stroke), forma, 1.dp)
+                    .clickable {
+                        if (reproductor.isPlaying) {
+                            reproductor.pause()
+                        } else {
+                            reproductor.start()
+                        }
+                    }
+            ) {
+                AndroidView(
+                    factory = { reproductor },
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }

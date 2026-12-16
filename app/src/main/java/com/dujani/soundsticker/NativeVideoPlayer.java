@@ -209,6 +209,14 @@ public class NativeVideoPlayer extends FrameLayout {
         player.prepare();
     }
 
+    /** Volumen 0..1 (vista previa muda de FOTOGRAMAS). */
+    public void setVolume(float volume) {
+        try {
+            player.setVolume(Math.max(0f, Math.min(1f, volume)));
+        } catch (RuntimeException ignored) {
+        }
+    }
+
     public void start() {
         if (necesitaRepreparar && currentUri != null) {
             // Re-preparar tras error: mismo URI, seek pendiente conservado
