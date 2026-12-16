@@ -181,16 +181,9 @@ fun IconoLaboratorioAnimado(
     val forma = RoundedCornerShape(
         (14f * ThemeManager.cornerScale(context)).dp
     )
+    // Solo el átomo, sin contorno ni fondo.
     Box(
-        modifier
-            .size(64.dp)
-            .clip(forma)
-            .background(Color(palette.card))
-            .labBorder(
-                labBlend(palette.card, palette.text, 0.35f)
-                    .copy(alpha = 0xAA / 255f),
-                forma, 1.dp
-            ),
+        modifier.size(64.dp),
         contentAlignment = Alignment.Center
     ) {
         // Átomo (opción 4, sin nota ni barras): electrones
@@ -221,10 +214,8 @@ fun IconoLaboratorioAnimado(
             Image(
                 painter = painterResource(R.drawable.icono_atomo),
                 contentDescription = "Átomo de Laboratorio de Stickers",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(forma)
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
             )
             if (animacionesIcono) {
                 Canvas(Modifier.fillMaxSize()) {

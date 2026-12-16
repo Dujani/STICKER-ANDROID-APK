@@ -8429,7 +8429,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     }, "master-gallery").start()));
         }
         opciones.add(new DialogoPrincipalCompose.Opcion(
-                "VER MODALIDADES A · B · C", false, "accent", 6,
+                "VER MODALIDADES", false, "accent", 6,
                 () -> showAddPackModes(pack)));
         if (sound != null && sound.webp != null && sound.ogg != null) {
             opciones.add(new DialogoPrincipalCompose.Opcion(
@@ -8767,15 +8767,32 @@ public abstract class MainActivityControlador extends ComponentActivity {
         final List<WhatsAppStickerApi.Target> targets = WhatsAppStickerApi.targets(this);
         final AudioStickerProviderAdapter adapter =
                 AudioStickerProviderAdapter.Registry.current(this);
+        // Sticker sonoro solo con movimiento y audio detectado (pares
+        // .ogg en la carpeta del pack); estático o sin audio, fuera.
+        java.io.File[] archivosPack = StickerPackBuilder.dir(this, pack.id)
+                .listFiles();
+        boolean conAudio = false;
+        if (archivosPack != null) {
+            for (java.io.File f : archivosPack) {
+                if (f.isFile() && f.getName().toLowerCase(java.util.Locale.US)
+                        .endsWith(".ogg") && f.length() > 0) {
+                    conAudio = true;
+                    break;
+                }
+            }
+        }
+        final boolean mostrarSonoro = pack.animated && conAudio;
         String text = (validation.ok ? validation.message
                 : "El pack no cumple el contrato oficial:\n" + validation.message)
                 + "\n\nA · STICKER NATIVO CONVENCIONAL (API OFICIAL)\n"
                 + "WhatsApp incorpora los WebP y reproduce la animación. El audio NO "
                 + "forma parte del pack: el contrato oficial no tiene campo de audio."
-                + "\n\nB · VÍDEO AUDIOVISUAL (MP4 H.264/AAC)\n"
+                + "\n\nVÍDEO AUDIOVISUAL (MP4 H.264/AAC)\n"
                 + "Se comparte como vídeo normal con su audio sincronizado."
-                + "\n\nC · STICKER SONORO NATIVO\n"
-                + adapter.unavailableReason(this);
+                + (mostrarSonoro
+                        ? "\n\nSTICKER SONORO NATIVO\n"
+                                + adapter.unavailableReason(this)
+                        : "");
         java.util.List<DialogoPrincipalCompose.Bloque> bloques =
                 new ArrayList<>();
         bloques.add(new DialogoPrincipalCompose.Bloque(
@@ -8850,16 +8867,17 @@ public abstract class MainActivityControlador extends ComponentActivity {
         final File media = mediaParaPack(pack);
         if (media != null) {
             opciones.add(new DialogoPrincipalCompose.Opcion(
-                    "B · COMPARTIR MP4 AUDIOVISUAL", false, "amber", 6,
+                    "COMPARTIR MP4 AUDIOVISUAL", false, "amber", 6,
                     () -> WhatsAppIntegrationManager.shareFileAny(
                             this, media, "video/mp4")));
         }
         boolean apiAudioDisponible = adapter.isAvailable(this);
+        if (mostrarSonoro) {
         DialogoPrincipalCompose.Opcion nativeAudio =
                 new DialogoPrincipalCompose.Opcion(
                         apiAudioDisponible
-                                ? "C · STICKER CON AUDIO (API OFICIAL)"
-                                : "C · STICKER SONORO NATIVO (NO DISPONIBLE) "
+                                ? "STICKER CON AUDIO (API OFICIAL)"
+                                : "STICKER SONORO NATIVO (NO DISPONIBLE) "
                                 + "(próximamente, esperando API)",
                         false, "muted", 6, () -> uiToast(
                                 apiAudioDisponible
@@ -8869,6 +8887,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                 Toast.LENGTH_LONG).show());
         nativeAudio.cerrarAntes = false;
         opciones.add(nativeAudio);
+        }
         opciones.add(new DialogoPrincipalCompose.Opcion(
                 "CERRAR", false, "text", 10, () -> { }));
         // Fase 4: lo pinta Compose con los mismos textos, orden y acciones.

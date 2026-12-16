@@ -1167,9 +1167,17 @@ private fun FileCenterScreen(
             Text(
                 "A · Sticker nativo convencional (API oficial). WhatsApp " +
                     "incorpora los WebP y reproduce la animación; el audio NO " +
-                    "forma parte del pack.\n\nB · Vídeo MP4 audiovisual con su " +
-                    "audio sincronizado (se comparte como vídeo).\n\nC · Sticker " +
-                    "sonoro nativo: no disponible con la API pública.",
+                    "forma parte del pack.\n\nVídeo MP4 audiovisual con su " +
+                    "audio sincronizado (se comparte como vídeo)." +
+                    if (pack.animated && java.io.File(
+                            StickerPackBuilder.dir(context, pack.id), ""
+                        ).listFiles()?.any {
+                            it.isFile && it.name.lowercase().endsWith(".ogg") &&
+                                it.length() > 0
+                        } == true
+                    ) "\n\nSticker sonoro nativo: no disponible con la " +
+                        "API pública."
+                    else "",
                 color = Color(palette.muted),
                 fontSize = fsp(8.5f),
                 lineHeight = fsp(13f)
