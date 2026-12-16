@@ -81,7 +81,9 @@ class Android17AdaptacionTest {
             metodo.isAccessible = true
             metodo.invoke(reproductor)
         }
-        assertFalse(reproductor!!.isPlaying)
-        instrumentation.runOnMainSync { reproductor!!.release() }
+        instrumentation.runOnMainSync {
+            assertFalse(reproductor!!.isPlaying)
+            reproductor!!.release()
+        }
     }
 }

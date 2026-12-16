@@ -1050,7 +1050,7 @@ object AyudaModoActualizacionCompose {
     fun mostrarModo(
         activity: Activity,
         inicial: Boolean,
-        modoActual: String,
+        modoActual: String?,
         alElegir: java.util.function.Consumer<String>,
         alDespues: Runnable
     ): Dialog? = mostrarDialogoCompose(activity) { atras, cerrar ->
