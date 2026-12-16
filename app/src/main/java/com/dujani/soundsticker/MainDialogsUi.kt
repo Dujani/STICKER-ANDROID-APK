@@ -526,6 +526,20 @@ object DestinosCompose {
                 val gruposVisibles = remember(visibles) {
                     visibles.filter { it.esGrupo }
                 }
+                // Marcados leídos AQUÍ, fuera de la LazyColumn, y
+                // pasados a cada fila como conjunto inmutable. Antes
+                // cada fila leía seleccion.containsKey(jid) dentro del
+                // ítem perezoso y, tras DESELECCIONAR TODOS, el
+                // contador volvía a 0 pero la casilla de la fila ya
+                // compuesta seguía marcada en su semántica de
+                // accesibilidad (visto en CI esperando 6 s: lo que
+                // lee un lector de pantalla quedaba obsoleto). Con la
+                // lectura en el padre, vaciar la selección recompone
+                // el diálogo, el conjunto capturado por el lambda de
+                // ítems cambia y cada fila recibe su marcado nuevo,
+                // así que el Checkbox y su ToggleableState se
+                // actualizan en el sitio, sin recrear la fila.
+                val marcados = seleccion.keys.toSet()
                 // Lista perezosa: solo se componen las filas visibles, no
                 // miles de contactos de golpe.
                 LazyColumn(
@@ -562,7 +576,7 @@ object DestinosCompose {
                             )
                         }
                         items(seccion, key = { it.jid }) { destino ->
-                            val marcado = seleccion.containsKey(destino.jid)
+                            val marcado = destino.jid in marcados
                             androidx.compose.foundation.layout.Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -620,7 +634,15 @@ object DestinosCompose {
                     rellenoVertical = 10,
                     espaciadoLetras = true,
                     onClick = {
-                        seleccion.clear()
+                        // Vaciado clave a clave, no seleccion.clear():
+                        // es la misma vía de mutación que desmarcar
+                        // una fila a mano (remove), que sí refresca
+                        // la casilla; clear() dejaba la semántica de
+                        // la fila compuesta marcada aunque el
+                        // contador ya dijera 0 (ver marcados arriba).
+                        seleccion.keys.toList().forEach {
+                            seleccion.remove(it)
+                        }
                         orden.clear()
                     }
                 )

@@ -298,14 +298,19 @@ class ThemePresetUiTest {
         val estilo = ThemeManager.getUiStyle(activity)
         val original = StyleConfigStore.forStyle(activity, estilo)
         try {
-            // RECTOS vive cerca del principio de la tarjeta 7 (fila
-            // BOTONES Y CONTROLES). Ruta acotada y directa: salto por
-            // índice a la tarjeta y ScrollBy exacto hasta centrar el
-            // chip, sin gestos repetidos ni waitForIdle. El recorrido
-            // genérico anterior (hasta 300 pasos con gesto de media
-            // ventana y espera a idle en cada paso, repetido dos
-            // veces) oscilaba alrededor del chip y agotaba el timeout
-            // de 120 s de la prueba en waitForIdle/Espresso onIdle.
+            // RECTOS vive cerca del principio de la tarjeta 7
+            // (BOTONES Y CONTROLES, columna weight(1f) junto a
+            // BARRAS DE PROGRESO dentro del ítem enorme de estilo).
+            // Ruta acotada y directa, la misma que ya funciona en
+            // este archivo para los textos de la tarjeta 7
+            // (estiloDeInterfazOrganiza...): salto por índice a la
+            // tarjeta y performScrollToNode(hasText) hasta el chip,
+            // sin gestos repetidos ni waitForIdle. No se exige el
+            // centrado exacto en ventana: desplazarHastaTexto con
+            // ScrollBy no lo alcanzó en CI (16 pasos/15 s) aunque el
+            // chip ya estaba compuesto, y centrar no es lo que esta
+            // prueba verifica; lo real es que RECTOS se muestra, su
+            // clic guarda CONTROL_SQUARE y eso se comprueba abajo.
             // Las animaciones ya van reducidas desde prepararUi
             // (AnimacionesUi.reducirForzado), pero esta prueba no
             // depende de llegar a idle: espera por condición.
@@ -318,16 +323,16 @@ class ThemePresetUiTest {
                         .fetchSemanticsNodes().isNotEmpty()
                 }
             )
+            lista.performScrollToNode(hasText("RECTOS"))
             assertTrue(
-                "No se centró «RECTOS» en la tarjeta 7 de Temas",
-                EntornoPrueba.desplazarHastaTexto(
-                    rule, lista, "RECTOS",
-                    maxPasos = 16, timeoutMs = 15_000,
-                    permitirGesto = false
-                )
+                "RECTOS no se mostró en la tarjeta 7 de Temas",
+                EntornoPrueba.esperarHasta(10_000) {
+                    rule.onNodeWithText("RECTOS").assertIsDisplayed()
+                    true
+                }
             )
             rule.onNodeWithText("RECTOS").assertIsDisplayed()
-            // El chip vive en una fila con desplazamiento horizontal: se
+            // El chip vive en una columna de opciones apiladas: se
             // invoca su acción de clic para no depender de la posición
             // exacta en pantalla.
             rule.onNodeWithText("RECTOS")
