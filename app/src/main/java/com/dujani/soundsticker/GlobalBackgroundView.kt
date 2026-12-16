@@ -31,7 +31,7 @@ import java.util.Calendar
  */
 class GlobalBackgroundView(
     context: Context,
-    private val palette: ThemeManager.Palette,
+    private var palette: ThemeManager.Palette,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
@@ -46,6 +46,15 @@ class GlobalBackgroundView(
         this(context, ThemeManager.load(context), attrs, defStyleAttr)
 
     private val renderizador = BackgroundRenderer()
+
+    /** Aplica la paleta nueva sin recrear la vista (sin fotograma en blanco). */
+    fun actualizarPaleta(nueva: ThemeManager.Palette) {
+        if (nueva.bg == palette.bg && nueva.accent == palette.accent &&
+            nueva.card == palette.card && nueva.text == palette.text
+        ) return
+        palette = nueva
+        invalidate()
+    }
     @Volatile
     private var reducido = !animacionesActivas(context)
     private var alcance: CoroutineScope? = null

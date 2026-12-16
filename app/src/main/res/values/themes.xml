@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Laboratorio de Stickers (SoundStickerStudio)
+     Copyright (c) 2026 Dujani. Todos los derechos reservados. -->
+<resources>
+    <style name="Theme.Laboratorio" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF01060B</item>
+        <item name="android:colorBackground">#FF01060B</item>
+        <item name="android:windowSplashScreenBackground">#FF01060B</item>
+        <item name="android:statusBarColor">#FF01060B</item>
+        <item name="android:navigationBarColor">#FF01060B</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+</resources>

@@ -231,9 +231,10 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
         }
 
         Box(Modifier.fillMaxSize()) {
-            // Mismo motor global que la pantalla principal: la vista se
-            // recrea solo si cambia la firma del tema o el desenfoque.
-            key(scheme.signature, desenfoque) {
+            // Mismo motor global que la pantalla principal: la vista no se
+            // recrea al cambiar el tema (recrearla dejaba un fotograma vacío
+            // y parpadeaba); solo se le aplica la paleta nueva.
+            run {
                 AndroidView(
                     factory = { contexto ->
                         GlobalBackgroundView(
@@ -257,6 +258,9 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                                 }
                             }
                         }
+                    },
+                    update = { vista ->
+                        vista.actualizarPaleta(ThemeManager.load(vista.context))
                     },
                     modifier = Modifier.fillMaxSize()
                 )

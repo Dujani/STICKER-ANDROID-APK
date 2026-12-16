@@ -2039,6 +2039,9 @@ object SeccionesPrincipalesCompose {
                         }
                     }
                 },
+                update = { vista ->
+                    vista.actualizarPaleta(ThemeManager.load(vista.context))
+                },
                 modifier = Modifier.fillMaxSize()
             )
             val barras = WindowInsets.systemBars

@@ -88,14 +88,14 @@ class ThemePresetActivity : ComponentActivity() {
         val followSystem = LocaleManager.isSystem(activity)
         setContent {
             AppTypographyScope {
-            var palette by remember { mutableStateOf(ThemeManager.load(activity)) }
-            // La propia sección de Temas se ve afectada por la
-            // personalización sin excepción y en tiempo real: cualquier
-            // cambio de tema/colores recarga la paleta sin cerrar la ventana.
+            var generation by remember { mutableIntStateOf(0) }
+            // Paleta derivada en la misma recomposición del cambio: recargarla
+            // en un LaunchedEffect dejaba un fotograma con los colores
+            // anteriores y parpadeaba toda la pantalla al aplicar un tema.
             val versionTema by ThemeManager.cambio
                 .collectAsStateWithLifecycle()
-            LaunchedEffect(versionTema) {
-                palette = ThemeManager.load(activity)
+            val palette = remember(versionTema, generation) {
+                ThemeManager.load(activity)
             }
             val ajustes by BackgroundStore.estado.collectAsStateWithLifecycle()
             LaunchedEffect(Unit) {
@@ -103,7 +103,6 @@ class ThemePresetActivity : ComponentActivity() {
                 BackgroundStore.preparar(activity)
             }
             val tick = refreshTick
-            var generation by remember { mutableIntStateOf(0) }
             var corners by remember { mutableIntStateOf(ThemeManager.getCornerPercent(activity)) }
             var uiStyle by remember(tick) {
                 mutableIntStateOf(ThemeManager.getUiStyle(activity))
@@ -136,7 +135,7 @@ class ThemePresetActivity : ComponentActivity() {
             val listState = rememberLazyListState()
 
             fun recargarTema() {
-                palette = ThemeManager.load(activity)
+                generation += 1
                 corners = ThemeManager.getCornerPercent(activity)
                 uiStyle = ThemeManager.getUiStyle(activity)
                 miuix = MiuixStore.load(activity)
@@ -193,7 +192,7 @@ class ThemePresetActivity : ComponentActivity() {
                 } else {
                     InfiniteThemeLab.load(activity).copy(last = combinacionNueva)
                 }
-                palette = ThemeManager.load(activity)
+                generation += 1
                 miuix = MiuixStore.load(activity)
                 styleVisuals = StyleConfigStore.current(activity)
                 corners = ThemeManager.getCornerPercent(activity)
@@ -283,7 +282,7 @@ class ThemePresetActivity : ComponentActivity() {
                     labState = InfiniteThemeLab.record(activity, nueva)
                     if (labStateActual.settings.autoApply) {
                         InfiniteThemeLab.apply(activity, nueva)
-                        palette = ThemeManager.load(activity)
+                        generation += 1
                         miuix = MiuixStore.load(activity)
                         styleVisuals = StyleConfigStore.current(activity)
                         corners = ThemeManager.getCornerPercent(activity)

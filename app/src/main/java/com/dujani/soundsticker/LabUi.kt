@@ -53,6 +53,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -123,22 +124,23 @@ fun labContrast(color: Color): Color =
 @Composable
 fun rememberLabPalette(): ThemeManager.Palette {
     val context = LocalContext.current
-    var palette by remember { mutableStateOf(ThemeManager.load(context)) }
-    // Cambiar cualquier propiedad del tema recompone al instante, sin esperar
-    // a que la pantalla vuelva a primer plano.
+    // Paleta derivada en la misma recomposición que anuncia el cambio de
+    // tema: antes se recargaba en un LaunchedEffect, un fotograma después y
+    // de forma escalonada entre componentes, y eso producía el parpadeo de
+    // colores a pantalla completa al aplicar un tema.
     val version by ThemeManager.cambio.collectAsStateWithLifecycle()
-    LaunchedEffect(version) { palette = ThemeManager.load(context) }
+    var relectura by remember { mutableLongStateOf(0L) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                palette = ThemeManager.load(context)
+                relectura = System.currentTimeMillis()
             }
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    return palette
+    return remember(version, relectura) { ThemeManager.load(context) }
 }
 
 /** Fondo idéntico al de MainActivity: degradado sutil, sin animaciones. */

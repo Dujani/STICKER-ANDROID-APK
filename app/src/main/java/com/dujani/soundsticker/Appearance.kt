@@ -1760,6 +1760,17 @@ fun AppTypographyScope(content: @androidx.compose.runtime.Composable () -> Unit)
     // y el ajuste por estilo (automática/sólida/acento/mínima) se perdía en
     // todas las pantallas Compose.
     val actividad = contexto as? android.app.Activity
+    // Fondo de ventana acorde al tema desde el primer fotograma: sin esto,
+    // al abrir o aplicar un tema se veía un instante el fondo por defecto
+    // de la ventana (parpadeo blanco o de color a pantalla completa).
+    androidx.compose.runtime.SideEffect {
+        if (actividad != null) {
+            actividad.window.setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(palette.bg)
+            )
+            actividad.window.decorView.setBackgroundColor(palette.bg)
+        }
+    }
     androidx.compose.runtime.LaunchedEffect(
         palette.bg, palette.text, estiloActivo, configEstilos
     ) {
