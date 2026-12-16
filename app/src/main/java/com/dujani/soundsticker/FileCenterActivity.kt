@@ -22,6 +22,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +51,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -134,6 +137,12 @@ private fun FileCenterScreen(
     // Confirmación previa a cualquier borrado permanente (73).
     var confirmDeleteIds by remember { mutableStateOf<Set<String>?>(null) }
     var confirmEmpty by remember { mutableStateOf(false) }
+    // Selección de archivos guardados, solo del mismo formato entre sí
+    // (ids separados por salto de línea para sobrevivir a recrear la
+    // pantalla). El menú avanzado opera sobre esta selección.
+    var seleccionTexto by rememberSaveable { mutableStateOf("") }
+    var menuSeleccionOpen by remember { mutableStateOf(false) }
+    var confirmTrashSeleccion by remember { mutableStateOf(false) }
 
     val saveLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
@@ -173,6 +182,60 @@ private fun FileCenterScreen(
     }
 
     val totalBytes = state.files.sumOf { it.size }
+
+    val seleccionIds = remember(seleccionTexto) {
+        seleccionTexto.split('\n').filter { it.isNotEmpty() }
+    }
+    val seleccionados = remember(state.files, seleccionIds) {
+        state.files.filter { it.id in seleccionIds }
+    }
+    val formatoSeleccion = seleccionados.firstOrNull()?.extension
+    val tipoSeleccion = seleccionados.firstOrNull()?.tipo
+    // Con selección activa solo quedan a la vista los seleccionables
+    // del mismo formato y tipo; al deseleccionar todo vuelve la
+    // vista completa.
+    val visibles = if (seleccionados.isEmpty()) {
+        filtered
+    } else {
+        filtered.filter {
+            it.extension == formatoSeleccion && it.tipo == tipoSeleccion
+        }
+    }
+
+    // Si un archivo seleccionado desaparece (papelera, limpieza), sale
+    // de la selección sin dejar ids fantasma.
+    LaunchedEffect(state.files, state.loading) {
+        if (!state.loading && seleccionIds.isNotEmpty()) {
+            val vivos = seleccionados.map { it.id }
+            if (vivos.size != seleccionIds.size) {
+                seleccionTexto = vivos.joinToString("\n")
+            }
+        }
+    }
+
+    fun alternarSeleccion(item: FileCenterItem) {
+        val nueva = SeleccionMismoFormato.alternar(
+            seleccionIds,
+            if (formatoSeleccion == null || tipoSeleccion == null) null
+            else formatoSeleccion + "|" + tipoSeleccion.name,
+            item.id,
+            item.extension + "|" + item.tipo.name
+        )
+        if (nueva == null) {
+            Toast.makeText(
+                context,
+                "Solo puedes seleccionar archivos del mismo formato " +
+                    "y tipo: ya tienes " +
+                    (formatoSeleccion?.uppercase(Locale.US) ?: "") +
+                    " " + (tipoSeleccion?.etiqueta ?: "") +
+                    " seleccionados. Deselecciona primero para " +
+                    "cambiar de formato o tipo.",
+                Toast.LENGTH_LONG
+            ).show()
+        } else {
+            seleccionTexto = nueva.joinToString("\n")
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         GlobalAnimatedBackground(palette)
@@ -365,6 +428,42 @@ private fun FileCenterScreen(
                         color = Color(palette.muted),
                         fontSize = fsp(9f),
                     )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (seleccionados.isEmpty()) {
+                            "Toca un archivo para seleccionarlo y otro " +
+                                "toque para deseleccionarlo. Solo se " +
+                                "pueden seleccionar archivos del mismo " +
+                                "formato entre sí; desplazar la lista " +
+                                "no selecciona nada."
+                        } else {
+                            "✓ ${seleccionados.size} archivo(s) " +
+                                (formatoSeleccion?.uppercase(Locale.US)
+                                    ?: "") +
+                                " " + (tipoSeleccion?.etiqueta ?: "") +
+                                " seleccionado(s) · " +
+                                ShareableFiles.formatSize(
+                                    seleccionados.sumOf { it.size }
+                                ) +
+                                ". El MENÚ AVANZADO de Opciones " +
+                                "avanzadas operará sobre esta selección."
+                        },
+                        color = if (seleccionados.isEmpty()) {
+                            Color(palette.muted)
+                        } else Color(palette.accent),
+                        fontSize = fsp(9f),
+                        lineHeight = fsp(13f)
+                    )
+                    if (seleccionados.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        LabAction(
+                            "LIMPIAR SELECCIÓN",
+                            LabActionStyle.OUTLINE_MUTED,
+                            palette,
+                            { seleccionTexto = "" },
+                            compact = true
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
                     if (state.loading) {
                         Text(
@@ -387,11 +486,13 @@ private fun FileCenterScreen(
             // 99: una sola lista con scroll (la exterior); antes había
             // una LazyColumn de 340 dp dentro de otra y el gesto quedaba
             // atrapado. Los totales de la tarjeta ya son los filtrados.
-            if (!state.loading && filtered.isNotEmpty()) {
-                items(filtered, key = { it.id }) { item ->
+            if (!state.loading && visibles.isNotEmpty()) {
+                items(visibles, key = { it.id }) { item ->
                     FileCenterRow(
                         item = item,
                         palette = palette,
+                        selected = item.id in seleccionIds,
+                        onToggle = { alternarSeleccion(item) },
                         onShare = {
                             WhatsAppIntegrationManager.shareFileAny(
                                 context as ComponentActivity,
@@ -433,11 +534,31 @@ private fun FileCenterScreen(
                     Spacer(Modifier.height(12.dp))
                     LabSectionLabel("EXPORTAR Y COMPARTIR", palette)
                     Spacer(Modifier.height(8.dp))
+                    if (seleccionados.isNotEmpty()) {
+                        Text(
+                            "Seleccionados ${seleccionados.size} " +
+                                "archivo(s) " +
+                                (formatoSeleccion?.uppercase(Locale.US)
+                                    ?: "") +
+                                " " + (tipoSeleccion?.etiqueta ?: "") +
+                                ": el menú avanzado operará sobre ellos.",
+                            color = Color(palette.accent),
+                            fontSize = fsp(9.5f),
+                            lineHeight = fsp(14f)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
                     LabAction(
-                        "MENÚ AVANZADO",
+                        if (seleccionados.isEmpty()) "MENÚ AVANZADO"
+                        else "MENÚ AVANZADO (${seleccionados.size} " +
+                            (formatoSeleccion?.uppercase(Locale.US) ?: "") +
+                            " " + (tipoSeleccion?.etiqueta ?: "") + ")",
                         LabActionStyle.OUTLINE_GREEN,
                         palette,
                         {
+                          if (seleccionados.isNotEmpty()) {
+                            menuSeleccionOpen = true
+                          } else {
                             val pack = StickerPackBuilder.lastPack(context)
                             if (pack == null || pack.stickers.isEmpty()) {
                                 Toast.makeText(
@@ -465,6 +586,7 @@ private fun FileCenterScreen(
                                 }
                                 context.startActivity(intent)
                             }
+                          }
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -503,6 +625,213 @@ private fun FileCenterScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+
+    // MENÚ AVANZADO sobre la selección de archivos guardados: detecta
+    // automáticamente lo seleccionado antes (mismo formato) y opera
+    // sobre la selección completa.
+    if (menuSeleccionOpen && seleccionados.isNotEmpty()) {
+        val formato = formatoSeleccion?.uppercase(Locale.US) ?: ""
+        LabDialog(
+            title = "MENÚ AVANZADO",
+            palette = palette,
+            onDismiss = { menuSeleccionOpen = false }
+        ) {
+            Text(
+                "${seleccionados.size} archivo(s) $formato " +
+                    (tipoSeleccion?.etiqueta ?: "") +
+                    " seleccionado(s) · " +
+                    ShareableFiles.formatSize(
+                        seleccionados.sumOf { it.size }
+                    ) + "\n" +
+                    seleccionados.take(6).joinToString("\n") {
+                        "· " + it.name
+                    } +
+                    if (seleccionados.size > 6) {
+                        "\n· y ${seleccionados.size - 6} más"
+                    } else "",
+                color = Color(palette.muted),
+                fontSize = fsp(9.5f),
+                lineHeight = fsp(14f)
+            )
+            Spacer(Modifier.height(12.dp))
+            LabAction(
+                if (tipoSeleccion == TipoArchivoGuardado.CON_AUDIO &&
+                    formatoSeleccion == "webp"
+                ) {
+                    "COMPARTIR SELECCIÓN CON SU AUDIO " +
+                        "(${seleccionados.size})"
+                } else {
+                    "COMPARTIR SELECCIÓN (${seleccionados.size})"
+                },
+                LabActionStyle.OUTLINE_ACCENT,
+                palette,
+                {
+                    // WebP con audio: viaja también su Ogg emparejado,
+                    // para no compartir el sticker mudo.
+                    val archivos = seleccionados.flatMap { item ->
+                        val ogg = if (
+                            item.extension == "webp" &&
+                            item.tipo == TipoArchivoGuardado.CON_AUDIO
+                        ) {
+                            DetectorTipoArchivo.oggPar(item.file)
+                        } else {
+                            null
+                        }
+                        if (ogg != null) listOf(item.file, ogg)
+                        else listOf(item.file)
+                    }
+                    WhatsAppIntegrationManager.shareFilesAny(
+                        context as ComponentActivity,
+                        archivos,
+                        if (archivos.size > seleccionados.size) "*/*"
+                        else seleccionados.first().mime,
+                        "Compartir ${seleccionados.size} archivo(s) " +
+                            formato
+                    )
+                    menuSeleccionOpen = false
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            LabAction(
+                if (seleccionados.size == 1) "ABRIR"
+                else "ABRIR EL PRIMERO DE LA SELECCIÓN",
+                LabActionStyle.OUTLINE_MUTED,
+                palette,
+                {
+                    val primero = seleccionados.first()
+                    WhatsAppIntegrationManager.openFile(
+                        context as ComponentActivity,
+                        primero.file,
+                        primero.mime
+                    )
+                    if (seleccionados.size > 1) {
+                        Toast.makeText(
+                            context,
+                            "Android abre un archivo por app: se abrió " +
+                                "el primero de la selección.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    menuSeleccionOpen = false
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            LabAction(
+                "GUARDAR SELECCIÓN EN DESCARGAS",
+                LabActionStyle.OUTLINE_GREEN,
+                palette,
+                {
+                    val elegidos = seleccionados
+                    menuSeleccionOpen = false
+                    scope.launch {
+                        var ok = 0
+                        var fallos = 0
+                        var primerError: String? = null
+                        withContext(Dispatchers.IO) {
+                            for (item in elegidos) {
+                                try {
+                                    MediaImporter.saveFileToDownloads(
+                                        context, item.file, item.mime
+                                    )
+                                    ok++
+                                } catch (e: Exception) {
+                                    fallos++
+                                    if (primerError == null) {
+                                        primerError = e.message
+                                            ?: e.javaClass.simpleName
+                                    }
+                                }
+                            }
+                        }
+                        Toast.makeText(
+                            context,
+                            "Guardados en Descargas: $ok de " +
+                                "${elegidos.size}" +
+                                if (fallos > 0) {
+                                    " · $fallos con error: $primerError"
+                                } else "",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            LabAction(
+                "MOVER SELECCIÓN A LA PAPELERA",
+                LabActionStyle.OUTLINE_RED,
+                palette,
+                {
+                    menuSeleccionOpen = false
+                    confirmTrashSeleccion = true
+                },
+                enabled = !state.busy,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            LabActionsRow {
+                LabAction(
+                    "LIMPIAR SELECCIÓN",
+                    LabActionStyle.OUTLINE_MUTED,
+                    palette,
+                    {
+                        seleccionTexto = ""
+                        menuSeleccionOpen = false
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                LabAction(
+                    "CERRAR",
+                    LabActionStyle.FILLED_ACCENT,
+                    palette,
+                    { menuSeleccionOpen = false },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+
+    if (confirmTrashSeleccion && seleccionados.isNotEmpty()) {
+        LabDialog(
+            title = "MOVER SELECCIÓN A LA PAPELERA",
+            palette = palette,
+            onDismiss = { confirmTrashSeleccion = false }
+        ) {
+            Text(
+                "Los ${seleccionados.size} archivo(s) " +
+                    (formatoSeleccion?.uppercase(Locale.US) ?: "") +
+                    " seleccionados se moverán a la papelera de la " +
+                    "app. Podrás restaurarlos desde Opciones avanzadas.",
+                color = Color(palette.muted),
+                fontSize = fsp(10f),
+                lineHeight = fsp(15f)
+            )
+            Spacer(Modifier.height(14.dp))
+            LabActionsRow {
+                LabAction(
+                    "CANCELAR",
+                    LabActionStyle.OUTLINE_MUTED,
+                    palette,
+                    { confirmTrashSeleccion = false },
+                    modifier = Modifier.weight(1f)
+                )
+                LabAction(
+                    "MOVER (${seleccionados.size})",
+                    LabActionStyle.FILLED_RED,
+                    palette,
+                    {
+                        vm.trashItems(seleccionados)
+                        seleccionTexto = ""
+                        confirmTrashSeleccion = false
+                    },
+                    enabled = !state.busy,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
@@ -1191,6 +1520,8 @@ private fun SelectableRow(
 private fun FileCenterRow(
     item: FileCenterItem,
     palette: ThemeManager.Palette,
+    selected: Boolean,
+    onToggle: () -> Unit,
     onShare: () -> Unit,
     onOpen: () -> Unit,
     onSave: () -> Unit,
@@ -1201,8 +1532,29 @@ private fun FileCenterRow(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(StyleConfigStore.surfaceColor(androidx.compose.ui.platform.LocalContext.current, palette)))
-            .labBorder(Color(palette.stroke), shape)
+            .background(
+                if (selected) {
+                    Color(palette.accent).copy(alpha = 0.14f)
+                } else {
+                    Color(
+                        StyleConfigStore.surfaceColor(
+                            androidx.compose.ui.platform.LocalContext.current,
+                            palette
+                        )
+                    )
+                }
+            )
+            .labBorder(
+                if (selected) Color(palette.accent)
+                else Color(palette.stroke),
+                shape
+            )
+            // Toque = seleccionar/deseleccionar; el desplazamiento de
+            // la lista sigue siendo scroll y no selecciona nada.
+            .selectable(
+                selected = selected,
+                role = Role.Checkbox
+            ) { onToggle() }
             .padding(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1216,6 +1568,15 @@ private fun FileCenterRow(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.width(6.dp))
+            if (selected) {
+                Text(
+                    "✓ SELECCIONADO",
+                    color = Color(palette.accent),
+                    fontSize = fsp(8.5f),
+                    fontWeight = pesoGlobal()
+                )
+                Spacer(Modifier.width(6.dp))
+            }
             Text(
                 item.extension.uppercase(Locale.US),
                 color = Color(palette.amber),
@@ -1227,13 +1588,29 @@ private fun FileCenterRow(
             color = Color(palette.muted),
             fontSize = fsp(8f),
         )
-        Text(
-            item.mime,
-            color = Color(palette.muted),
-            fontSize = fsp(7.5f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                item.tipo.etiqueta,
+                color = when (item.tipo) {
+                    TipoArchivoGuardado.CON_AUDIO,
+                    TipoArchivoGuardado.ESTATICO_CON_AUDIO,
+                    TipoArchivoGuardado.AUDIO -> Color(palette.green)
+                    TipoArchivoGuardado.MOVIMIENTO_SIN_AUDIO ->
+                        Color(palette.accent)
+                    else -> Color(palette.muted)
+                },
+                fontSize = fsp(8f),
+                fontWeight = pesoGlobal()
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                item.mime,
+                color = Color(palette.muted),
+                fontSize = fsp(7.5f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Row(
             Modifier.fillMaxWidth(),

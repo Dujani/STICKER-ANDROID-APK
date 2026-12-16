@@ -28,7 +28,9 @@ data class FileCenterItem(
     val name: String,
     val size: Long,
     val modified: Long,
-    val mime: String
+    val mime: String,
+    /** Tipo real detectado: con audio, movimiento sin audio, estático… */
+    val tipo: TipoArchivoGuardado = TipoArchivoGuardado.OTRO
 ) {
     val id: String get() = file.absolutePath
     val extension: String get() = name.substringAfterLast('.', "").lowercase(Locale.US)
@@ -77,7 +79,8 @@ class FileCenterViewModel(application: Application) : AndroidViewModel(applicati
                             name = file.name,
                             size = file.length(),
                             modified = file.lastModified(),
-                            mime = StickerPackShare.mimeFor(file)
+                            mime = StickerPackShare.mimeFor(file),
+                            tipo = DetectorTipoArchivo.detectar(file)
                         )
                     }
                     val trash = TrashManager.list(getApplication())
