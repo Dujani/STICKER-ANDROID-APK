@@ -289,26 +289,24 @@ private fun FileCenterScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             LabChip(
-                                "TODOS · ${state.files.size}",
+                                "TODOS",
                                 filter == null,
                                 palette,
                                 Color(palette.accent),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth(),
+                                tamanoEtiqueta = UiText.FUNCTION_SP
                             ) {
                                 filter = null
                                 menuFormatos = false
                             }
                             formatos.forEach { ext ->
-                                val cuenta = state.files.count {
-                                    it.extension == ext
-                                }
                                 LabChip(
-                                    ext.uppercase(Locale.US) +
-                                        " · $cuenta",
+                                    ext.uppercase(Locale.US),
                                     filter == ext,
                                     palette,
                                     Color(palette.accent),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxWidth(),
+                                    tamanoEtiqueta = UiText.FUNCTION_SP
                                 ) {
                                     filter = ext
                                     menuFormatos = false
@@ -436,7 +434,7 @@ private fun FileCenterScreen(
                     LabSectionLabel("EXPORTAR Y COMPARTIR", palette)
                     Spacer(Modifier.height(8.dp))
                     LabAction(
-                        "EXPORTAR CON FORMATO… (ZIP / STK / WEBP)",
+                        "MENÚ AVANZADO",
                         LabActionStyle.OUTLINE_GREEN,
                         palette,
                         {
@@ -448,26 +446,24 @@ private fun FileCenterScreen(
                                     Toast.LENGTH_LONG
                                 ).show()
                             } else {
-                                exportPack = pack
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    LabAction(
-                        "AÑADIR ÚLTIMO PACK A WHATSAPP (API OFICIAL)",
-                        LabActionStyle.OUTLINE_GREEN,
-                        palette,
-                        {
-                            val pack = StickerPackBuilder.lastPack(context)
-                            if (pack == null || pack.stickers.isEmpty()) {
-                                Toast.makeText(
-                                    context,
-                                    "Crea un pack primero",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            } else {
-                                addPack = pack
+                                // Mismo menú completo que STICKER CON
+                                // AUDIO y REENVIAR ÚLTIMO STICKER,
+                                // aplicado a este pack: lo abre la
+                                // pantalla principal con su lógica.
+                                val intent = Intent(
+                                    context, MainActivity::class.java
+                                ).apply {
+                                    putExtra(
+                                        MainActivityControlador
+                                            .EXTRA_MENU_AVANZADO_PACK,
+                                        pack.id
+                                    )
+                                    addFlags(
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                    )
+                                }
+                                context.startActivity(intent)
                             }
                         },
                         modifier = Modifier.fillMaxWidth()

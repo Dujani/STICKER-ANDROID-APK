@@ -91,6 +91,10 @@ import java.util.Map;
  * funciones.
  */
 public abstract class MainActivityControlador extends ComponentActivity {
+    /** Extra de MENÚ AVANZADO (ARCHIVOS CREADOS): id del pack cuyo
+     * menú completo de envío debe abrirse, como STICKER CON AUDIO. */
+    public static final String EXTRA_MENU_AVANZADO_PACK =
+            "menu_avanzado_pack";
     @Override
     protected void attachBaseContext(Context newBase) {
         super.attachBaseContext(LocaleManager.wrap(newBase));
@@ -333,6 +337,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         handleTestIntent(getIntent());
         handleUiIntent(getIntent());
         handleDeepLink(getIntent());
+        handleMenuAvanzado(getIntent());
     }
 
     @Override
@@ -342,6 +347,25 @@ public abstract class MainActivityControlador extends ComponentActivity {
         handleTestIntent(intent);
         handleUiIntent(intent);
         handleDeepLink(intent);
+        handleMenuAvanzado(intent);
+    }
+
+    /** MENÚ AVANZADO desde ARCHIVOS CREADOS: abre el mismo menú
+     * completo de STICKER CON AUDIO / REENVIAR ÚLTIMO para ese pack. */
+    private void handleMenuAvanzado(Intent intent) {
+        if (intent == null) return;
+        String packId = intent.getStringExtra(EXTRA_MENU_AVANZADO_PACK);
+        if (packId == null || packId.isEmpty()) return;
+        intent.removeExtra(EXTRA_MENU_AVANZADO_PACK);
+        StickerPackBuilder.Pack pack = StickerPackBuilder.load(this, packId);
+        if (pack == null || pack.stickers == null || pack.stickers.isEmpty()) {
+            uiToast("No hay pack para abrir el menú avanzado",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        new Handler(Looper.getMainLooper()).postDelayed(
+                () -> abrirMenuStickerConAudio(pack, null,
+                        mediaParaPack(pack)), 400);
     }
 
     /**
@@ -5745,10 +5769,11 @@ public abstract class MainActivityControlador extends ComponentActivity {
         bloque.textoDinamico = () -> (ajustes.optimizarExpreso
                 ? "Optimización expresa ACTIVADA: al crear se podrá bajar "
                         + "la calidad para caber en el objetivo.\n"
-                : "Optimización DESACTIVADA: al crear NO se baja la "
-                        + "calidad; si no cabe en 499 KB con la calidad "
-                        + "mínima, se avisa con el error real. Elige un "
-                        + "objetivo aquí solo si quieres optimizar.\n")
+                : "Optimización DESACTIVADA: al crear se busca "
+                        + "automáticamente la mejor calidad que cabe "
+                        + "en 499 KB, con el audio íntegro y la "
+                        + "duración exacta. Elige un objetivo aquí "
+                        + "solo si quieres un tamaño menor.\n")
                 + "Modo: " + ajustes.modoLegible()
                 + " · objetivo: " + ajustes.objetivoKb + " KB"
                 + " · calidad mínima SSIM: "

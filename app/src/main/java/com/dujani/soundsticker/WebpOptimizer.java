@@ -266,12 +266,14 @@ public final class WebpOptimizer {
     public static final class Ajustes {
         /**
          * Solo true si el usuario eligió expresamente OPTIMIZAR
-         * STICKERS (objetivo o personalizado). En creación normal
-         * (false) no se baja la calidad: se codifica en el nivel 1
-         * (512, 15 FPS, paleta completa) ajustando solo el bitrate
-         * para caber en el límite, y si aun así la calidad medida
-         * queda bajo el mínimo, la creación falla con el error real
-         * en vez de degradar en silencio con un aviso.
+         * STICKERS (objetivo o personalizado): entonces el objetivo
+         * puede ser menor de 499 KB. En creación normal (false) el
+         * límite es 499 KB y el motor busca automáticamente la
+         * mejor codificación que cabe (bitrate, paleta, FPS y
+         * escala) maximizando el SSIM medido, sin quitar audio ni
+         * acortar la duración; la creación no falla por calidad:
+         * entrega el mejor candidato medido y, si quedó bajo el
+         * mínimo fijado, lo dice con cifras en el aviso.
          */
         public boolean optimizarExpreso = false;
         public boolean automatico = true;
@@ -416,27 +418,35 @@ public final class WebpOptimizer {
      * por debajo del umbral de calidad.
      */
     private static List<Perfil> perfiles() {
+        // Escalera fina de mejor a peor: perfiles intermedios de
+        // paleta/FPS/escala para que la búsqueda automática encuentre
+        // el candidato de mayor SSIM medido que cabe en el límite,
+        // sin saltos bruscos de fluidez ni de resolución.
         List<Perfil> lista = new ArrayList<>();
-        lista.add(new Perfil(1, "codificación", 15, 512, 8, false, 1.00));
-        lista.add(new Perfil(2, "paleta de 6 bits", 15, 512, 6, false, 0.96));
-        lista.add(new Perfil(3, "FPS 12", 12, 512, 6, false, 0.96));
-        lista.add(new Perfil(4, "cuadros diferenciales", 12, 512, 5, true, 0.96));
-        lista.add(new Perfil(5, "resolución interna 448", 12, 448, 5, true, 0.94));
-        lista.add(new Perfil(6, "resolución interna 384", 10, 384, 4, true, 0.90));
-        lista.add(new Perfil(7, "modo mínimo 320 / 8 FPS", 8, 320, 4, true, 0.86));
+        lista.add(new Perfil(1, "codificación 15 FPS", 15, 512, 8, false, 1.00));
+        lista.add(new Perfil(2, "paleta de 7 bits", 15, 512, 7, false, 0.98));
+        lista.add(new Perfil(3, "paleta de 6 bits", 15, 512, 6, false, 0.96));
+        lista.add(new Perfil(4, "FPS 12 paleta completa", 12, 512, 8, false, 0.96));
+        lista.add(new Perfil(5, "FPS 12", 12, 512, 6, false, 0.96));
+        lista.add(new Perfil(6, "cuadros diferenciales", 12, 512, 5, true, 0.96));
+        lista.add(new Perfil(7, "FPS 10", 10, 512, 6, true, 0.95));
+        lista.add(new Perfil(8, "resolución interna 448", 10, 448, 5, true, 0.94));
+        lista.add(new Perfil(9, "448 / 8 FPS", 8, 448, 5, true, 0.92));
+        lista.add(new Perfil(10, "resolución interna 384", 8, 384, 4, true, 0.90));
+        lista.add(new Perfil(11, "384 / 6 FPS", 6, 384, 4, true, 0.88));
+        lista.add(new Perfil(12, "modo mínimo 320 / 6 FPS", 6, 320, 4, true, 0.86));
         // Duraciones largas (20/30 s): sin estos niveles el WebP no cabe
-        // en 499 KiB y la creación fallaba (medido con vídeo real).
-        lista.add(new Perfil(8, "largo 320 / 6 FPS", 6, 320, 4, true, 0.82));
-        lista.add(new Perfil(9, "largo 256 / 5 FPS", 5, 256, 3, true, 0.78));
-        lista.add(new Perfil(10, "largo 192 / 5 FPS", 5, 192, 3, true, 0.74));
-        // 30 s: a 5 FPS el mínimo por fotograma supera 499 KiB (medido).
-        lista.add(new Perfil(11, "largo 192 / 4 FPS", 4, 192, 3, true, 0.50));
-        lista.add(new Perfil(12, "largo 160 / 3 FPS", 3, 160, 3, true, 0.45));
-        lista.add(new Perfil(13, "largo 128 / 2 FPS", 2, 128, 2, true, 0.40));
-        lista.add(new Perfil(14, "largo 96 / 2 FPS", 2, 96, 2, true, 0.35));
-        lista.add(new Perfil(15, "largo 128 / 1 FPS", 1, 128, 2, true, 0.30));
-        lista.add(new Perfil(16, "largo 64 / 1 FPS", 1, 64, 2, true, 0.26));
-        lista.add(new Perfil(17, "largo 48 / 1 FPS", 1, 48, 2, true, 0.22));
+        // en 499 KiB (medido con vídeo real).
+        lista.add(new Perfil(13, "largo 320 / 5 FPS", 5, 320, 3, true, 0.82));
+        lista.add(new Perfil(14, "largo 256 / 5 FPS", 5, 256, 3, true, 0.78));
+        lista.add(new Perfil(15, "largo 256 / 4 FPS", 4, 256, 3, true, 0.74));
+        lista.add(new Perfil(16, "largo 192 / 4 FPS", 4, 192, 3, true, 0.60));
+        lista.add(new Perfil(17, "largo 192 / 3 FPS", 3, 192, 2, true, 0.50));
+        lista.add(new Perfil(18, "largo 160 / 2 FPS", 2, 160, 2, true, 0.45));
+        lista.add(new Perfil(19, "largo 128 / 2 FPS", 2, 128, 2, true, 0.40));
+        lista.add(new Perfil(20, "largo 128 / 1 FPS", 1, 128, 2, true, 0.30));
+        lista.add(new Perfil(21, "largo 96 / 1 FPS", 1, 96, 2, true, 0.26));
+        lista.add(new Perfil(22, "largo 64 / 1 FPS", 1, 64, 1, true, 0.22));
         return lista;
     }
 
@@ -461,8 +471,17 @@ public final class WebpOptimizer {
         // En duraciones largas los niveles altos nunca caben: se empieza
         // donde hay posibilidad real, sin perder minutos por sticker.
         boolean expreso = ajustes.optimizarExpreso;
-        int nivelInicial = !expreso ? 1
-                : (segundos > 25 ? 11 : (segundos > 15 ? 7 : 1));
+        // Búsqueda automática de máxima calidad dentro del límite,
+        // también en creación normal: se recorre la escalera de
+        // mejor a peor y se elige el candidato que cabe con mayor
+        // SSIM medido. En duraciones largas los niveles altos nunca
+        // caben: se empieza donde hay posibilidad real.
+        int nivelInicial = segundos > 25 ? 13
+                : (segundos > 15 ? 9 : 1);
+        // Tope de búsqueda por duración: no probar perfiles de
+        // duraciones largas en stickers cortos ni al revés.
+        int nivelMaximo = segundos > 25 ? 22
+                : (segundos > 15 ? 19 : (segundos > 8 ? 14 : 12));
         String claveDuracion = Math.round(segundos) + "|" + objetivo + "|"
                 + ajustes.calidadMinima + "|" + source.getAbsolutePath()
                 + "|" + source.length() + "|" + source.lastModified();
@@ -506,10 +525,7 @@ public final class WebpOptimizer {
         try {
         for (Perfil perfil : ordenPerfiles) {
             if (perfil.nivel < nivelInicial) continue;
-            // Creación normal: solo nivel 1, sin bajar paleta, FPS ni
-            // resolución. Bajar niveles es optimizar, y eso solo lo
-            // elige el usuario expresamente en OPTIMIZAR STICKERS.
-            if (!expreso && perfil.nivel > 1) break;
+            if (perfil.nivel > nivelMaximo) break;
             double bps = objetivo * 8.0 * 0.90 / segundos;
             bps = bps * perfil.factorBitrate;
             if (semilla != null && perfil.nivel == (int) semilla[0]
@@ -626,13 +642,11 @@ public final class WebpOptimizer {
                         bps = Math.min(1_200_000, bps * factor);
                         continue;
                     }
-                    // Primer nivel que cabe recorriendo la escalera de
-                    // mejor a peor: es el mejor que cabe; los niveles
-                    // siguientes son peores y no van a superar su SSIM.
-                    // Si quedó bajo el mínimo fijado, se avisa al final
-                    // (avisoCalidad), no se acepta en silencio ni con el
-                    // antiguo atajo SSIM >= 0,50 en 20/30 s.
-                    perfilConCalidad = true;
+                    // Cabe pero el SSIM quedó bajo el mínimo: un
+                    // perfil siguiente (menos FPS/paleta/escala)
+                    // puede dar más SSIM por byte dentro del mismo
+                    // límite. Se conserva este candidato y se sigue
+                    // buscando; al final se elige el mejor medido.
                     break;
                 } else {
                     // Estancamiento: bajar el bitrate ya no reduce el
@@ -670,27 +684,10 @@ public final class WebpOptimizer {
                         + "reintentando sin caché y con perfiles menores. "
                         + "Prueba una duración menor o un fragmento más corto.");
             }
-            throw new IOException(expreso
-                    ? "No se pudo generar un WebP animado por debajo de "
-                            + objetivo + " bytes. Prueba un objetivo mayor o un fragmento más corto."
-                    : "Sin bajar la calidad, el sticker de "
-                            + Math.round(segundos) + " s no cabe en el límite de "
-                            + objetivo + " bytes (512×512, máximo 499 KB). "
-                            + "No se bajó la calidad en silencio: elige "
-                            + "OPTIMIZAR STICKERS si quieres optimizarlo, o usa "
-                            + "una duración menor.");
-        }
-        if (!expreso && !mejor.calidadSuficiente) {
-            new File(mejor.archivoTemporal).delete();
-            throw new IOException("Sin bajar la calidad, el sticker de "
-                    + Math.round(segundos) + " s no alcanza la calidad "
-                    + "mínima fijada dentro del límite de 499 KB: SSIM "
-                    + String.format(java.util.Locale.US, "%.3f", mejor.ssim)
-                    + " < " + String.format(java.util.Locale.US, "%.2f",
-                            ajustes.calidadMinima)
-                    + ". No se bajó la calidad en silencio ni se quitó el "
-                    + "audio: elige OPTIMIZAR STICKERS si quieres "
-                    + "optimizarlo, o usa una duración menor.");
+            throw new IOException(
+                    "No se pudo generar un WebP animado por debajo de "
+                            + objetivo + " bytes ni con el perfil menor. "
+                            + "Prueba un fragmento más corto.");
         }
         File temporalFinal = new File(mejor.archivoTemporal);
         if (salida.exists()) salida.delete();
@@ -715,13 +712,14 @@ public final class WebpOptimizer {
             // No se elige en silencio: el aviso viaja en el resultado, en
             // el informe y a la interfaz. El sticker cabe y dura exacto,
             // pero su calidad medida quedó bajo el mínimo fijado.
-            resultado.avisoCalidad = "Calidad bajo el mínimo fijado: SSIM "
+            resultado.avisoCalidad = "Mejor calidad posible en 499 KB: SSIM "
                     + String.format(java.util.Locale.US, "%.3f", mejor.ssim)
                     + " < " + String.format(java.util.Locale.US, "%.2f",
                             ajustes.calidadMinima)
-                    + " en " + Math.round(segundos) + " s (nivel "
-                    + mejor.nivel + "). Sube el objetivo o baja la calidad "
-                    + "mínima en OPTIMIZAR STICKERS si quieres otro equilibrio.";
+                    + " en " + Math.round(segundos) + " s ("
+                    + mejor.fps + " FPS, " + mejor.escala + " px, "
+                    + mejor.bytes + " bytes). Es el máximo medido dentro "
+                    + "del límite con el audio íntegro y la duración exacta.";
             trazaArchivo(context, "AVISO " + resultado.avisoCalidad);
         }
         resultado.duracionMs = mejor.duracionMs;
@@ -805,13 +803,23 @@ public final class WebpOptimizer {
         }
     }
 
+    /** Puntuación de un candidato que cabe: MS-SSIM medido más un
+     * pequeño bonus de fluidez/resolución, para no cambiar 15 FPS
+     * 512×512 por una ganancia de SSIM insignificante a 5 FPS. */
+    static double puntaje(Intento intento) {
+        double bonus = intento.fps >= 12 ? 0.010
+                : (intento.fps >= 8 ? 0.005 : 0.0);
+        if (intento.escala >= 512) bonus += 0.005;
+        else if (intento.escala >= 448) bonus += 0.002;
+        return intento.msSsim + bonus;
+    }
+
     private static boolean esMejor(Intento candidato, Intento actual) {
         if (candidato.calidadSuficiente != actual.calidadSuficiente) {
             return candidato.calidadSuficiente;
         }
-        if (Math.abs(candidato.msSsim - actual.msSsim) > 0.002) {
-            return candidato.msSsim > actual.msSsim;
-        }
+        double diferencia = puntaje(candidato) - puntaje(actual);
+        if (Math.abs(diferencia) > 0.002) return diferencia > 0;
         return candidato.nivel < actual.nivel;
     }
 

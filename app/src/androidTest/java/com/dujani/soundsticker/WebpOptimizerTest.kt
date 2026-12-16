@@ -103,8 +103,8 @@ class WebpOptimizerTest {
 
     @Test
     fun crearSinOptimizarNoBajaCalidadNiAvisa() {
-        // Flujo normal de creación: solo nivel 1 (512, 15 FPS,
-        // paleta completa), sin aviso de calidad.
+        // Flujo normal: búsqueda automática de máxima calidad;
+        // con mínimo 0.50 el nivel 1 basta y no hay aviso.
         val salida = File(context.cacheDir, "normal-sin-optimizar.webp")
         val ajustes = WebpOptimizer.Ajustes().apply {
             optimizarExpreso = false
@@ -121,23 +121,24 @@ class WebpOptimizerTest {
     }
 
     @Test
-    fun crearSinOptimizarFallaConErrorRealSiNoCabeConCalidad() {
-        // Objetivo imposible sin bajar calidad: error real que
-        // nombra OPTIMIZAR STICKERS, nunca degradación silenciosa.
+    fun crearSinOptimizarEntregaMejorCalidadPosibleSinFallar() {
+        // Objetivo imposible con SSIM 0.99: la creación no falla;
+        // entrega el mejor candidato medido que cabe, con aviso
+        // honesto de cifras si quedó bajo el mínimo.
         val salida = File(context.cacheDir, "normal-imposible.webp")
         val ajustes = WebpOptimizer.Ajustes().apply {
             optimizarExpreso = false
             objetivoKb = 100
             calidadMinima = 0.99
         }
-        try {
-            WebpOptimizer.optimizar(
-                context, video, 0, 4_000_000, salida, ajustes, null
-            )
-            fail("Debía fallar sin bajar la calidad")
-        } catch (e: java.io.IOException) {
-            assertTrue(e.message!!.contains("OPTIMIZAR STICKERS"))
-            assertTrue(e.message!!.contains("Sin bajar la calidad"))
-        }
+        val resultado = WebpOptimizer.optimizar(
+            context, video, 0, 4_000_000, salida, ajustes, null
+        )
+        assertTrue(salida.length() in 1..102_400)
+        assertTrue(resultado.ssim > 0.0)
+        assertTrue(
+            resultado.calidadSuficiente ||
+                resultado.avisoCalidad.contains("Mejor calidad posible")
+        )
     }
 }

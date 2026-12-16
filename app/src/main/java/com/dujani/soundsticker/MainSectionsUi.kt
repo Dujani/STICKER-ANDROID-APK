@@ -740,7 +740,6 @@ object SeccionesPrincipalesCompose {
     /** Tarjeta ARCHIVOS Y HERRAMIENTAS completa. */
     @Composable
     fun TarjetaHerramientas(
-        alBuscar: Runnable,
         alArchivos: Runnable,
         alTerminal: Runnable
     ) {
@@ -753,10 +752,6 @@ object SeccionesPrincipalesCompose {
                 espaciadoEm = 0.12f,
                 modifier = Modifier.padding(top = 16.dp)
             )
-            Spacer(Modifier.height(8.dp))
-            BotonAccion(
-                "BUSCAR PACKS ZIP / STK", false, 0, palette.amber, palette
-            ) { alBuscar.run() }
             Spacer(Modifier.height(8.dp))
             BotonAccion(
                 "ARCHIVOS CREADOS", false, 0, palette.amber, palette
@@ -2082,11 +2077,11 @@ object SeccionesPrincipalesCompose {
                 Spacer(Modifier.height(20.dp))
                 EncabezadoSeccion(
                     "ARCHIVOS Y HERRAMIENTAS",
-                    "Buscador de packs, archivos creados y terminal."
+                    "Archivos creados y terminal."
                 )
                 Spacer(Modifier.height(10.dp))
                 TarjetaHerramientas(
-                    datos.alBuscar, datos.alArchivos, datos.alTerminal
+                    datos.alArchivos, datos.alTerminal
                 )
                 Spacer(Modifier.height(14.dp))
                 TarjetaRegistro(datos.estadoRegistro)
