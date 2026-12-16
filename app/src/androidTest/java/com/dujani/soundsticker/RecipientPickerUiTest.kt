@@ -311,9 +311,23 @@ class RecipientPickerUiTest {
      */
     private fun pulsarCasillaDe(nombre: String): Boolean {
         val antes = casillaDe(nombre)?.isChecked ?: return false
+        // La semántica ToggleableState de la casilla puede tardar en
+        // refrescarse tras alternar (en CI el contador ya cambiaba y
+        // isChecked seguía viejo; repetir el clic deshacía el
+        // marcado). El contador SELECCIONADOS es la señal inmediata
+        // de que la alternancia ocurrió: se acepta cualquiera de las
+        // dos, y el estado de la casilla se sigue exigiendo en los
+        // asserts del cuerpo de la prueba tras recomponer.
+        fun contador(): Int? = textosDeVentanaActiva()
+            .firstOrNull { it.startsWith("SELECCIONADOS:") }
+            ?.removePrefix("SELECCIONADOS:")?.trim()
+            ?.takeWhile { it.isDigit() }?.toIntOrNull()
+        val contadorAntes = contador()
+        val contadorEsperado = contadorAntes?.plus(if (antes) -1 else 1)
         fun alterno(): Boolean = EntornoPrueba.esperarHasta(8_000) {
             instrumentation.waitForIdleSync()
-            casillaDe(nombre)?.isChecked == !antes
+            casillaDe(nombre)?.isChecked == !antes ||
+                (contadorEsperado != null && contador() == contadorEsperado)
         }
         // Un solo ACTION_CLICK: repetirlo con la semántica aún sin
         // refrescar deshacía el marcado (doble alternancia vista en
@@ -327,7 +341,11 @@ class RecipientPickerUiTest {
         ) {
             return true
         }
-        if (casillaDe(nombre)?.isChecked == !antes) return true
+        if (casillaDe(nombre)?.isChecked == !antes ||
+            (contadorEsperado != null && contador() == contadorEsperado)
+        ) {
+            return true
+        }
         // La acción de accesibilidad no alternó en dos intentos con
         // nodo fresco: toque real, solo con el estado aún sin cambiar
         // y la casilla entera dentro de la pantalla (un toque sobre
