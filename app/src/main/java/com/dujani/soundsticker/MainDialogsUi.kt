@@ -19,6 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -571,7 +573,18 @@ object DestinosCompose {
                             // compuesta y su casilla quedaba marcada
                             // en semántica de accesibilidad aunque el
                             // contador dijera 0 (visto en CI, 6 s).
-                            val marcado = seleccion[destino.jid] != null
+                            // derivedStateOf por fila: invalida esta
+                            // fila cuando su marcado cambia, también
+                            // al vaciar con DESELECCIONAR TODOS. Sin
+                            // esto la fila ya compuesta a veces no
+                            // recomponía y la casilla quedaba marcada
+                            // en semántica de accesibilidad con el
+                            // contador en 0 (intermitente en CI).
+                            val marcado by remember(destino.jid) {
+                                derivedStateOf {
+                                    seleccion[destino.jid] != null
+                                }
+                            }
                             androidx.compose.foundation.layout.Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -579,6 +592,7 @@ object DestinosCompose {
                                 verticalAlignment =
                                     androidx.compose.ui.Alignment.CenterVertically
                             ) {
+                                key(marcado) {
                                 androidx.compose.material3.Checkbox(
                                     checked = marcado,
                                     onCheckedChange = { nuevo ->
@@ -604,6 +618,7 @@ object DestinosCompose {
                                             )
                                         )
                                 )
+                                }
                                 TextoEnvio(
                                     destino.nombre + "\n" + destino.jid +
                                         if (destino.esPropio) {
