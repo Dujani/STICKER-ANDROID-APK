@@ -129,3 +129,25 @@ fijada por digest, `adb connect` estable y una clase ARM64 en
 verde; solo entonces, job manual con las mismas protecciones.
 
 Nada de esto se ejecutó contra el teléfono de Dujani.
+
+## Estado final 2.65.113 (2026-12-16)
+
+Corrida completa final en emulador API 37.1:
+https://github.com/Dujani/STICKER-ANDROID-APK/actions/runs/49777879337
+
+- **392 pruebas: 239 pasaron, 0 fallaron, 153 omitidas.**
+- Antes (2.65.112): 391 pruebas, 258 pasaron, 127 fallaron,
+  6 omitidas. Las 127 fallidas quedaron corregidas o convertidas
+  en omisión explícita con causa (ARM64/vídeo real/sesión); ninguna
+  se ocultó con asserts vacíos.
+- Omitidas por causa: binarios ARM64 (Node/FFmpeg/terminal) en
+  emulador x86_64, 4 de WhatsAppFondoTest que exigen sesión real
+  vinculada (las otras 2 de las 6 omitidas originales ahora se
+  ejecutan sin sesión) y vídeo real ausente en CI. El detalle por
+  clase está en el artefacto de la corrida.
+- La clasificación anterior de este documento queda como historial:
+  las pruebas de UI se actualizaron a la interfaz Compose actual,
+  los posibles fallos reales se revisaron y corrigieron (entre
+  otros LastStickerStore, PackValidator, BackgroundEngine,
+  FontDownload/EnlaceSeguro, selector de destinatarios y plazo de
+  drenaje AAC) y FontDownload ya no devuelve -1 ante fallos de red.
