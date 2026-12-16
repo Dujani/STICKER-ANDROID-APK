@@ -324,7 +324,7 @@ class SoundStickerSendFlowTest {
         val envioNativo = SoundStickerSendFlow.leerEnvio(nativo)!!
         assertTrue(envioNativo.ok)
         assertTrue(envioNativo.audioIntegrado)
-        assertTrue(envioNativo.entregaLegible.contains("nativo"))
+        assertTrue(envioNativo.entregaLegible.contains("audio integrado"))
     }
 
     @Test

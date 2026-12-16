@@ -84,8 +84,8 @@ class WhatsAppSegundoPlanoCliTest {
         val salida = ejecutar("whatsapp", "segundo-plano", "diagnostico")
         assertTrue("Salida inesperada:\n$salida", salida.contains("DIAGNÓSTICO"))
         assertTrue("Salida inesperada:\n$salida", salida.contains("Servicio:"))
-        assertTrue("Salida inesperada:\n$salida", salida.contains("Notificaciones:"))
-        assertTrue("Salida inesperada:\n$salida", salida.contains("Credenciales:"))
+        assertTrue("Salida inesperada:\n$salida", salida.contains("Notificación:"))
+        assertTrue("Salida inesperada:\n$salida", salida.contains("Sesión:"))
     }
 
     @Test
