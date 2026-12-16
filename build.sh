@@ -48,7 +48,7 @@ step() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 fail() { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 
 [[ -x "$ROOT/gradlew" ]] || fail "Falta gradlew"
-[[ -x "$HOME/gradle-8.14.3/bin/gradle" ]] || \
+[[ -x "$HOME/gradle-9.9.4/bin/gradle" ]] || \
     fail "Falta Gradle. Ejecuta: ./tools/setup-gradle-termux.sh"
 [[ -x "$HOME/android-sdk/aapt2-qemu/aapt2" ]] || \
     fail "Falta el aapt2 de Termux. Ejecuta: ./tools/setup-gradle-termux.sh"

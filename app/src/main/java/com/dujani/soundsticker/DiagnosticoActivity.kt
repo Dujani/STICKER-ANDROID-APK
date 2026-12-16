@@ -1278,7 +1278,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                             // correcto = verde, no el color antiguo.
                             val textoPrueba = (prueba.clave + " " +
                                 prueba.nombre + " " + prueba.detalle)
-                                .lowercase(Locale.getDefault())
+                                .lowercase(Locale.ROOT)
                             val apartadoActual = when {
                                 "socket" in textoPrueba ||
                                     "descifr" in textoPrueba ||

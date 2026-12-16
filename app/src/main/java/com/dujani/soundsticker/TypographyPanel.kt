@@ -135,7 +135,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 }
                 // Valor centrado uniformemente entre los botones − y +.
                 Text(
-                    "%.0f sp".format(java.util.Locale.getDefault(), tipografia.sizeSp),
+                    "%.0f sp".format(java.util.Locale.ROOT, tipografia.sizeSp),
                     color = Color(palette.accent),
                     fontSize = fsp(12f),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -161,7 +161,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 tipografia.sizeSp,
                 AppearanceStore.TAMANO_MIN..AppearanceStore.TAMANO_MAX,
                 palette,
-                formato = { "%.0f sp".format(java.util.Locale.getDefault(), it) }
+                formato = { "%.0f sp".format(java.util.Locale.ROOT, it) }
             ) { AppearanceStore.setTamano(context, it) }
             TemaHelp(
                 androidx.compose.ui.res.stringResource(R.string.typography_size_help),
@@ -181,7 +181,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                         AppearanceStore.setFunciones(context, tipografia.functionsSp - 1f)
                     }
                     Text(
-                        "%.0f sp".format(java.util.Locale.getDefault(), tipografia.functionsSp),
+                        "%.0f sp".format(java.util.Locale.ROOT, tipografia.functionsSp),
                         color = Color(palette.accent),
                         fontSize = fsp(12f),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -208,7 +208,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                     tipografia.functionsSp,
                     AppearanceStore.FUNCIONES_MIN..AppearanceStore.FUNCIONES_MAX,
                     palette,
-                    formato = { "%.0f sp".format(java.util.Locale.getDefault(), it) }
+                    formato = { "%.0f sp".format(java.util.Locale.ROOT, it) }
                 ) { AppearanceStore.setFunciones(context, it) }
                 TemaHelp(
                     "Un único tamaño para todos los botones y accesos principales. " +
@@ -229,7 +229,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                     AppearanceStore.setDescripciones(context, tipografia.descriptionsSp - 1f)
                 }
                 Text(
-                    "%.0f sp".format(java.util.Locale.getDefault(), tipografia.descriptionsSp),
+                    "%.0f sp".format(java.util.Locale.ROOT, tipografia.descriptionsSp),
                     color = Color(palette.green),
                     fontSize = fsp(12f),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -256,7 +256,7 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 tipografia.descriptionsSp,
                 AppearanceStore.DESCRIPCIONES_MIN..AppearanceStore.DESCRIPCIONES_MAX,
                 palette,
-                formato = { "%.0f sp".format(java.util.Locale.getDefault(), it) }
+                formato = { "%.0f sp".format(java.util.Locale.ROOT, it) }
             ) { AppearanceStore.setDescripciones(context, it) }
             TemaHelp(
                 "Un único tamaño para las descripciones situadas bajo las funciones. " +
@@ -854,7 +854,7 @@ fun ContourCard(palette: ThemeManager.Palette) {
                         estado.outlineIntensity.toFloat(),
                         0f..100f,
                         palette,
-                        formato = { "%.0f %%".format(java.util.Locale.getDefault(), it) }
+                        formato = { "%.0f %%".format(java.util.Locale.ROOT, it) }
                     ) { AppearanceStore.setContorno(context, it.toInt()) }
                     Spacer(Modifier.height(6.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -879,7 +879,7 @@ fun ContourCard(palette: ThemeManager.Palette) {
                         estado.outlineThickness.toFloat(),
                         0f..10f,
                         palette,
-                        formato = { "%.0f".format(java.util.Locale.getDefault(), it) },
+                        formato = { "%.0f".format(java.util.Locale.ROOT, it) },
                         steps = 9
                     ) { AppearanceStore.setGrosor(context, it.toInt()) }
                     Spacer(Modifier.height(6.dp))

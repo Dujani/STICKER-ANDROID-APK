@@ -5,7 +5,7 @@
 #   ./tools/setup-gradle-termux.sh
 #
 # Instala/verifica:
-#   - Gradle 8.14.3 en $HOME/gradle-8.14.3
+#   - Gradle 9.9.4 en $HOME/gradle-9.9.4
 #   - qemu-user-x86-64 (para ejecutar el aapt2 x86_64 de build-tools)
 #   - rootfs mínimo x86_64 (libc6 + libgcc_s) en $ANDROID_SDK/aapt2-qemu-root
 #   - wrapper aapt2 en $ANDROID_SDK/aapt2-qemu/aapt2
@@ -16,11 +16,11 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SDK="${ANDROID_SDK_ROOT:-$HOME/android-sdk}"
-GRADLE_VERSION="8.14.3"
+GRADLE_VERSION="9.9.4"
 GRADLE_DIR="$HOME/gradle-$GRADLE_VERSION"
 QEMU_ROOT="$SDK/aapt2-qemu-root"
 QEMU_WRAPPER="$SDK/aapt2-qemu/aapt2"
-BUILD_TOOLS="$SDK/build-tools/35.0.0"
+BUILD_TOOLS="$SDK/build-tools/37.0.0"
 DEBIAN_MIRROR="https://deb.debian.org/debian/pool/main"
 
 step() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
@@ -41,18 +41,18 @@ if [[ ! -x "$GRADLE_DIR/bin/gradle" ]]; then
 fi
 "$GRADLE_DIR/bin/gradle" --version | head -5
 
-step "Comprobando build-tools 35 y plataforma 36"
+step "Comprobando build-tools 37 y plataforma 37"
 if [[ ! -f "$BUILD_TOOLS/aapt2" ]]; then
     TMP=$(mktemp -d)
-    curl -L -o "$TMP/bt.zip"         "https://dl.google.com/android/repository/build-tools_r35_linux.zip"
+    curl -L -o "$TMP/bt.zip"         "https://dl.google.com/android/repository/build-tools_r37_linux.zip"
     unzip -q "$TMP/bt.zip" -d "$TMP/bt"
     mkdir -p "$SDK/build-tools"
-    mv "$TMP/bt/android-15" "$BUILD_TOOLS"
+    mv "$TMP/bt/android-37.0" "$BUILD_TOOLS"
     rm -rf "$TMP"
 fi
-if [[ ! -f "$SDK/platforms/android-36/android.jar" ]]; then
+if [[ ! -f "$SDK/platforms/android-37.1/android.jar" ]]; then
     TMP=$(mktemp -d)
-    curl -L -o "$TMP/platform.zip"         "https://dl.google.com/android/repository/platform-36_r02.zip"
+    curl -L -o "$TMP/platform.zip"         "https://dl.google.com/android/repository/platform-37.1_r01.zip"
     mkdir -p "$SDK/platforms"
     unzip -q "$TMP/platform.zip" -d "$SDK/platforms"
     rm -rf "$TMP"

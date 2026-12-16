@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-GRADLE_BIN="${GRADLE_BIN:-$HOME/gradle-8.14.3/bin/gradle}"
+GRADLE_BIN="${GRADLE_BIN:-$HOME/gradle-9.9.4/bin/gradle}"
 AAPT2="${AAPT2_QEMU:-$HOME/android-sdk/aapt2-qemu/aapt2}"
 SDK="${ANDROID_SDK_ROOT:-$HOME/android-sdk}"
 

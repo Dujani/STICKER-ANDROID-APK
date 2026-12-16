@@ -1,8 +1,8 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Lint en Termux (falla 137): el lint de AGP 8.10 escanea las
+# Lint en Termux (falla 137): el lint de AGP 9.5 escanea las
 # plataformas del SDK y muere con For input string: "37.0" porque
 # android-37.0 declara ApiLevel=37.0. Este guion crea una vista del
-# SDK solo con android-36 (la plataforma de compileSdk), apunta
+# SDK solo con android-37.1 (la plataforma de compileSdk), apunta
 # local.properties a ella durante la ejecución y lo restaura al salir.
 # Sin línea base: la deuda anterior quedó corregida y cualquier aviso
 # nuevo se ve en el informe; un error hace fallar la tarea.
@@ -15,7 +15,7 @@ for d in "$SDK"/*; do
     n=$(basename "$d")
     [ "$n" = platforms ] || ln -sfn "$d" "$VISTA/$n"
 done
-ln -sfn "$SDK/platforms/android-36" "$VISTA/platforms/android-36"
+ln -sfn "$SDK/platforms/android-37.1" "$VISTA/platforms/android-37.1"
 RESPALDO=""
 if [ -f "$ROOT/local.properties" ]; then
     RESPALDO=$(mktemp)

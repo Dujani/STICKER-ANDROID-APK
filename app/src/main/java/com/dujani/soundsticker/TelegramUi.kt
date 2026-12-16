@@ -585,7 +585,7 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
             palette,
             colaTexto + if (config.ultimoEnvioMs > 0) {
                 " · Último envío: " + SimpleDateFormat(
-                    "yyyy-MM-dd HH:mm", Locale.getDefault()
+                    "yyyy-MM-dd HH:mm", Locale.ROOT
                 ).format(Date(config.ultimoEnvioMs))
             } else "",
             tamano = 8.5f,
@@ -684,7 +684,7 @@ fun SeccionBoveda(palette: ThemeManager.Palette) {
  * de milisegundos. Lógica pura, probable en JVM.
  */
 internal fun lineasHistorialEnvios(historial: List<String>): List<String> {
-    val formato = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+    val formato = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT)
     val unicas = mutableListOf<String>()
     var anteriorClave: String? = null
     for (linea in historial) {
@@ -713,7 +713,7 @@ internal fun lineasHistorialEnvios(historial: List<String>): List<String> {
  * otro). Lógica pura, probable en JVM.
  */
 internal fun enviosHistorial(historial: List<String>): List<String> {
-    val formato = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+    val formato = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT)
     val cantidadSuelta = Regex("^\\d+ informe\\(s\\)$")
     val envios = mutableListOf<String>()
     var cantidadPendiente: String? = null

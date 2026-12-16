@@ -896,7 +896,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                             this, item.file, item.name);
                             if (dialogo[0] != null) dialogo[0].dismiss();
                             pendingPackAnimated = true;
-                            launchAddPack(pack, whatsAppPackage());
+                            runOnUiThread(() -> launchAddPack(pack, whatsAppPackage()));
                         } catch (Exception e) {
                             uiToast("No se pudo preparar el sticker: "
                                             + e.getMessage(),
@@ -9893,6 +9893,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         break;
                     }
                     case "audio_pack_ui": {
+                      new Thread(() -> {
                         StickerPackBuilder.Pack found = null;
                         for (StickerPackBuilder.Pack p : StickerPackBuilder.all(this)) {
                             if (!p.animated) continue;
@@ -9912,9 +9913,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
                                 }
                             }
                         }
-                        if (found != null) addAnimatedPackWithAudio(found, null);
+                        if (found != null) { StickerPackBuilder.Pack elegido = found; runOnUiThread(() -> addAnimatedPackWithAudio(elegido, null)); }
                         else uiToast( "No hay pack animado válido",
                                 Toast.LENGTH_LONG).show();
+                      }).start();
                         break;
                     }
                     case "audio_flow_test": {
@@ -9934,6 +9936,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         runFusionTest();
                         break;
                     case "validator_test": {
+                      new Thread(() -> {
                         StickerPackBuilder.Pack pack = StickerPackBuilder.lastPack(this);
                         StringBuilder report = new StringBuilder("VALIDATOR TEST\n");
                         if (pack == null) {
@@ -9974,6 +9977,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                             }
                         }
                         writeTestReport("validator_test.txt", report.toString());
+                      }).start();
                         break;
                     }
                     case "auto_load_test": {

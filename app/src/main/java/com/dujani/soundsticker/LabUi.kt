@@ -886,7 +886,7 @@ fun LabSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     palette: ThemeManager.Palette,
-    formato: (Float) -> String = { String.format("%.2f", it) },
+    formato: (Float) -> String = { String.format(java.util.Locale.ROOT, "%.2f", it) },
     steps: Int = 0,
     onChange: (Float) -> Unit
 ) {

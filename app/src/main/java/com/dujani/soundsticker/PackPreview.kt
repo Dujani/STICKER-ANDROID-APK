@@ -155,7 +155,7 @@ object PackPreview {
         val ruta = claveArchivo(file)
         view.tag = ruta
         DECODIFICADOR.execute {
-            val imagen = decode(view, file, animate, sizeDp) ?: return@execute
+            val imagen = decode(view.resources.displayMetrics.density, file, animate, sizeDp) ?: return@execute
             view.post {
                 if (ruta != view.tag) return@post
                 if (imagen is Drawable) {
@@ -172,14 +172,14 @@ object PackPreview {
     }
 
     private fun decode(
-        view: ImageView,
+        density: Float,
         file: File,
         animate: Boolean,
         sizeDp: Int
     ): Any? {
         val targetPx = maxOf(
             1,
-            Math.round(sizeDp * view.resources.displayMetrics.density)
+            Math.round(sizeDp * density)
         )
         if (animate) {
             try {
@@ -301,50 +301,9 @@ object PackPreview {
 
     @JvmStatic
     fun bind(view: ImageView, file: File?, animate: Boolean, sizeDp: Int) {
-        if (file == null || !file.isFile) return
-        val targetPx = maxOf(
-            1,
-            Math.round(sizeDp * view.resources.displayMetrics.density)
-        )
-        if (animate) {
-            try {
-                val source = ImageDecoder.createSource(file)
-                val drawable = ImageDecoder.decodeDrawable(source) { decoder, info, _ ->
-                    val width = info.size.width
-                    val height = info.size.height
-                    if (width > 0 && height > 0) {
-                        val scale = minOf(
-                            targetPx.toFloat() / width,
-                            targetPx.toFloat() / height
-                        )
-                        decoder.setTargetSize(
-                            maxOf(1, Math.round(width * scale)),
-                            maxOf(1, Math.round(height * scale))
-                        )
-                    }
-                }
-                view.setImageDrawable(drawable)
-                if (drawable is AnimatedImageDrawable) {
-                    drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                    drawable.start()
-                }
-                return
-            } catch (ignored: Exception) {
-            }
-        }
-        try {
-            val options = BitmapFactory.Options()
-            options.inJustDecodeBounds = true
-            BitmapFactory.decodeFile(file.absolutePath, options)
-            var sample = 1
-            val side = maxOf(options.outWidth, options.outHeight)
-            while (side / (sample * 2) >= targetPx) sample *= 2
-            options.inJustDecodeBounds = false
-            options.inSampleSize = sample
-            val bitmap = BitmapFactory.decodeFile(file.absolutePath, options)
-            if (bitmap != null) view.setImageBitmap(bitmap)
-        } catch (ignored: Exception) {
-        }
+        // Decodificar fuera del hilo principal (lint ThreadConstraint de
+        // las librerías nuevas): la vista se rellena al terminar.
+        bindAsync(view, file, animate, sizeDp)
     }
 
     @JvmStatic
