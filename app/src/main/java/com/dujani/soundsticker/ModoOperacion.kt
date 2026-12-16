@@ -60,4 +60,18 @@ object ModoOperacion {
     }
 }
 
+/**
+ * Barra de carga al elegir modo: indicador visual 0-100 durante
+ * unos 5 segundos de que el modo elegido se está cargando/usando.
+ * Solo es la barrita: el cambio real de modo se aplica al tocar,
+ * como siempre, sin preparación ni descargas asociadas.
+ */
+object CargaModo {
+    const val DURACION_MS = 5_000L
+
+    fun porcentaje(transcurridoMs: Long): Int =
+        ((transcurridoMs.coerceAtLeast(0L) * 100L) / DURACION_MS)
+            .coerceIn(0L, 100L).toInt()
+}
+
 private val Context.modoOperacionDataStore by preferencesDataStore(name = "modo_operacion")

@@ -61,7 +61,7 @@
         android:fullBackupContent="@xml/full_backup_content"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="@string/app_name"
+        android:label="${appLabel}"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
 
@@ -95,7 +95,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
-                <data android:host="dujani.github.io" />
+                <data android:host="${appLinkHost}" />
                 <data android:pathPattern="/sticker-pack|/sticker-pack/" />
             </intent-filter>
 
@@ -104,7 +104,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="stickerapp" />
+                <data android:scheme="${stickerScheme}" />
                 <data android:host="pack" />
             </intent-filter>
 
@@ -275,7 +275,7 @@
             android:name=".WhatsAppFondoReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.dujani.soundsticker.WHATSAPP_FONDO_CONTROL" />
+                <action android:name="${applicationId}.WHATSAPP_FONDO_CONTROL" />
             </intent-filter>
         </receiver>
 
@@ -294,7 +294,7 @@
             android:name=".ImportTestReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.dujani.soundsticker.TEST_IMPORT" />
+                <action android:name="${applicationId}.TEST_IMPORT" />
             </intent-filter>
         </receiver>
 
@@ -302,7 +302,7 @@
              directamente a la bandeja sin pasar por el creador nativo. -->
         <provider
             android:name=".StickerPackProvider"
-            android:authorities="com.dujani.soundsticker.stickercontentprovider"
+            android:authorities="${applicationId}.stickercontentprovider"
             android:exported="true"
             android:readPermission="com.whatsapp.sticker.READ" />
 
@@ -334,7 +334,7 @@
              @xml/file_paths: nunca todo files/ ni cache/. -->
         <provider
             android:name=".SharedFileProvider"
-            android:authorities="com.dujani.soundsticker.files"
+            android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data

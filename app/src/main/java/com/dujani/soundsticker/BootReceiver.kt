@@ -24,8 +24,8 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_SHUTDOWN
         )
 
-        const val ACCION_PRUEBA = "com.dujani.soundsticker.PRUEBA_ARRANQUE"
-        const val ACCION_PRUEBA_TRABAJO = "com.dujani.soundsticker.PRUEBA_TRABAJO"
+        val ACCION_PRUEBA = BuildConfig.APPLICATION_ID + ".PRUEBA_ARRANQUE"
+        val ACCION_PRUEBA_TRABAJO = BuildConfig.APPLICATION_ID + ".PRUEBA_TRABAJO"
 
         fun aplica(accion: String?): Boolean =
             accion != null && (

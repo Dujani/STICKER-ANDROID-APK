@@ -14,7 +14,8 @@ import androidx.core.content.FileProvider;
  */
 public class SharedFileProvider extends FileProvider {
 
-    public static final String AUTHORITY = "com.dujani.soundsticker.files";
+    public static final String AUTHORITY =
+            BuildConfig.APPLICATION_ID + ".files";
 
     @Override
     public String getType(Uri uri) {

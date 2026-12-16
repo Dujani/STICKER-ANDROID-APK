@@ -46,7 +46,8 @@ public final class StickerPackBuilder {
                 + "#" + ajustes.calidadMinima;
     }
 
-    public static final String AUTHORITY = "com.dujani.soundsticker.stickercontentprovider";
+    public static final String AUTHORITY =
+            BuildConfig.APPLICATION_ID + ".stickercontentprovider";
     private static final String PREFS = "sticker_packs";
     private static final int STICKER_SIZE = 512;
     private static final int STATIC_LIMIT_BYTES = 99_000;
@@ -157,7 +158,7 @@ public final class StickerPackBuilder {
             }
             if (durationMs <= 0) durationMs = 1000;
 
-            pack.id = nuevoId("com.dujani.soundsticker.pack.");
+            pack.id = nuevoId(BuildConfig.APPLICATION_ID + ".pack.");
             pack.name = "Sticker";
             if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
             pack.publisher = "Laboratorio de stickers";
@@ -304,7 +305,7 @@ public final class StickerPackBuilder {
         }
         File sourceDir = dir(context, source.id);
         Pack pack = new Pack();
-        pack.id = nuevoId("com.dujani.soundsticker.pack.subset.");
+        pack.id = nuevoId(BuildConfig.APPLICATION_ID + ".pack.subset.");
         pack.name = "Selección";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
         pack.publisher = source.publisher;
@@ -401,7 +402,7 @@ public final class StickerPackBuilder {
         Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
         Bitmap square = square(bitmap, paint);
         Pack pack = new Pack();
-        pack.id = nuevoId("com.dujani.soundsticker.pack.file.");
+        pack.id = nuevoId(BuildConfig.APPLICATION_ID + ".pack.file.");
         pack.name = "Sticker";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
         pack.publisher = "Laboratorio de stickers";
@@ -433,7 +434,7 @@ public final class StickerPackBuilder {
             throws IOException {
         validateWebp(file);
         Pack pack = new Pack();
-        pack.id = nuevoId("com.dujani.soundsticker.pack.file.");
+        pack.id = nuevoId(BuildConfig.APPLICATION_ID + ".pack.file.");
         pack.name = "Sticker";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
         pack.publisher = "Laboratorio de stickers";
@@ -473,7 +474,7 @@ public final class StickerPackBuilder {
         File sourceSticker = new File(sourceDir, sticker.fileName);
         if (!sourceSticker.isFile()) throw new IOException("Falta el sticker de origen");
         Pack pack = new Pack();
-        pack.id = nuevoId("com.dujani.soundsticker.pack.single.");
+        pack.id = nuevoId(BuildConfig.APPLICATION_ID + ".pack.single.");
         pack.name = "Sticker individual";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
         pack.publisher = source.publisher;
@@ -565,7 +566,7 @@ public final class StickerPackBuilder {
             throw new IOException("No hay fotogramas seleccionados");
         }
         Pack pack = new Pack();
-        pack.id = nuevoId("com.dujani.soundsticker.pack.sel.");
+        pack.id = nuevoId(BuildConfig.APPLICATION_ID + ".pack.sel.");
         pack.name = "Selección";
         if (pack.name.length() > 120) pack.name = pack.name.substring(0, 120);
         pack.publisher = "Laboratorio de stickers";
@@ -778,7 +779,7 @@ public final class StickerPackBuilder {
             }
             if (durationMs < 1200) durationMs = 1200;
 
-            pack.id = nuevoId("com.dujani.soundsticker.pack.anim.");
+            pack.id = nuevoId(BuildConfig.APPLICATION_ID + ".pack.anim.");
             // Un sticker nunca debe quedar más corto que el fragmento elegido:
             // si el fragmento dura menos que el segmento, se usa el fragmento
             // completo; si dura más, se repiten segmentos completos.
@@ -898,7 +899,7 @@ public final class StickerPackBuilder {
         }
 
         Pack pack = new Pack();
-        pack.id = nuevoId("com.dujani.soundsticker.pack.anim.");
+        pack.id = nuevoId(BuildConfig.APPLICATION_ID + ".pack.anim.");
         StringBuilder mix = new StringBuilder();
         for (Map.Entry<Integer, Integer> entry : countSegments(segments).entrySet()) {
             if (mix.length() > 0) mix.append(" + ");
