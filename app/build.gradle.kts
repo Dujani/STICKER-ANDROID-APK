@@ -41,6 +41,15 @@ android {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
     }
 
+    // La variante pruebas comparte las librerías sonda de debug
+    // (libexecprobe/libprober) para las pruebas nativas en el clon;
+    // release no las incluye.
+    sourceSets {
+        create("pruebas") {
+            jniLibs.srcDir("src/debug/jniLibs")
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

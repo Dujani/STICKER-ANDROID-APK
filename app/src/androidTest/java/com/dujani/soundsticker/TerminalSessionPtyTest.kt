@@ -93,8 +93,9 @@ class TerminalSessionPtyTest {
             assertTrue("Falta la ayuda en español:\n$ayuda", ayuda.contains("PARÁMETROS"))
 
             session.write("sticker audio estado\r")
-            val estado = esperar(session, "No hay tareas en ejecución.")
-            assertTrue("Estado de audio ausente:\n$estado", estado.contains("No hay tareas en ejecución."))
+            val estado = esperar(session, "No hay tareas registradas.")
+            assertTrue("Estado de audio ausente:\n$estado", estado.contains("TAREAS DEL MOTOR DE AUDIO"))
+            assertTrue("Estado de audio ausente:\n$estado", estado.contains("No hay tareas registradas."))
 
             session.write("echo PTY_REAL_OK\r")
             val eco = esperar(session, "PTY_REAL_OK")
