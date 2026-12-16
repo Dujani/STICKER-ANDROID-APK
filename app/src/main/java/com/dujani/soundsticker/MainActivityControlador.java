@@ -5480,12 +5480,19 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 "COMPARTIR .STK CON OTRA APP", false, STROKE, TEXT, 6,
                 () -> shareMotionStk(pack, sound, true)));
 
-        opciones.add(new MenuEnvioCompose.OpcionMenu(
-                "AÑADIR " + tipoPack + " A WHATSAPP (SIN AUDIO)",
-                false, GREEN, GREEN, 6,
-                () -> confirmSilentPack(pack)));
+        // Menú según tipo detectado: con audio no aparece el pack
+        // sin audio; sin audio no aparece Baileys ni el pack con
+        // audio; estático se añade nativo sin opciones animadas.
+        if (pares == 0) {
+            opciones.add(new MenuEnvioCompose.OpcionMenu(
+                    animado
+                            ? MenuAvanzadoPorTipo.PACK_SIN_AUDIO
+                            : MenuAvanzadoPorTipo.PACK_ESTATICO,
+                    false, GREEN, GREEN, 6,
+                    () -> confirmSilentPack(pack)));
+        }
 
-        if (withSound && pares == total && total > 0) {
+        if (pares > 0) {
             opciones.add(new MenuEnvioCompose.OpcionMenu(
                     WhatsAppAudioApiDetector.etiquetaPackConAudio(this),
                     false, GREEN, GREEN, 6,
@@ -8452,11 +8459,14 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 "AÑADIR PACK A WHATSAPP", "amber", 13f,
                 java.util.Collections.singletonList(
                         new DialogoPrincipalCompose.Bloque(
-                                "El contrato público de packs de WhatsApp solo admite WebP: este pack "
+                                pack.animated
+                                        ? "El contrato público de packs de WhatsApp solo admite WebP: este pack "
                                         + "se añadirá animado pero SIN audio. No existe API pública para audio "
                                         + "dentro del pack.\n\nEl audio se conserva en el par WebP + Ogg"
                                         + (mediaParaPack(pack) != null ? " y en el MP4" : "")
-                                        + ", que puedes compartir aparte.",
+                                        + ", que puedes compartir aparte."
+                                        : "Este pack estático se añadirá directamente al área de "
+                                        + "stickers de WhatsApp con su API nativa.",
                                 "text", 9f, 8, 8)),
                 java.util.Arrays.asList(
                         new DialogoPrincipalCompose.Opcion(

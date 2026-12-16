@@ -9,6 +9,8 @@
 package com.dujani.soundsticker
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -557,7 +559,35 @@ private fun FileCenterScreen(
                         palette,
                         {
                           if (seleccionados.isNotEmpty()) {
-                            menuSeleccionOpen = true
+                            // Menú completo según tipo detectado, con
+                            // vista previa: se resuelve el pack real
+                            // de la selección y lo abre la pantalla
+                            // principal con su lógica (Baileys con
+                            // audio, nativo sin audio/estático).
+                            val elegidos = seleccionados
+                            scope.launch {
+                                val pack = withContext(Dispatchers.IO) {
+                                    resolverPackSeleccion(context, elegidos)
+                                }
+                                if (pack != null) {
+                                    val intent = Intent(
+                                        context, MainActivity::class.java
+                                    ).apply {
+                                        putExtra(
+                                            MainActivityControlador
+                                                .EXTRA_MENU_AVANZADO_PACK,
+                                            pack.id
+                                        )
+                                        addFlags(
+                                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                        )
+                                    }
+                                    context.startActivity(intent)
+                                } else {
+                                    menuSeleccionOpen = true
+                                }
+                            }
                           } else {
                             val pack = StickerPackBuilder.lastPack(context)
                             if (pack == null || pack.stickers.isEmpty()) {
@@ -655,6 +685,34 @@ private fun FileCenterScreen(
                 color = Color(palette.muted),
                 fontSize = fsp(9.5f),
                 lineHeight = fsp(14f)
+            )
+            // Vista previa del sticker como en el menú completo.
+            val preview = seleccionados.firstOrNull {
+                it.extension in setOf("webp", "png", "jpg", "jpeg", "gif")
+            }?.file
+            if (preview != null) {
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    StickerImageCompose(
+                        file = preview,
+                        animate = true,
+                        sizeDp = 170,
+                        async = true,
+                        modifier = Modifier.size(170.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                MenuAvanzadoPorTipo.opciones(
+                    tipoSeleccion ?: TipoArchivoGuardado.OTRO
+                ).joinToString(" · "),
+                color = Color(palette.muted),
+                fontSize = fsp(8f),
+                lineHeight = fsp(12f)
             )
             Spacer(Modifier.height(12.dp))
             LabAction(
@@ -1655,3 +1713,94 @@ private fun FileCenterRow(
 private fun formatDate(millis: Long): String =
     if (millis <= 0) "fecha desconocida"
     else SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(millis))
+
+/**
+ * Pack real de la selección para abrir el menú completo según tipo:
+ * un comprimido se importa, WebP de un pack usan su pack/subconjunto
+ * y WebP sueltos forman un pack con sus pares Ogg si los tienen.
+ * null si la selección no puede ser pack (vídeo, audio, documentos):
+ * entonces se usa el diálogo de reserva filtrado por tipo.
+ */
+private fun resolverPackSeleccion(
+    context: Context,
+    seleccionados: List<FileCenterItem>
+): StickerPackBuilder.Pack? {
+    if (seleccionados.isEmpty()) return null
+    val primero = seleccionados.first()
+    return try {
+        when {
+            seleccionados.size == 1 &&
+                primero.extension in setOf("zip", "stk", "wastickers") ->
+                PackImporter.importZip(context, primero.file, null)
+            seleccionados.all { it.extension == "webp" && it.esDePack } -> {
+                val packId = primero.file.parentFile?.name ?: return null
+                if (seleccionados.any {
+                        it.file.parentFile?.name != packId
+                    }) return null
+                val pack = StickerPackBuilder.load(context, packId)
+                    ?: return null
+                val nombres = seleccionados.map { it.name }.toSet()
+                val elegidos = pack.stickers.filter {
+                    it.fileName in nombres
+                }
+                if (elegidos.isEmpty()) null
+                else if (elegidos.size == pack.stickers.size) pack
+                else StickerPackBuilder.buildSubset(context, pack, elegidos)
+            }
+            seleccionados.all { it.extension == "webp" } -> {
+                val pack = StickerPackBuilder.Pack()
+                pack.id = "com.dujani.soundsticker.pack.sel." +
+                    System.currentTimeMillis()
+                pack.name = "Selección"
+                pack.publisher = "Laboratorio de stickers"
+                pack.trayFile = "tray.png"
+                pack.animated = primero.tipo ==
+                    TipoArchivoGuardado.CON_AUDIO ||
+                    primero.tipo ==
+                    TipoArchivoGuardado.MOVIMIENTO_SIN_AUDIO
+                pack.createdAt = System.currentTimeMillis()
+                val dir = StickerPackBuilder.dir(context, pack.id)
+                if (!dir.isDirectory && !dir.mkdirs()) return null
+                seleccionados.forEachIndexed { i, item ->
+                    val n = i + 1
+                    item.file.copyTo(File(dir, "sticker_$n.webp"), true)
+                    val ogg = DetectorTipoArchivo.oggPar(item.file)
+                    if (ogg != null) {
+                        item.file.copyTo(
+                            File(dir, "sound_sticker_$n.webp"), true
+                        )
+                        ogg.copyTo(
+                            File(dir, "sound_sticker_$n.ogg"), true
+                        )
+                    }
+                    pack.stickers.add(
+                        StickerPackBuilder.StickerFile(
+                            "sticker_$n.webp", "🎬", "Sticker seleccionado"
+                        )
+                    )
+                }
+                val bmp = BitmapFactory.decodeFile(
+                    seleccionados.first().file.absolutePath
+                ) ?: return null
+                val tray = Bitmap.createScaledBitmap(bmp, 96, 96, true)
+                java.io.FileOutputStream(File(dir, "tray.png")).use {
+                    tray.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+                StickerPackBuilder.save(context, pack)
+                pack
+            }
+            seleccionados.size == 1 &&
+                primero.extension in setOf("png", "jpg", "jpeg") -> {
+                val bmp = BitmapFactory.decodeFile(
+                    primero.file.absolutePath
+                ) ?: return null
+                StickerPackBuilder.buildFromBitmap(
+                    context, bmp, primero.name
+                )
+            }
+            else -> null
+        }
+    } catch (e: Exception) {
+        null
+    }
+}
