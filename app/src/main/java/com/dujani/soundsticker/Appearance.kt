@@ -1206,7 +1206,7 @@ object AppearanceStore {
                 append(eje)
             }
             val url = URL("https://fonts.googleapis.com/css?family=$consulta")
-            conexionCss = (url.openConnection() as HttpURLConnection).apply {
+            conexionCss = ConexionHttpsFijada(url).apply {
                 connectTimeout = 15_000
                 readTimeout = 20_000
                 setRequestProperty("User-Agent", "curl/7.64.1")
@@ -1251,7 +1251,7 @@ object AppearanceStore {
                     incompatible = true
                 )
             }
-            conexionTtf = (ttf.openConnection() as HttpURLConnection).apply {
+            conexionTtf = ConexionHttpsFijada(ttf).apply {
                 connectTimeout = 20_000
                 readTimeout = 30_000
                 setRequestProperty("User-Agent", "curl/7.64.1")

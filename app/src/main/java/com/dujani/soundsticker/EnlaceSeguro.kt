@@ -129,7 +129,10 @@ object DireccionesPublicas {
  * Se expone como [HttpURLConnection] para no cambiar a los llamantes
  * (importación de packs y de medios desde enlace).
  */
-class ConexionHttpsFijada(url: URL) : HttpURLConnection(url) {
+class ConexionHttpsFijada(
+    url: URL,
+    private val seguirRedirecciones: Boolean = true
+) : HttpURLConnection(url) {
 
     private var socket: SSLSocket? = null
     private var entrada: BufferedInputStream? = null
@@ -159,7 +162,7 @@ class ConexionHttpsFijada(url: URL) : HttpURLConnection(url) {
         var actual = url
         for (salto in 0..3) {
             val destino = abrirUnaVez(actual)
-            if (destino.codigo in REDIRECCIONES) {
+            if (seguirRedirecciones && destino.codigo in REDIRECCIONES) {
                 val location = destino.cabeceras["location"]
                     ?.firstOrNull()
                 destino.cerrar()
@@ -279,11 +282,33 @@ class ConexionHttpsFijada(url: URL) : HttpURLConnection(url) {
                 } else {
                     "$host:$puerto"
                 }
+                // Método y cabeceras del llamante (Accept, Range,
+                // If-None-Match, User-Agent propio…): sin esto la
+                // conexión fijada solo servía para GET pelados y las
+                // demás descargas seguían resolviendo DNS dos veces.
+                val metodo = if (requestMethod == "HEAD") "HEAD" else "GET"
                 val peticion = buildString {
-                    append("GET ").append(ruta).append(" HTTP/1.1\r\n")
+                    append(metodo).append(' ').append(ruta)
+                    append(" HTTP/1.1\r\n")
                     append("Host: ").append(hostCabecera).append("\r\n")
-                    append("User-Agent: Mozilla/5.0 (Linux; Android 16) ")
-                    append("AppleWebKit/537.36\r\n")
+                    var agentePropio = false
+                    for ((nombre, valores) in requestProperties) {
+                        if (nombre.equals("Host", true) ||
+                            nombre.equals("Connection", true) ||
+                            nombre.equals("Accept-Encoding", true)
+                        ) continue
+                        if (nombre.equals("User-Agent", true)) {
+                            agentePropio = true
+                        }
+                        for (valor in valores) {
+                            append(nombre).append(": ").append(valor)
+                            append("\r\n")
+                        }
+                    }
+                    if (!agentePropio) {
+                        append("User-Agent: Mozilla/5.0 (Linux; ")
+                        append("Android 16) AppleWebKit/537.36\r\n")
+                    }
                     append("Accept-Encoding: identity\r\n")
                     append("Connection: close\r\n")
                     append("\r\n")
@@ -391,6 +416,9 @@ class ConexionHttpsFijada(url: URL) : HttpURLConnection(url) {
         if (!connected) runCatchingSeguro { connect() }
         return nombre?.let { cabeceras[it.lowercase()]?.firstOrNull() }
     }
+
+    override fun getContentLengthLong(): Long =
+        getHeaderField("content-length")?.toLongOrNull() ?: -1L
 
     override fun getHeaderFields(): Map<String, List<String>> {
         if (!connected) runCatchingSeguro { connect() }

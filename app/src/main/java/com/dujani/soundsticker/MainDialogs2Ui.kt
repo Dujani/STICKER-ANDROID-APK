@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -175,9 +176,9 @@ object DialogosInternosCompose {
         // columna del menú colapsaba a altura cero —la ventana se
         // «mostraba» pero no se veía nada—. Era la regresión de la
         // pasada de lint que cambió screenHeightDp por containerSize.
-        val contextoAltura = LocalContext.current
+        val recursosAltura = LocalResources.current
         val altoPantalla = with(LocalDensity.current) {
-            contextoAltura.resources.displayMetrics.heightPixels.toDp()
+            recursosAltura.displayMetrics.heightPixels.toDp()
         }
         Column(
             Modifier

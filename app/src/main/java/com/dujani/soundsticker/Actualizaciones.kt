@@ -299,8 +299,9 @@ object Actualizaciones {
             var conexion: HttpURLConnection
             var saltos = 0
             while (true) {
-                conexion = (URL(urlActual).openConnection()
-                    as HttpURLConnection).apply {
+                conexion = ConexionHttpsFijada(
+                    URL(urlActual), seguirRedirecciones = false
+                ).apply {
                     connectTimeout = 20_000
                     readTimeout = 60_000
                     instanceFollowRedirects = false
@@ -575,7 +576,7 @@ object Actualizaciones {
             destino.path.startsWith("/repos/$REPOSITORIO/releases")) {
             "URL de comprobación no permitida"
         }
-        val conexion = (URL(url).openConnection() as HttpURLConnection).apply {
+        val conexion = ConexionHttpsFijada(URL(url)).apply {
             connectTimeout = 15_000
             readTimeout = 20_000
             setRequestProperty("Accept", "application/vnd.github+json")

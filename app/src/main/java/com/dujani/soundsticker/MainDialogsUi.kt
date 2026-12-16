@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 
 /**
@@ -144,9 +145,9 @@ object DialogoPrincipalCompose {
         // columna del menú colapsaba a altura cero —la ventana se
         // «mostraba» pero no se veía nada—. Era la regresión de la
         // pasada de lint que cambió screenHeightDp por containerSize.
-        val contextoAltura = LocalContext.current
+        val recursosAltura = LocalResources.current
         val altoPantalla = with(LocalDensity.current) {
-            contextoAltura.resources.displayMetrics.heightPixels.toDp()
+            recursosAltura.displayMetrics.heightPixels.toDp()
         }
         // Scroll propio con tope del 88 %: en diálogos largos el gesto
         // desplaza el contenido, nunca la interfaz principal de fondo;
@@ -430,9 +431,9 @@ object DestinosCompose {
         // columna del menú colapsaba a altura cero —la ventana se
         // «mostraba» pero no se veía nada—. Era la regresión de la
         // pasada de lint que cambió screenHeightDp por containerSize.
-        val contextoAltura = LocalContext.current
+        val recursosAltura = LocalResources.current
         val altoPantalla = with(LocalDensity.current) {
-            contextoAltura.resources.displayMetrics.heightPixels.toDp()
+            recursosAltura.displayMetrics.heightPixels.toDp()
         }
         Column(
             Modifier
@@ -792,9 +793,9 @@ object DestinosCompose {
         // columna del menú colapsaba a altura cero —la ventana se
         // «mostraba» pero no se veía nada—. Era la regresión de la
         // pasada de lint que cambió screenHeightDp por containerSize.
-        val contextoAltura = LocalContext.current
+        val recursosAltura = LocalResources.current
         val altoPantalla = with(LocalDensity.current) {
-            contextoAltura.resources.displayMetrics.heightPixels.toDp()
+            recursosAltura.displayMetrics.heightPixels.toDp()
         }
         Column(
             Modifier
@@ -1067,9 +1068,9 @@ object AyudaModoActualizacionCompose {
         // columna del menú colapsaba a altura cero —la ventana se
         // «mostraba» pero no se veía nada—. Era la regresión de la
         // pasada de lint que cambió screenHeightDp por containerSize.
-        val contextoAltura = LocalContext.current
+        val recursosAltura = LocalResources.current
         val altoPantalla = with(LocalDensity.current) {
-            contextoAltura.resources.displayMetrics.heightPixels.toDp()
+            recursosAltura.displayMetrics.heightPixels.toDp()
         }
         Column(
             Modifier
@@ -1226,9 +1227,9 @@ object AyudaModoActualizacionCompose {
         // columna del menú colapsaba a altura cero —la ventana se
         // «mostraba» pero no se veía nada—. Era la regresión de la
         // pasada de lint que cambió screenHeightDp por containerSize.
-        val contextoAltura = LocalContext.current
+        val recursosAltura = LocalResources.current
         val altoPantalla = with(LocalDensity.current) {
-            contextoAltura.resources.displayMetrics.heightPixels.toDp()
+            recursosAltura.displayMetrics.heightPixels.toDp()
         }
         Column(
             Modifier

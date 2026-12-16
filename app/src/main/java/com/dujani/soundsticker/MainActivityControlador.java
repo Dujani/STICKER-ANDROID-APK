@@ -2760,6 +2760,12 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 dialogo.getWindow().getDecorView().setOnTouchListener(
                         (v, evento) -> {
                             menuResultadoInteractuado = true;
+                            // Accesibilidad: el toque se anuncia como
+                            // clic para lectores de pantalla.
+                            if (evento.getAction()
+                                    == android.view.MotionEvent.ACTION_UP) {
+                                v.performClick();
+                            }
                             return false;
                         });
             }

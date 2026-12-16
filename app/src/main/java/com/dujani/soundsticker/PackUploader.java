@@ -194,7 +194,7 @@ public final class PackUploader {
     private static boolean remoteHasContent(String url, long expected) {
         HttpURLConnection check = null;
         try {
-            check = (HttpURLConnection) new URL(url).openConnection();
+            check = new ConexionHttpsFijada(new URL(url), true);
             check.setConnectTimeout(15000);
             check.setReadTimeout(20000);
             check.setRequestMethod("HEAD");
@@ -210,7 +210,7 @@ public final class PackUploader {
         }
         HttpURLConnection probe = null;
         try {
-            probe = (HttpURLConnection) new URL(url).openConnection();
+            probe = new ConexionHttpsFijada(new URL(url), true);
             probe.setConnectTimeout(15000);
             probe.setReadTimeout(20000);
             probe.setRequestProperty("Range", "bytes=0-0");
