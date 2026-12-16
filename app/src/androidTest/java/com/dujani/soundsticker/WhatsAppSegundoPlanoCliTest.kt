@@ -22,22 +22,27 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class WhatsAppSegundoPlanoCliTest {
 
-    @Before fun soloArm64() = EntornoPrueba.requiereArm64()
-
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     private var deseadoPrevio = true
     private var recuperacionPrevia = true
+    private var estadoRegistrado = false
 
     @Before
     fun recordarEstado() {
+        EntornoPrueba.requiereArm64()
         val ajustes = runBlocking { WhatsAppFondoStore.preparar(context) }
         deseadoPrevio = ajustes.deseado
         recuperacionPrevia = ajustes.recuperacion
+        estadoRegistrado = true
     }
 
     @After
     fun restaurarEstado() {
+        // Si la guarda ARM omitió la prueba, @After corre igualmente:
+        // sin estado registrado no se toca la elección del usuario
+        // (antes guardaba los valores por defecto deseado=true).
+        if (!estadoRegistrado) return
         val actual = runBlocking { WhatsAppFondoStore.preparar(context) }
         runBlocking {
             WhatsAppFondoStore.guardar(

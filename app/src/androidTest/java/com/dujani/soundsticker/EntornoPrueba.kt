@@ -1,8 +1,13 @@
 package com.dujani.soundsticker
 
+import android.Manifest
 import android.content.Context
 import android.os.Build
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assume
+import org.junit.rules.TestRule
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileVisitResult
@@ -25,6 +30,80 @@ import java.nio.file.attribute.BasicFileAttributes
  * seguía y llegó a vaciar el motor Node real.
  */
 object EntornoPrueba {
+
+    /**
+     * Entorno UI determinista, aplicado ANTES de lanzar cada actividad.
+     *
+     * Causa raíz de la tanda de fallos en CI: el orquestador borra los
+     * datos y permisos de la app antes de cada prueba
+     * (`clearPackageData`), así que lo que el runner fijaba en su
+     * `onCreate` (modo ONLINE, consentimiento rechazado y permiso de
+     * notificaciones) ya no estaba vigente al abrir la pantalla, y el
+     * emulador en inglés hacía que `LocaleManager` resolviera la
+     * interfaz en inglés mientras las pruebas buscan los textos en
+     * español. Resultado: diálogo de notificaciones en inglés tapando
+     * la UI, textos no encontrados y actividades sin foco.
+     *
+     * Esto se ejecuta por prueba, justo antes de lanzar la actividad:
+     * idioma español fijado, modo ONLINE, informes rechazados (ningún
+     * diálogo de primer arranque ni informes saliendo del emulador),
+     * POST_NOTIFICATIONS concedido vía UiAutomation (equivalente a
+     * GrantPermissionRule, cuyo artefacto `androidx.test:rules` no es
+     * dependencia del proyecto) y micro-animaciones reducidas para que
+     * Compose pueda llegar a idle.
+     */
+    fun prepararUi() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        AnimacionesUi.reducirForzado = true
+        runCatching { LocaleManager.set(context, AppLanguage.SPANISH) }
+        runCatching { ModoOperacion.guardar(context, ModoOperacion.ONLINE) }
+        runCatching {
+            ServicioInformes.guardarConsentimiento(
+                context,
+                ServicioInformes.Consentimiento.RECHAZADO
+            )
+        }
+        runCatching {
+            instrumentation.uiAutomation.grantRuntimePermission(
+                context.packageName,
+                Manifest.permission.POST_NOTIFICATIONS
+            )
+        }
+    }
+
+    /**
+     * Regla para aplicar [prepararUi] antes que la regla que lanza la
+     * actividad (`createAndroidComposeRule`): se declara con
+     * `@get:Rule(order = 0)` y la de Compose con `order = 1`, porque
+     * un `@Before` llegaría tarde (la actividad ya estaría abierta en
+     * inglés y con el diálogo de permisos encima).
+     */
+    class ReglaUiDeterminista : TestRule {
+        override fun apply(base: Statement, description: Description): Statement =
+            object : Statement() {
+                override fun evaluate() {
+                    prepararUi()
+                    base.evaluate()
+                }
+            }
+    }
+
+    /**
+     * Espera por condición con límite, sin `waitForIdleSync`: si una
+     * animación o un repintado mantiene el hilo principal ocupado,
+     * `waitForIdleSync` agota su propio tiempo y oculta la causa; aquí
+     * se sondea el estado real (árbol de accesibilidad, foco, etc.) y
+     * se devuelve si se cumplió, para asertar con el volcado visible.
+     */
+    fun esperarHasta(timeoutMs: Long = 15_000, condicion: () -> Boolean): Boolean {
+        val limite = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < limite) {
+            if (runCatching { condicion() }.getOrDefault(false)) return true
+            Thread.sleep(100)
+        }
+        return runCatching { condicion() }.getOrDefault(false)
+    }
 
     /**
      * Los binarios nativos (FFmpeg, Node, terminal) solo existen para

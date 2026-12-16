@@ -214,6 +214,19 @@ class StyleConfigTest {
                 )
             )
             StyleConfigStore.aplicar(context, estilo)
+            // La persistencia es asíncrona coalescida: se espera a que
+            // drene antes de medir, y se comprueba que el estilo activo
+            // y el porcentaje fino son los recién guardados (una lectura
+            // tardía de DataStore no debe revertirlos).
+            StyleConfigStore.esperarPersistencia()
+            assertEquals(
+                "El estilo activo debe ser el recién elegido",
+                estilo, ThemeManager.getUiStyle(context)
+            )
+            assertEquals(
+                "El porcentaje fino debe conservarse tras persistir",
+                100, StyleConfigStore.actual(context).controlSizePercent
+            )
             assertEquals(181, ThemeManager.getCardOpacity(context))
             assertEquals(24, StyleConfigStore.blurDp(context))
             assertEquals(
@@ -237,9 +250,13 @@ class StyleConfigTest {
         val estilo = ThemeManager.getUiStyle(context)
         val original = StyleConfigStore.forStyle(context, estilo)
         StyleConfigStore.save(context, estilo, original.copy(controlScale = 0, controlSizePercent = 0))
+        StyleConfigStore.esperarPersistencia()
+        assertEquals(0, StyleConfigStore.actual(context).controlSizePercent)
         // factorDesdePercent(0)=0.82 -> 46*0.82=38
         assertEquals(38, StyleConfigStore.controlHeightDp(context, 46))
         StyleConfigStore.save(context, estilo, original.copy(controlScale = 1, controlSizePercent = 50))
+        StyleConfigStore.esperarPersistencia()
+        assertEquals(50, StyleConfigStore.actual(context).controlSizePercent)
         assertEquals(46, StyleConfigStore.controlHeightDp(context, 46))
     }
 }

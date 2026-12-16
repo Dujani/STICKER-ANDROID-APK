@@ -1,14 +1,15 @@
 package com.dujani.soundsticker
 
-import android.content.Intent
-import android.view.View
-import android.view.ViewGroup
-import android.widget.TextView
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.semantics.AccessibilityAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -28,8 +29,13 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class UniversalThemeTest {
 
-    @get:Rule
-    val rule = createComposeRule()
+    @get:Rule(order = 0)
+    val entorno = EntornoPrueba.ReglaUiDeterminista()
+
+    // La actividad real también sirve de anfitriona para el contenido
+    // Compose de laboratorio de la segunda prueba.
+    @get:Rule(order = 1)
+    val rule = createAndroidComposeRule<MainActivity>()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private var modoPrevio = 0
@@ -114,57 +120,101 @@ class UniversalThemeTest {
 
     @Test
     fun mainActivityReconstruyeSuInterfazConLaPaletaNueva() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val activity = instrumentation.startActivitySync(
-            Intent(context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ) as MainActivity
-        instrumentation.waitForIdleSync()
-
-        instrumentation.runOnMainSync {
+        val activity = rule.activity
+        rule.waitUntil(timeoutMillis = 20_000) {
+            textosPintados().any { it.first.trim() == "LABORATORIO" }
+        }
+        instrumentationRunOnMain {
             ThemeManager.setMode(activity, ThemeManager.MODE_LIGHT)
             val metodo = MainActivityControlador::class.java
                 .getDeclaredMethod("applyThemeLive")
             metodo.isAccessible = true
             metodo.invoke(activity)
         }
-        instrumentation.waitForIdleSync()
         val palette = ThemeManager.load(context)
         // Android 15+ fuerza edge-to-edge: la barra puede quedar transparente
         // y dejar ver el fondo temático de la ventana. Cualquiera de las dos
         // situaciones es válida; lo importante es que no conserve el color
         // anterior del tema.
+        rule.waitUntil(timeoutMillis = 15_000) {
+            activity.window.statusBarColor == palette.bg ||
+                activity.window.statusBarColor == 0
+        }
         val barra = activity.window.statusBarColor
         assertTrue(
             "La barra de estado debe mostrar el fondo del tema o ser transparente",
             barra == palette.bg || barra == 0
         )
-        var textosConPaleta = 0
-        instrumentation.runOnMainSync {
-            val pila = ArrayDeque<View>()
-            pila.add(activity.window.decorView)
-            while (pila.isNotEmpty()) {
-                val vista = pila.removeFirst()
-                if (vista is TextView && vista.text.isNotEmpty()) {
-                    val color = vista.currentTextColor
-                    if (color == palette.text || color == palette.muted ||
-                        color == palette.accent || color == palette.green ||
-                        color == palette.amber || color == palette.red
-                    ) {
-                        textosConPaleta++
-                    }
-                }
-                if (vista is ViewGroup) {
-                    for (i in 0 until vista.childCount) pila.addLast(vista.getChildAt(i))
-                }
-            }
+        // La interfaz principal es Compose: los colores pintados se leen
+        // del estilo resuelto de cada texto en la semántica (ya no hay
+        // TextView con currentTextColor que inspeccionar). Se compara el
+        // RGB sin alfa, porque algunos textos usan el color del tema con
+        // transparencia.
+        val coloresTema = (listOf(
+            palette.text, palette.muted, palette.accent, palette.green,
+            palette.amber, palette.red
+        ) + palette.section.toList())
+            .map { it and 0x00FFFFFF }.toSet()
+        rule.waitUntil(timeoutMillis = 15_000) {
+            textosPintados().count { (_, color) ->
+                color != null && (color and 0x00FFFFFF) in coloresTema
+            } >= 5
+        }
+        val textos = textosPintados()
+        val textosConPaleta = textos.count { (_, color) ->
+            color != null && (color and 0x00FFFFFF) in coloresTema
         }
         assertTrue(
-            "La interfaz debe usar los colores del tema activo, no colores fijos",
+            "La interfaz debe usar los colores del tema activo, no colores " +
+                "fijos: $textosConPaleta de ${textos.size} textos $textos",
             textosConPaleta >= 5
         )
-        instrumentation.runOnMainSync { activity.finish() }
-        instrumentation.waitForIdleSync()
+        // Y una parte sustancial de los textos sigue la paleta (el resto
+        // son colores de contraste sobre botones rellenos y opciones).
+        assertTrue(
+            "Al menos un tercio de los textos debe usar la paleta: " +
+                "$textosConPaleta/${textos.size}",
+            textosConPaleta * 3 >= textos.size
+        )
+    }
+
+    /** (texto, color ARGB pintado) de cada texto Compose de la pantalla. */
+    private fun textosPintados(): List<Pair<String, Int?>> {
+        val nodos = rule.onAllNodes(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+            useUnmergedTree = true
+        ).fetchSemanticsNodes()
+        return nodos.flatMap { nodo ->
+            val textos = nodo.config.getOrElse(SemanticsProperties.Text) {
+                emptyList()
+            }
+            val layouts = mutableListOf<TextLayoutResult>()
+            nodo.config.getOrElse(SemanticsActions.GetTextLayoutResult) {
+                AccessibilityAction(null) { false }
+            }.action?.invoke(layouts)
+            textos.mapIndexed { indice, texto ->
+                val estilo = (layouts.getOrNull(indice)
+                    ?: layouts.firstOrNull())?.layoutInput?.style
+                val color = estilo?.color
+                texto.text to if (color == null ||
+                    color == Color.Unspecified
+                ) {
+                    null
+                } else {
+                    android.graphics.Color.argb(
+                        (color.alpha * 255).toInt(),
+                        (color.red * 255).toInt(),
+                        (color.green * 255).toInt(),
+                        (color.blue * 255).toInt()
+                    )
+                }
+            }
+        }.filter { it.first.isNotBlank() }
+    }
+
+    private fun instrumentationRunOnMain(bloque: () -> Unit) {
+        androidx.test.platform.app.InstrumentationRegistry
+            .getInstrumentation().runOnMainSync(bloque)
     }
 
     @Composable

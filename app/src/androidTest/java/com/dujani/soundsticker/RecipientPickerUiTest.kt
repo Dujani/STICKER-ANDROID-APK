@@ -31,6 +31,7 @@ class RecipientPickerUiTest {
 
     @Before
     fun abrirPrincipal() {
+        EntornoPrueba.prepararUi()
         activity = instrumentation.startActivitySync(
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -86,10 +87,10 @@ class RecipientPickerUiTest {
             inicial.any { it.equals("ENVIAR A SELECCIONADOS", true) })
 
         // Marcar a Ana actualiza el contador y el resumen individual.
-        assertTrue("No se pudo marcar a Ana",
-            pulsarNodo { it.isCheckable && it.text?.toString()?.contains("Ana", true) == true })
-        instrumentation.waitForIdleSync()
-        val marcado = textosDeVentanaActiva()
+        assertTrue("No se pudo marcar a Ana", pulsarCasillaDe("Ana"))
+        val marcado = esperarTextos(6_000) {
+            it.any { t -> t.contains("SELECCIONADOS: 1") }
+        }
         assertTrue("El contador no refleja la selección: $marcado",
             marcado.any { it.contains("SELECCIONADOS: 1") })
         assertTrue("El resumen no identifica el chat: $marcado",
@@ -114,28 +115,31 @@ class RecipientPickerUiTest {
         // Al limpiar la búsqueda, Ana sigue marcada.
         assertTrue("No se pudo limpiar la búsqueda",
             escribirEnBuscador(""))
-        instrumentation.waitForIdleSync()
-        val limpio = textosDeVentanaActiva()
+        val limpio = esperarTextos(6_000) {
+            it.any { t -> t.contains("Ana", true) } &&
+                it.any { t -> t.startsWith("CONTACTOS", true) }
+        }
         assertTrue("Ana no reapareció al limpiar: $limpio",
             limpio.any { it.contains("Ana", true) })
         assertTrue("La casilla de Ana perdió su estado",
-            nodo { it.isCheckable && it.text?.toString()?.contains("Ana", true) == true }
-                ?.isChecked == true)
+            casillaDe("Ana")?.isChecked == true)
 
         // Quitar la selección vuelve a cero y desmarca la casilla.
         assertTrue("No se pudo pulsar DESELECCIONAR TODOS",
             pulsarTexto("DESELECCIONAR TODOS"))
-        instrumentation.waitForIdleSync()
-        val vacio = textosDeVentanaActiva()
+        val vacio = esperarTextos(6_000) {
+            it.any { t -> t.contains("SELECCIONADOS: 0") }
+        }
         assertTrue("El contador no volvió a cero: $vacio",
             vacio.any { it.contains("SELECCIONADOS: 0") })
         assertEquals("La casilla de Ana sigue marcada", false,
-            nodo { it.isCheckable && it.text?.toString()?.contains("Ana", true) == true }
-                ?.isChecked)
+            casillaDe("Ana")?.isChecked)
     }
 
     private fun abrirSelector(destinos: List<SoundStickerSendFlow.Destino>) {
         instrumentation.runOnMainSync {
+            // Firma actual verificada en MainActivityControlador:
+            // (Pack, SoundSticker, File, List<Destino>, String aviso).
             val metodo = MainActivityControlador::class.java.getDeclaredMethod(
                 "showDestinosWhatsApp",
                 StickerPackBuilder.Pack::class.java,
@@ -149,13 +153,10 @@ class RecipientPickerUiTest {
             // compartir; esta prueba verifica la pantalla y no envía nada.
             metodo.invoke(activity, null, null, null, destinos, null)
         }
-        instrumentation.waitForIdleSync()
-        // El diálogo es una ventana propia; se espera a que reciba el foco.
-        val limite = System.currentTimeMillis() + 4_000
-        while (System.currentTimeMillis() < limite) {
-            if (textosDeVentanaActiva().any { it.contains("ELEGIR DESTINATARIOS") }) return
-            Thread.sleep(80)
-            instrumentation.waitForIdleSync()
+        // El diálogo es una ventana propia; se espera por condición a
+        // que sea la ventana activa con su título.
+        EntornoPrueba.esperarHasta(10_000) {
+            textosDeVentanaActiva().any { it.contains("ELEGIR DESTINATARIOS") }
         }
     }
 
@@ -199,6 +200,50 @@ class RecipientPickerUiTest {
             lineas.add("${n.className} t='${texto ?: ""}' d='${desc ?: ""}' b=$r c=${n.isClickable} k=${n.isCheckable}")
         }
         return lineas.joinToString("\n")
+    }
+
+    /**
+     * Casilla de un destinatario. En Compose la fila no se fusiona: el
+     * Checkbox es un nodo checkable sin texto y el nombre («ANA\nJID»,
+     * en mayúsculas) es un nodo hermano; se emparejan por solape
+     * vertical de sus límites en pantalla.
+     */
+    private fun casillaDe(nombre: String): AccessibilityNodeInfo? {
+        val nodos = ArrayList<AccessibilityNodeInfo>()
+        recorrer(instrumentation.uiAutomation.rootInActiveWindow) { nodos.add(it) }
+        fun limites(nodo: AccessibilityNodeInfo): android.graphics.Rect {
+            val rect = android.graphics.Rect()
+            nodo.getBoundsInScreen(rect)
+            return rect
+        }
+        // La etiqueta de la fila es «NOMBRE\nJID»: se exige la arroba
+        // del JID para no confundirla con el resumen «CHAT ANA».
+        val etiqueta = nodos.firstOrNull {
+            val texto = it.text?.toString() ?: ""
+            texto.contains(nombre, true) && texto.contains("@") &&
+                !it.isCheckable
+        } ?: return null
+        val fila = limites(etiqueta)
+        return nodos.filter { it.isCheckable }
+            .minByOrNull { casilla ->
+                val rect = limites(casilla)
+                val solape = minOf(rect.bottom, fila.bottom) -
+                    maxOf(rect.top, fila.top)
+                if (solape > 0) {
+                    kotlin.math.abs(rect.centerY() - fila.centerY())
+                } else {
+                    Int.MAX_VALUE
+                }
+            }?.takeIf { casilla ->
+                val rect = limites(casilla)
+                minOf(rect.bottom, fila.bottom) >
+                    maxOf(rect.top, fila.top)
+            }
+    }
+
+    private fun pulsarCasillaDe(nombre: String): Boolean {
+        val casilla = casillaDe(nombre) ?: return false
+        return casilla.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     private fun pulsarNodo(condicion: (AccessibilityNodeInfo) -> Boolean): Boolean {

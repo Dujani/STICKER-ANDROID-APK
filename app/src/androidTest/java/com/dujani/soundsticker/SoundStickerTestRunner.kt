@@ -34,6 +34,16 @@ class SoundStickerTestRunner : AndroidJUnitRunner() {
         // Entorno de prueba determinista: con clearPackageData cada
         // prueba arranca como instalación limpia y los diálogos de
         // primer arranque (modo, notificaciones) tapaban la UI.
+        // OJO: el borrado entre pruebas también deshace esto (datos y
+        // permisos), así que cada prueba UI lo reaplica justo antes de
+        // lanzar su actividad con EntornoPrueba.prepararUi() /
+        // ReglaUiDeterminista; aquí queda como primera línea.
+        runCatching {
+            // Idioma determinista: el emulador de CI está en inglés y
+            // LocaleManager seguiría al sistema, pero las pruebas
+            // comprueban los textos en español.
+            LocaleManager.set(targetContext, AppLanguage.SPANISH)
+        }
         runCatching {
             ModoOperacion.guardar(targetContext, ModoOperacion.ONLINE)
         }

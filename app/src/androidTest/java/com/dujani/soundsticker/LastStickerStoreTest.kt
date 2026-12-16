@@ -38,7 +38,12 @@ class LastStickerStoreTest {
     private var savedName: String? = null
     private var savedAnimated = false
     private var savedStore: String? = null
+    private var savedDurable: ByteArray? = null
     private val creados = ArrayList<File>()
+
+    /** Archivo durable que manda sobre el espejo en preferencias. */
+    private fun archivoDurable(): File =
+        File(context.filesDir, "last_sticker_store.json")
 
     @Before
     fun preparar() {
@@ -48,6 +53,7 @@ class LastStickerStoreTest {
         savedName = packPrefs.getString("last_pack_name", null)
         savedAnimated = packPrefs.getBoolean("last_pack_animated", false)
         savedStore = storePrefs.getString("ultimo", null)
+        savedDurable = archivoDurable().takeIf { it.isFile }?.readBytes()
         packPrefs.edit().remove("last_pack_id").remove("last_pack_name")
             .remove("last_pack_animated").apply()
         LastStickerStore.clear(context)
@@ -63,6 +69,14 @@ class LastStickerStoreTest {
             storePrefs.edit().remove("ultimo").apply()
         } else {
             storePrefs.edit().putString("ultimo", savedStore).apply()
+        }
+        // El registro durable también se restaura: si quedara el de la
+        // prueba, apuntaría a un pack ya borrado en la app real.
+        val durable = archivoDurable()
+        if (savedDurable == null) {
+            durable.delete()
+        } else {
+            durable.writeBytes(savedDurable!!)
         }
         for (dir in creados) dir.deleteRecursively()
     }
@@ -123,6 +137,10 @@ class LastStickerStoreTest {
             .put("oggPath", "")
             .put("kind", LastStickerStore.KIND_AUDIO)
             .put("savedAt", System.currentTimeMillis())
+        // Como hace record(): el registro vive en el archivo durable y en
+        // el espejo de preferencias. Escribir solo el espejo dejaba vivo
+        // el registro estático anterior del archivo durable.
+        archivoDurable().writeText(registro.toString())
         storePrefs.edit().putString("ultimo", registro.toString()).commit()
 
         // El Ogg no existe: no hay par válido y no debe devolverse el WebP
@@ -143,16 +161,35 @@ class LastStickerStoreTest {
     @Test
     fun elParDeAudioRealSeConservaYPersiste() {
         val video = copiarActivo("audio_asset_6s.mp4")
-        val pack = pack("audio-real")
+        // Par real como el del flujo de creación: WebP ANIMADO de 5 s
+        // cortado del vídeo y su Ogg de 5 s. Antes se inyectaba el EXIF
+        // sobre el WebP estático de un pack de bitmap: validarPar lo
+        // rechazaba (no animado, duración 0) y record() conservaba el
+        // registro estático anterior, así que resolve() devolvía
+        // «static» en vez de «audio».
+        val segmento = StickerPlan.Segment(1, 5, 0L, 5_000L)
+        val pack = StickerPackBuilder.buildAnimatedSegments(
+            context, video, "audio-real", listOf(segmento), 0L, null
+        )
+        creados.add(StickerPackBuilder.dir(context, pack.id))
         val dir = StickerPackBuilder.dir(context, pack.id)
+        val webpAnimado = File(dir, pack.stickers.last().fileName)
+        assertEquals(
+            "El WebP animado debe durar exactamente 5000 ms",
+            5_000L, SoundStickerWriter.duracionMs(webpAnimado)
+        )
 
         val ogg = File(context.cacheDir, "par_${System.nanoTime()}.ogg")
-        assertTrue("El Ogg debe codificarse de verdad",
-            OpusEncoder.encode(video, ogg, 0L, 2_500_000L))
+        val informe = OpusEncoder.encodeReport(video, ogg, 0L, 5_000_000L)
+        assertTrue("El Ogg debe codificarse de verdad: ${informe.motivo}",
+            informe.ok)
         val par = SoundStickerWriter.create(
-            context, File(dir, pack.stickers.last().fileName), ogg,
+            context, webpAnimado, ogg,
             pack.id, pack.name, pack.publisher, "sound_sticker_1"
         )
+        val errorPar = SoundStickerWriter.validarPar(par.webp, par.ogg)
+        assertTrue("El par debe validar antes de registrarlo: $errorPar",
+            errorPar == null)
         // El par validado se copia junto al pack, que es donde lo busca el
         // registro persistente.
         File(dir, par.webp.name).writeBytes(par.webp.readBytes())

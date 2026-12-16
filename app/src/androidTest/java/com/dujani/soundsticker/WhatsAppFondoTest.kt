@@ -12,7 +12,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -28,6 +27,15 @@ import java.io.File
  * · autoIniciar respeta la decisión del usuario.
  *
  * No simula estados: lee /proc, conexion.json y las APIs reales del sistema.
+ *
+ * Clasificación (CI x86_64 sin sesión):
+ * · Sin sesión, se ejecutan siempre: autoIniciarRespetaLaDesactivacion
+ *   (la desactivación se registra antes de mirar la sesión) y
+ *   elEstadoViejoNoSeMuestraAlEmpezarDeNuevo (solo archivos de estado).
+ * · Con sesión real vinculada (creds.json registered) y ARM64, se
+ *   omiten con causa exacta en CI: servicioEnPrimerPlanoConNotificacionFija,
+ *   elProcesoDelFondoEsUnNodeReal, detenerCierraElProcesoElServicioYLaNotificacion
+ *   y pausaCooperativaCedeYRecuperaLaConexion. No se simula una sesión.
  */
 @RunWith(AndroidJUnit4::class)
 class WhatsAppFondoTest {
@@ -37,20 +45,29 @@ class WhatsAppFondoTest {
 
     private lateinit var escenario: ActivityScenario<TerminalActivity>
 
+    /** Solo las pruebas que alteraron el fondo lo reactivan al salir. */
+    private var restaurarSesion = false
+
     /**
      * El segundo plano solo existe con una cuenta real vinculada. Si el
-     * almacén está vacío (instalación nueva o desvinculación), estas pruebas
-     * se omiten: no se simula una sesión ni se inventa un «conectado».
+     * almacén está vacío (instalación nueva o desvinculación), las pruebas
+     * que exigen sesión se omiten: no se simula una sesión ni se inventa
+     * un «conectado». Las que no la necesitan no pasan por aquí.
      */
     private fun haySesion(): Boolean = WhatsAppFondo.vinculado(context)
 
-    @Before
-    fun preparar() {
-        TerminalEnvironment.prepare(context)
+    private fun prepararConSesion() {
         assumeTrue(
-            "Requiere una sesión de WhatsApp vinculada (whatsapp/auth/creds.json)",
+            "Requiere una sesión de WhatsApp vinculada real " +
+                "(whatsapp/auth/creds.json con registered=true); " +
+                "no se simula sesión",
             haySesion()
         )
+        // El proceso de fondo es Node ARM64 y se abre TerminalActivity
+        // (PTY/JNI ARM64): guarda antes de lanzar nada.
+        EntornoPrueba.requiereArm64()
+        restaurarSesion = true
+        TerminalEnvironment.prepare(context)
         // La notificación del servicio necesita este permiso en Android 13+.
         InstrumentationRegistry.getInstrumentation().uiAutomation
             .executeShellCommand(
@@ -66,9 +83,11 @@ class WhatsAppFondoTest {
 
     @After
     fun restaurar() {
-        // La sesión debe quedar activa al terminar, como la deja la app.
-        if (!haySesion()) return
         if (this::escenario.isInitialized) runCatching { escenario.close() }
+        // La sesión debe quedar activa al terminar, como la deja la app,
+        // pero solo si esta prueba la alteró: elEstadoViejo... no debe
+        // activar el fondo de un usuario que lo tenía desactivado.
+        if (!restaurarSesion || !haySesion()) return
         runCatching { WhatsAppFondo.iniciar(context) }
     }
 
@@ -76,6 +95,7 @@ class WhatsAppFondoTest {
 
     @Test
     fun servicioEnPrimerPlanoConNotificacionFija() {
+        prepararConSesion()
         assertTrue("El servicio no aparece en ejecución", servicioEnEjecucion())
         val gestor = context.getSystemService(NotificationManager::class.java)
         val aviso = gestor.activeNotifications.firstOrNull { it.id == ID_NOTIFICACION }
@@ -97,6 +117,7 @@ class WhatsAppFondoTest {
 
     @Test
     fun elProcesoDelFondoEsUnNodeReal() {
+        prepararConSesion()
         val pid = WhatsAppFondo.pid(context)
         assertTrue("No hay PID del proceso de fondo", pid != null)
         val linea = File("/proc/$pid/cmdline").readText().replace('\u0000', ' ')
@@ -108,6 +129,7 @@ class WhatsAppFondoTest {
 
     @Test
     fun detenerCierraElProcesoElServicioYLaNotificacion() {
+        prepararConSesion()
         WhatsAppFondo.detener(context)
         esperar(30_000, "proceso de fondo detenido") {
             !WhatsAppFondo.activo(context) && !servicioEnEjecucion()
@@ -126,15 +148,32 @@ class WhatsAppFondoTest {
 
     @Test
     fun autoIniciarRespetaLaDesactivacion() {
+        // Sin sesión también es comprobable: detener() registra la
+        // desactivación expresa de forma síncrona en la caché/espejo y
+        // autoIniciar() debe salir por !habilitado antes de mirar la
+        // sesión o lanzar Node. Con sesión, además se verifica que el
+        // proceso real no revive (y @After lo reactiva).
+        restaurarSesion = true
         WhatsAppFondo.detener(context)
         esperar(30_000, "servicio detenido") { !WhatsAppFondo.activo(context) }
+        assertFalse(
+            "detener() no registró la desactivación expresa",
+            WhatsAppFondo.deseado(context)
+        )
         WhatsAppFondo.autoIniciar(context)
         Thread.sleep(3_000)
         assertFalse("autoIniciar reactivó el fondo desactivado", WhatsAppFondo.activo(context))
+        assertFalse(
+            "autoIniciar revirtió la desactivación expresa",
+            WhatsAppFondo.deseado(context)
+        )
     }
 
     @Test
     fun elEstadoViejoNoSeMuestraAlEmpezarDeNuevo() {
+        // Solo archivos de estado: no necesita sesión ni Node. El
+        // almacén puede no existir en una instalación limpia de CI.
+        WhatsAppFondo.almacen(context).mkdirs()
         val archivo = File(WhatsAppFondo.almacen(context), "conexion.json")
         val previo = if (archivo.isFile) archivo.readText() else null
         val pausa = File(WhatsAppFondo.almacen(context), "pausa.req")
@@ -154,6 +193,7 @@ class WhatsAppFondoTest {
 
     @Test
     fun pausaCooperativaCedeYRecuperaLaConexion() {
+        prepararConSesion()
         val pausa = File(WhatsAppFondo.almacen(context), "pausa.req")
         pausa.writeText("""{"pid":${android.os.Process.myPid()},"tiempo":${System.currentTimeMillis()}}""")
         esperar(20_000, "el fondo cede la conexión") {

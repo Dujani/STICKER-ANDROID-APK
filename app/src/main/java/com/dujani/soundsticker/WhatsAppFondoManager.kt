@@ -282,6 +282,10 @@ object WhatsAppFondoManager {
                 estado = EstadoSegundoPlano.DETENIENDO
                 detalle = "Deteniendo el servicio y el proceso asociado…"
             }
+            !sesion -> {
+                estado = EstadoSegundoPlano.DETENIDO
+                detalle = "Sin sesión vinculada: vincula WhatsApp antes de activar."
+            }
             !deseado -> {
                 estado = EstadoSegundoPlano.DETENIDO
                 detalle = "El usuario desactivó el segundo plano."
@@ -315,7 +319,7 @@ object WhatsAppFondoManager {
             }
         }
 
-        return InspeccionFondo(
+        val inspeccion = InspeccionFondo(
             estado = estado,
             servicio = if (servicio) "Ejecutándose" else "Detenido",
             notificacion = if (notificacion) "Visible" else "No visible",
@@ -339,6 +343,17 @@ object WhatsAppFondoManager {
             error = cache?.ultimoError.orEmpty(),
             actualizado = System.currentTimeMillis()
         )
+        // La CLI lee segundo_plano.txt: si nunca se publicó (instalación
+        // nueva o sin sesión vinculada, donde nadie llama a publicar),
+        // inspeccionar deja el estado real en disco en vez de que el
+        // archivo no exista. Solo si falta o está vacío: reescribirlo en
+        // cada inspección pisaría el estado forzado de una orden de
+        // terminal en curso con un estado intermedio.
+        val archivoEstado = File(WhatsAppFondo.almacen(context), ARCHIVO_ESTADO)
+        if (!archivoEstado.isFile || archivoEstado.length() == 0L) {
+            escribirArchivo(context, inspeccion)
+        }
+        return inspeccion
     }
 
     fun publicar(

@@ -65,8 +65,23 @@ class PlayerControlsTest {
 
     @Test
     fun losTresControlesCompartenFilaAnchoYSeparacion() {
+        // Español, permiso concedido y sin diálogo tapando la pantalla:
+        // con clearPackageData el diálogo de notificaciones en inglés
+        // era la ventana activa y los controles no aparecían.
+        EntornoPrueba.prepararUi()
         ActivityScenario.launch(MainActivity::class.java).use {
-            instrumentation.waitForIdleSync()
+            // Espera por condición a que la fila de ENTREGA exista en el
+            // árbol de accesibilidad, sin depender de un idle que una
+            // animación puede impedir.
+            val aparecieron = EntornoPrueba.esperarHasta(20_000) {
+                limitesPulsable("« -5 S") != null &&
+                    limitesPulsable("▶ REPRODUCIR") != null &&
+                    limitesPulsable("+5 S »") != null
+            }
+            assertTrue(
+                "No aparecieron los controles de ENTREGA: ${textosVentana()}",
+                aparecieron
+            )
             val atras = limitesPulsable("« -5 S")
             val reproducir = limitesPulsable("▶ REPRODUCIR")
             val adelante = limitesPulsable("+5 S »")
@@ -97,8 +112,11 @@ class PlayerControlsTest {
             // ENTREGA; REPETIR sigue en su sitio.
             assertTrue("Sobra la leyenda del fotograma: $textos",
                 textos.none { it.startsWith("FOTOGRAMA ELEGIDO") })
-            assertTrue("Falta REPETIR VÍDEO CORTO: $textos",
-                textos.contains("REPETIR VÍDEO CORTO"))
+            // El interruptor se renombró a «REPETIR VÍDEO» (sin CORTO).
+            assertTrue("Falta REPETIR VÍDEO: $textos",
+                textos.contains("REPETIR VÍDEO"))
+            assertTrue("Sobra el nombre antiguo REPETIR VÍDEO CORTO: $textos",
+                textos.none { it.contains("REPETIR VÍDEO CORTO") })
             assertEquals(3, controles.size)
         }
     }

@@ -41,6 +41,16 @@ object InterfaceStyleStore {
     @Volatile
     private var cache: Int? = null
 
+    /**
+     * Hubo una elección explícita ([set]) antes de completar la primera
+     * lectura. Sin esta marca, `cargarBloqueante` leía DataStore todavía
+     * sin el valor recién elegido (la escritura es asíncrona) y pisaba la
+     * caché optimista con el estilo anterior: la interfaz volvía sola al
+     * estilo previo y los ajustes del estilo elegido dejaban de aplicar.
+     */
+    @Volatile
+    private var eleccionExplicita = false
+
     // 111/112: escritura asíncrona ordenada y «no cargado» distinto de
     // «sin valor guardado» (un fallo de lectura no migra ni sobrescribe).
     private val alcance = CoroutineScope(
@@ -61,6 +71,12 @@ object InterfaceStyleStore {
     /** Lee DataStore una vez al arrancar (o tras un reinicio del proceso). */
     fun cargarBloqueante(context: Context) {
         if (cargado) return
+        if (eleccionExplicita) {
+            // La elección ya está en caché y su escritura va en camino;
+            // leer ahora devolvería el valor anterior y la pisaría.
+            cargado = true
+            return
+        }
         val ahora = System.currentTimeMillis()
         if (cache != null && ahora - ultimoIntentoCarga < 5000L) return
         ultimoIntentoCarga = ahora
@@ -80,6 +96,11 @@ object InterfaceStyleStore {
                 cache = provisional
                 _estado.value = provisional
             }
+            return
+        }
+        if (eleccionExplicita) {
+            // La elección llegó mientras se leía: manda la caché.
+            cargado = true
             return
         }
         cargado = true
@@ -113,8 +134,12 @@ object InterfaceStyleStore {
         val limpio = style.coerceIn(
             ThemeManager.STYLE_M3, ThemeManager.STYLE_MIUIX
         )
+        eleccionExplicita = true
         sincronizarMiuix(context, limpio)
         if (cache == limpio) {
+            // Si la primera lectura aún no terminó, la caché puede ser
+            // provisional: la elección explícita debe persistirse igual.
+            if (!cargado) escribir(context, limpio)
             // Aun sin cambio de valor, se avisa para que las pantallas que
             // acaban de leer ajustes MIUIX se recompongan.
             ThemeManager.notificarCambio()

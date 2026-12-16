@@ -215,14 +215,18 @@ class BackgroundEngineTest {
             "Requiere que no haya una sesión vinculada",
             WhatsAppFondo.vinculado(context)
         )
+        // Sin archivo previo: inspeccionar debe publicar el estado real
+        // para la CLI también sin sesión (antes nadie lo escribía y el
+        // archivo simplemente no existía).
+        val archivo = File(WhatsAppFondo.almacen(context), "segundo_plano.txt")
+        archivo.delete()
         val inspeccion = WhatsAppFondoManager.inspeccionar(context)
         assertEquals(EstadoSegundoPlano.DETENIDO, inspeccion.estado)
         assertEquals("DESVINCULADA", inspeccion.sesion)
         assertTrue(inspeccion.actualizado > 0L)
-        val archivo = File(WhatsAppFondo.almacen(context), "segundo_plano.txt")
         assertTrue("Debe existir el archivo de estado para la CLI", archivo.isFile)
         val texto = archivo.readText()
-        assertTrue(texto.contains("estado="))
-        assertTrue(texto.contains("sesion="))
+        assertTrue(texto, texto.contains("estado=DETENIDO"))
+        assertTrue(texto, texto.contains("sesion=DESVINCULADA"))
     }
 }

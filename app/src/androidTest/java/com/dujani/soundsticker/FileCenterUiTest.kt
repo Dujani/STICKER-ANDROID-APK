@@ -29,7 +29,10 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class FileCenterUiTest {
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val entorno = EntornoPrueba.ReglaUiDeterminista()
+
+    @get:Rule(order = 1)
     val rule = createAndroidComposeRule<FileCenterActivity>()
 
     private val testName = "centro_prueba_tiempo_real.webp"
@@ -48,19 +51,26 @@ class FileCenterUiTest {
     @Test
     fun centroUsaTarjetasYListaArchivos() {
         rule.onNodeWithText("CENTRO DE ARCHIVOS").assertIsDisplayed()
-        rule.onNodeWithText("RESUMEN").assertIsDisplayed()
-        rule.onNodeWithText("FILTROS Y ORDEN").assertIsDisplayed()
-        rule.onNodeWithText("ARCHIVOS").assertIsDisplayed()
+        // Cada tarjeta se desplaza a la vista antes de asertar: en una
+        // LazyColumn lo que queda bajo el pliegue ni siquiera se compone.
+        for (titulo in listOf("RESUMEN", "FILTROS Y ORDEN", "ARCHIVOS")) {
+            rule.onNodeWithTag("fileCenterList")
+                .performScrollToNode(hasText(titulo))
+            rule.onNodeWithText(titulo).assertIsDisplayed()
+        }
         rule.onNodeWithTag("fileCenterList")
             .performScrollToNode(hasTestTag("advancedCard"))
-        rule.onNodeWithText("OPCIONES AVANZADAS").assertIsDisplayed()
-        rule.onNodeWithText("ACTUALIZAR").assertIsDisplayed()
-        rule.onNodeWithText("EXPORTAR CON FORMATO… (ZIP / STK / WEBP)")
-            .assertIsDisplayed()
-        rule.onNodeWithText("AÑADIR ÚLTIMO PACK A WHATSAPP (API OFICIAL)")
-            .assertIsDisplayed()
-        rule.onNodeWithText("LIMPIAR CENTRO (MOVER A PAPELERA)")
-            .assertIsDisplayed()
+        for (accion in listOf(
+            "OPCIONES AVANZADAS",
+            "ACTUALIZAR",
+            "EXPORTAR CON FORMATO… (ZIP / STK / WEBP)",
+            "AÑADIR ÚLTIMO PACK A WHATSAPP (API OFICIAL)",
+            "LIMPIAR CENTRO (MOVER A PAPELERA)"
+        )) {
+            rule.onNodeWithTag("fileCenterList")
+                .performScrollToNode(hasText(accion))
+            rule.onNodeWithText(accion).assertIsDisplayed()
+        }
 
         testFile.parentFile?.mkdirs()
         testFile.writeBytes(ByteArray(64) { 0x2A })
@@ -76,12 +86,21 @@ class FileCenterUiTest {
             rule.activity.fileCenterViewModel.state.value.files
                 .any { it.name == testName }
         }
-        rule.onNodeWithTag("fileCenterList")
-            .performScrollToNode(hasTestTag("filesCard"))
+        // El conteo real de la tarjeta es «N de N archivo(s) · tamaño»
+        // (filtrados de totales); se desplaza hasta él y se espera a
+        // que exista, en vez de leerlo sin desplazar.
         val total = rule.activity.fileCenterViewModel.state.value.files.size
-        rule.onNodeWithText("$total archivo(s)", substring = true)
-            .assertIsDisplayed()
-        rule.onNodeWithTag("filesInnerList")
+        val conteo = "$total de $total archivo(s)"
+        rule.onNodeWithTag("fileCenterList")
+            .performScrollToNode(hasText(conteo, substring = true))
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(conteo, substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(conteo, substring = true).assertIsDisplayed()
+        // Ya no hay lista interna: los archivos son ítems de la lista
+        // exterior única (fileCenterList).
+        rule.onNodeWithTag("fileCenterList")
             .performScrollToNode(hasText(testName))
         rule.onNodeWithText(testName).assertIsDisplayed()
         assertTrue(
@@ -89,13 +108,17 @@ class FileCenterUiTest {
             rule.onAllNodesWithText("COMPARTIR").fetchSemanticsNodes().isNotEmpty()
         )
 
+        rule.onNodeWithTag("fileCenterList")
+            .performScrollToNode(hasText("FILTROS Y ORDEN"))
         rule.onNode(hasText("MP4") and hasClickAction()).performClick()
         rule.waitForIdle()
         rule.onNodeWithText(testName).assertDoesNotExist()
 
+        rule.onNodeWithTag("fileCenterList")
+            .performScrollToNode(hasText("TODO"))
         rule.onNodeWithText("TODO").performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("filesInnerList")
+        rule.onNodeWithTag("fileCenterList")
             .performScrollToNode(hasText(testName))
         rule.onNodeWithText(testName).assertIsDisplayed()
 

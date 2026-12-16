@@ -109,10 +109,13 @@ class PackValidatorTest {
     @Test
     fun mezclarWebpEstaticoYAnimadoSeRechaza() {
         val pack = buildPack()
-        // WebP 512×512 real (decodificable) + chunk ANIM: el parser lo marca
-        // como animado sin romper la lectura de dimensiones.
+        // WebP 512×512 real (decodificable) + chunks ANIM/ANMF con
+        // duración legible (1000 ms): es un animado de verdad para el
+        // parser, no un estático con la cabecera de animación a medias
+        // (antes, sin ANMF, la duración era 0 y el rechazo salía por
+        // duración ilegible en vez de por la mezcla).
         overwrite(File(StickerPackBuilder.dir(context, pack.id), "sticker_3.webp"),
-            withAnimChunk(webp(512)))
+            withAnimChunks(webp(512), 1000))
         val result = PackValidator.validate(context, pack)
         assertFalse(result.ok)
         assertTrue(result.message, result.message.contains("mezcla"))
@@ -157,11 +160,19 @@ class PackValidatorTest {
         file.writeBytes(bytes)
     }
 
-    /** Añade un chunk ANIM a un WebP estático y actualiza el tamaño RIFF. */
-    private fun withAnimChunk(static: ByteArray): ByteArray {
+    /**
+     * Añade los chunks ANIM y ANMF (con su duración) a un WebP estático
+     * y actualiza el tamaño RIFF.
+     */
+    private fun withAnimChunks(static: ByteArray, duracionMs: Int): ByteArray {
         val body = ByteArrayOutputStream()
         body.write(static)
         writeChunk(body, "ANIM", ByteArray(6))
+        val frame = ByteArray(16)
+        frame[12] = (duracionMs and 0xFF).toByte()
+        frame[13] = ((duracionMs shr 8) and 0xFF).toByte()
+        frame[14] = ((duracionMs shr 16) and 0xFF).toByte()
+        writeChunk(body, "ANMF", frame)
         val result = body.toByteArray()
         val riffSize = result.size - 8
         result[4] = (riffSize and 0xFF).toByte()

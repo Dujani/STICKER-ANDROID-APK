@@ -407,6 +407,19 @@ class ConexionHttpsFijada(
     private fun esIpLiteral(host: String): Boolean =
         host.contains(':') || host.all { it.isDigit() || it == '.' }
 
+    /**
+     * El getResponseCode() heredado traga la IOException de connect() y
+     * luego busca la línea de estado en getHeaderField(0), que aquí no
+     * existe: un fallo de red (DNS, TLS, sin conexión) volvía como
+     * «respondió -1» y el llamante no podía distinguir red caída de un
+     * 404 real. Aquí el fallo de conexión se propaga tal cual y el
+     * código devuelto es siempre el de la respuesta recibida.
+     */
+    override fun getResponseCode(): Int {
+        connect()
+        return super.getResponseCode()
+    }
+
     override fun getInputStream(): InputStream {
         connect()
         return cuerpo ?: throw IOException("Sin respuesta del servidor")

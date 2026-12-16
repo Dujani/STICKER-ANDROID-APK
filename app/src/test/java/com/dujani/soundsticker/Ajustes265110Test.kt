@@ -27,12 +27,19 @@ class Ajustes265110Test {
     }
 
     @Test
-    fun permisoDelProviderDefinidoEnElManifiesto() {
+    fun permisoDelProviderNoSeDefineEnElManifiesto() {
         val manifiesto = fuente("src/main/AndroidManifest.xml")
-        assertTrue(
+        // Definirlo aquí choca con la definición de WhatsApp y Android
+        // rechaza la instalación por conflicto de paquete: solo se usa.
+        assertFalse(
             manifiesto.contains(
                 "<permission\n        " +
                     "android:name=\"com.whatsapp.sticker.READ\""
+            )
+        )
+        assertTrue(
+            manifiesto.contains(
+                "<uses-permission android:name=\"com.whatsapp.sticker.READ\" />"
             )
         )
         assertTrue(

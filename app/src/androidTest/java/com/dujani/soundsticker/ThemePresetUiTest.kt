@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
@@ -33,7 +34,12 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ThemePresetUiTest {
 
-    @get:Rule
+    // Entorno determinista (español, sin diálogo de notificaciones)
+    // antes de lanzar la actividad; ver EntornoPrueba.prepararUi.
+    @get:Rule(order = 0)
+    val entorno = EntornoPrueba.ReglaUiDeterminista()
+
+    @get:Rule(order = 1)
     val rule = createAndroidComposeRule<ThemePresetActivity>()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -77,12 +83,15 @@ class ThemePresetUiTest {
             .assertIsDisplayed()
         rule.onNodeWithText(activity.getString(R.string.theme_card_random))
             .assertIsDisplayed()
-        rule.onNodeWithText("COMBINACIÓN INFINITA").assertIsDisplayed()
+        // El subtítulo real de la cabecera anuncia las combinaciones;
+        // ya no existe un título interno «COMBINACIÓN INFINITA».
+        rule.onNodeWithText(activity.getString(R.string.theme_subtitle))
+            .assertIsDisplayed()
         val fondo = activity.getString(R.string.theme_card_bg)
-        rule.onNodeWithTag("theme_list").performScrollToNode(hasText(fondo))
+        irATarjeta(2, fondo)
         rule.onNodeWithText(fondo).assertIsDisplayed()
         val idioma = activity.getString(R.string.language_card)
-        rule.onNodeWithTag("theme_list").performScrollToNode(hasText(idioma))
+        irATarjeta(3, idioma)
         rule.onNodeWithText(idioma).assertIsDisplayed()
 
         // No debe quedar ningún tema predefinido de la lista anterior.
@@ -100,7 +109,6 @@ class ThemePresetUiTest {
     @Test
     fun archivoDelTemaOfreceGuardarRestaurarYResetear() {
         val activity = rule.activity
-        val lista = rule.onNodeWithTag("theme_list")
         for (texto in listOf(
             R.string.theme_card_archive,
             R.string.theme_save,
@@ -108,7 +116,7 @@ class ThemePresetUiTest {
             R.string.theme_reset
         )) {
             val etiqueta = activity.getString(texto)
-            lista.performScrollToNode(hasText(etiqueta))
+            irATarjeta(4, etiqueta)
             rule.onNodeWithText(etiqueta).assertIsDisplayed()
         }
     }
@@ -116,13 +124,18 @@ class ThemePresetUiTest {
     @Test
     fun resetearPideConfirmacionAntesDeBorrarElTema() {
         val activity = rule.activity
-        val lista = rule.onNodeWithTag("theme_list")
         val resetear = activity.getString(R.string.theme_reset)
-        lista.performScrollToNode(hasText(resetear))
+        irATarjeta(4, resetear)
         rule.onNodeWithText(resetear).performClick()
 
-        rule.onNodeWithText(activity.getString(R.string.theme_reset_confirm))
-            .assertIsDisplayed()
+        // El diálogo de confirmación es otra ventana: se espera a que
+        // exista en vez de leer la jerarquía en el mismo fotograma.
+        val confirmacion = activity.getString(R.string.theme_reset_confirm)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(confirmacion)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(confirmacion).assertIsDisplayed()
         rule.onNodeWithText(activity.getString(R.string.theme_cancel))
             .performClick()
         rule.onNodeWithText(activity.getString(R.string.theme_reset_confirm))
@@ -136,7 +149,7 @@ class ThemePresetUiTest {
         val before = ThemeManager.load(activity)
         val lista = rule.onNodeWithTag("theme_list")
 
-        lista.performScrollToNode(hasText("GENERAR NUEVA"))
+        irATarjeta(1, "GENERAR NUEVA")
         rule.onNodeWithText("GENERAR NUEVA").performClick()
         rule.waitForIdle()
         // Por defecto la combinación se previsualiza hasta pulsar APLICAR.
@@ -161,43 +174,46 @@ class ThemePresetUiTest {
     @Test
     fun tipografiaYContornosEstanEnLaPantallaDeTemas() {
         val activity = rule.activity
-        val lista = rule.onNodeWithTag("theme_list")
         val tipografia = activity.getString(R.string.typography_card)
-        lista.performScrollToNode(hasText(tipografia))
+        irATarjeta(5, tipografia)
         rule.onNodeWithText(tipografia).assertIsDisplayed()
-        lista.performScrollToNode(hasText("1961 tipografías reales disponibles"))
-        rule.onNodeWithText("1961 tipografías reales disponibles").assertIsDisplayed()
+        // Total real del catálogo empaquetado (font_catalog.json: 1961
+        // familias), leído con el plural de la app en español.
+        val total = activity.resources.getQuantityString(
+            R.plurals.typography_total, 1961, 1961
+        )
+        irATarjeta(5, total)
+        rule.onNodeWithText(total).assertIsDisplayed()
 
         val contorno = activity.getString(R.string.typography_contour_card)
-        lista.performScrollToNode(hasText(contorno))
+        irATarjeta(6, contorno)
         rule.onNodeWithText(contorno).assertIsDisplayed()
         val contornoTexto = activity.getString(R.string.typography_contour)
-        lista.performScrollToNode(hasText(contornoTexto))
+        irATarjeta(6, contornoTexto)
         rule.onNodeWithText(contornoTexto).assertIsDisplayed()
         // El grosor global 0–10 vive dentro del mismo apartado de contornos.
         val grosorTexto = activity.getString(R.string.typography_contour_thickness)
-        lista.performScrollToNode(hasText(grosorTexto))
+        irATarjeta(6, grosorTexto)
         rule.onNodeWithText(grosorTexto).assertIsDisplayed()
     }
 
     @Test
     fun redondeoViveSoloEnEstiloDeInterfazSinDuplicarEnContornos() {
         val activity = rule.activity
-        val lista = rule.onNodeWithTag("theme_list")
         // La tarjeta de contornos ya no edita el redondeo: remite al
-        // apartado único ESTILO DE INTERFAZ.
-        lista.performScrollToNode(
-            hasText(activity.getString(R.string.typography_contour_card))
+        // apartado único ESTILO DE INTERFAZ, con esta nota exacta.
+        irATarjeta(
+            6, activity.getString(R.string.typography_contour_card)
         )
         val nota = "El redondeo de esquinas se configura por estilo en " +
-            "ESTILO DE INTERFAZ (tarjeta 07)."
-        lista.performScrollToNode(hasText(nota))
+            "ESTILO DE INTERFAZ."
+        irATarjeta(6, nota)
         rule.onNodeWithText(nota).assertIsDisplayed()
-        lista.performScrollToNode(
-            hasText(activity.getString(R.string.ui_style_card))
-        )
-        lista.performScrollToNode(hasText("01 · ESTILO DE INTERFAZ"))
-        rule.onNodeWithText("01 · ESTILO DE INTERFAZ").assertIsDisplayed()
+        // Las tarjetas ya no llevan número: el título es solo el texto
+        // del recurso, sin «01 ·» ni «07».
+        val estilo = activity.getString(R.string.ui_style_card)
+        irATarjeta(7, estilo)
+        rule.onNodeWithText(estilo).assertIsDisplayed()
     }
 
     @Test
@@ -207,7 +223,7 @@ class ThemePresetUiTest {
         val miuixOriginal = MiuixStore.load(activity)
         try {
             val lista = rule.onNodeWithTag("theme_list")
-            lista.performScrollToNode(hasText(activity.getString(R.string.ui_style_card)))
+            irATarjeta(7, activity.getString(R.string.ui_style_card))
             lista.performScrollToNode(hasTestTag("ui_style_apply_${ThemeManager.STYLE_GLASS}"))
             rule.onNodeWithTag("ui_style_apply_${ThemeManager.STYLE_GLASS}").performClick()
             rule.waitForIdle()
@@ -238,6 +254,8 @@ class ThemePresetUiTest {
         val miuixOriginal = MiuixStore.load(activity)
         try {
             val tagMiuix = "ui_style_apply_${ThemeManager.STYLE_MIUIX}"
+            lista.performScrollToIndex(7)
+            rule.waitForIdle()
             lista.performScrollToNode(hasTestTag(tagMiuix))
             rule.onNodeWithTag(tagMiuix).performClick()
             rule.waitForIdle()
@@ -256,9 +274,9 @@ class ThemePresetUiTest {
     @Test
     fun estiloDeInterfazOrganizaTodasLasFuncionesEnUnaSolaSeccion() {
         val lista = rule.onNodeWithTag("theme_list")
-        lista.performScrollToNode(hasText(activityText(R.string.ui_style_card)))
+        irATarjeta(7, activityText(R.string.ui_style_card))
         for (texto in listOf(
-            "01 · ESTILO DE INTERFAZ",
+            activityText(R.string.ui_style_card),
             "CONFIGURACIÓN POR ESTILO",
             "BARRAS DE NAVEGACIÓN",
             "BARRAS DE HERRAMIENTAS",
@@ -279,8 +297,7 @@ class ThemePresetUiTest {
         val estilo = ThemeManager.getUiStyle(activity)
         val original = StyleConfigStore.forStyle(activity, estilo)
         try {
-            val lista = rule.onNodeWithTag("theme_list")
-            lista.performScrollToNode(hasText("RECTOS"))
+            irATarjeta(7, "RECTOS")
             // El chip vive en una fila con desplazamiento horizontal: se
             // invoca su acción de clic para no depender de la posición
             // exacta en pantalla.
@@ -298,6 +315,24 @@ class ThemePresetUiTest {
     }
 
     private fun activityText(id: Int): String = rule.activity.getString(id)
+
+    /**
+     * Va a una tarjeta de la lista de Temas. Las tarjetas son ítems
+     * enormes de la LazyColumn (aleatorio y fondo ocupan varias
+     * pantallas), así que `performScrollToNode` desde el principio se
+     * quedaba sin recorrido antes de componer la tarjeta destino:
+     * primero se salta al índice de la tarjeta y luego se busca el
+     * texto dentro de ella. Índices reales de ThemePresetScreen:
+     * 0 cabecera, 1 aleatorio, 2 fondo, 3 idioma, 4 archivo,
+     * 5 tipografía, 6 contornos, 7 estilo de interfaz, 8 pie.
+     */
+    private fun irATarjeta(indice: Int, texto: String) {
+        val lista = rule.onNodeWithTag("theme_list")
+        lista.performScrollToIndex(indice)
+        rule.waitForIdle()
+        lista.performScrollToNode(hasText(texto))
+        rule.waitForIdle()
+    }
 
     @Test
     fun cabeceraReutilizaElIconoNeonAnimadoDelLaboratorio() {

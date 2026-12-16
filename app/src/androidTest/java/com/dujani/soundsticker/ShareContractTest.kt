@@ -74,7 +74,15 @@ class ShareContractTest {
         val pack = buildPack()
         val file = StickerPackShare.write(context, pack).also { createdFiles.add(it) }
 
-        assertEquals("${pack.name}.wastickers", file.name)
+        // Nombre único por compartido (sufijo temporal): nunca sobrescribe
+        // el .wastickers anterior, que otra app puede estar leyendo.
+        assertTrue(file.name, file.name.startsWith("${pack.name}-"))
+        assertTrue(file.name, file.name.endsWith(".wastickers"))
+        val segundo = StickerPackShare.write(context, pack)
+            .also { createdFiles.add(it) }
+        assertFalse("Cada compartido debe ser un archivo distinto",
+            segundo.name == file.name)
+        assertTrue("El primer compartido no debe pisarse", file.isFile)
         ZipFile(file).use { zip ->
             val names = zip.entries().asSequence().map { it.name }.toSet()
             assertTrue(names.contains("manifest.json"))
@@ -99,17 +107,29 @@ class ShareContractTest {
         val file = StickerPackShare.writeSubset(context, pack, chosen)
             .also { createdFiles.add(it) }
 
-        assertTrue(file.name.endsWith("-sel2.wastickers"))
+        // Sufijo de selección + sufijo único anti-sobrescritura.
+        assertTrue(file.name, file.name.contains("-sel2-"))
+        assertTrue(file.name, file.name.endsWith(".wastickers"))
         ZipFile(file).use { zip ->
             val names = zip.entries().asSequence().map { it.name }.toList()
             assertTrue(names.contains("sticker_1.webp"))
             assertTrue(names.contains("sticker_2.webp"))
-            assertFalse(names.contains("sticker_3.webp"))
+            // WhatsApp exige mínimo 3: la selección de 2 se rellena
+            // repitiendo el primer elegido, nunca con el no elegido
+            // (sticker_3 del pack original no viaja; el tercer hueco es
+            // una copia del primero).
+            assertTrue(names.contains("sticker_3.webp"))
+            val primero = zip.getInputStream(zip.getEntry("sticker_1.webp"))
+                .readBytes()
+            val tercero = zip.getInputStream(zip.getEntry("sticker_3.webp"))
+                .readBytes()
+            assertTrue("El relleno debe repetir el primer elegido",
+                primero.contentEquals(tercero))
             val manifest = JSONObject(
                 zip.getInputStream(zip.getEntry("manifest.json"))
                     .readBytes().toString(Charsets.UTF_8)
             )
-            assertEquals(2, manifest.getJSONArray("stickers").length())
+            assertEquals(3, manifest.getJSONArray("stickers").length())
             assertTrue(manifest.getString("identifier").startsWith("${pack.id}.sel."))
             assertTrue(manifest.getString("name").contains("(selección)"))
         }

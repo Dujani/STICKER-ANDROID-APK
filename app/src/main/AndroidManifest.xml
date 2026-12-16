@@ -16,14 +16,10 @@
          (PermisosApp.redLocal); en Android 16 se ignora. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
-    <!-- Permiso de lectura del provider de packs, definido aquí con el
-         mismo nivel que usa WhatsApp: si WhatsApp no está instalado,
-         otra app no puede definirlo a su manera para leer los packs.
-         Los clientes oficiales y no oficiales lo siguen obteniendo
-         igual para AÑADIR PACK. -->
-    <permission
-        android:name="com.whatsapp.sticker.READ"
-        android:protectionLevel="normal" />
+    <!-- Permiso de lectura del provider de packs: lo define WhatsApp,
+         aquí solo se usa. Definirlo también aquí causaba conflicto de
+         paquete al instalar con WhatsApp presente (Android no permite
+         dos paquetes con el mismo permiso salvo misma firma). -->
     <uses-permission android:name="com.whatsapp.sticker.READ" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Agenda del teléfono para el selector de destinatarios. Solo se leen
