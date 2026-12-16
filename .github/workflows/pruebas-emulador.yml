@@ -22,8 +22,11 @@ on:
         default: "37.1"
         type: choice
         options: ["37.1", "36"]
-  push:
-    branches: [pruebas-emulador-112]
+      clases:
+        description: "Clases a ejecutar (vacío = suite completa)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -69,7 +72,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           emulator-boot-timeout: 900
-          script: gradle :app:connectedDebugAndroidTest -PciSinFirmaPublicada=true --console=plain
+          script: |
+            if [ -n "${{ inputs.clases }}" ]; then
+              gradle :app:connectedDebugAndroidTest -PciSinFirmaPublicada=true -Pandroid.testInstrumentationRunnerArguments.class="${{ inputs.clases }}" --console=plain
+            else
+              gradle :app:connectedDebugAndroidTest -PciSinFirmaPublicada=true --console=plain
+            fi
 
       - name: Subir informes de pruebas
         if: always()

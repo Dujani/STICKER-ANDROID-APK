@@ -27,6 +27,8 @@ import java.io.FileOutputStream
 @RunWith(AndroidJUnit4::class)
 class TerminalScriptManagerTest {
 
+    @Before fun soloArm64() = EntornoPrueba.requiereArm64()
+
     private lateinit var context: Context
     private lateinit var tmp: File
 

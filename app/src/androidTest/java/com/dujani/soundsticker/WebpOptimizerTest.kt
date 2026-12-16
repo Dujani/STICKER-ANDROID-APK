@@ -18,6 +18,8 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class WebpOptimizerTest {
 
+    @Before fun soloArm64() = EntornoPrueba.requiereArm64()
+
     private lateinit var context: Context
     private lateinit var video: File
 

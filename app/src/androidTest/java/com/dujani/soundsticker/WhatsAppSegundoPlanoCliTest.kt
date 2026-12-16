@@ -22,6 +22,8 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class WhatsAppSegundoPlanoCliTest {
 
+    @Before fun soloArm64() = EntornoPrueba.requiereArm64()
+
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     private var deseadoPrevio = true

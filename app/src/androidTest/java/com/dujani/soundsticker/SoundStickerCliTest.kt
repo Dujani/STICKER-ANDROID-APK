@@ -23,6 +23,8 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class SoundStickerCliTest {
 
+    @Before fun soloArm64() = EntornoPrueba.requiereArm64()
+
     private lateinit var context: Context
     private lateinit var spec: TerminalEnvironment.Spec
     private lateinit var home: java.io.File

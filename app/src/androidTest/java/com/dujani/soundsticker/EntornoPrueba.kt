@@ -35,7 +35,10 @@ object EntornoPrueba {
         Assume.assumeTrue(
             "Requiere binarios ARM64; ABI del dispositivo: " +
                 Build.SUPPORTED_ABIS.joinToString(),
-            Build.SUPPORTED_ABIS.any { it == "arm64-v8a" }
+            // El puente de traducción x86 anuncia arm64-v8a en
+            // SUPPORTED_ABIS aunque los binarios no corran: manda
+            // la ABI primaria del dispositivo.
+            Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a"
         )
     }
 
