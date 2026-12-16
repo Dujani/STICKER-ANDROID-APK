@@ -19,6 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -562,7 +564,27 @@ object DestinosCompose {
                             )
                         }
                         items(seccion, key = { it.jid }) { destino ->
-                            val marcado = seleccion.containsKey(destino.jid)
+                            // Lectura con get(), no containsKey():
+                            // en SnapshotStateMap, get(jid) se
+                            // suscribe al estado de esa clave y la
+                            // fila recompone al marcar/desmarcar o
+                            // al vaciar con DESELECCIONAR TODOS;
+                            // containsKey() no invalidaba la fila ya
+                            // compuesta y su casilla quedaba marcada
+                            // en semántica de accesibilidad aunque el
+                            // contador dijera 0 (visto en CI, 6 s).
+                            // derivedStateOf por fila: invalida esta
+                            // fila cuando su marcado cambia, también
+                            // al vaciar con DESELECCIONAR TODOS. Sin
+                            // esto la fila ya compuesta a veces no
+                            // recomponía y la casilla quedaba marcada
+                            // en semántica de accesibilidad con el
+                            // contador en 0 (intermitente en CI).
+                            val marcado by remember(destino.jid) {
+                                derivedStateOf {
+                                    seleccion[destino.jid] != null
+                                }
+                            }
                             androidx.compose.foundation.layout.Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -570,6 +592,7 @@ object DestinosCompose {
                                 verticalAlignment =
                                     androidx.compose.ui.Alignment.CenterVertically
                             ) {
+                                key(marcado) {
                                 androidx.compose.material3.Checkbox(
                                     checked = marcado,
                                     onCheckedChange = { nuevo ->
@@ -595,6 +618,7 @@ object DestinosCompose {
                                             )
                                         )
                                 )
+                                }
                                 TextoEnvio(
                                     destino.nombre + "\n" + destino.jid +
                                         if (destino.esPropio) {
@@ -620,7 +644,15 @@ object DestinosCompose {
                     rellenoVertical = 10,
                     espaciadoLetras = true,
                     onClick = {
-                        seleccion.clear()
+                        // Vaciado clave a clave, no seleccion.clear():
+                        // es la misma vía de mutación que desmarcar
+                        // una fila a mano (remove), que sí refresca
+                        // la casilla; clear() dejaba la semántica de
+                        // la fila compuesta marcada aunque el
+                        // contador ya dijera 0.
+                        seleccion.keys.toList().forEach {
+                            seleccion.remove(it)
+                        }
                         orden.clear()
                     }
                 )

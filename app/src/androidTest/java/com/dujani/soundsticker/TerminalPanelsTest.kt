@@ -22,6 +22,9 @@ class TerminalPanelsTest {
 
     @Before
     fun preparar() {
+        // sticker.sh ejecuta el Node ARM64 empaquetado: sin guarda
+        // esta clase fallaba en x86_64 en vez de omitirse.
+        EntornoPrueba.requiereArm64()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         spec = TerminalEnvironment.prepare(context)
     }

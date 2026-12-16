@@ -13,7 +13,8 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class P0RegresionTest {
 
-    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
 
     @Test
     fun lineaDeTiempoHuecoSolapeYNoMonotono() {
@@ -49,8 +50,16 @@ class P0RegresionTest {
 
     @Test
     fun oggGranuleConPreSkipYValidadorEstricto() {
-        val fuente = File("/sdcard/Download/p0_gollum.mp4")
-        if (!fuente.isFile) return
+        // Antes exigía /sdcard/Download/p0_gollum.mp4 y si faltaba
+        // retornaba en silencio (verde sin probar nada). Esta prueba
+        // no usa FFmpeg: OpusEncoder es MediaCodec del sistema, así
+        // que corre también en x86_64 con el asset sintético de 60 s
+        // (tono audible en el tramo 20-25 s, igual que en el real).
+        val fuente = File(context.cacheDir, "p0-regresion-fuente.mp4")
+        instrumentation.context.assets.open("audio_segmentos_12x5.mp4")
+            .use { entrada ->
+                fuente.outputStream().use { salida -> entrada.copyTo(salida) }
+            }
         val ogg = File(context.cacheDir, "p0-regresion-${System.nanoTime()}.ogg")
         val informe = OpusEncoder.encodeReport(fuente, ogg, 20_000_000L, 5_000_000L)
         assertTrue(informe.motivo, informe.ok)

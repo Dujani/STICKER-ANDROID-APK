@@ -79,6 +79,12 @@ public final class LastStickerStore {
         File dir = StickerPackBuilder.dir(context, pack.id);
         File webp = new File(dir, stickerFile);
         if (!webpValido(webp)) return;
+        // Un registro declarado con audio sin su Ogg no se guarda como
+        // sticker silencioso: se conserva el último válido anterior.
+        if (KIND_AUDIO.equals(kind)
+                && (ogg == null || !ogg.isFile() || ogg.length() <= 0)) {
+            return;
+        }
 
         File oggFinal = null;
         if (ogg != null && ogg.isFile() && ogg.length() > 0) {
@@ -204,11 +210,17 @@ public final class LastStickerStore {
     }
 
     public static Registro load(Context context) {
-        String json = leerRegistroDurable(context);
-        if (json == null || json.isEmpty()) {
-            // Migración: instalaciones anteriores guardaban solo en prefs.
-            json = prefs(context).getString(KEY, null);
-        }
+        Registro registro = parsear(leerRegistroDurable(context));
+        if (registro != null) return registro;
+        // Migración (instalaciones anteriores guardaban solo en prefs) y
+        // respaldo: si el archivo durable quedó corrupto o truncado, el
+        // espejo en preferencias sigue siendo el último registro válido;
+        // sin esto se caía al escaneo del pack y un par con audio podía
+        // degradarse a un WebP silencioso.
+        return parsear(prefs(context).getString(KEY, null));
+    }
+
+    private static Registro parsear(String json) {
         if (json == null || json.isEmpty()) return null;
         try {
             JSONObject object = new JSONObject(json);
@@ -271,6 +283,12 @@ public final class LastStickerStore {
                     : new File(dir, registro.oggFile);
             if (!oggValido(webp, ogg)) return null;
             sound = sound(webp, ogg, pack);
+            // Sin par construible no hay reenvío: jamás el WebP mudo.
+            if (sound == null) return null;
+        } else if (KIND_AUDIO.equals(registro.kind)) {
+            // Declarado con audio pero sin Ogg registrado: no se degrada
+            // a silencioso devolviendo solo el WebP.
+            return null;
         }
 
         Resuelto resuelto = new Resuelto();

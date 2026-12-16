@@ -18,13 +18,14 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class WebpOptimizerTest {
 
-    @Before fun soloArm64() = EntornoPrueba.requiereArm64()
-
     private lateinit var context: Context
     private lateinit var video: File
 
     @Before
     fun preparar() {
+        // Guarda primero: el orden entre varios @Before no está
+        // garantizado y preparar() no debe correr en x86_64.
+        EntornoPrueba.requiereArm64()
         context = InstrumentationRegistry.getInstrumentation().targetContext
         val original = File(context.cacheDir, "optimizador-original.mp4")
         InstrumentationRegistry.getInstrumentation().context.assets

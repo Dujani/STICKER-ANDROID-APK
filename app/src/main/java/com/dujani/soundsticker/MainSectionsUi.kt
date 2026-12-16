@@ -67,6 +67,9 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.IntOffset
@@ -1370,6 +1373,13 @@ object SeccionesPrincipalesCompose {
             Modifier
                 .fillMaxWidth()
                 .height(alto)
+                // Semántica real de progreso: sin ella la barra era un
+                // Canvas mudo para accesibilidad (y para las pruebas);
+                // el rango 0..1 refleja el porcentaje real mostrado.
+                .semantics {
+                    progressBarRangeInfo =
+                        ProgressBarRangeInfo(fraccion, 0f..1f)
+                }
                 .labBorder(Color(palette.accent), forma, 1.dp)
         ) {
             val radio = size.height / 2f

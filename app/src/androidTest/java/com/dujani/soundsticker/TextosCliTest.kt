@@ -26,13 +26,14 @@ import java.util.zip.ZipOutputStream
 @RunWith(AndroidJUnit4::class)
 class TextosCliTest {
 
-    @Before fun soloArm64() = EntornoPrueba.requiereArm64()
-
     private lateinit var context: Context
     private lateinit var spec: TerminalEnvironment.Spec
 
     @Before
     fun preparar() {
+        // Guarda primero: el orden entre varios @Before no está
+        // garantizado y preparar() no debe correr en x86_64.
+        EntornoPrueba.requiereArm64()
         context = InstrumentationRegistry.getInstrumentation().targetContext
         spec = TerminalEnvironment.prepare(context)
     }

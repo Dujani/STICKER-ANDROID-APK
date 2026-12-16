@@ -1213,9 +1213,27 @@ object AppearanceStore {
             }
             val codigoCss = conexionCss.responseCode
             if (codigoCss !in 200..299) {
+                // Clasificación honesta: 400/404 = la familia o variante
+                // no existe en Google Fonts (INCOMPATIBLE, reintentar no
+                // la crea); 5xx o sin respuesta HTTP = fallo de red o
+                // del servidor (ERROR, reintentable). Un fallo de
+                // conexión ni siquiera llega aquí: lanza IOException y
+                // cae en el catch como ERROR con su causa real.
                 return ResultadoDescarga(
                     false,
-                    "Google Fonts respondió $codigoCss",
+                    when {
+                        codigoCss == 400 || codigoCss == 404 ->
+                            "La familia «$family» no existe en Google " +
+                                "Fonts (HTTP $codigoCss)"
+                        codigoCss in 400..499 ->
+                            "Google Fonts rechazó la petición " +
+                                "(HTTP $codigoCss)"
+                        codigoCss <= 0 ->
+                            "Sin respuesta de Google Fonts: revisa la conexión"
+                        else ->
+                            "Google Fonts respondió $codigoCss; " +
+                                "inténtalo de nuevo"
+                    },
                     incompatible = codigoCss in 400..499
                 )
             }
@@ -1258,9 +1276,16 @@ object AppearanceStore {
             }
             val codigoTtf = conexionTtf.responseCode
             if (codigoTtf !in 200..299) {
+                // Igual que en el CSS: 4xx = variante inexistente
+                // (INCOMPATIBLE); 5xx/sin respuesta = ERROR reintentable.
                 return ResultadoDescarga(
                     false,
-                    "No se pudo descargar el TTF ($codigoTtf)",
+                    if (codigoTtf <= 0) {
+                        "Sin respuesta al descargar la fuente: " +
+                            "revisa la conexión"
+                    } else {
+                        "No se pudo descargar el TTF (HTTP $codigoTtf)"
+                    },
                     incompatible = codigoTtf in 400..499
                 )
             }

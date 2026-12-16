@@ -41,12 +41,29 @@ class LabCleanupUiTest {
 
     @Before
     fun abrirPrincipal() {
+        // Español, permiso de notificaciones concedido y sin diálogos de
+        // primer arranque ANTES de abrir: con clearPackageData el diálogo
+        // de notificaciones en inglés tapaba la pantalla, robaba el foco
+        // y hacía fallar casi toda la clase (ver EntornoPrueba).
+        EntornoPrueba.prepararUi()
         modoPrevio = ThemeManager.getMode(context)
         activity = instrumentation.startActivitySync(
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ) as MainActivity
-        instrumentation.waitForIdleSync()
+        // Espera por condición a que la pantalla principal sea la ventana
+        // activa con su cabecera, en vez de un waitForIdleSync que una
+        // animación/repintado puede agotar.
+        val visible = EntornoPrueba.esperarHasta(20_000) {
+            activity.hasWindowFocus() &&
+                textosDeVentanaActiva().any { it.trim() == "LABORATORIO" } &&
+                textosDeVentanaActiva().any { it.trim() == "TEMAS" }
+        }
+        assertTrue(
+            "La pantalla principal no llegó a primer plano: " +
+                textosDeVentanaActiva(),
+            visible
+        )
     }
 
     @After
@@ -161,6 +178,27 @@ class LabCleanupUiTest {
 
     @Test
     fun mp4QuedaJustoDebajoDeCentrarFotogramaYVideo() {
+        // CENTRAR/MP4/REENVIAR viven bajo el pliegue de la principal:
+        // el árbol de accesibilidad solo trae la primera parte
+        // (LABORATORIO…FOTOGRAMA/VÍDEO) hasta desplazar la lista.
+        assertTrue(
+            "No se llegó a REENVIAR ÚLTIMO STICKER desplazando la " +
+                "principal: ${textosDeVentanaActiva()}",
+            desplazarHastaVisibleEnPantalla("REENVIAR ÚLTIMO STICKER")
+        )
+        // Con REENVIAR en pantalla, CENTRAR y MP4 (justo encima)
+        // también están en el árbol; si el salto de página dejó
+        // CENTRAR fuera por arriba, se retrocede un paso.
+        EntornoPrueba.esperarHasta(10_000) {
+            val actuales = textosDeVentanaActiva().map { it.trim().uppercase() }
+            val completos = "CENTRAR FOTOGRAMA / VÍDEO" in actuales &&
+                "CREAR VÍDEO MP4 512X512" in actuales &&
+                "REENVIAR ÚLTIMO STICKER" in actuales
+            if (!completos && "REENVIAR ÚLTIMO STICKER" in actuales) {
+                desplazarVentanaActiva(haciaAbajo = false)
+            }
+            completos
+        }
         val etiquetas = textosDeVentanaActiva()
             .map { it.trim().uppercase() }
         val ancla = etiquetas.indexOf("CENTRAR FOTOGRAMA / VÍDEO")
@@ -187,13 +225,36 @@ class LabCleanupUiTest {
 
     @Test
     fun crearMp4YReenviarNoSeDisparanEntreSi() {
-        val exportar = nodoPulsable("CREAR VÍDEO MP4 512x512")!!
-        val reenviar = nodoPulsable("REENVIAR ÚLTIMO STICKER")!!
+        // Sin !! a ciegas: si un botón no está, el fallo debe decir qué
+        // textos había en pantalla (antes era un NPE sin contexto).
+        // Ambos botones están bajo el pliegue: primero se desplaza la
+        // principal hasta que REENVIAR quede en pantalla.
+        assertTrue(
+            "No se llegó a REENVIAR ÚLTIMO STICKER: " +
+                textosDeVentanaActiva(),
+            desplazarHastaVisibleEnPantalla("REENVIAR ÚLTIMO STICKER")
+        )
+        EntornoPrueba.esperarHasta(15_000) {
+            nodoPulsable("CREAR VÍDEO MP4 512X512") != null &&
+                nodoPulsable("REENVIAR ÚLTIMO STICKER") != null
+        }
+        val exportar = nodoPulsable("CREAR VÍDEO MP4 512X512")
+        assertNotNull(
+            "No existe CREAR VÍDEO MP4 512x512: ${textosDeVentanaActiva()}",
+            exportar
+        )
+        val reenviar = nodoPulsable("REENVIAR ÚLTIMO STICKER")
+        assertNotNull(
+            "No existe REENVIAR ÚLTIMO STICKER: ${textosDeVentanaActiva()}",
+            reenviar
+        )
+        val exportarSeguro = exportar!!
+        val reenviarSeguro = reenviar!!
 
         // Las dos acciones son independientes: cada una conserva su propio
         // estado y su propio manejador.
-        assertTrue("El reenvío debe seguir disponible", reenviar.isEnabled)
-        val exportarAntes = exportar.isEnabled
+        assertTrue("El reenvío debe seguir disponible", reenviarSeguro.isEnabled)
+        val exportarAntes = exportarSeguro.isEnabled
         val ficheroAntes = campo("exportedFile")
 
         // Reenviar no crea archivos ni altera el control del MP4.
@@ -202,16 +263,29 @@ class LabCleanupUiTest {
         instrumentation.waitForIdleSync()
         assertEquals("El reenvío no debe producir ni borrar un MP4",
             ficheroAntes, campo("exportedFile"))
-        assertEquals(exportarAntes,
-            nodoPulsable("CREAR VÍDEO MP4 512x512")!!.isEnabled)
+        // Si el aviso del reenvío desplazó la lista, se vuelve a
+        // traer el botón a pantalla antes de comprobarlo.
+        if (nodoPulsable("CREAR VÍDEO MP4 512X512") == null) {
+            desplazarHastaVisibleEnPantalla("CREAR VÍDEO MP4 512X512")
+        }
+        val exportarDespues = nodoPulsable("CREAR VÍDEO MP4 512X512")
+        assertNotNull(
+            "CREAR VÍDEO MP4 desapareció tras reenviar: " +
+                textosDeVentanaActiva(),
+            exportarDespues
+        )
+        assertEquals(exportarAntes, exportarDespues!!.isEnabled)
     }
 
     @Test
     fun temasTieneElContornoDelSistemaGlobal() {
         val previo = AppearanceStore.grosorContorno()
         try {
-            assertNotNull("No existe el acceso TEMAS",
-                nodoPulsable("TEMAS"))
+            EntornoPrueba.esperarHasta(15_000) { nodoPulsable("TEMAS") != null }
+            assertNotNull(
+                "No existe el acceso TEMAS: ${textosDeVentanaActiva()}",
+                nodoPulsable("TEMAS")
+            )
 
             AppearanceStore.setGrosor(context, 0)
             assertEquals("El grosor 0 debe desactivar el trazo",
@@ -232,6 +306,10 @@ class LabCleanupUiTest {
         // se comprueba existencia, posición bajo el título y que sigue
         // ahí al cambiar de modo en vivo.
         pruebaConModo(ThemeManager.MODE_LIGHT)
+        EntornoPrueba.esperarHasta(15_000) {
+            limitesTexto("INFORMACIÓN") != null &&
+                limitesTexto("LABORATORIO") != null
+        }
         val infoClara = limitesTexto("INFORMACIÓN")
             ?: limitesTexto("INFORMACION")
         assertNotNull("Falta la entrada INFORMACIÓN", infoClara)
@@ -248,26 +326,27 @@ class LabCleanupUiTest {
 
     @Test
     fun informacionSigueAbriendoLaPantallaDeInformacion() {
-        val limiteFoco = System.currentTimeMillis() + 5000
-        while (!activity.hasWindowFocus() && System.currentTimeMillis() < limiteFoco) {
-            instrumentation.waitForIdleSync()
-            Thread.sleep(50)
+        val enPrimerPlano = EntornoPrueba.esperarHasta(20_000) {
+            activity.hasWindowFocus() &&
+                nodoPulsable("INFORMACIÓN") != null
         }
-        assertTrue("La pantalla principal debe estar en primer plano", activity.hasWindowFocus())
-        val pulsado = pulsarTextoEnVentanaActiva("INFORMACIÓN") ||
-            pulsarTextoEnVentanaActiva("INFORMACION")
+        assertTrue(
+            "La pantalla principal debe estar en primer plano: " +
+                textosDeVentanaActiva(),
+            enPrimerPlano
+        )
+        val pulsado = pulsarTextoEnVentanaActiva("INFORMACIÓN")
         assertTrue("La entrada INFORMACIÓN no ejecutó su acción", pulsado)
 
         var abierta: android.app.Activity? = null
-        val limite = System.currentTimeMillis() + 5000
-        while (abierta == null && System.currentTimeMillis() < limite) {
-            Thread.sleep(100)
+        EntornoPrueba.esperarHasta(15_000) {
             instrumentation.runOnMainSync {
                 abierta = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
                     .getInstance()
                     .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
                     .firstOrNull { it is DashboardActivity }
             }
+            abierta != null
         }
         assertNotNull("INFORMACION no abrió DashboardActivity", abierta)
         instrumentation.runOnMainSync {
@@ -295,29 +374,67 @@ class LabCleanupUiTest {
             // Reabre la pantalla para que el botón lea la referencia recién
             // creada, igual que tras un reinicio de la app.
             instrumentation.runOnMainSync { if (!activity.isFinishing) activity.finish() }
-            instrumentation.waitForIdleSync()
+            EntornoPrueba.prepararUi()
             activity = instrumentation.startActivitySync(
                 Intent(context, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             ) as MainActivity
-            instrumentation.waitForIdleSync()
+            // REENVIAR está bajo el pliegue de la principal: sin
+            // desplazar, el nodo no existe en el árbol y la pulsación
+            // no ejecutaba ninguna acción (fallo en CI).
+            assertTrue(
+                "No se llegó a REENVIAR ÚLTIMO STICKER: " +
+                    textosDeVentanaActiva(),
+                desplazarHastaVisibleEnPantalla("REENVIAR ÚLTIMO STICKER")
+            )
 
             assertTrue("REENVIAR no ejecutó su acción",
                 pulsarTextoEnVentanaActiva("REENVIAR ÚLTIMO STICKER"))
-            instrumentation.waitForIdleSync()
 
-            val estado = textosDeVentanaActiva().joinToString("\n")
-            assertTrue("Debe indicar que el reenvío está preparado: $estado",
-                estado.contains("REENVÍO PREPARADO"))
-
+            // El menú resultado actual (preparación asíncrona incluida)
+            // se titula «PACK ESTÁTICO · SIN AUDIO (1 STICKERS)» para
+            // este pack de una imagen y ofrece enviar el ZIP a un chat;
+            // ya no es el antiguo «ELEGIR CHAT O GRUPO» con CANCELAR.
+            val dialogoVisible = EntornoPrueba.esperarHasta(30_000) {
+                textosDeVentanaActiva().any {
+                    it.contains("ENVIAR ZIP A CHAT O GRUPO")
+                }
+            }
             val dialogo = textosDeVentanaActiva()
-            assertTrue("El menú de envío no se abrió: $dialogo",
-                dialogo.any { it.contains("ELEGIR CHAT O GRUPO") })
-            assertTrue("El diálogo debe ofrecer cancelar: $dialogo",
-                dialogo.any { it.trim().equals("CANCELAR", true) })
-            assertTrue("El diálogo debe cerrarse con CANCELAR",
-                pulsarTextoEnVentanaActiva("CANCELAR"))
-            instrumentation.waitForIdleSync()
+            assertTrue("El menú de envío no se abrió: $dialogo", dialogoVisible)
+            assertTrue("El menú debe titular el pack: $dialogo",
+                dialogo.any { it.contains("PACK") && it.contains("STICKERS") })
+            // CERRAR es la última opción y queda bajo el pliegue del
+            // diálogo con scroll propio: en CI el menú abrió con
+            // todas las opciones de envío y CERRAR aún no estaba en
+            // el árbol. Se desplaza dentro del diálogo (la ventana
+            // activa) hasta que CERRAR quede en pantalla.
+            assertTrue(
+                "El diálogo debe ofrecer cerrar: " +
+                    textosDeVentanaActiva(),
+                desplazarHastaVisibleEnPantalla("CERRAR")
+            )
+            assertTrue("El diálogo debe ofrecer cerrar: " +
+                textosDeVentanaActiva(),
+                textosDeVentanaActiva().any {
+                    it.trim().equals("CERRAR", true)
+                })
+            assertTrue("El diálogo debe cerrarse con CERRAR",
+                pulsarTextoEnVentanaActiva("CERRAR"))
+            // Al cerrar, el registro de la pantalla principal indica que
+            // el reenvío quedó preparado y nada se envió. El registro
+            // vive al pie, bajo el pliegue: se desplaza hasta él.
+            desplazarHastaVisibleEnPantalla(
+                "REENVÍO PREPARADO", substring = true
+            )
+            val estadoVisible = EntornoPrueba.esperarHasta(15_000) {
+                textosDeVentanaActiva().any { it.contains("REENVÍO PREPARADO") }
+            }
+            assertTrue(
+                "Debe indicar que el reenvío está preparado: " +
+                    textosDeVentanaActiva(),
+                estadoVisible
+            )
         } finally {
             val edit = packPrefs.edit()
             if (savedId == null) edit.remove("last_pack_id")
@@ -341,30 +458,70 @@ class LabCleanupUiTest {
         val estilo = ThemeManager.getUiStyle(context)
         val visuales = StyleConfigStore.forStyle(context, estilo)
         try {
+            // TEMAS abre primero el diálogo TEMA; dentro, la entrada a la
+            // pantalla completa es «TEMAS, FONDOS Y ESTILO». Cada paso se
+            // espera por condición (ventana activa con el texto).
+            assertTrue(
+                "No se encontró TEMAS: ${textosDeVentanaActiva()}",
+                EntornoPrueba.esperarHasta(15_000) {
+                    nodoPulsable("TEMAS") != null
+                }
+            )
             assertTrue("No abrió TEMA", pulsarTextoEnVentanaActiva("TEMAS"))
-            instrumentation.waitForIdleSync()
+            assertTrue(
+                "El diálogo TEMA no mostró su entrada: " +
+                    textosDeVentanaActiva(),
+                EntornoPrueba.esperarHasta(15_000) {
+                    nodoPulsable("TEMAS, FONDOS Y ESTILO") != null
+                }
+            )
             assertTrue("No abrió TEMAS, FONDOS Y ESTILO",
                 pulsarTextoEnVentanaActiva("TEMAS, FONDOS Y ESTILO"))
-            instrumentation.waitForIdleSync()
-
             assertTrue(
-                "No se llegó a la tarjeta ESTILO DE INTERFAZ",
-                desplazarHastaVentanaActiva("01 · ESTILO DE INTERFAZ")
+                "No se abrió la pantalla de temas: ${textosDeVentanaActiva()}",
+                EntornoPrueba.esperarHasta(15_000) {
+                    textosDeVentanaActiva().any {
+                        it.trim().equals("TEMAS Y FONDOS", true)
+                    }
+                }
+            )
+
+            // La tarjeta ya no lleva número («01 ·» desapareció): su
+            // título es solo «ESTILO DE INTERFAZ» y está al final de la
+            // lista, tras tarjetas de varias pantallas.
+            assertTrue(
+                "No se llegó a la tarjeta ESTILO DE INTERFAZ: " +
+                    textosDeVentanaActiva(),
+                desplazarHastaVentanaActiva("ESTILO DE INTERFAZ")
             )
             val etiqueta = if (estilo == ThemeManager.STYLE_GLASS) {
                 "APLICAR MATERIAL 3"
             } else {
                 "APLICAR LIQUID GLASS"
             }
+            assertTrue(
+                "El estilo no ofrece $etiqueta: ${textosDeVentanaActiva()}",
+                desplazarHastaVentanaActiva(etiqueta)
+            )
             assertTrue("El estilo no ofrece $etiqueta",
                 pulsarTextoEnVentanaActiva(etiqueta))
-            instrumentation.waitForIdleSync()
 
+            // Aplicar no cierra Temas ni devuelve a la portada: la
+            // pantalla de temas sigue en primer plano con su sección.
+            val sigueEnTemas = EntornoPrueba.esperarHasta(15_000) {
+                val actuales = textosDeVentanaActiva()
+                actuales.none { it.trim().equals("CREAR STICKERS", true) } &&
+                    (actuales.any {
+                        it.trim().equals("ESTILO DE INTERFAZ", true)
+                    } || actuales.any {
+                        it.trim().equals("ESTILO ACTIVO", true)
+                    } || actuales.any {
+                        it.trim().equals("CONFIGURACIÓN POR ESTILO", true)
+                    })
+            }
             val seccion = textosDeVentanaActiva()
-            assertTrue("APLICAR cerró la sección: $seccion",
-                seccion.any { it.trim().equals("01 · ESTILO DE INTERFAZ", true) })
-            assertTrue("APLICAR devolvió a la portada: $seccion",
-                seccion.none { it.trim().equals("CREAR STICKERS", true) })
+            assertTrue("APLICAR cerró la sección o volvió a la portada: $seccion",
+                sigueEnTemas)
         } finally {
             ThemeManager.setUiStyle(context, estilo)
             StyleConfigStore.save(context, estilo, visuales)
@@ -380,30 +537,126 @@ class LabCleanupUiTest {
 
     /** Desplaza la ventana activa hasta que el texto exista en el árbol. */
     private fun desplazarHastaVentanaActiva(texto: String): Boolean {
-        repeat(40) {
+        // Las tarjetas de Temas ocupan varias pantallas cada una: hacen
+        // falta muchos desplazamientos hasta la última. Se sondea el
+        // árbol tras cada scroll en vez de waitForIdleSync.
+        repeat(120) {
             if (textosDeVentanaActiva().any { it.trim().equals(texto, true) }) {
                 return true
             }
             if (!desplazarVentanaActiva()) return false
-            instrumentation.waitForIdleSync()
+            EntornoPrueba.esperarHasta(1_500) {
+                textosDeVentanaActiva().any { it.trim().equals(texto, true) }
+            }
         }
         return textosDeVentanaActiva().any { it.trim().equals(texto, true) }
     }
 
-    private fun desplazarVentanaActiva(): Boolean {
-        val raiz = instrumentation.uiAutomation.rootInActiveWindow ?: return false
-        fun buscar(nodo: AccessibilityNodeInfo?): Boolean {
-            if (nodo == null) return false
-            if (nodo.isScrollable &&
-                nodo.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
-                return true
+    /**
+     * Desplaza la ventana activa hasta que el texto quede dentro de
+     * la pantalla (centro dentro de los límites de la raíz). La
+     * principal es una columna con scroll y el árbol de
+     * accesibilidad poda lo que queda bajo el pliegue, así que
+     * buscar sin desplazar no encontraba CENTRAR/MP4/REENVIAR.
+     * Si el nodo existe pero está por encima, se retrocede; si no
+     * existe, se avanza y al llegar al final se busca hacia arriba.
+     */
+    private fun desplazarHastaVisibleEnPantalla(
+        texto: String,
+        substring: Boolean = false
+    ): Boolean {
+        var haciaAbajo = true
+        repeat(80) {
+            val raiz = instrumentation.uiAutomation.rootInActiveWindow
+                ?: return false
+            val ventana = android.graphics.Rect()
+            raiz.getBoundsInScreen(ventana)
+            val limites = limitesTextoBuscado(texto, substring)
+            if (limites != null) {
+                if (limites.centerY() in ventana.top..ventana.bottom &&
+                    limites.height() > 0
+                ) {
+                    return true
+                }
+                haciaAbajo = limites.centerY() > ventana.bottom
+            }
+            if (!desplazarVentanaActiva(haciaAbajo)) {
+                if (haciaAbajo && limites == null) {
+                    haciaAbajo = false
+                } else {
+                    return limites != null &&
+                        limites.centerY() in ventana.top..ventana.bottom
+                }
+            }
+            // Se sondea el árbol tras cada paso en vez de dormir:
+            // el scroll de accesibilidad es asíncrono.
+            EntornoPrueba.esperarHasta(1_500) {
+                val nuevos = limitesTextoBuscado(texto, substring)
+                nuevos != null && nuevos != limites
+            }
+        }
+        val ventana = android.graphics.Rect()
+        instrumentation.uiAutomation.rootInActiveWindow
+            ?.getBoundsInScreen(ventana)
+        val limites = limitesTextoBuscado(texto, substring)
+        return limites != null &&
+            limites.centerY() in ventana.top..ventana.bottom
+    }
+
+    private fun limitesTextoBuscado(
+        texto: String,
+        substring: Boolean
+    ): android.graphics.Rect? {
+        val raiz = instrumentation.uiAutomation.rootInActiveWindow
+            ?: return null
+        fun buscar(nodo: AccessibilityNodeInfo?): android.graphics.Rect? {
+            if (nodo == null) return null
+            val actual = nodo.text?.toString()?.trim()
+            if (actual != null &&
+                if (substring) {
+                    actual.contains(texto, true)
+                } else {
+                    actual.equals(texto, true)
+                }
+            ) {
+                val rect = android.graphics.Rect()
+                nodo.getBoundsInScreen(rect)
+                return rect
             }
             for (i in 0 until nodo.childCount) {
-                if (buscar(nodo.getChild(i))) return true
+                buscar(nodo.getChild(i))?.let { return it }
             }
-            return false
+            return null
         }
         return buscar(raiz)
+    }
+
+    /**
+     * Un paso de scroll sobre el contenedor desplazable más alto de
+     * la ventana (la columna principal o la lista de Temas), no
+     * sobre la primera fila horizontal que aparezca en el árbol.
+     */
+    private fun desplazarVentanaActiva(haciaAbajo: Boolean = true): Boolean {
+        val raiz = instrumentation.uiAutomation.rootInActiveWindow ?: return false
+        val desplazables = ArrayList<AccessibilityNodeInfo>()
+        fun recoger(nodo: AccessibilityNodeInfo?) {
+            if (nodo == null) return
+            if (nodo.isScrollable) desplazables.add(nodo)
+            for (i in 0 until nodo.childCount) recoger(nodo.getChild(i))
+        }
+        recoger(raiz)
+        val principal = desplazables.maxByOrNull { nodo ->
+            val rect = android.graphics.Rect()
+            nodo.getBoundsInScreen(rect)
+            rect.height()
+        } ?: return false
+        return principal.performAction(
+            if (haciaAbajo) {
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            } else {
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            }
+        )
     }
 
     private fun textosDeVentanaActiva(): List<String> {

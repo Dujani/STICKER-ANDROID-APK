@@ -111,10 +111,24 @@ class FileNamingTest {
     @Test
     fun evitaSobrescribirUnArchivoYaExistente() {
         val existing = File(dir, "STK_PK-${FileNaming.currentDate()}-WA0001.zip")
-        assertTrue(existing.createNewFile())
+        existing.writeText("contenido previo")
         val reservation = FileNaming.reserve(context, FileNaming.Category.ZIP, dir)
-        assertFalse(reservation.file.exists())
+        // La reserva crea el archivo vacío de forma atómica
+        // (createNewFile): el nombre queda apartado para este llamador
+        // y ningún otro proceso puede quedarse el mismo entre la
+        // comprobación y la escritura.
         assertTrue(reservation.file.name.endsWith("-WA0002.zip"))
+        assertTrue("La reserva aparta el nombre creando el archivo",
+            reservation.file.isFile)
+        assertEquals(0L, reservation.file.length())
+        assertEquals("El archivo existente no se toca",
+            "contenido previo", existing.readText())
+        // El rollback retira el apartado y devuelve el número.
+        reservation.rollback()
+        assertFalse(reservation.file.exists())
+        val again = FileNaming.reserve(context, FileNaming.Category.ZIP, dir)
+        assertTrue(again.file.name.endsWith("-WA0002.zip"))
+        again.commit()
     }
 
     @Test

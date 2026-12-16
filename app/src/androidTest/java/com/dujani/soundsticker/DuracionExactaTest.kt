@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,7 +28,14 @@ class DuracionExactaTest {
 
     private fun intermedio(): File {
         val fuente = File("/sdcard/Download/p0_gollum.mp4")
-        assertTrue("falta el vídeo real en ${fuente.absolutePath}", fuente.isFile)
+        // Material real de Dujani, no va al repo ni se sustituye por
+        // sintético (la prueba es sobre ese HE-AAC concreto): sin el
+        // archivo se omite con causa, no se declara fallo ni éxito.
+        assumeTrue(
+            "Requiere el vídeo real en ${fuente.absolutePath} " +
+                "(no forma parte del repositorio)",
+            fuente.isFile
+        )
         val ventana = System.currentTimeMillis() / (30 * 60 * 1000L)
         val destino = File(context.cacheDir, "vr120-intermedio-$ventana.mp4")
         if (!destino.isFile || destino.length() == 0L) {

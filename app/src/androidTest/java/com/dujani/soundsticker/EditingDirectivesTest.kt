@@ -33,6 +33,7 @@ class EditingDirectivesTest {
 
     @Before
     fun abrirPrincipal() {
+        EntornoPrueba.prepararUi()
         val intent = Intent(instrumentation.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         activity = instrumentation.startActivitySync(intent) as MainActivity
@@ -158,32 +159,53 @@ class EditingDirectivesTest {
 
     @Test
     fun menuDeImagenTieneExactamenteUnCentrarImagen() {
+        // La fila de fotogramas ya no es una View (`framesRow` desapareció
+        // con Compose: las miniaturas viven en el estado observable), así
+        // que el menú se abre por su entrada real, `showFrameMenu(0)`,
+        // que es lo que invoca la pulsación larga de la miniatura.
         instrumentation.runOnMainSync {
             val frames = frames()
             frames.clear()
             frames.add(FrameExtractor.Frame(1_000L,
                     Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)))
             call("populateFrames")
-            val row = field("framesRow") as ViewGroup
-            val first = row.getChildAt(0) as View
-            first.performLongClick()
+            call("showFrameMenu", 0)
         }
-        instrumentation.waitForIdleSync()
-        val labels = windowRoots().flatMap { root ->
-            collect(root) { it is TextView }
-                .map { (it as TextView).text.toString() }
+        val labels = esperarTextosAccesibles {
+            it.any { texto -> texto.trim() == "CENTRAR IMAGEN" }
         }
-        assertEquals("«Centrar imagen» debe aparecer una sola vez",
-            1, labels.count { it == "Centrar imagen" })
-        assertTrue(labels.any { it.contains("Elegir imagen") })
-        assertTrue(labels.any { it.contains("Eliminar imagen") })
+        // El menú Compose fuerza mayúsculas (UiText.mayusculas).
+        assertEquals("«CENTRAR IMAGEN» debe aparecer una sola vez: $labels",
+            1, labels.count { it.trim() == "CENTRAR IMAGEN" })
+        assertTrue("Falta ELEGIR IMAGEN: $labels",
+            labels.any { it.trim() == "ELEGIR IMAGEN" })
+        assertTrue("Falta ELIMINAR IMAGEN: $labels",
+            labels.any { it.trim() == "ELIMINAR IMAGEN" })
     }
 
     @Test
     fun editor512GuardaClavesYLasPuedeDeshacer() {
+        // Tipografía mínima mientras dura la prueba: el diálogo del
+        // editor no lleva scroll propio y con tamaños grandes el
+        // contenido supera la ventana del emulador y la fila de
+        // claves queda fuera del árbol de accesibilidad.
+        val tipografiaPrevia = AppearanceStore.tipografia()
+        AppearanceStore.setTamano(
+            instrumentation.targetContext, AppearanceStore.TAMANO_MIN
+        )
+        AppearanceStore.setFunciones(
+            instrumentation.targetContext, AppearanceStore.FUNCIONES_MIN
+        )
+        try {
         instrumentation.runOnMainSync {
+            // Vídeo seleccionado con su fragmento, como al abrir el
+            // editor desde el menú de edición: sin fragmento la
+            // línea de tiempo y las claves no se ofrecen.
             setField("selectedVideo", android.net.Uri.parse("file:///tmp/demo.mp4"))
             setField("sourceDurationMs", 10_000L)
+            setField("fragmentStartMs", 0L)
+            setField("fragmentEndMs", 10_000L)
+            setField("selectedFrameMs", 1_000L)
             val bitmap = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
             val method = MainActivityControlador::class.java.getDeclaredMethod(
                 "showCropEditorDialog", Boolean::class.javaPrimitiveType,
@@ -192,14 +214,18 @@ class EditingDirectivesTest {
             method.isAccessible = true
             method.invoke(activity, true, -1, 1_000L, bitmap, CropSettings.center())
         }
-        instrumentation.waitForIdleSync()
-
         // Fase 4 (2.65.38): el editor lo pinta Compose con
         // CropEditorView incrustado; título y botones se comprueban
-        // por el árbol de accesibilidad (semántica Compose).
+        // por el árbol de accesibilidad (semántica Compose), esperando
+        // a que el diálogo sea la ventana activa.
+        val titulos = esperarTextosAccesibles {
+            it.any { texto -> texto.trim() == "CENTRAR VÍDEO · 512×512" }
+        }
+        assertTrue(
+            "El editor debe identificarse como 512×512: $titulos",
+            titulos.any { it.trim() == "CENTRAR VÍDEO · 512×512" }
+        )
         val roots = windowRoots()
-        assertNotNull("El editor debe identificarse como 512×512",
-            nodoAccesible("CENTRAR VÍDEO · 512×512"))
 
         val editors = roots.flatMap { root -> collect(root) { it is CropEditorView } }
             .map { it as CropEditorView }
@@ -210,13 +236,24 @@ class EditingDirectivesTest {
         assertEquals("El recuadro de referencia debe ser 512×512",
             box.width(), box.height())
 
-        assertNotNull("El editor de vídeo debe ofrecer claves",
-            nodoAccesible("+ CLAVE"))
+        // La fila de claves es «+ CLAVE» / «− CLAVE» (CropEditorUi);
+        // se busca por contenido recorriendo el árbol, no con
+        // findAccessibilityNodeInfosByText, y el fallo vuelca los
+        // textos del diálogo para ver qué se pintó de verdad.
+        val ofreceClaves = EntornoPrueba.esperarHasta(10_000) {
+            nodoPulsableAccesibleContiene("+ CLAVE") != null
+        }
+        assertTrue(
+            "El editor de vídeo debe ofrecer claves: " +
+                textosAccesibles(),
+            ofreceClaves
+        )
         assertTrue("«+ CLAVE» debe poder pulsarse",
-            pulsarNodoAccesible("+ CLAVE"))
-        instrumentation.waitForIdleSync()
-        assertEquals("Añadir clave debe registrarla en el vídeo",
-            1, (field("videoTrack") as MotionTrack).size())
+            pulsarNodoAccesibleContiene("+ CLAVE"))
+        assertTrue("Añadir clave debe registrarla en el vídeo",
+            EntornoPrueba.esperarHasta(10_000) {
+                (field("videoTrack") as MotionTrack).size() == 1
+            })
 
         instrumentation.runOnMainSync { call("undoEdit") }
         instrumentation.waitForIdleSync()
@@ -225,6 +262,11 @@ class EditingDirectivesTest {
 
         assertFalse("Tras deshacer la clave la pila vuelve a estar vacía",
             (field("editHistory") as EditHistory).canUndo())
+        } finally {
+            AppearanceStore.setTipografia(
+                instrumentation.targetContext, tipografiaPrevia
+            )
+        }
     }
 
     @Test
@@ -328,22 +370,48 @@ class EditingDirectivesTest {
 
     @Test
     fun barraUnicaReflejaElProgresoRealYNoEsIndeterminada() {
-        val bars = collect(activity.window.decorView) {
-            it.javaClass == android.widget.ProgressBar::class.java
-        }.map { it as android.widget.ProgressBar }
-        assertEquals("Debe existir una sola barra de progreso", 1, bars.size)
-        val bar = bars[0]
-        assertFalse("La barra no puede ser indeterminada", bar.isIndeterminate)
-        assertEquals("La barra debe medir 0–100", 100, bar.max)
+        // La barra ya no es un android.widget.ProgressBar: es un Canvas
+        // Compose en ENTREGA con semántica de progreso (rango 0..1) y el
+        // porcentaje/etapa como textos. Se comprueba esa única barra por
+        // el árbol de accesibilidad, con el valor real reportado.
         try {
             instrumentation.runOnMainSync {
                 val id = callReturn("beginProgress", "Prueba de progreso") as String
                 StickerProgress.reportar(id, 42, "Etapa real")
             }
-            instrumentation.waitForIdleSync()
-            assertEquals("La barra debe mostrar el valor real", 42, bar.progress)
-            assertEquals("El porcentaje numérico debe coincidir",
-                "42%", textView("42%")?.text.toString())
+            val textos = esperarTextosAccesibles {
+                it.any { texto -> texto.trim() == "42%" } &&
+                    it.any { texto -> texto.trim() == "ETAPA REAL" }
+            }
+            assertTrue("Debe mostrar el porcentaje real: $textos",
+                textos.any { it.trim() == "42%" })
+            assertTrue("Debe mostrar la etapa real en mayúsculas: $textos",
+                textos.any { it.trim() == "ETAPA REAL" })
+
+            val rangos = ArrayList<android.view.accessibility.AccessibilityNodeInfo.RangeInfo>()
+            fun recorrer(nodo: android.view.accessibility.AccessibilityNodeInfo?) {
+                if (nodo == null) return
+                nodo.rangeInfo?.let { rangos.add(it) }
+                for (i in 0 until nodo.childCount) recorrer(nodo.getChild(i))
+            }
+            recorrer(instrumentation.uiAutomation.rootInActiveWindow)
+            // Otros controles con rango (deslizadores) también publican
+            // RangeInfo; la barra de progreso es la de rango 0..1 cuyo
+            // valor es la fracción del porcentaje mostrado.
+            val barras = rangos.filter {
+                it.min == 0f && it.max == 1f &&
+                    kotlin.math.abs(it.current - 0.42f) < 0.001f
+            }
+            assertEquals(
+                "Debe existir una sola barra con el 42 % real: " +
+                    rangos.map { "${it.min}..${it.max}=${it.current}" },
+                1, barras.size
+            )
+            // Y ningún ProgressBar clásico duplicado en la jerarquía.
+            val clasicas = collect(activity.window.decorView) {
+                it.javaClass == android.widget.ProgressBar::class.java
+            }
+            assertTrue("No debe quedar un ProgressBar clásico", clasicas.isEmpty())
         } finally {
             instrumentation.runOnMainSync { StickerProgress.reiniciarTodo() }
         }
@@ -496,29 +564,120 @@ class EditingDirectivesTest {
     }
     @Test
     fun elMenuDeEdicionEsLaUnicaViaYReflejaElEstadoDeshabilitado() {
-        // Sin cambios, ambas opciones existen y están deshabilitadas.
-        instrumentation.runOnMainSync { call("showVideoMenu") }
-        instrumentation.waitForIdleSync()
-        val deshacer = filaDe("Deshacer cambios")
-        val rehacer = filaDe("Rehacer cambios")
-        assertNotNull("El menú debe ofrecer «Deshacer cambios»", deshacer)
-        assertNotNull("El menú debe ofrecer «Rehacer cambios»", rehacer)
+        // showVideoMenu exige un vídeo seleccionado; sin él volvía sin
+        // abrir nada y la prueba buscaba un menú inexistente. Las filas
+        // Compose se leen por accesibilidad y en mayúsculas
+        // («DESHACER CAMBIOS»), no como TextView «Deshacer cambios».
+        instrumentation.runOnMainSync {
+            setField("selectedVideo", android.net.Uri.parse("file:///tmp/demo.mp4"))
+            call("showVideoMenu")
+        }
+        val textos = esperarTextosAccesibles {
+            it.any { texto -> texto.trim() == "DESHACER CAMBIOS" }
+        }
+        assertTrue("El menú debe ofrecer «DESHACER CAMBIOS»: $textos",
+            textos.any { it.trim() == "DESHACER CAMBIOS" })
+        assertTrue("El menú debe ofrecer «REHACER CAMBIOS»: $textos",
+            textos.any { it.trim() == "REHACER CAMBIOS" })
+        val deshacer = nodoPulsableAccesible("DESHACER CAMBIOS")
+        val rehacer = nodoPulsableAccesible("REHACER CAMBIOS")
+        assertNotNull("Fila DESHACER CAMBIOS no pulsable", deshacer)
+        assertNotNull("Fila REHACER CAMBIOS no pulsable", rehacer)
         assertFalse("Sin cambios no se puede deshacer", deshacer!!.isEnabled)
         assertFalse("Sin cambios no se puede rehacer", rehacer!!.isEnabled)
-        assertTrue("La opción deshabilitada se atenúa", deshacer.alpha < 0.6f)
+
+        // Con un cambio real, al reabrir el menú deshacer se habilita.
+        instrumentation.uiAutomation.performGlobalAction(
+            android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
+        )
+        EntornoPrueba.esperarHasta(5_000) {
+            textosAccesibles().none { it.trim() == "DESHACER CAMBIOS" }
+        }
+        instrumentation.runOnMainSync {
+            call("recordEdit")
+            call("showVideoMenu")
+        }
+        esperarTextosAccesibles {
+            it.any { texto -> texto.trim() == "DESHACER CAMBIOS" }
+        }
+        val deshacerActivo = nodoPulsableAccesible("DESHACER CAMBIOS")
+        assertNotNull(deshacerActivo)
+        assertTrue("Con cambios deshacer debe habilitarse",
+            deshacerActivo!!.isEnabled)
+        assertFalse("Sin nada deshecho rehacer sigue deshabilitado",
+            nodoPulsableAccesible("REHACER CAMBIOS")!!.isEnabled)
     }
 
-    private fun filaDe(texto: String): View? {
-        for (root in windowRoots()) {
-            for (vista in collect(root) { it is TextView }) {
-                if ((vista as TextView).text.toString() != texto) continue
-                var actual: android.view.ViewParent? = vista.parent
-                while (actual is View) {
-                    if (actual.isClickable) return actual
-                    actual = actual.parent
-                }
-            }
+    /** Textos del árbol de accesibilidad de la ventana activa. */
+    private fun textosAccesibles(): List<String> {
+        val lista = ArrayList<String>()
+        fun recorrer(nodo: android.view.accessibility.AccessibilityNodeInfo?) {
+            if (nodo == null) return
+            nodo.text?.toString()?.takeIf { it.isNotBlank() }?.let { lista.add(it) }
+            for (i in 0 until nodo.childCount) recorrer(nodo.getChild(i))
         }
-        return null
+        recorrer(instrumentation.uiAutomation.rootInActiveWindow)
+        return lista
+    }
+
+    /** Espera por condición a que los textos cumplan [condicion]. */
+    private fun esperarTextosAccesibles(
+        condicion: (List<String>) -> Boolean
+    ): List<String> {
+        EntornoPrueba.esperarHasta(15_000) { condicion(textosAccesibles()) }
+        return textosAccesibles()
+    }
+
+    /**
+     * Ancestro pulsable del nodo cuyo texto contiene [fragmento].
+     * Recorre el árbol a mano: findAccessibilityNodeInfosByText no
+     * encontraba «+ CLAVE» en el diálogo del editor en CI.
+     */
+    private fun nodoPulsableAccesibleContiene(
+        fragmento: String
+    ): android.view.accessibility.AccessibilityNodeInfo? {
+        var encontrado: android.view.accessibility.AccessibilityNodeInfo? = null
+        fun recorrer(nodo: android.view.accessibility.AccessibilityNodeInfo?) {
+            if (nodo == null || encontrado != null) return
+            if (nodo.text?.toString()?.contains(fragmento, true) == true) {
+                var pulsable: android.view.accessibility.AccessibilityNodeInfo? = nodo
+                while (pulsable != null && !pulsable.isClickable) {
+                    pulsable = pulsable.parent
+                }
+                encontrado = pulsable ?: nodo
+                return
+            }
+            for (i in 0 until nodo.childCount) recorrer(nodo.getChild(i))
+        }
+        recorrer(instrumentation.uiAutomation.rootInActiveWindow)
+        return encontrado
+    }
+
+    private fun pulsarNodoAccesibleContiene(fragmento: String): Boolean {
+        val nodo = nodoPulsableAccesibleContiene(fragmento) ?: return false
+        return nodo.performAction(
+            android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        )
+    }
+
+    /** Ancestro pulsable del nodo con ese texto exacto, si existe. */
+    private fun nodoPulsableAccesible(
+        texto: String
+    ): android.view.accessibility.AccessibilityNodeInfo? {
+        var encontrado: android.view.accessibility.AccessibilityNodeInfo? = null
+        fun recorrer(nodo: android.view.accessibility.AccessibilityNodeInfo?) {
+            if (nodo == null || encontrado != null) return
+            if (nodo.text?.toString()?.trim() == texto) {
+                var pulsable: android.view.accessibility.AccessibilityNodeInfo? = nodo
+                while (pulsable != null && !pulsable.isClickable) {
+                    pulsable = pulsable.parent
+                }
+                encontrado = pulsable ?: nodo
+                return
+            }
+            for (i in 0 until nodo.childCount) recorrer(nodo.getChild(i))
+        }
+        recorrer(instrumentation.uiAutomation.rootInActiveWindow)
+        return encontrado
     }
 }

@@ -49,6 +49,13 @@ object PackValidator {
         val dir = StickerPackBuilder.dir(context, pack.id)
         var animatedCount = 0
         val nombresVistos = mutableSetOf<String>()
+        // Primera pasada estructural: existencia, firma, tamaño 512×512
+        // y tipo (estático/animado) de TODOS. Así un sticker de otro
+        // tamaño se rechaza por su medida real y un pack mezclado por la
+        // mezcla, en vez de que la validación autónoma de centrado o la
+        // duración ilegible de un animado tapen la causa principal.
+        // Ninguna comprobación se elimina: las de detalle van después.
+        val archivos = mutableListOf<Pair<StickerPackBuilder.StickerFile, File>>()
         for (sticker in pack.stickers) {
             if (!nombresVistos.add(sticker.fileName)) {
                 return Result(
@@ -78,6 +85,44 @@ object PackValidator {
             }
             val animated = isAnimatedWebp(file)
             if (animated) animatedCount++
+            // Tamaño antes que centrado: un 256×256 también sale
+            // «descentrado» respecto al marco 512, pero la causa que el
+            // usuario debe corregir es la medida.
+            val options = BitmapFactory.Options()
+            options.inJustDecodeBounds = true
+            BitmapFactory.decodeFile(file.absolutePath, options)
+            if (options.outWidth != 512 || options.outHeight != 512) {
+                return Result(
+                    false,
+                    "«" + sticker.fileName + "» no es 512×512 (" +
+                        options.outWidth + "×" + options.outHeight + ")."
+                )
+            }
+            archivos.add(sticker to file)
+        }
+        // Mezcla antes que duración/centrado: si el pack mezcla tipos,
+        // esa es la causa principal aunque el animado además sea
+        // ilegible o descentrado.
+        if (animatedCount != 0 && animatedCount != count) {
+            return Result(
+                false,
+                "El pack mezcla stickers estáticos y animados. " +
+                    "WhatsApp exige que todos sean del mismo tipo."
+            )
+        }
+        if ((animatedCount > 0) != pack.animated) {
+            return Result(
+                false,
+                "El tipo del pack no coincide con sus archivos: " +
+                    (if (animatedCount > 0) "los stickers son animados"
+                    else "los stickers son estáticos") +
+                    ". Vuelve a crear el pack."
+            )
+        }
+        // Segunda pasada de detalle: peso, duración animada y validación
+        // autónoma (estructura/animación/centrado), igual que antes.
+        for ((sticker, file) in archivos) {
+            val animated = isAnimatedWebp(file)
             val max = if (animated) ANIMATED_MAX_BYTES else STATIC_MAX_BYTES
             if (file.length() > max) {
                 return Result(
@@ -131,32 +176,6 @@ object PackValidator {
             AlmacenEtapas.registrar(
                 context, sticker.fileName, EtapaWhatsApp.VALIDO,
                 autonoma.resumen()
-            )
-            val options = BitmapFactory.Options()
-            options.inJustDecodeBounds = true
-            BitmapFactory.decodeFile(file.absolutePath, options)
-            if (options.outWidth != 512 || options.outHeight != 512) {
-                return Result(
-                    false,
-                    "«" + sticker.fileName + "» no es 512×512 (" +
-                        options.outWidth + "×" + options.outHeight + ")."
-                )
-            }
-        }
-        if (animatedCount != 0 && animatedCount != count) {
-            return Result(
-                false,
-                "El pack mezcla stickers estáticos y animados. " +
-                    "WhatsApp exige que todos sean del mismo tipo."
-            )
-        }
-        if ((animatedCount > 0) != pack.animated) {
-            return Result(
-                false,
-                "El tipo del pack no coincide con sus archivos: " +
-                    (if (animatedCount > 0) "los stickers son animados"
-                    else "los stickers son estáticos") +
-                    ". Vuelve a crear el pack."
             )
         }
         val tray = File(dir, pack.trayFile ?: "tray.png")

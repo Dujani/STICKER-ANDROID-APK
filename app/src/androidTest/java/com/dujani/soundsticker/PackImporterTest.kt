@@ -157,7 +157,11 @@ class PackImporterTest {
         val error = assertThrows(IOException::class.java) {
             PackImporter.importZip(context, zip, "test://corto")
         }
-        assertTrue(error.message!!.contains("entre 3"))
+        // El importador admite packs propios de más de 30, así que su
+        // mensaje no es el «entre 3 y 30» de WhatsApp: dice el conteo
+        // real y el mínimo exigido.
+        assertTrue(error.message!!, error.message!!.contains("2 stickers"))
+        assertTrue(error.message!!, error.message!!.contains("mínimo 3"))
         createdDirs.add(StickerPackBuilder.dir(context, id))
     }
 
