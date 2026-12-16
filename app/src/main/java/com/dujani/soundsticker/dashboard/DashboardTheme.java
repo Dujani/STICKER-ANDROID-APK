@@ -28,22 +28,22 @@ import com.dujani.soundsticker.ThemeManager;
  */
 public final class DashboardTheme {
 
-    public static final int BG_TOP = 0xFF071214;
-    public static final int BG_BOTTOM = 0xFF0A191E;
-    public static final int GLASS = 0xB30E1C21;
-    public static final int GLASS_STRONG = 0xD912242A;
-    public static final int GLASS_LIGHT = 0x3319C6B4;
-    public static final int STROKE = 0x662DD4BF;
-    public static final int STROKE_SOFT = 0x332DD4BF;
-    public static final int TEXT = 0xFFE6F7F5;
-    public static final int MUTED = 0xFF7FA6A4;
-    public static final int TEAL = 0xFF2DD4BF;
-    public static final int CYAN = 0xFF22D3EE;
-    public static final int GREEN = 0xFF10B981;
-    public static final int AMBER = 0xFFF59E0B;
+    public static final int BG_TOP = 0xFF01060B;
+    public static final int BG_BOTTOM = 0xFF010A10;
+    public static final int GLASS = 0xB303141D;
+    public static final int GLASS_STRONG = 0xD903141D;
+    public static final int GLASS_LIGHT = 0x3315BBA8;
+    public static final int STROKE = 0x6615BBA8;
+    public static final int STROKE_SOFT = 0x3315BBA8;
+    public static final int TEXT = 0xFFA1FBE0;
+    public static final int MUTED = 0xFF84D4BA;
+    public static final int TEAL = 0xFF15BBA8;
+    public static final int CYAN = 0xFF3AE4D8;
+    public static final int GREEN = 0xFF15BBA8;
+    public static final int AMBER = 0xFFCCC35A;
     public static final int RED = 0xFFEF4444;
-    public static final int GOLD = 0xFFFBBF24;
-    public static final int NAVY = 0xFF0F2A44;
+    public static final int GOLD = 0xFFCCC35A;
+    public static final int NAVY = 0xFF03141D;
 
     private DashboardTheme() {
     }

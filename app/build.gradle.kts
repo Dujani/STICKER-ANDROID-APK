@@ -22,8 +22,8 @@ android {
         // compileSdk sigue en 37.1 y minSdk en 31: en Android 16
         // (RedMagic 10 Pro) no se pierde nada.
         targetSdk = 37
-        versionCode = 260
-        versionName = "2.65.121"
+        versionCode = 261
+        versionName = "2.65.122"
         testInstrumentationRunner = "com.dujani.soundsticker.SoundStickerTestRunner"
         // Timeout por prueba instrumentada (residual 138): un cuelgue
         // falla esa prueba a los 120 s en vez de colgar toda la suite.

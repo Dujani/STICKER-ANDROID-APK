@@ -103,19 +103,21 @@ object ThemeManager {
     const val KEY_SEC3 = "sec3"
     const val KEY_SEC4 = "sec4"
 
-    @JvmField val COLOR_BG = 0xFF060B12.toInt()
-    @JvmField val COLOR_CARD = 0xFF0D1622.toInt()
-    @JvmField val COLOR_STROKE = 0xFF1D2E40.toInt()
-    @JvmField val COLOR_TEXT = 0xFFE9F2F9.toInt()
-    @JvmField val COLOR_MUTED = 0xFF8DA3B8.toInt()
-    @JvmField val COLOR_ACCENT = 0xFF22D3EE.toInt()
-    @JvmField val COLOR_GREEN = 0xFF34D399.toInt()
-    @JvmField val COLOR_AMBER = 0xFFFBBF24.toInt()
+    // Paleta predeterminada del icono átomo: azul marino casi negro,
+    // esmeralda, cian/turquesa, menta y dorado.
+    @JvmField val COLOR_BG = 0xFF01060B.toInt()
+    @JvmField val COLOR_CARD = 0xFF03141D.toInt()
+    @JvmField val COLOR_STROKE = 0xFF115157.toInt()
+    @JvmField val COLOR_TEXT = 0xFFA1FBE0.toInt()
+    @JvmField val COLOR_MUTED = 0xFF84D4BA.toInt()
+    @JvmField val COLOR_ACCENT = 0xFF3AE4D8.toInt()
+    @JvmField val COLOR_GREEN = 0xFF15BBA8.toInt()
+    @JvmField val COLOR_AMBER = 0xFFCCC35A.toInt()
     @JvmField val COLOR_RED = 0xFFF87171.toInt()
-    @JvmField val COLOR_SEC1 = 0xFF22D3EE.toInt()
-    @JvmField val COLOR_SEC2 = 0xFF34D399.toInt()
-    @JvmField val COLOR_SEC3 = 0xFFFBBF24.toInt()
-    @JvmField val COLOR_SEC4 = 0xFFA78BFA.toInt()
+    @JvmField val COLOR_SEC1 = 0xFF3AE4D8.toInt()
+    @JvmField val COLOR_SEC2 = 0xFF15BBA8.toInt()
+    @JvmField val COLOR_SEC3 = 0xFFCCC35A.toInt()
+    @JvmField val COLOR_SEC4 = 0xFF84D4BA.toInt()
 
     @JvmField
     val SWATCHES = intArrayOf(
@@ -213,20 +215,21 @@ object ThemeManager {
 
     @JvmStatic
     fun dark(): Palette {
+        // MATERIAL OSCURO: combinación del icono átomo en toda la interfaz.
         val p = Palette()
-        p.bg = 0xFF0B1220.toInt()
-        p.card = 0xFF151E2C.toInt()
-        p.stroke = 0xFF263447.toInt()
-        p.text = 0xFFE7EEF7.toInt()
-        p.muted = 0xFF94A3B8.toInt()
-        p.accent = 0xFF38BDF8.toInt()
-        p.green = 0xFF34D399.toInt()
-        p.amber = 0xFFFBBF24.toInt()
-        p.red = 0xFFF87171.toInt()
-        p.section[0] = 0xFF38BDF8.toInt()
-        p.section[1] = 0xFF34D399.toInt()
-        p.section[2] = 0xFFFBBF24.toInt()
-        p.section[3] = 0xFFC4B5FD.toInt()
+        p.bg = COLOR_BG
+        p.card = COLOR_CARD
+        p.stroke = COLOR_STROKE
+        p.text = COLOR_TEXT
+        p.muted = COLOR_MUTED
+        p.accent = COLOR_ACCENT
+        p.green = COLOR_GREEN
+        p.amber = COLOR_AMBER
+        p.red = COLOR_RED
+        p.section[0] = COLOR_SEC1
+        p.section[1] = COLOR_SEC2
+        p.section[2] = COLOR_SEC3
+        p.section[3] = COLOR_SEC4
         return p
     }
 
