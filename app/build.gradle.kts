@@ -53,8 +53,9 @@ android {
     // emulador. Sin esa propiedad el comportamiento es el de
     // siempre: sin archivo de firma, la compilación se detiene.
     val ciSinFirmaPublicada =
-        (project.findProperty("ciSinFirmaPublicada") as String?)
-            ?.toBoolean() == true
+        project.findProperty("ciSinFirmaPublicada") != null &&
+            (project.findProperty("ciSinFirmaPublicada") as String?)
+                ?.lowercase() != "false"
     val propsFirma = File(
         System.getProperty("user.home"),
         ".android/firma-soundsticker.properties"
