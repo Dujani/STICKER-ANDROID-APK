@@ -618,23 +618,27 @@ object WhatsAppIdentidad {
      *   (comprobado: «Prueba (1)» con Computadora).
      * · NAVEGADOR: antepone su nombre y tu etiqueta se conserva
      *   entre paréntesis («Google Chrome (Prueba (1))»).
-     * · SUSTITUYEN: Reloj Wear OS se vio como «Wear OS» en el
-     *   teléfono de Dujani pese a llevar «HOLA SOY TU RELOJ» en
-     *   `os`, y Desconocido se muestra como otro dispositivo
-     *   sin el texto. El servidor manda: la vista previa dice
-     *   el nombre real antes de vincular.
-     * · SIN CONFIRMAR: el resto de tipos de dispositivo. Tu
-     *   etiqueta viaja en `os` con el icono elegido, pero no
-     *   está confirmado que WhatsApp la muestre en vez del
-     *   nombre fijo de ese tipo; solo se comprueba vinculando
-     *   y mirando Dispositivos vinculados.
+     * · SUSTITUYE: Desconocido se muestra como otro
+     *   dispositivo sin el texto. El servidor manda: la vista
+     *   previa dice el nombre real antes de vincular.
+     * · SIN CONFIRMAR: el resto de tipos de dispositivo,
+     *   incluido Reloj Wear OS, que se vio como «Wear OS» en
+     *   el teléfono de Dujani cuando el registro era
+     *   incoherente (platformType WEAR_OS con
+     *   userAgent.platform WEB y device «Desktop»). Ahora
+     *   viajan todas las variables del protocolo coherentes
+     *   con el icono y tu etiqueta en cada campo de texto
+     *   (os, device, manufacturer, deviceModelType,
+     *   deviceBoard), pero no está confirmado que WhatsApp
+     *   la muestre en vez del nombre fijo de ese tipo; solo
+     *   se comprueba vinculando y mirando Dispositivos
+     *   vinculados.
      */
     val ICONOS_CONSERVAN = setOf(
         "DESKTOP", "ANDROID_PHONE", "ANDROID_TABLET"
     )
 
     val NOMBRES_SUSTITUIDOS = mapOf(
-        "WEAR_OS" to "Wear OS",
         "UNKNOWN" to "Otro dispositivo"
     )
 
@@ -669,9 +673,10 @@ object WhatsAppIdentidad {
                 "paréntesis"
         }
         return ". Con el icono " + etiquetaIcono(valor) +
-            ", tu nombre personalizado viaja en el registro con " +
-            "este icono, pero no está confirmado que WhatsApp " +
-            "lo muestre en vez del nombre fijo de este tipo de " +
+            ", tu nombre personalizado viaja en todos los " +
+            "campos de identidad del registro con este icono, " +
+            "pero no está confirmado que WhatsApp lo muestre " +
+            "en vez del nombre fijo de este tipo de " +
             "dispositivo: se comprueba en Dispositivos " +
             "vinculados al vincular"
     }

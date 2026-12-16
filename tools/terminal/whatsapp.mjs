@@ -1815,13 +1815,17 @@ function sistemaParaCodigo(perfil) {
   return 'Ubuntu'
 }
 
-// Iconos con los que WhatsApp sustituye el nombre por el suyo en
-// Dispositivos vinculados aunque `os` lleve tu etiqueta: Reloj
-// Wear OS se vio como «Wear OS» y Desconocido como otro
-// dispositivo sin el texto. El registro solo lleva `os`,
-// `platformType` y `version`; no hay otro campo para el nombre.
+// Icono con el que WhatsApp sustituye el nombre por el suyo en
+// Dispositivos vinculados aunque el registro lleve tu etiqueta en
+// todos los campos de texto: Desconocido se muestra como otro
+// dispositivo sin el texto. Reloj Wear OS se vio como «Wear OS»
+// cuando el registro era incoherente (platformType WEAR_OS con
+// userAgent.platform WEB y device «Desktop»); ahora viajan todas
+// las variables coherentes con el icono (platform WEAROS,
+// deviceType WEARABLE y tu etiqueta en os, device, manufacturer,
+// deviceModelType y deviceBoard), así que ya no se da por
+// sustituido: se comprueba en Dispositivos vinculados al vincular.
 const NOMBRES_SUSTITUIDOS = {
-  WEAR_OS: 'Wear OS',
   UNKNOWN: 'Otro dispositivo'
 }
 const ICONOS_CONSERVAN = new Set([

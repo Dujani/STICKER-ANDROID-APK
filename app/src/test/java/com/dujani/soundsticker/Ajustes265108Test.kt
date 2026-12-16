@@ -40,8 +40,12 @@ class Ajustes265108Test {
 
     @Test
     fun iconosQueSustituyenElNombreLoDicenExacto() {
+        // 2.65.109: Wear OS ya no se da por sustituido; con todas
+        // las variables coherentes viaja tu etiqueta y la vista
+        // previa la muestra, sin confirmar lo que hará WhatsApp.
         assertEquals(
-            "Wear OS", WhatsAppIdentidad.vistaPrevia(identidad("WEAR_OS"))
+            "Mi agente (Mi sistema)",
+            WhatsAppIdentidad.vistaPrevia(identidad("WEAR_OS"))
         )
         assertEquals(
             "Otro dispositivo",
@@ -49,7 +53,7 @@ class Ajustes265108Test {
         )
         assertTrue(
             WhatsAppIdentidad.avisoIcono("WEAR_OS")
-                .contains("sustituye el nombre por «Wear OS»")
+                .contains("no está confirmado")
         )
         assertTrue(
             WhatsAppIdentidad.avisoIcono("UNKNOWN")

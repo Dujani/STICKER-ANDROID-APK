@@ -211,15 +211,176 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             ):
                 # Parche de identidad: de serie Baileys ignora
                 # browser[2] al vincular (deviceProps.version fija
-                # 10.15.7 y userAgent.osVersion 0.1). Con el parche
-                # viaja la versión elegida en la identidad.
+                # 10.15.7 y userAgent.osVersion 0.1), anuncia
+                # userAgent.platform WEB y device «Desktop» sea cual
+                # sea el icono, y webSubPlatform WEB_BROWSER salvo
+                # sincronización completa. Así el registro era
+                # incoherente (icono Reloj Wear OS con plataforma
+                # WEB) y WhatsApp sustituía el nombre personalizado
+                # por el genérico del tipo («Wear OS»).
+                # Con el parche viajan TODAS las variables de
+                # identidad que admite el protocolo, coherentes con
+                # el icono elegido y con el nombre personalizado en
+                # cada campo de texto disponible:
+                # · deviceProps.os = etiqueta tal como se escribió
+                # · deviceProps.platformType = icono elegido
+                # · deviceProps.version = versión elegida (5 partes)
+                # · userAgent.platform = plataforma real del icono
+                #   (WEAROS, IPAD, MACOS, WINDOWS, VRDEVICE,
+                #   ARDEVICE, AR_WRIST, SMART_GLASSES, CAPI…)
+                # · userAgent.device/manufacturer/deviceModelType/
+                #   deviceBoard = etiqueta personalizada
+                # · userAgent.deviceType = PHONE/TABLET/DESKTOP/
+                #   WEARABLE/VR según el icono
+                # · userAgent.osVersion/osBuildNumber = versión
+                # · webInfo.webSubPlatform/version en clientes web
+                #   y de escritorio (DARWIN, WIN_STORE, WIN_HYBRID)
+                # pushName NO se toca: es el nombre de perfil de la
+                # cuenta, no del dispositivo. companion_hello sigue
+                # canónico por su lista blanca (400 si se inventa).
                 texto = open(ruta, encoding="utf-8").read()
-                # Versión vacía: no se envía ninguna, sin 0.1 ni
-                # 10.15.7 inventados.
                 texto = texto.replace(
-                    "        osVersion: '0.1',",
-                    "        osVersion: config.browser[2] || '',",
+                    "const getUserAgent = (config) => {\n"
+                    "    return {\n"
+                    "        appVersion: {\n"
+                    "            primary: config.version[0],\n"
+                    "            secondary: config.version[1],\n"
+                    "            tertiary: config.version[2]\n"
+                    "        },\n"
+                    "        platform: config.browser[1]"
+                    ".toLocaleLowerCase().includes('android')\n"
+                    "            ? proto.ClientPayload.UserAgent"
+                    ".Platform.ANDROID\n"
+                    "            : proto.ClientPayload.UserAgent"
+                    ".Platform.WEB,\n"
+                    "        releaseChannel: proto.ClientPayload"
+                    ".UserAgent.ReleaseChannel.RELEASE,\n"
+                    "        osVersion: '0.1',\n"
+                    "        device: 'Desktop',\n"
+                    "        osBuildNumber: '0.1',\n"
+                    "        localeLanguageIso6391: 'en',\n"
+                    "        mnc: '000',\n"
+                    "        mcc: '000',\n"
+                    "        localeCountryIso31661Alpha2: "
+                    "config.countryCode\n"
+                    "    };\n"
+                    "};",
+                    "const ICON_UA_PLATFORM = {\n"
+                    "    CHROME: 'WEB', FIREFOX: 'WEB', IE: 'WEB',"
+                    " OPERA: 'WEB',\n"
+                    "    SAFARI: 'WEB', EDGE: 'WEB', DESKTOP: 'WEB',"
+                    " UNKNOWN: 'WEB',\n"
+                    "    OHANA: 'WEB', ALOHA: 'WEB', TCL_TV: 'ANDROID',\n"
+                    "    IPAD: 'IPAD', ANDROID_TABLET: 'ANDROID',"
+                    " ANDROID: 'ANDROID',\n"
+                    "    ANDROID_PHONE: 'ANDROID',"
+                    " ANDROID_AMBIGUOUS: 'ANDROID',\n"
+                    "    CATALINA: 'MACOS', IOS_CATALYST: 'MACOS',"
+                    " IOS_PHONE: 'IOS',\n"
+                    "    WEAR_OS: 'WEAROS', AR_WRIST: 'AR_WRIST',"
+                    " AR_DEVICE: 'ARDEVICE',\n"
+                    "    UWP: 'WINDOWS', VR: 'VRDEVICE',"
+                    " CLOUD_API: 'CAPI',\n"
+                    "    SMARTGLASSES: 'SMART_GLASSES'\n"
+                    "};\n"
+                    "const ICON_DEVICE_TYPE = {\n"
+                    "    ANDROID_PHONE: 'PHONE', ANDROID: 'PHONE',"
+                    " IOS_PHONE: 'PHONE',\n"
+                    "    ANDROID_AMBIGUOUS: 'PHONE', IPAD: 'TABLET',"
+                    " ANDROID_TABLET: 'TABLET',\n"
+                    "    WEAR_OS: 'WEARABLE', AR_WRIST: 'WEARABLE',"
+                    " SMARTGLASSES: 'WEARABLE',\n"
+                    "    VR: 'VR', AR_DEVICE: 'VR'\n"
+                    "};\n"
+                    "const iconType = (config) => String(config.browser[1]"
+                    " || '')\n"
+                    "    .trim().toUpperCase();\n"
+                    "const getUserAgent = (config) => {\n"
+                    "    const tipo = iconType(config);\n"
+                    "    const etiqueta = String(config.browser[0] || '')"
+                    ".trim();\n"
+                    "    const P = proto.ClientPayload.UserAgent.Platform;\n"
+                    "    const D = proto.ClientPayload.UserAgent"
+                    ".DeviceType;\n"
+                    "    return {\n"
+                    "        appVersion: {\n"
+                    "            primary: config.version[0],\n"
+                    "            secondary: config.version[1],\n"
+                    "            tertiary: config.version[2]\n"
+                    "        },\n"
+                    "        platform: P[ICON_UA_PLATFORM[tipo] || 'WEB']"
+                    " ?? P.WEB,\n"
+                    "        releaseChannel: proto.ClientPayload.UserAgent"
+                    ".ReleaseChannel.RELEASE,\n"
+                    "        osVersion: config.browser[2] || '',\n"
+                    "        manufacturer: etiqueta,\n"
+                    "        device: etiqueta || 'Desktop',\n"
+                    "        osBuildNumber: config.browser[2] || '',\n"
+                    "        localeLanguageIso6391: 'en',\n"
+                    "        mnc: '000',\n"
+                    "        mcc: '000',\n"
+                    "        localeCountryIso31661Alpha2: "
+                    "config.countryCode,\n"
+                    "        deviceBoard: etiqueta,\n"
+                    "        deviceType: D[ICON_DEVICE_TYPE[tipo] ||"
+                    " 'DESKTOP'] ?? D.DESKTOP,\n"
+                    "        deviceModelType: etiqueta\n"
+                    "    };\n"
+                    "};",
                 )
+                assert "ICON_UA_PLATFORM" in texto, \
+                    "parche userAgent no aplicado"
+                texto = texto.replace(
+                    "const getWebInfo = (config) => {\n"
+                    "    let webSubPlatform = proto.ClientPayload.WebInfo"
+                    ".WebSubPlatform.WEB_BROWSER;\n"
+                    "    if (config.syncFullHistory &&\n"
+                    "        PLATFORM_MAP[config.browser[0]] &&\n"
+                    "        config.browser[1] === 'Desktop') {\n"
+                    "        webSubPlatform = "
+                    "PLATFORM_MAP[config.browser[0]];\n"
+                    "    }\n"
+                    "    return { webSubPlatform };\n"
+                    "};",
+                    "const getWebInfo = (config) => {\n"
+                    "    const W = proto.ClientPayload.WebInfo"
+                    ".WebSubPlatform;\n"
+                    "    const tipo = iconType(config);\n"
+                    "    let webSubPlatform = W.WEB_BROWSER;\n"
+                    "    if (tipo === 'CATALINA' ||"
+                    " tipo === 'IOS_CATALYST') {\n"
+                    "        webSubPlatform = W.DARWIN;\n"
+                    "    } else if (tipo === 'UWP') {\n"
+                    "        webSubPlatform = W.WIN_STORE;\n"
+                    "    } else if (PLATFORM_MAP[config.browser[0]] &&\n"
+                    "        config.browser[1] === 'Desktop') {\n"
+                    "        webSubPlatform = "
+                    "PLATFORM_MAP[config.browser[0]];\n"
+                    "    }\n"
+                    "    return { version: config.browser[2] || undefined,"
+                    " webSubPlatform };\n"
+                    "};",
+                )
+                assert "W.WIN_STORE" in texto, \
+                    "parche webInfo no aplicado"
+                # webInfo solo en clientes web/escritorio: un
+                # compañero de dispositivo (reloj, iPad, VR…) no lo
+                # manda, igual que Android ya no lo mandaba.
+                texto = texto.replace(
+                    "    if (!config.browser[1].toLocaleLowerCase()"
+                    ".includes('android')) {\n"
+                    "        payload.webInfo = getWebInfo(config);\n"
+                    "    }",
+                    "    const uaPlatform = ICON_UA_PLATFORM"
+                    "[iconType(config)] || 'WEB';\n"
+                    "    if (uaPlatform === 'WEB' || uaPlatform === 'MACOS'"
+                    " ||\n"
+                    "        uaPlatform === 'WINDOWS') {\n"
+                    "        payload.webInfo = getWebInfo(config);\n"
+                    "    }",
+                )
+                assert "uaPlatform === 'MACOS'" in texto, \
+                    "parche webInfo condicional no aplicado"
                 texto = texto.replace(
                     "        version: {\n"
                     "            primary: 10,\n"
@@ -233,7 +394,9 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
                     "            return partes.some(Number.isFinite)\n"
                     "                ? { primary: partes[0] || 0,"
                     " secondary: partes[1] || 0,"
-                    " tertiary: partes[2] || 0 }\n"
+                    " tertiary: partes[2] || 0,"
+                    " quaternary: partes[3] || 0,"
+                    " quinary: partes[4] || 0 }\n"
                     "                : undefined;\n"
                     "        })()",
                 )
