@@ -30,6 +30,11 @@ android {
         testInstrumentationRunnerArguments["timeout_msec"] = "120000"
         // Cada prueba en su proceso: un crash no detiene la suite.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
+        // Etiqueta visible por variante: debug/release conservan
+        // @string/app_name; la variante pruebas se distingue.
+        manifestPlaceholders["appLabel"] = "@string/app_name"
+        manifestPlaceholders["appLinkHost"] = "dujani.github.io"
+        manifestPlaceholders["stickerScheme"] = "stickerapp"
     }
 
     testOptions {
@@ -93,6 +98,21 @@ android {
             if (hayFirmaPublicada) {
                 signingConfig = signingConfigs.getByName("publicada")
             }
+        }
+        // Clon aislado para pruebas instrumentadas en un dispositivo
+        // real sin tocar la app instalada: paquete propio
+        // (com.dujani.soundsticker.pruebas), datos propios y etiqueta
+        // distinta. clearPackageData del orquestador solo borra los
+        // datos del clon. Nunca se publica: no es una release.
+        create("pruebas") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".pruebas"
+            versionNameSuffix = "-pruebas"
+            manifestPlaceholders["appLabel"] = "LABORATORIO PRUEBAS"
+            // El clon no intercepta enlaces de la app real.
+            manifestPlaceholders["appLinkHost"] = "pruebas.invalid"
+            manifestPlaceholders["stickerScheme"] = "stickerapp-pruebas"
+            matchingFallbacks += listOf("debug")
         }
         // Publicada: no depurable y sin ganchos de prueba accesibles
         // (BuildConfig.DEBUG=false, FLAG_DEBUGGABLE apagado). Se firma con
@@ -187,4 +207,13 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestUtil("androidx.test:orchestrator:1.6.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    "pruebasImplementation"("androidx.compose.ui:ui-test-manifest")
+}
+// La suite instrumentada también debe poder correr contra el clon
+// (connectedPruebasAndroidTest) sin cambiar el build type de prueba
+// por defecto (debug), que es el que usa el workflow de CI.
+androidComponents {
+    beforeVariants(selector().withBuildType("pruebas")) { variante ->
+        variante.enableAndroidTest = true
+    }
 }

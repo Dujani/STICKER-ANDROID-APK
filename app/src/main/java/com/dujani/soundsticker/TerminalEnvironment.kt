@@ -18,7 +18,7 @@ import java.util.zip.ZipInputStream
 object TerminalEnvironment {
 
     /** Versión del entorno; al cambiarla se reescriben guiones y motor Node. */
-    const val VERSION = "91"
+    const val VERSION = "92"
 
     class Spec(
         val shell: String,
@@ -58,6 +58,7 @@ object TerminalEnvironment {
             "HOME=$path/home",
             "PWD=$path/home",
             "STICKER_HOME=$path",
+            "SOUNDSTICKER_PACKAGE=${context.packageName}",
             "STICKER_NATIVELIB=$nativeLib",
             "TMPDIR=$path/tmp",
             "PATH=$path/bin:/system/bin:/system/xbin",

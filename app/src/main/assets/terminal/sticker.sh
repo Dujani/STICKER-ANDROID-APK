@@ -2935,8 +2935,8 @@ SP_DIR="$STICKER_HOME/whatsapp"
 SP_ESTADO="$SP_DIR/segundo_plano.txt"
 SP_DIAGNOSTICO="$SP_DIR/segundo_plano_diagnostico.txt"
 SP_TOKEN="$SP_DIR/control.token"
-SP_PAQUETE="com.dujani.soundsticker"
-SP_RECEPTOR="com.dujani.soundsticker/.WhatsAppFondoReceiver"
+SP_PAQUETE="${SOUNDSTICKER_PACKAGE:-com.dujani.soundsticker}"
+SP_RECEPTOR="$SP_PAQUETE/.WhatsAppFondoReceiver"
 
 sp_token() {
     mkdir -p "$SP_DIR" 2>/dev/null
@@ -3037,11 +3037,11 @@ sp_enviar() {
         USUARIO=$(( $(id -u) / 100000 ))
         if command -v timeout >/dev/null 2>&1; then
             SALIDA_AM="$(timeout 8 am broadcast --user "$USUARIO" -n "$SP_RECEPTOR" \
-                -a com.dujani.soundsticker.WHATSAPP_FONDO_CONTROL \
+                -a "$SP_PAQUETE.WHATSAPP_FONDO_CONTROL" \
                 --es accion "$ORDEN" --es token "$TOKEN" --es orden_id "$SP_ORDEN_ID" 2>&1)"
         else
             SALIDA_AM="$(am broadcast --user "$USUARIO" -n "$SP_RECEPTOR" \
-                -a com.dujani.soundsticker.WHATSAPP_FONDO_CONTROL \
+                -a "$SP_PAQUETE.WHATSAPP_FONDO_CONTROL" \
                 --es accion "$ORDEN" --es token "$TOKEN" --es orden_id "$SP_ORDEN_ID" 2>&1)"
         fi
         case "$SALIDA_AM" in

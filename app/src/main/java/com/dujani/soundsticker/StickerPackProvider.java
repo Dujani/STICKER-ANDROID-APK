@@ -68,7 +68,7 @@ public class StickerPackProvider extends ContentProvider {
             new java.util.HashSet<>(java.util.Arrays.asList(
                     "com.whatsapp",
                     "com.whatsapp.w4b",
-                    "com.dujani.soundsticker"));
+                    BuildConfig.APPLICATION_ID));
     private static final java.util.Set<String> CLIENTES_NO_OFICIALES =
             new java.util.HashSet<>(java.util.Arrays.asList(
                     "com.gbwhatsapp",

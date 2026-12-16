@@ -205,8 +205,8 @@ object WhatsAppFondo {
 class WhatsAppFondoService : Service() {
 
     companion object {
-        const val ACCION_INICIAR = "com.dujani.soundsticker.WHATSAPP_FONDO_INICIAR"
-        const val ACCION_DETENER = "com.dujani.soundsticker.WHATSAPP_FONDO_DETENER"
+        val ACCION_INICIAR = BuildConfig.APPLICATION_ID + ".WHATSAPP_FONDO_INICIAR"
+        val ACCION_DETENER = BuildConfig.APPLICATION_ID + ".WHATSAPP_FONDO_DETENER"
         const val CANAL = "whatsapp_fondo"
         const val ID = 4201
         private const val TAG = "WhatsAppFondo"
@@ -263,7 +263,7 @@ class WhatsAppFondoService : Service() {
                 val accion = intencion?.action ?: return
                 val apagado = accion == Intent.ACTION_SHUTDOWN
                 val prueba = BuildConfig.DEBUG &&
-                    accion == "com.dujani.soundsticker.PRUEBA_APAGADO"
+                    accion == BuildConfig.APPLICATION_ID + ".PRUEBA_APAGADO"
                 if (!apagado && !prueba) return
                 // 60 s: suficiente para que el apagado termine antes de que
                 // el trabajo se ejecute y se consuma.
@@ -281,7 +281,7 @@ class WhatsAppFondoService : Service() {
                 IntentFilter().apply {
                     addAction(Intent.ACTION_SHUTDOWN)
                     if (BuildConfig.DEBUG) {
-                        addAction("com.dujani.soundsticker.PRUEBA_APAGADO")
+                        addAction(BuildConfig.APPLICATION_ID + ".PRUEBA_APAGADO")
                     }
                 },
                 ContextCompat.RECEIVER_EXPORTED

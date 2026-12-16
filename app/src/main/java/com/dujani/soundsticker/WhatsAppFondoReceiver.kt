@@ -16,7 +16,7 @@ import android.util.Log
 class WhatsAppFondoReceiver : BroadcastReceiver() {
 
     companion object {
-        const val ACCION = "com.dujani.soundsticker.WHATSAPP_FONDO_CONTROL"
+        val ACCION = BuildConfig.APPLICATION_ID + ".WHATSAPP_FONDO_CONTROL"
         const val EXTRA_ACCION = "accion"
         const val EXTRA_TOKEN = "token"
     }
