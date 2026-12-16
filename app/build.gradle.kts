@@ -28,6 +28,12 @@ android {
         // Timeout por prueba instrumentada (residual 138): un cuelgue
         // falla esa prueba a los 120 s en vez de colgar toda la suite.
         testInstrumentationRunnerArguments["timeout_msec"] = "120000"
+        // Cada prueba en su proceso: un crash no detiene la suite.
+        testInstrumentationRunnerArguments["clearPackageData"] = "true"
+    }
+
+    testOptions {
+        execution = "ANDROIDX_TEST_ORCHESTRATOR"
     }
 
     buildFeatures {
@@ -179,5 +185,6 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestUtil("androidx.test:orchestrator:1.7.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

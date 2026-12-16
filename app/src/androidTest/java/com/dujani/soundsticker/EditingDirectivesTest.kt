@@ -256,7 +256,10 @@ class EditingDirectivesTest {
 
     @Test
     fun editor512DibujaUnCuadroDeReferenciaCuadrado() {
-        val editor = CropEditorView(instrumentation.targetContext)
+        lateinit var editor: CropEditorView
+        instrumentation.runOnMainSync {
+            editor = CropEditorView(instrumentation.targetContext)
+        }
         val source = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
         editor.setBitmap(source)
         editor.setFullFramePreview(true)
@@ -277,7 +280,10 @@ class EditingDirectivesTest {
 
     @Test
     fun editor512ActualizaElEncuadreEnVivoAlArrastrar() {
-        val editor = CropEditorView(instrumentation.targetContext)
+        lateinit var editor: CropEditorView
+        instrumentation.runOnMainSync {
+            editor = CropEditorView(instrumentation.targetContext)
+        }
         // Vídeo apaisado: el recuadro cuadrado deja margen horizontal para
         // comprobar que el arrastre mueve el encuadre de verdad.
         val source = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)

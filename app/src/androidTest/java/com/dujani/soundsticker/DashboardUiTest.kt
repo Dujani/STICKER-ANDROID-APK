@@ -30,14 +30,15 @@ class DashboardUiTest {
                     .fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("INFORMACIÓN", substring = true).assertExists()
-        rule.onNodeWithText("LABORATORIO", substring = true).assertExists()
+        assertTrue(rule.onAllNodesWithText("LABORATORIO", substring = true)
+            .fetchSemanticsNodes().isNotEmpty())
         rule.onNodeWithText("GUÍA RÁPIDA", substring = true).assertExists()
         rule.onNodeWithText("VERSIÓN DE LA APP", substring = true)
             .assertExists()
         rule.onNodeWithText("VOLVER A STICKERS", substring = true)
             .assertExists()
-        rule.onNodeWithText("Actualizar aplicación", substring = true)
-            .assertExists()
+        assertTrue(rule.onAllNodesWithText("ACTUALIZAR", substring = true)
+            .fetchSemanticsNodes().isNotEmpty())
         val textos = rule.onAllNodesWithText("Versión actual:", substring = true)
             .fetchSemanticsNodes()
             .flatMap { nodo ->

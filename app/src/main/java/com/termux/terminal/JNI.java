@@ -5,8 +5,20 @@ package com.termux.terminal;
  */
 final class JNI {
 
+    /** false en ABI sin libtermux.so (p. ej. emulador x86_64): la
+     * terminal no puede crear pty, pero la app no debe caer al
+     * cargar la clase. En ARM64 (destino real) siempre carga. */
+    static final boolean DISPONIBLE;
+
     static {
-        System.loadLibrary("termux");
+        boolean ok;
+        try {
+            System.loadLibrary("termux");
+            ok = true;
+        } catch (UnsatisfiedLinkError e) {
+            ok = false;
+        }
+        DISPONIBLE = ok;
     }
 
     /**
