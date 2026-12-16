@@ -1,0 +1,76 @@
+# Pruebas instrumentadas en emulador aislado de GitHub Actions.
+#
+# Protecciones (ver docs/SEGURIDAD-CI.md):
+# - Token con solo lectura: el código compilado no puede escribir en
+#   el repositorio, crear releases ni borrar nada.
+# - Sin secretos: la clave de firma de publicación no está en el
+#   repositorio; en CI el debug se firma con la clave debug estándar
+#   (-PciSinFirmaPublicada).
+# - persist-credentials: false: el token no queda en disco durante
+#   la compilación.
+# - Acciones de terceros fijadas por SHA completo.
+# - Disparadores: solo manual y push a la rama de pruebas. Nunca
+#   pull_request_target (daría secretos a código de forks).
+name: Pruebas en emulador
+
+on:
+  workflow_dispatch:
+    inputs:
+      api-level:
+        description: "API del emulador (37 = Android 17)"
+        required: true
+        default: "37"
+        type: choice
+        options: ["37", "36"]
+  push:
+    branches: [pruebas-emulador-112]
+
+permissions:
+  contents: read
+
+jobs:
+  instrumentadas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Descargar código sin guardar credenciales
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Activar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Pruebas instrumentadas en emulador
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ inputs.api-level || '37' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: ./gradlew :app:connectedDebugAndroidTest -PciSinFirmaPublicada --console=plain
+
+      - name: Subir informes de pruebas
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: informes-instrumentadas-api-${{ inputs.api-level || '37' }}
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+          if-no-files-found: ignore
+          retention-days: 14
