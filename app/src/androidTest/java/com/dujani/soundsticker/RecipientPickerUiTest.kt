@@ -311,22 +311,23 @@ class RecipientPickerUiTest {
      */
     private fun pulsarCasillaDe(nombre: String): Boolean {
         val antes = casillaDe(nombre)?.isChecked ?: return false
-        fun alterno(): Boolean = EntornoPrueba.esperarHasta(4_000) {
+        fun alterno(): Boolean = EntornoPrueba.esperarHasta(8_000) {
             instrumentation.waitForIdleSync()
             casillaDe(nombre)?.isChecked == !antes
         }
-        repeat(2) {
-            // Estado verificado antes de cada intento: si ya alternó,
-            // no se vuelve a pulsar.
-            if (casillaDe(nombre)?.isChecked == !antes) return true
-            val casilla = casillaDe(nombre) ?: return false
-            if (casilla.performAction(AccessibilityNodeInfo.ACTION_CLICK) &&
-                alterno()
-            ) {
-                return true
-            }
-            if (casillaDe(nombre)?.isChecked == !antes) return true
+        // Un solo ACTION_CLICK: repetirlo con la semántica aún sin
+        // refrescar deshacía el marcado (doble alternancia vista en
+        // CI al volver a marcar tras DESELECCIONAR TODOS, con la
+        // casilla ya desmarcada y el contador en 0). Si ese clic no
+        // alterna en 8 s, queda el toque real de abajo, también una
+        // sola vez y con el estado reverificado.
+        val casilla = casillaDe(nombre) ?: return false
+        if (casilla.performAction(AccessibilityNodeInfo.ACTION_CLICK) &&
+            alterno()
+        ) {
+            return true
         }
+        if (casillaDe(nombre)?.isChecked == !antes) return true
         // La acción de accesibilidad no alternó en dos intentos con
         // nodo fresco: toque real, solo con el estado aún sin cambiar
         // y la casilla entera dentro de la pantalla (un toque sobre
