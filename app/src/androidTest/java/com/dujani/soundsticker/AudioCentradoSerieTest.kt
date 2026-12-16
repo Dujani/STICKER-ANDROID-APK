@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -24,6 +25,8 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class AudioCentradoSerieTest {
+
+    @Before fun soloArm64() = EntornoPrueba.requiereArm64()
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext

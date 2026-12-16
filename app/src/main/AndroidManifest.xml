@@ -7,6 +7,14 @@
          panel de permisos pueda llegar a «básicos concedidos» (81). -->
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17 (API 37): la red local queda bloqueada por
+         defecto para apps que apuntan a 37. La app en sí rechaza
+         enlaces a LAN/localhost, pero la terminal integrada es un
+         shell general y sin este permiso perdería el acceso a la
+         red local (ssh/ping/curl a equipos de casa). Se declara
+         aquí y solo se pide en Android 17+ desde PERMISOS
+         (PermisosApp.redLocal); en Android 16 se ignora. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- Permiso de lectura del provider de packs, definido aquí con el
          mismo nivel que usa WhatsApp: si WhatsApp no está instalado,
@@ -64,20 +72,20 @@
         <activity
             android:name=".dashboard.DashboardActivity"
             android:exported="false"
-            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|keyboardHidden"
+            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <activity
             android:name=".DiagnosticoActivity"
             android:exported="false"
             android:label="Diagnóstico del sistema"
-            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|keyboardHidden"
+            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -185,13 +193,15 @@
 
         <activity
             android:name=".DebugActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
 
         <!-- Buscador .ZIP/.STK en Kotlin + Jetpack Compose. Usa SAF y el
              importador existente; no duplica el motor. -->
         <activity
             android:name=".StickerFinderActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Buscar .ZIP / .STK"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
@@ -199,6 +209,7 @@
         <activity
             android:name=".SourceDurationActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Fuente y duración"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
@@ -206,6 +217,7 @@
         <activity
             android:name=".Mp4ResultActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="MP4 generados"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
@@ -216,6 +228,7 @@
         <activity
             android:name=".ThemePresetActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Temas y fondos"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
@@ -226,7 +239,7 @@
             android:exported="false"
             android:label="Terminal"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <!-- Mantiene viva la sesión de WhatsApp (Baileys) después de cerrar
@@ -274,6 +287,7 @@
         <activity
             android:name=".FileCenterActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:label="Centro de Archivos"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 

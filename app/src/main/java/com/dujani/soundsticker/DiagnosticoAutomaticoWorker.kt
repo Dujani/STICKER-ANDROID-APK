@@ -1,6 +1,8 @@
 package com.dujani.soundsticker
 
 import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -30,6 +32,12 @@ class DiagnosticoAutomaticoWorker(
         // Si un diagnóstico completo (automático o manual) corrió hace
         // menos de 50 minutos, esta pasada no lo repite: el completo
         // queda garantizado cada hora sin duplicar trabajo al reabrir.
+        // Ahorro de batería: con ahorro activo o batería baja sin
+        // cargar, la pasada completa se difiere (reintento con
+        // espera creciente) en vez de despertar el procesador.
+        if (LogicaBateria.diferirTrabajoPesado(context)) {
+            return Result.retry()
+        }
         val ultima = AlmacenDiagnostico.ultimaEjecucion(context)
         if (ultima != null && ultima.first.contains("completo") &&
             System.currentTimeMillis() - ultima.second < 50 * 60_000L
@@ -101,6 +109,12 @@ class DiagnosticoAutomaticoWorker(
                 val peticion =
                     PeriodicWorkRequestBuilder<DiagnosticoAutomaticoWorker>(
                         1, TimeUnit.HOURS
+                    ).setConstraints(
+                        Constraints.Builder()
+                            .setRequiresBatteryNotLow(true)
+                            .build()
+                    ).setBackoffCriteria(
+                        BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES
                     ).build()
                 WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                     NOMBRE,

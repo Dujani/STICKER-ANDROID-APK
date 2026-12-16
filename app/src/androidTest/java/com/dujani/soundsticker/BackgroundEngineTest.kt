@@ -217,7 +217,7 @@ class BackgroundEngineTest {
         )
         val inspeccion = WhatsAppFondoManager.inspeccionar(context)
         assertEquals(EstadoSegundoPlano.DETENIDO, inspeccion.estado)
-        assertEquals("Sin sesión", inspeccion.sesion)
+        assertEquals("DESVINCULADA", inspeccion.sesion)
         assertTrue(inspeccion.actualizado > 0L)
         val archivo = File(WhatsAppFondo.almacen(context), "segundo_plano.txt")
         assertTrue("Debe existir el archivo de estado para la CLI", archivo.isFile)

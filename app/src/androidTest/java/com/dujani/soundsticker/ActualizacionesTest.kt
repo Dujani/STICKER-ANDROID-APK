@@ -21,7 +21,7 @@ class ActualizacionesTest {
 
     private fun release(
         tag: String,
-        asset: String = "StickerWhatsappAndroid-${tag.removePrefix("v")}-debug.apk",
+        asset: String = "StickerWhatsappAndroid-${tag.removePrefix("v")}-release.apk",
         draft: Boolean = false,
         prerelease: Boolean = false,
         digestAsset: String = digest,
@@ -36,7 +36,7 @@ class ActualizacionesTest {
             "assets", JSONArray().put(
                 JSONObject()
                     .put("name", asset)
-                    .put("browser_download_url", "https://example.invalid/$asset")
+                    .put("browser_download_url", "https://github.com/Dujani/STICKER-ANDROID-APK/releases/download/$tag/$asset")
                     .put("size", size)
                     .put("digest", digestAsset)
             )
@@ -54,7 +54,7 @@ class ActualizacionesTest {
         )
         assertNotNull(info)
         assertEquals("2.65.4", info!!.version)
-        assertEquals("StickerWhatsappAndroid-2.65.4-debug.apk", info.apkNombre)
+        assertEquals("StickerWhatsappAndroid-2.65.4-release.apk", info.apkNombre)
         assertEquals("a".repeat(64), info.sha256)
     }
 
@@ -97,14 +97,14 @@ class ActualizacionesTest {
                     .put(
                         JSONObject()
                             .put("name", "app-x86_64.apk")
-                            .put("browser_download_url", "https://example.invalid/x86.apk")
+                            .put("browser_download_url", "https://github.com/Dujani/STICKER-ANDROID-APK/releases/download/v2.65.5/app-x86_64.apk")
                             .put("size", 1000)
                             .put("digest", digest)
                     )
                     .put(
                         JSONObject()
-                            .put("name", "StickerWhatsappAndroid-2.65.5-debug.apk")
-                            .put("browser_download_url", "https://example.invalid/arm.apk")
+                            .put("name", "StickerWhatsappAndroid-2.65.5-release.apk")
+                            .put("browser_download_url", "https://github.com/Dujani/STICKER-ANDROID-APK/releases/download/v2.65.5/StickerWhatsappAndroid-2.65.5-release.apk")
                             .put("size", 2000)
                             .put("digest", digest)
                     )
@@ -116,7 +116,7 @@ class ActualizacionesTest {
         )
         assertNotNull(info)
         assertEquals("2.65.5", info!!.version)
-        assertEquals("StickerWhatsappAndroid-2.65.5-debug.apk", info.apkNombre)
+        assertEquals("StickerWhatsappAndroid-2.65.5-release.apk", info.apkNombre)
     }
 
     @Test

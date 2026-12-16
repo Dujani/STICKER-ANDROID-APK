@@ -1,6 +1,8 @@
 package com.dujani.soundsticker
 
 import android.content.Context
+import android.os.Build
+import org.junit.Assume
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileVisitResult
@@ -23,6 +25,22 @@ import java.nio.file.attribute.BasicFileAttributes
  * seguía y llegó a vaciar el motor Node real.
  */
 object EntornoPrueba {
+
+    /**
+     * Los binarios nativos (FFmpeg, Node, terminal) solo existen para
+     * ARM64, el destino real. En emulador x86_64 esas pruebas se
+     * omiten con causa visible en vez de fallar por timeout/crash.
+     */
+    fun requiereArm64() {
+        Assume.assumeTrue(
+            "Requiere binarios ARM64; ABI del dispositivo: " +
+                Build.SUPPORTED_ABIS.joinToString(),
+            // El puente de traducción x86 anuncia arm64-v8a en
+            // SUPPORTED_ABIS aunque los binarios no corran: manda
+            // la ABI primaria del dispositivo.
+            Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a"
+        )
+    }
 
     /** Crea un STICKER_HOME vacío con el motor Node enlazado. */
     fun crear(context: Context, spec: TerminalEnvironment.Spec, nombre: String): File {

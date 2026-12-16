@@ -18,7 +18,8 @@ import java.io.File
  * arranque de las apps que no están en su lista de autoarranque. Los trabajos
  * persistentes de JobScheduler sí los reprograma el sistema tras el reinicio:
  *
- *  · 4210: vigilante periódico cada 15 minutos. Es la red de seguridad y el
+ *  · 4210: vigilante periódico cada 30 minutos (antes 15: menos
+ *    despertares, misma red de seguridad tras reinicio). Es la red de seguridad y el
  *    sistema lo vuelve a programar tras cada reinicio.
  *  · 4211: trabajo único con una latencia corta y **sin fecha límite**. La
  *    latencia evita que el trabajo se ejecute y se consuma mientras el
@@ -42,7 +43,7 @@ class ArranqueJobService : JobService() {
                     ArranqueJob.programarInmediato(this, ArranqueJob.LATENCIA_CORAZON_MS)
                     WhatsAppFondoManager.registrarArranque(
                         this,
-                        "TRABAJO: latido (id=${trabajo.jobId}); siguiente revisión en 5 min."
+                        "TRABAJO: latido (id=${trabajo.jobId}); siguiente revisión en 15 min."
                     )
                 } else {
                     WhatsAppFondoManager.registrarArranque(
@@ -77,7 +78,7 @@ object ArranqueJob {
     const val ID_INMEDIATO = 4211
 
     /** Latencia del latido que mantiene siempre un trabajo pendiente. */
-    const val LATENCIA_CORAZON_MS = 5 * 60 * 1000L
+    const val LATENCIA_CORAZON_MS = 15 * 60 * 1000L
 
     const val EXTRA_BOOT_ID = "boot_id"
     const val EXTRA_BOOT_WALL = "boot_wall"
@@ -108,7 +109,8 @@ object ArranqueJob {
         val gestor = gestor(context) ?: return
         val info = JobInfo.Builder(ID, componente(context))
             .setPersisted(true)
-            .setPeriodic(15 * 60 * 1000L, 5 * 60 * 1000L)
+            .setPeriodic(30 * 60 * 1000L, 10 * 60 * 1000L)
+            .setRequiresBatteryNotLow(true)
             .build()
         val resultado = runCatchingSeguro { gestor.schedule(info) }.getOrElse { -1 }
         WhatsAppFondoManager.registrarArranque(

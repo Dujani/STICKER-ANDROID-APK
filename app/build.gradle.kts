@@ -16,13 +16,24 @@ android {
     defaultConfig {
         applicationId = "com.dujani.soundsticker"
         minSdk = 31
-        targetSdk = 36
-        versionCode = 250
-        versionName = "2.65.111"
+        // Android 17 (API 37): cambios de comportamiento revisados
+        // y adaptados en docs/ANDROID-17.md (red local, audio en
+        // segundo plano, pantallas grandes, CT/ECH por defecto).
+        // compileSdk sigue en 37.1 y minSdk en 31: en Android 16
+        // (RedMagic 10 Pro) no se pierde nada.
+        targetSdk = 37
+        versionCode = 251
+        versionName = "2.65.112"
         testInstrumentationRunner = "com.dujani.soundsticker.SoundStickerTestRunner"
         // Timeout por prueba instrumentada (residual 138): un cuelgue
         // falla esa prueba a los 120 s en vez de colgar toda la suite.
         testInstrumentationRunnerArguments["timeout_msec"] = "120000"
+        // Cada prueba en su proceso: un crash no detiene la suite.
+        testInstrumentationRunnerArguments["clearPackageData"] = "true"
+    }
+
+    testOptions {
+        execution = "ANDROIDX_TEST_ORCHESTRATOR"
     }
 
     buildFeatures {
@@ -42,32 +53,46 @@ android {
     // apunta a una copia protegida del almacén de claves. Sin ese
     // archivo la compilación se detiene con instrucciones en vez de
     // firmar con credenciales conocidas.
+    // En CI (emulador de GitHub Actions) no existe la firma local ni
+    // debe existir: con -PciSinFirmaPublicada el debug se firma con
+    // la clave debug estándar solo para pruebas instrumentadas en
+    // emulador. Sin esa propiedad el comportamiento es el de
+    // siempre: sin archivo de firma, la compilación se detiene.
+    val ciSinFirmaPublicada =
+        project.findProperty("ciSinFirmaPublicada") != null &&
+            (project.findProperty("ciSinFirmaPublicada") as String?)
+                ?.lowercase() != "false"
+    val propsFirma = File(
+        System.getProperty("user.home"),
+        ".android/firma-soundsticker.properties"
+    )
+    val hayFirmaPublicada = propsFirma.isFile
+    if (!hayFirmaPublicada && !ciSinFirmaPublicada) {
+        throw GradleException(
+            "Falta ~/.android/firma-soundsticker.properties " +
+                "(firma local fuera del repositorio). " +
+                "Restaura la copia de seguridad de la firma " +
+                "antes de compilar la versión publicada."
+        )
+    }
     signingConfigs {
-        create("publicada") {
-            val propsFile = File(
-                System.getProperty("user.home"),
-                ".android/firma-soundsticker.properties"
-            )
-            if (!propsFile.isFile) {
-                throw GradleException(
-                    "Falta ~/.android/firma-soundsticker.properties " +
-                        "(firma local fuera del repositorio). " +
-                        "Restaura la copia de seguridad de la firma " +
-                        "antes de compilar la versión publicada."
-                )
+        if (hayFirmaPublicada) {
+            create("publicada") {
+                val props = Properties()
+                propsFirma.inputStream().use { props.load(it) }
+                storeFile = File(props.getProperty("storeFile"))
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
             }
-            val props = Properties()
-            propsFile.inputStream().use { props.load(it) }
-            storeFile = File(props.getProperty("storeFile"))
-            storePassword = props.getProperty("storePassword")
-            keyAlias = props.getProperty("keyAlias")
-            keyPassword = props.getProperty("keyPassword")
         }
     }
 
     buildTypes {
         getByName("debug") {
-            signingConfig = signingConfigs.getByName("publicada")
+            if (hayFirmaPublicada) {
+                signingConfig = signingConfigs.getByName("publicada")
+            }
         }
         // Publicada: no depurable y sin ganchos de prueba accesibles
         // (BuildConfig.DEBUG=false, FLAG_DEBUGGABLE apagado). Se firma con
@@ -75,7 +100,9 @@ android {
         // actualice directamente, sin reinstalar ni perder datos; cambiar
         // de clave exigiría desinstalar. Minificada con R8 (reglas en proguard-rules.pro).
         getByName("release") {
-            signingConfig = signingConfigs.getByName("publicada")
+            if (hayFirmaPublicada) {
+                signingConfig = signingConfigs.getByName("publicada")
+            }
             isDebuggable = false
             // Minificación y reducción de recursos activadas: el APK
             // publicado ya no expone nombres ni código muerto. Las
@@ -158,5 +185,6 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestUtil("androidx.test:orchestrator:1.6.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

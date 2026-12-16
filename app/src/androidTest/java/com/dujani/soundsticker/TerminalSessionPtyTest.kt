@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -18,6 +19,8 @@ import java.util.concurrent.atomic.AtomicReference
  */
 @RunWith(AndroidJUnit4::class)
 class TerminalSessionPtyTest {
+
+    @Before fun soloArm64() = EntornoPrueba.requiereArm64()
 
     private val client = object : TerminalSessionClient {
         override fun onTextChanged(changedSession: TerminalSession) = Unit

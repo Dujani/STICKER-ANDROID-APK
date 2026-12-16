@@ -49,6 +49,19 @@ object PermisosApp {
     fun todosArchivos(context: Context): Boolean =
         Environment.isExternalStorageManager()
 
+    /**
+     * Red local (Android 17, API 37): sin ACCESS_LOCAL_NETWORK el
+     * sistema bloquea la LAN a toda la app, incluida la terminal
+     * integrada. En Android 16 y anteriores no existe el permiso
+     * y el acceso es el de siempre: se devuelve true para que el
+     * panel no lo marque pendiente donde no aplica.
+     */
+    fun redLocal(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 37 ||
+            context.checkSelfPermission(
+                Manifest.permission.ACCESS_LOCAL_NETWORK
+            ) == PackageManager.PERMISSION_GRANTED
+
     fun contactos(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.READ_CONTACTS) ==
             PackageManager.PERMISSION_GRANTED
@@ -160,6 +173,11 @@ object PermisosApp {
         val lista = mutableListOf<String>()
         // Contactos NO es permiso «básico»: se pide solo al abrir el
         // selector de destinatarios, en su función.
+        // Red local: solo existe en Android 17+; en versiones
+        // anteriores ni se declara concedido ni se pide.
+        if (Build.VERSION.SDK_INT >= 37 && !redLocal(context)) {
+            lista += Manifest.permission.ACCESS_LOCAL_NETWORK
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             if (!notificaciones(context)) {
                 lista += Manifest.permission.POST_NOTIFICATIONS

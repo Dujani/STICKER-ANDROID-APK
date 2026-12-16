@@ -1151,6 +1151,39 @@ public abstract class MainActivityControlador extends ComponentActivity {
     @Override
     protected void onPause() {
         handlerActualizaciones.removeCallbacks(comprobacionPeriodica);
+        // Android 17 endurece el audio en segundo plano: reproducir
+        // sin la app en primer plano y sin servicio en primer plano
+        // con capacidad while-in-use deja de funcionar (falla en
+        // silencio). Las vistas previas son de primer plano: se
+        // pausan al perder el foco en vez de esperar a onStop, para
+        // que nunca suenen con la app detrás de otra. El usuario
+        // reanuda con REANUDAR al volver; nada se libera aquí.
+        if (player != null) {
+            try {
+                if (player.isPlaying()) player.pause();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        if (fragmentVideoView != null) fragmentVideoView.pause();
+        if (entregVideoView != null) {
+            // Solo se toca la etiqueta si realmente estaba
+            // reproduciendo: si ya estaba pausada a mitad, su
+            // «REANUDAR» y la guía se conservan tal cual. Al pausar
+            // aquí a mitad de reproducción, lo correcto al volver
+            // es «REANUDAR» (la posición se conserva), no reiniciar
+            // con «REPRODUCIR».
+            boolean estabaReproduciendo = entregPlaying
+                    || entregVideoView.isPlaying();
+            entregVideoView.pause();
+            if (entregLoop != null) {
+                entregVideoView.removeCallbacks(entregLoop);
+            }
+            entregPlaying = false;
+            if (estabaReproduciendo) {
+                estadoEntrega.setEtiquetaReproducir("\u25B6 REANUDAR");
+                estadoEntrega.setGuiaVisible(true);
+            }
+        }
         // El aviso mostrado no se olvida al pausar (80): reaparecer en
         // cada regreso era el diálogo repetido. Un proceso nuevo vuelve
         // a avisar al abrir, y «AHORA NO» persiste por versión.

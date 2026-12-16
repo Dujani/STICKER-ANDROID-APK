@@ -31,6 +31,26 @@ class SoundStickerTestRunner : AndroidJUnitRunner() {
     override fun onCreate(arguments: Bundle) {
         AnimacionesUi.reducirForzado = true
         super.onCreate(arguments)
+        // Entorno de prueba determinista: con clearPackageData cada
+        // prueba arranca como instalación limpia y los diálogos de
+        // primer arranque (modo, notificaciones) tapaban la UI.
+        runCatching {
+            ModoOperacion.guardar(targetContext, ModoOperacion.ONLINE)
+        }
+        runCatching {
+            // Rechazado en pruebas: ni diálogo tapando la UI ni
+            // informes saliendo del emulador.
+            ServicioInformes.guardarConsentimiento(
+                targetContext,
+                ServicioInformes.Consentimiento.RECHAZADO
+            )
+        }
+        runCatching {
+            uiAutomation.grantRuntimePermission(
+                targetContext.packageName,
+                android.Manifest.permission.POST_NOTIFICATIONS
+            )
+        }
     }
 
     override fun onDestroy() {
