@@ -277,6 +277,15 @@ public class NativeVideoPlayer extends FrameLayout {
         return prepared;
     }
 
+    @Override
+    protected void onDetachedFromWindow() {
+        // Android 17: sin vista en pantalla no debe seguir sonando
+        // audio en segundo plano (la superficie ya se limpia al
+        // destruirse, pero ExoPlayer seguía reproduciendo el audio).
+        pause();
+        super.onDetachedFromWindow();
+    }
+
     public void release() {
         try {
             player.release();

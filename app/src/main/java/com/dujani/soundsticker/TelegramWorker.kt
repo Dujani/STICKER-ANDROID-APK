@@ -427,11 +427,16 @@ class TelegramWorker(
                 ).setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .setRequiresBatteryNotLow(true)
                         .build()
+                ).setBackoffCriteria(
+                    BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES
                 ).build()
                 WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                     NOMBRE + "_periodico",
-                    androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+                    // UPDATE: las restricciones de batería nuevas se
+                    // aplican al actualizar, no quedan las viejas.
+                    androidx.work.ExistingPeriodicWorkPolicy.UPDATE,
                     peticion
                 )
             }

@@ -22,6 +22,16 @@
 # Componentes del manifiesto y Application.
 -keep class com.dujani.soundsticker.SoundStickerApplication { *; }
 
+# Metadata de Kotlin: sin esta regla R8 elimina kotlin.Metadata
+# (quedaba en usage.txt) y avisa de la metadata perdida; con ella
+# la metadata se conserva y se adapta a los nombres ofuscados.
+# Es la regla recomendada en lugar del obsoleto
+# -keepkotlinmetadata. Los atributos conservan anotaciones en
+# tiempo de ejecución, firmas genéricas y clases internas que
+# la reflexión de Kotlin/Compose necesita.
+-keep class kotlin.Metadata { *; }
+-keepattributes RuntimeVisibleAnnotations,AnnotationDefault,Signature,InnerClasses,EnclosingMethod
+
 # Trazas legibles en informes de diagnóstico (sin nombres de clase
 # ofuscados en el mensaje: se conserva fuente y línea).
 -keepattributes SourceFile,LineNumberTable

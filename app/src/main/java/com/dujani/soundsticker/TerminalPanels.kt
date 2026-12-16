@@ -1730,6 +1730,7 @@ internal fun PanelPermisos(
     val bateria = remember(version) { PermisosApp.bateria(context) }
     val autoarranque = remember(version) { PermisosApp.autoarranqueRecibido(context) }
     val contactos = remember(version) { PermisosApp.contactos(context) }
+    val redLocal = remember(version) { PermisosApp.redLocal(context) }
     val instalar = remember(version) { PermisosApp.instalar(context) }
     val faltantes = remember(version) { PermisosApp.faltantesRuntime(context) }
 
@@ -1803,6 +1804,11 @@ internal fun PanelPermisos(
                 autoarranque
             )
             Estado("Contactos (destinatarios)", contactos)
+            // Solo Android 17+: en Android 16 no existe el permiso
+            // de red local y mostrarlo sería un pendiente falso.
+            if (Build.VERSION.SDK_INT >= 37) {
+                Estado("Red local (terminal)", redLocal)
+            }
             Estado("Instalar actualizaciones", instalar)
 
             Spacer(Modifier.height(12.dp))
