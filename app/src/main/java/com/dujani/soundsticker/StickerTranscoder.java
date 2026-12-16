@@ -561,9 +561,20 @@ public final class StickerTranscoder {
                 }
                 drainAudioEncoder(encoder, info, result, false);
             }
+            // Plazo propio para el drenaje, proporcional a la
+            // duración: compartir el plazo de 30 s de la cola EOS
+            // dejaba sin margen a audios largos en codificadores
+            // por software lentos (emulador: 60 s de audio agotaban
+            // los 30 s y la transcodificación fallaba aunque el
+            // codificador avanzaba).
+            long duracionMs = (long) pcm.length * 1000L / AUDIO_RATE;
+            long plazoDrenaje = System.currentTimeMillis()
+                    + Math.max(30_000L, duracionMs * 2L);
             while (true) {
-                if (System.currentTimeMillis() > eosDeadline) {
-                    throw new IOException("Codificador AAC sin terminar en 30 s");
+                if (System.currentTimeMillis() > plazoDrenaje) {
+                    throw new IOException("Codificador AAC sin terminar"
+                            + " en " + (Math.max(30_000L, duracionMs * 2L)
+                            / 1000L) + " s");
                 }
                 if (drainAudioEncoder(encoder, info, result, true)) break;
             }
