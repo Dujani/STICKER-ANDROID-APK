@@ -246,7 +246,7 @@ class TerminalBotonesTest {
         // El catálogo compartido con la CLI incluye los 250 países y territorios.
         rule.onNodeWithText("250 países o territorios", ignoreCase = true).assertIsDisplayed()
         rule.onNodeWithText("México", ignoreCase = true).performScrollTo().assertIsDisplayed().performClick()
-        rule.onNodeWithText("PAÍS: 🇲🇽 México (+52)").assertIsDisplayed()
+        rule.onNodeWithText("PAÍS: 🇲🇽 México (+52)", ignoreCase = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test
