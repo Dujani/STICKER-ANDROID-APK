@@ -51,7 +51,16 @@ const webpDeTamano = (total) => {
   anmf[8 + 12] = 5000 & 0xff
   anmf[8 + 13] = (5000 >> 8) & 0xff
   anmf[8 + 14] = (5000 >> 16) & 0xff
-  const relleno = total - 12 - anmf.length - 8
+  const vp8x = Buffer.alloc(8 + 10)
+  vp8x.write('VP8X', 0, 'ascii')
+  vp8x.writeUInt32LE(10, 4)
+  vp8x[8] = 0x02 // animado
+  vp8x.writeUIntLE(511, 8 + 4, 3) // ancho-1
+  vp8x.writeUIntLE(511, 8 + 7, 3) // alto-1
+  const anim = Buffer.alloc(8 + 6)
+  anim.write('ANIM', 0, 'ascii')
+  anim.writeUInt32LE(6, 4)
+  const relleno = total - 12 - vp8x.length - anim.length - anmf.length - 8
   const junk = Buffer.alloc(8 + relleno)
   junk.write('JUNK', 0, 'ascii')
   junk.writeUInt32LE(relleno, 4)
@@ -59,7 +68,7 @@ const webpDeTamano = (total) => {
   cab.write('RIFF', 0, 'ascii')
   cab.writeUInt32LE(total - 8, 4)
   cab.write('WEBP', 8, 'ascii')
-  return Buffer.concat([cab, anmf, junk])
+  return Buffer.concat([cab, vp8x, anim, anmf, junk])
 }
 
 const webp = webpDeTamano(4096)

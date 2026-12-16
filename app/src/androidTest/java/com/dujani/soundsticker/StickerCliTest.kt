@@ -103,7 +103,7 @@ class StickerCliTest {
         val r = sticker("audio", "estado")
         assertEquals(r.salida, 0, r.codigo)
         assertTrue(r.salida, r.salida.contains("TAREAS DEL MOTOR DE AUDIO"))
-        assertTrue(r.salida, r.salida.contains("No hay tareas en ejecución."))
+        assertTrue(r.salida, r.salida.contains("No hay tareas registradas."))
     }
 
     @Test
@@ -129,7 +129,7 @@ class StickerCliTest {
     fun enviarSinSesionDeWhatsAppNoSimulaExito() {
         val archivo = File(home, "ultimo-sticker.webp")
         archivo.parentFile?.mkdirs()
-        archivo.writeBytes(ByteArray(32))
+        archivo.writeBytes("RIFF".toByteArray() + byteArrayOf(24,0,0,0) + "WEBP".toByteArray() + ByteArray(16))
         File(home, "ultimo").writeText(archivo.absolutePath)
         try {
             val r = sticker("audio", "enviar", "--chat", "Contacto")
