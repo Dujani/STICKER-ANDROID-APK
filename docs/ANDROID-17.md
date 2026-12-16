@@ -114,3 +114,23 @@ que la actualización se detecta al abrir, que las vistas previas se
 pausan al salir de la app y se reanudan con REPRODUCIR, que girar en
 las pantallas Compose no pierde lo escrito/elegido y que el panel
 PERMISOS no muestra «Red local» en Android 16.
+
+## Verificación en emulador (2.65.112)
+
+Ejecutado en GitHub Actions, emulador API 37.1 (Android 17)
+google_apis_ps16k x86_64 con KVM, workflow
+`.github/workflows/pruebas-emulador.yml` con permisos de solo
+lectura y sin secretos. `Android17AdaptacionTest` pasó 3/3:
+permiso de red local solo desde SDK 37, arranque y giro sin
+recrear la actividad, y pausa de la vista previa al desacoplarse.
+
+Pendiente en un Android 17 físico: que ningún endpoint usado
+quede rechazado por Certificate Transparency/ECH, que los
+módulos nativos que Node carga por `dlopen` sigan cargando, y la
+comprobación de Dujani en su RedMagic (Android 16): detección de
+la actualización al abrir, pausa de vistas previas al salir,
+giro sin perder estado y ausencia de «Red local» en PERMISOS.
+
+La suite instrumentada completa (391 pruebas) se ejecutó por
+primera vez en ese emulador: ver `docs/PRUEBAS-EMULADOR.md` para
+el resultado y la clasificación de fallos.
