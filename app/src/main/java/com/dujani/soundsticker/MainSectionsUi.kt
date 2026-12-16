@@ -159,6 +159,11 @@ object SeccionesPrincipalesCompose {
         )
         var tiraFragmento by mutableStateOf<List<Bitmap>>(emptyList())
         var fragmentoVisible by mutableStateOf(false)
+        /**
+         * Barras INICIO/FINAL y marcas rojas de la tira: solo tras
+         * dejar presionado el vídeo y seleccionar Cortar vídeo.
+         */
+        var corteVisible by mutableStateOf(false)
         var fragmentoInfo by mutableStateOf("")
         var inicioEtiqueta by mutableStateOf("INICIO")
         var finalEtiqueta by mutableStateOf("FINAL")
@@ -183,6 +188,7 @@ object SeccionesPrincipalesCompose {
             miniaturas = emptyList()
             tiraFragmento = emptyList()
             fragmentoVisible = false
+            corteVisible = false
             fragmentoInfo = ""
             inicioEtiqueta = "INICIO"
             finalEtiqueta = "FINAL"
@@ -1049,7 +1055,9 @@ object SeccionesPrincipalesCompose {
                                         movido = true
                                     }
                                     actual.consume()
-                                    if (!largo && ancho > 0f) {
+                                    if (!largo && ancho > 0f &&
+                                        estado.corteVisible
+                                    ) {
                                         alArrastrar.accept(
                                             esInicio,
                                             (actual.position.x / ancho)
@@ -1086,14 +1094,14 @@ object SeccionesPrincipalesCompose {
                 .coerceIn(0.dp, anchoDp - 9.dp)
             val finX = (anchoDp * estado.finFraccion - 9.dp)
                 .coerceIn(0.dp, anchoDp - 9.dp)
-            Box(
+            if (estado.corteVisible) Box(
                 Modifier
                     .offset { IntOffset(inicioX.roundToPx(), 0) }
                     .width(9.dp)
                     .fillMaxHeight()
                     .background(Color(palette.red))
             )
-            Box(
+            if (estado.corteVisible) Box(
                 Modifier
                     .offset { IntOffset(finX.roundToPx(), 0) }
                     .width(9.dp)
@@ -1190,6 +1198,7 @@ object SeccionesPrincipalesCompose {
                     alLineaEmpezar, alLineaArrastrar, alLineaSoltar,
                     alLineaTocar, alLineaTerminar, alFragmentoLargo
                 )
+                if (estado.corteVisible) {
                 val largoFragmento = Modifier.combinedClickable(
                     interactionSource = remember {
                         MutableInteractionSource()
@@ -1257,6 +1266,7 @@ object SeccionesPrincipalesCompose {
                         .padding(top = 2.dp)
                         .then(largoFragmento)
                 )
+                }
             }
             if (estado.seleccionVisible) {
                 Spacer(Modifier.height(8.dp))

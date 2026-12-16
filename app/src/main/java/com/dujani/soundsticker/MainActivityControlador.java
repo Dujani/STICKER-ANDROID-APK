@@ -2026,6 +2026,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
         // tira presionada abre el menú del vídeo.
         estadoFotogramas.setFragmentoVisible(visible);
         if (!visible) {
+            estadoFotogramas.setCorteVisible(false);
             if (fragmentVideoView != null) fragmentVideoView.pause();
             return;
         }
@@ -2357,6 +2358,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     private void showFragmentDialog() {
         if (selectedVideo == null || sourceDurationMs <= 0) return;
+        // Cortar vídeo seleccionado: desde ahora se ven las barras
+        // INICIO/FINAL y las marcas rojas de la tira.
+        estadoFotogramas.setCorteVisible(true);
         // El diálogo lleva su propio reproductor de vista previa; el de
         // ENTREGA se pausa y se restaura tal cual si se cancela, o se
         // reanuda desde el nuevo inicio si se aplica el fragmento.

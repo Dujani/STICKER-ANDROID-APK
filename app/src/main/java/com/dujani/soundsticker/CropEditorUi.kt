@@ -11,6 +11,8 @@ package com.dujani.soundsticker
 import android.app.Activity
 import android.app.Dialog
 import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +32,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -233,6 +240,41 @@ object EditorRecorteCompose {
         }
     }
 
+    /**
+     * Botón de encuadre de media fila (− izquierda / + derecha),
+     * siempre visible: caja explícita de ancho completo dentro de
+     * su mitad, contorno y texto del color indicado.
+     */
+    @Composable
+    private fun BotonEncuadre(
+        palette: ThemeManager.Palette,
+        etiqueta: String,
+        colorContorno: Int,
+        colorTexto: Int,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit
+    ) {
+        val forma = RoundedCornerShape(14.dp)
+        Box(
+            modifier
+                .height(46.dp)
+                .clip(forma)
+                .background(Color(palette.card))
+                .labBorder(Color(colorContorno), forma, 1.5.dp)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                etiqueta,
+                color = Color(colorTexto),
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+        }
+    }
+
     private fun textoZoom(zoom: Float): String = String.format(
         Locale.US, "ZOOM %.1f× · arrastra para centrar", zoom
     )
@@ -412,7 +454,7 @@ object EditorRecorteCompose {
                     etiquetaZoom,
                     palette.muted,
                     tamanoBase = 9f,
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier.padding(top = 10.dp),
                     centrado = true
                 )
                 ThinSlider(
@@ -421,7 +463,7 @@ object EditorRecorteCompose {
                     palette = palette,
                     steps = 199,
                     color = Color(palette.green),
-                    modifier = Modifier.padding(top = 2.dp)
+                    modifier = Modifier.padding(top = 10.dp)
                 ) { valor ->
                     val entero = valor.roundToInt()
                     zoomValor = entero
@@ -434,7 +476,7 @@ object EditorRecorteCompose {
                         etiquetaPista,
                         if (pistaEnError) palette.amber else palette.accent,
                         tamanoBase = 9f,
-                        modifier = Modifier.padding(top = 6.dp)
+                        modifier = Modifier.padding(top = 10.dp)
                     )
                     ThinSlider(
                         value = posicionValor,
@@ -444,7 +486,7 @@ object EditorRecorteCompose {
                         color = Color(palette.amber),
                         enabled = !cargando,
                         modifier = Modifier
-                            .padding(top = 2.dp)
+                            .padding(top = 10.dp)
                             .alpha(if (cargando) 0.5f else 1f),
                         onFinished = { cargarFotograma() }
                     ) { valor ->
@@ -459,19 +501,18 @@ object EditorRecorteCompose {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp)
+                            .padding(top = 10.dp)
                     ) {
                         // Izquierda quita el encuadre del segundo
                         // actual; derecha guarda el encuadre actual
                         // en ese segundo. Entre encuadres guardados
                         // el recorte se interpola siguiendo al sujeto.
-                        BotonEditor(
-                            palette, "− ENCUADRE", false, palette.stroke,
+                        BotonEncuadre(
+                            palette, "− ENCUADRE", palette.stroke,
                             palette.text,
-                            margenSuperiorDp = 0,
                             modifier = Modifier.weight(1f)
                         ) {
-                            val vista = editor ?: return@BotonEditor
+                            val vista = editor ?: return@BotonEncuadre
                             if (alQuitarClave.aplicar(
                                     tiempoActual, vista.crop
                                 )
@@ -480,14 +521,12 @@ object EditorRecorteCompose {
                             }
                         }
                         Spacer(Modifier.width(6.dp))
-                        BotonEditor(
-                            palette, "+ ENCUADRE", false, palette.amber,
-                            AyudaModoActualizacionCompose
-                                .contrastePublico(palette.amber),
-                            margenSuperiorDp = 0,
+                        BotonEncuadre(
+                            palette, "+ ENCUADRE", palette.amber,
+                            palette.amber,
                             modifier = Modifier.weight(1f)
                         ) {
-                            val vista = editor ?: return@BotonEditor
+                            val vista = editor ?: return@BotonEncuadre
                             alAnadirClave.aplicar(
                                 tiempoActual, vista.crop
                             )
