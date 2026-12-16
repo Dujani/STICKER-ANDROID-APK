@@ -72,12 +72,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           emulator-boot-timeout: 900
-          script: |
-            if [ -n "${{ inputs.clases }}" ]; then
-              gradle :app:connectedDebugAndroidTest -PciSinFirmaPublicada=true -Pandroid.testInstrumentationRunnerArguments.class="${{ inputs.clases }}" --console=plain
-            else
-              gradle :app:connectedDebugAndroidTest -PciSinFirmaPublicada=true --console=plain
-            fi
+          script: if [ -n "${{ inputs.clases }}" ]; then gradle :app:connectedDebugAndroidTest -PciSinFirmaPublicada=true -Pandroid.testInstrumentationRunnerArguments.class="${{ inputs.clases }}" --console=plain; else gradle :app:connectedDebugAndroidTest -PciSinFirmaPublicada=true --console=plain; fi
 
       - name: Subir informes de pruebas
         if: always()
