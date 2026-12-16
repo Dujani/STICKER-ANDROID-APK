@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,6 +42,7 @@ class WebpOptimizerTest {
     fun elObjetivoDe499KbProduceUnWebpValidoConMetricas() {
         val salida = File(context.cacheDir, "optimizado-499.webp")
         val ajustes = WebpOptimizer.Ajustes().apply {
+            optimizarExpreso = true
             automatico = true
             objetivoKb = 499
             calidadMinima = 0.80
@@ -79,6 +81,7 @@ class WebpOptimizerTest {
     fun unObjetivoPersonalizadoAjustadoActivaVariosNiveles() {
         val salida = File(context.cacheDir, "optimizado-personalizado.webp")
         val ajustes = WebpOptimizer.Ajustes().apply {
+            optimizarExpreso = true
             automatico = false
             objetivoKb = 120
             calidadMinima = 0.60
@@ -96,5 +99,45 @@ class WebpOptimizerTest {
         assertEquals(122_880, informe.getInt("objetivoBytes")) // 120 KiB
         assertTrue(informe.getJSONArray("intentos").length() >= 2)
         assertTrue(resultado.vmaf in 0.0..100.0)
+    }
+
+    @Test
+    fun crearSinOptimizarNoBajaCalidadNiAvisa() {
+        // Flujo normal de creación: solo nivel 1 (512, 15 FPS,
+        // paleta completa), sin aviso de calidad.
+        val salida = File(context.cacheDir, "normal-sin-optimizar.webp")
+        val ajustes = WebpOptimizer.Ajustes().apply {
+            optimizarExpreso = false
+            objetivoKb = 499
+            calidadMinima = 0.50
+        }
+        val resultado = WebpOptimizer.optimizar(
+            context, video, 0, 4_000_000, salida, ajustes, null
+        )
+        assertEquals(1, resultado.nivel)
+        assertEquals(512, resultado.escala)
+        assertEquals("", resultado.avisoCalidad)
+        assertTrue(salida.length() <= 510_976)
+    }
+
+    @Test
+    fun crearSinOptimizarFallaConErrorRealSiNoCabeConCalidad() {
+        // Objetivo imposible sin bajar calidad: error real que
+        // nombra OPTIMIZAR STICKERS, nunca degradación silenciosa.
+        val salida = File(context.cacheDir, "normal-imposible.webp")
+        val ajustes = WebpOptimizer.Ajustes().apply {
+            optimizarExpreso = false
+            objetivoKb = 100
+            calidadMinima = 0.99
+        }
+        try {
+            WebpOptimizer.optimizar(
+                context, video, 0, 4_000_000, salida, ajustes, null
+            )
+            fail("Debía fallar sin bajar la calidad")
+        } catch (e: java.io.IOException) {
+            assertTrue(e.message!!.contains("OPTIMIZAR STICKERS"))
+            assertTrue(e.message!!.contains("Sin bajar la calidad"))
+        }
     }
 }

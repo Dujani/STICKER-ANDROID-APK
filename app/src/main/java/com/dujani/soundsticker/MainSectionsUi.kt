@@ -253,6 +253,10 @@ object SeccionesPrincipalesCompose {
     class EstadoPreparar {
         var opciones by mutableStateOf<List<OpcionDuracion>>(emptyList())
         var planTexto by mutableStateOf("")
+        /** Primera columna: ORIGINAL…AUDIO DE ORIGEN. */
+        var planResumen by mutableStateOf<List<String>>(emptyList())
+        /** Segunda columna en adelante: INTERVALOS y continuación. */
+        var planIntervalos by mutableStateOf<List<String>>(emptyList())
         var planColorRol by mutableStateOf("muted")
         var crearHabilitado by mutableStateOf(true)
 
@@ -260,6 +264,8 @@ object SeccionesPrincipalesCompose {
         fun reiniciar() {
             opciones = emptyList()
             planTexto = ""
+            planResumen = emptyList()
+            planIntervalos = emptyList()
             planColorRol = "muted"
             crearHabilitado = true
         }
@@ -1819,12 +1825,66 @@ object SeccionesPrincipalesCompose {
                     .labBorder(bordePlan, formaPlan, 1.dp)
                     .padding(10.dp)
             ) {
-                TextoPrincipal(
-                    estado.planTexto,
-                    colorDeRol(palette, estado.planColorRol),
-                    tamanoBase = 8.5f,
-                    espaciadoLineaDp = 2f
-                )
+                if (estado.planResumen.isEmpty()) {
+                    TextoPrincipal(
+                        estado.planTexto,
+                        colorDeRol(palette, estado.planColorRol),
+                        tamanoBase = 8.5f,
+                        espaciadoLineaDp = 2f
+                    )
+                } else {
+                    // Columnas con espacio considerable entre ellas:
+                    // 1ª ORIGINAL…AUDIO DE ORIGEN, 2ª INTERVALOS y
+                    // las siguientes continúan los intervalos cuando
+                    // no caben (1 a 100+). Desplazamiento horizontal
+                    // si hay muchas columnas.
+                    val porColumna = 12
+                    val columnasIntervalos = estado.planIntervalos
+                        .chunked(porColumna)
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        Column(Modifier.width(190.dp)) {
+                            estado.planResumen.forEach { linea ->
+                                TextoPrincipal(
+                                    linea,
+                                    colorDeRol(
+                                        palette, estado.planColorRol
+                                    ),
+                                    tamanoBase = 8.5f,
+                                    espaciadoLineaDp = 2f
+                                )
+                            }
+                        }
+                        columnasIntervalos.forEachIndexed {
+                                indice, columna ->
+                            Spacer(Modifier.width(36.dp))
+                            Column(Modifier.width(170.dp)) {
+                                TextoPrincipal(
+                                    if (indice == 0) {
+                                        "INTERVALOS"
+                                    } else {
+                                        "INTERVALOS · CONTINÚA"
+                                    },
+                                    palette.accent,
+                                    tamanoBase = 8.5f,
+                                    espaciadoLineaDp = 2f
+                                )
+                                columna.forEach { linea ->
+                                    TextoPrincipal(
+                                        linea,
+                                        colorDeRol(
+                                            palette,
+                                            estado.planColorRol
+                                        ),
+                                        tamanoBase = 8.5f,
+                                        espaciadoLineaDp = 2f
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(8.dp))
             BotonAccion(

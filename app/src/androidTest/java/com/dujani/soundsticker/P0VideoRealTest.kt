@@ -26,7 +26,7 @@ class P0VideoRealTest {
 
     @Test
     fun nueveSegmentosConAudioReal() {
-        val fuente = File("/sdcard/Download/p0_gollum.mp4")
+        val fuente = EntornoPrueba.videoReal(context)
         // Material real de Dujani, no va al repo ni se sustituye por
         // sintético (la prueba es sobre ese HE-AAC concreto): sin el
         // archivo se omite con causa, no se declara fallo ni éxito.

@@ -407,6 +407,20 @@ object EntornoPrueba {
      * ARM64, el destino real. En emulador x86_64 esas pruebas se
      * omiten con causa visible en vez de fallar por timeout/crash.
      */
+
+    /**
+     * Vídeo real de Dujani para las pruebas P0/duración/120: primero la
+     * copia en el espacio externo propio de la app de pruebas
+     * (Android/data/<paquete>/files, sin permiso de almacenamiento) y,
+     * si no está, la ruta histórica en Download. Sin ninguna de las dos
+     * las pruebas se omiten con causa; el material no va al repo.
+     */
+    fun videoReal(context: Context): File {
+        val propio = File(context.getExternalFilesDir(null), "p0_gollum.mp4")
+        if (propio.isFile) return propio
+        return File("/sdcard/Download/p0_gollum.mp4")
+    }
+
     fun requiereArm64() {
         Assume.assumeTrue(
             "Requiere binarios ARM64; ABI del dispositivo: " +

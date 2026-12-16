@@ -734,9 +734,11 @@ object DialogosInternosCompose {
     }
 
     /**
-     * «SELECCIONAR FRAGMENTO»: información inicio/fin/fragmento y dos
-     * deslizadores finos (0–1000) con la misma cuantización y el mismo
-     * mínimo de 300 ms que los SeekBar clásicos.
+     * «CORTAR VÍDEO»: tira de fotogramas, resumen inicio/final/
+     * fragmento y barritas INICIO y FINAL. Al mover cada barrita el
+     * recorte se aplica solo (sin confirmar ni comprobar): manda ya
+     * en la segmentación y la creación. Este menú no vive en la
+     * interfaz principal; solo aparece al elegir CORTAR VÍDEO.
      */
     @JvmStatic
     fun mostrarFragmento(
@@ -745,6 +747,7 @@ object DialogosInternosCompose {
         finMs: Long,
         duracionMs: Long,
         videoUri: Uri?,
+        tira: List<Bitmap>,
         formatear: FormatearTiempo,
         alAplicar: AlAplicarFragmento,
         alCerrar: Runnable
@@ -876,7 +879,60 @@ object DialogosInternosCompose {
             }
         }
         PanelInterno(palette) {
-            TituloEnvio("SELECCIONAR FRAGMENTO", palette.accent)
+            TituloEnvio("CORTAR VÍDEO", palette.accent)
+            if (tira.isNotEmpty()) {
+                BoxWithConstraints(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .padding(top = 8.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth().height(52.dp)) {
+                        for (bitmap in tira) {
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .padding(horizontal = 1.dp)
+                            ) {
+                                if (!bitmap.isRecycled) {
+                                    Image(
+                                        bitmap = bitmap.asImageBitmap(),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(52.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    val anchoDp = maxWidth
+                    val inicioX = (anchoDp *
+                        (inicioEfectivo.toFloat() /
+                            maxOf(1L, duracionMs).toFloat()))
+                        .coerceIn(0.dp, anchoDp - 9.dp)
+                    val finX = (anchoDp *
+                        (fin.toFloat() /
+                            maxOf(1L, duracionMs).toFloat()) - 9.dp)
+                        .coerceIn(0.dp, anchoDp - 9.dp)
+                    Box(
+                        Modifier
+                            .padding(start = inicioX)
+                            .width(9.dp)
+                            .height(52.dp)
+                            .background(Color(palette.red))
+                    )
+                    Box(
+                        Modifier
+                            .padding(start = finX)
+                            .width(9.dp)
+                            .height(52.dp)
+                            .background(Color(palette.red))
+                    )
+                }
+            }
             if (reproductor != null) {
                 // Proporción real sin deformar: horizontal abarca todo
                 // el ancho; vertical crece en alto hasta 320 dp.
@@ -946,6 +1002,7 @@ object DialogosInternosCompose {
                 inicio = decimaExacta(
                     duracionMs * valor.toInt() / 1000L
                 ).coerceIn(0L, maxOf(0L, fin - 300))
+                alAplicar.aplicar(inicio, fin)
                 buscarVistaPrevia(inicio, true, false)
             }
             TextoEnvio(
@@ -976,15 +1033,16 @@ object DialogosInternosCompose {
                 )
                 buscarVistaPrevia(fin, false, false)
             }
-            BotonInterno(
-                palette,
-                OpcionInterna("APLICAR FRAGMENTO", true, "accent", 8) {
-                    alAplicar.aplicar(inicioEfectivo, fin)
-                    cerrar()
-                }.apply { cerrarAntes = false },
-                cerrar
+            TextoEnvio(
+                "EL RECORTE SE APLICA SOLO AL MOVER INICIO O FINAL",
+                palette.green,
+                tamanoBase = 8.5f,
+                centrado = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
             )
-            BotonAtras(palette, "CANCELAR", "text", 6, atras)
+            BotonAtras(palette, "CERRAR", "accent", 8, atras)
         }
     }
 

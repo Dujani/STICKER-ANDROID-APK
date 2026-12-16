@@ -54,6 +54,32 @@ class MotionTrackTest {
     }
 
     @Test
+    fun variosEncuadresSiguenAlSujetoYQuitarDelSegundoActual() {
+        // Encuadres guardados en distintos segundos: el recorte se
+        // mueve interpolando entre ellos (sigue al sujeto).
+        val track = MotionTrack()
+        track.put(0, CropSettings(0.25f, 0.5f, 1f))
+        track.put(5_000, CropSettings(0.5f, 0.4f, 1.5f))
+        track.put(10_000, CropSettings(0.75f, 0.6f, 2f))
+        assertEquals(3, track.size())
+        val a2s5 = track.cropAt(2_500)
+        assertEquals(0.375f, a2s5.centerX, 0.001f)
+        assertEquals(0.45f, a2s5.centerY, 0.001f)
+        assertEquals(1.25f, a2s5.zoom, 0.001f)
+        val a7s5 = track.cropAt(7_500)
+        assertEquals(0.625f, a7s5.centerX, 0.001f)
+        assertEquals(1.75f, a7s5.zoom, 0.001f)
+        // − ENCUADRE en el segundo actual (posición no exacta al ms):
+        // quita el encuadre de ese segundo y la interpolación pasa
+        // a unir 0 s con 10 s.
+        assertTrue(track.tieneClave(5_400))
+        assertTrue(track.remove(5_400))
+        assertEquals(2, track.size())
+        assertEquals(0.5f, track.cropAt(5_000).centerX, 0.001f)
+        assertFalse(track.remove(20_000))
+    }
+
+    @Test
     fun copiaIndependienteYResumen() {
         val original = MotionTrack()
         original.put(1_500, CropSettings(0.3f, 0.6f, 1.2f))

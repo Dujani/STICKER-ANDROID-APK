@@ -82,23 +82,36 @@ public final class MotionTrack {
         keyframes.sort(ORDER);
     }
 
-    /** ¿Existe clave en ese instante (tolerancia de 1 ms)? */
-    public boolean tieneClave(long timeMs) {
-        for (Keyframe keyframe : keyframes) {
-            if (Math.abs(keyframe.timeMs - timeMs) <= 1L) return true;
-        }
-        return false;
-    }
-
-    /** Elimina la clave de ese instante. Devuelve true si existía. */
-    public boolean remove(long timeMs) {
+    /**
+     * Índice del encuadre del segundo actual: el más cercano dentro
+     * de ±1 s. El deslizador de posición casi nunca cae en el
+     * milisegundo exacto en que se guardó el encuadre, así que
+     * «− ENCUADRE» debe quitar el de ese segundo, no exigir el ms.
+     */
+    private int indiceDelSegundo(long timeMs) {
+        int mejor = -1;
+        long mejorDistancia = Long.MAX_VALUE;
         for (int i = 0; i < keyframes.size(); i++) {
-            if (Math.abs(keyframes.get(i).timeMs - timeMs) <= 1L) {
-                keyframes.remove(i);
-                return true;
+            long distancia = Math.abs(keyframes.get(i).timeMs - timeMs);
+            if (distancia < mejorDistancia) {
+                mejorDistancia = distancia;
+                mejor = i;
             }
         }
-        return false;
+        return mejorDistancia <= 1000L ? mejor : -1;
+    }
+
+    /** ¿Existe encuadre en ese segundo (±1 s)? */
+    public boolean tieneClave(long timeMs) {
+        return indiceDelSegundo(timeMs) >= 0;
+    }
+
+    /** Elimina el encuadre del segundo actual. True si existía. */
+    public boolean remove(long timeMs) {
+        int indice = indiceDelSegundo(timeMs);
+        if (indice < 0) return false;
+        keyframes.remove(indice);
+        return true;
     }
 
     /** Elimina todas las claves. */

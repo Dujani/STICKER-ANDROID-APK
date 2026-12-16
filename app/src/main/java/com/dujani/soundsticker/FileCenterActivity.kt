@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -253,27 +254,67 @@ private fun FileCenterScreen(
                 ) {
                     LabSectionLabel("TIPO DE ARCHIVO", palette)
                     Spacer(Modifier.height(8.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
-                    ) {
-                        LabChip(
-                            "TODO",
-                            filter == null,
-                            palette,
-                            Color(palette.accent)
-                        ) { filter = null }
-                        listOf("zip", "stk", "webp", "mp4", "png", "ogg")
-                            .forEach { ext ->
+                    // Botón TODOS: despliega el menú de formatos con
+                    // el mismo diseño de la app (contornos, colores,
+                    // mayúsculas). Formatos: todos los que admite
+                    // WhatsApp y la aplicación según MediaMime
+                    // (packs, imagen, vídeo, audio y documentos).
+                    var menuFormatos by remember { mutableStateOf(false) }
+                    val formatos = listOf(
+                        "wastickers", "stk", "zip", "webp", "png",
+                        "jpg", "jpeg", "gif", "mp4", "webm", "mkv",
+                        "ogg", "opus", "mp3", "m4a", "wav", "aac",
+                        "flac", "pdf", "json", "txt", "md"
+                    )
+                    LabChip(
+                        (filter?.uppercase(Locale.US) ?: "TODOS") + "  ▾",
+                        true,
+                        palette,
+                        Color(palette.accent)
+                    ) { menuFormatos = !menuFormatos }
+                    if (menuFormatos) {
+                        Spacer(Modifier.height(8.dp))
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 340.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(palette.card))
+                                .border(
+                                    1.dp, Color(palette.stroke),
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .verticalScroll(rememberScrollState())
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LabChip(
+                                "TODOS · ${state.files.size}",
+                                filter == null,
+                                palette,
+                                Color(palette.accent),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                filter = null
+                                menuFormatos = false
+                            }
+                            formatos.forEach { ext ->
+                                val cuenta = state.files.count {
+                                    it.extension == ext
+                                }
                                 LabChip(
-                                    ext.uppercase(Locale.US),
+                                    ext.uppercase(Locale.US) +
+                                        " · $cuenta",
                                     filter == ext,
                                     palette,
-                                    Color(palette.accent)
+                                    Color(palette.accent),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    filter = if (filter == ext) null else ext
+                                    filter = ext
+                                    menuFormatos = false
                                 }
                             }
+                        }
                     }
                     Spacer(Modifier.height(12.dp))
                     LabSectionLabel("ORDENAR POR", palette)

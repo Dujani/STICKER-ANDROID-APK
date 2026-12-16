@@ -50,7 +50,8 @@ public final class StickerPackBuilder {
     /** Huella de ajustes de codificación para la clave de caché. */
     private static String huellaAjustes(Context context) {
         WebpOptimizer.Ajustes ajustes = WebpOptimizer.leerAjustes(context);
-        return "#ajustes#" + ajustes.automatico + "#" + ajustes.objetivoKb
+        return "#ajustes#" + ajustes.optimizarExpreso + "#"
+                + ajustes.automatico + "#" + ajustes.objetivoKb
                 + "#" + ajustes.calidadMinima;
     }
 

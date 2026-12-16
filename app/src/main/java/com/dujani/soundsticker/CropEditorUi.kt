@@ -461,22 +461,12 @@ object EditorRecorteCompose {
                             .fillMaxWidth()
                             .padding(top = 6.dp)
                     ) {
+                        // Izquierda quita el encuadre del segundo
+                        // actual; derecha guarda el encuadre actual
+                        // en ese segundo. Entre encuadres guardados
+                        // el recorte se interpola siguiendo al sujeto.
                         BotonEditor(
-                            palette, "+ CLAVE", false, palette.amber,
-                            AyudaModoActualizacionCompose
-                                .contrastePublico(palette.amber),
-                            margenSuperiorDp = 0,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            val vista = editor ?: return@BotonEditor
-                            alAnadirClave.aplicar(
-                                tiempoActual, vista.crop
-                            )
-                            refrescarPista()
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        BotonEditor(
-                            palette, "− CLAVE", false, palette.stroke,
+                            palette, "− ENCUADRE", false, palette.stroke,
                             palette.text,
                             margenSuperiorDp = 0,
                             modifier = Modifier.weight(1f)
@@ -489,10 +479,24 @@ object EditorRecorteCompose {
                                 refrescarPista()
                             }
                         }
+                        Spacer(Modifier.width(6.dp))
+                        BotonEditor(
+                            palette, "+ ENCUADRE", false, palette.amber,
+                            AyudaModoActualizacionCompose
+                                .contrastePublico(palette.amber),
+                            margenSuperiorDp = 0,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            val vista = editor ?: return@BotonEditor
+                            alAnadirClave.aplicar(
+                                tiempoActual, vista.crop
+                            )
+                            refrescarPista()
+                        }
                     }
                 }
                 BotonEditor(
-                    palette, "CENTRAR (AUTO)", false, palette.green,
+                    palette, "CENTRAR AUTOMÁTICAMENTE", false, palette.green,
                     palette.green, margenSuperiorDp = 6
                 ) {
                     editor?.setCrop(CropSettings.center())

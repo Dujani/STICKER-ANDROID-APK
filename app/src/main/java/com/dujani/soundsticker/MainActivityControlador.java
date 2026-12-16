@@ -1989,7 +1989,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     private void updateFragmentUi() {
         boolean visible = stickerModeVideo && selectedVideo != null && sourceDurationMs > 0;
-        estadoFotogramas.setFragmentoVisible(visible);
+        // La tira de fotogramas y las barritas INICIO/FINAL no viven
+        // en la interfaz principal: solo aparecen en el menú
+        // CORTAR VÍDEO. Aquí solo se prepara la tira para ese menú.
+        estadoFotogramas.setFragmentoVisible(false);
         if (!visible) {
             if (fragmentVideoView != null) fragmentVideoView.pause();
             return;
@@ -2276,8 +2279,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
         java.util.List<DialogosInternosCompose.FilaMenuEdicion> filas =
                 new ArrayList<>();
         filas.add(new DialogosInternosCompose.FilaMenuEdicion(
-                "◉", "Seleccionar fragmento",
-                "Elegir inicio y final del vídeo", "accent",
+                "✂", "Cortar vídeo",
+                "Mover INICIO y FINAL: el recorte se aplica solo a la "
+                        + "segmentación y la creación", "accent",
                 this::showFragmentDialog));
         DialogosInternosCompose.FilaMenuEdicion deshacer =
                 new DialogosInternosCompose.FilaMenuEdicion(
@@ -2300,8 +2304,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
                 "muted",
                 () -> deshacerCambiosVideo(null)));
         filas.add(new DialogosInternosCompose.FilaMenuEdicion(
-                "✂", "Cortar vídeo",
-                "Guardar solo el fragmento elegido", "amber",
+                "▣", "Guardar fragmento como vídeo",
+                "Guardar solo el fragmento elegido en un archivo", "amber",
                 this::cutVideoFragment));
         filas.add(new DialogosInternosCompose.FilaMenuEdicion(
                 "⌫", "Eliminar vídeo",
@@ -2340,10 +2344,14 @@ public abstract class MainActivityControlador extends ComponentActivity {
             entregVideoView.pause();
         }
         Runnable restaurar = () -> {
-            if (aplicado[0] || restaurado[0]) return;
+            if (restaurado[0]) return;
             restaurado[0] = true;
             if (entregVideoView == null) return;
-            entregVideoView.seekTo(Math.max(0, posicionPrevia));
+            // Con recorte autoaplicado se reanuda desde el nuevo
+            // INICIO; sin tocar las barritas, desde donde estaba.
+            entregVideoView.seekTo(aplicado[0]
+                    ? (int) Math.max(0, fragmentStartMs)
+                    : Math.max(0, posicionPrevia));
             estadoEntrega.setEtiquetaReproducir(etiquetaPrevia);
             if (estabaReproduciendo) {
                 entregPlaying = true;
@@ -2359,27 +2367,20 @@ public abstract class MainActivityControlador extends ComponentActivity {
         android.app.Dialog dialogo =
                 DialogosInternosCompose.mostrarFragmento(this,
                 fragmentStartMs, fragmentEndMs, sourceDurationMs,
-                selectedVideo,
+                selectedVideo, estadoFotogramas.getTiraFragmento(),
                 this::formatTime,
                 (inicio, fin) -> {
-                    aplicado[0] = true;
-                    recordEdit();
+                    // Autoaplicado al mover cada barrita, sin
+                    // confirmar: el recorte manda ya en la
+                    // segmentación/creación. El historial se registra
+                    // una sola vez por apertura del menú.
+                    if (!aplicado[0]) {
+                        aplicado[0] = true;
+                        recordEdit();
+                    }
                     fragmentStartMs = inicio;
                     fragmentEndMs = fin;
                     updateFragmentUi();
-                    updateEntregPlayer();
-                    if (estabaReproduciendo
-                            && entregVideoView != null) {
-                        entregPlaying = true;
-                        estadoEntrega.setEtiquetaReproducir("⏸ PAUSA");
-                        estadoEntrega.setPosterVisible(false);
-                        estadoEntrega.setGuiaVisible(false);
-                        entregVideoView.start();
-                        if (entregLoop != null) {
-                            entregVideoView.removeCallbacks(entregLoop);
-                            entregVideoView.postDelayed(entregLoop, 100L);
-                        }
-                    }
                 },
                 restaurar);
         if (dialogo == null) {
@@ -4249,6 +4250,8 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     private void updatePlanPreview() {
         if (selectedVideo == null || sourceDurationMs <= 0) {
+            estadoPreparar.setPlanResumen(new ArrayList<>());
+            estadoPreparar.setPlanIntervalos(new ArrayList<>());
             estadoPreparar.setPlanTexto("Sin vídeo cargado.\n"
                     + "Elige un vídeo para calcular la duración y los segmentos.");
             estadoPreparar.setPlanColorRol("muted");
@@ -4261,6 +4264,24 @@ public abstract class MainActivityControlador extends ComponentActivity {
             currentPlan = plan;
         }
         StringBuilder text = new StringBuilder();
+        java.util.List<String> resumen = new ArrayList<>();
+        java.util.List<String> intervalos = new ArrayList<>();
+        resumen.add("ORIGINAL " + StickerPlan.format(plan.originalMs));
+        resumen.add("RECORTE " + StickerPlan.format(plan.trimStartMs)
+                + " – " + StickerPlan.format(plan.trimEndMs));
+        resumen.add("EFECTIVA " + StickerPlan.format(plan.effectiveMs));
+        resumen.add("SELECCIÓN " + plan.selectionSummary());
+        resumen.add("STICKERS " + plan.segments.size()
+                + (plan.segments.isEmpty() ? ""
+                        : " (" + plan.summary() + ")"));
+        resumen.add("USADO " + StickerPlan.format(plan.usedMs)
+                + " · SOBRANTE " + StickerPlan.format(plan.leftoverMs));
+        for (StickerPlan.Segment segmento : plan.segments) {
+            intervalos.add(segmento.index + ". "
+                    + StickerPlan.format(segmento.startMs) + " – "
+                    + StickerPlan.format(segmento.endMs) + " · "
+                    + segmento.durationSeconds + " s");
+        }
         text.append("Original   ").append(StickerPlan.format(plan.originalMs)).append('\n')
                 .append("Recorte    ").append(StickerPlan.format(plan.trimStartMs))
                 .append(" – ").append(StickerPlan.format(plan.trimEndMs)).append('\n')
@@ -4350,7 +4371,36 @@ public abstract class MainActivityControlador extends ComponentActivity {
         } else {
             text.append("\nAnalizando audio de origen…");
         }
-        estadoPreparar.setPlanTexto(text.toString());
+        // Avisos y AUDIO DE ORIGEN cierran la primera columna.
+        String completo = text.toString();
+        int corteAvisos = completo.indexOf("\nAviso:");
+        int corteAudio = completo.indexOf("\nAudio de origen");
+        int corteAnalizando = completo.indexOf("\nAnalizando audio");
+        int corteRepetir = completo.indexOf("\nREPETIR VÍDEO:");
+        int corte = -1;
+        for (int candidato : new int[]{corteAvisos, corteAudio,
+                corteAnalizando, corteRepetir}) {
+            if (candidato >= 0 && (corte < 0 || candidato < corte)) {
+                corte = candidato;
+            }
+        }
+        if (corte >= 0) {
+            for (String linea : completo.substring(corte + 1)
+                    .split("\n")) {
+                if (!linea.startsWith("Intervalos:")
+                        && !linea.matches("^\\d+\\. .*")) {
+                    resumen.add(linea.toUpperCase(
+                            java.util.Locale.forLanguageTag("es")));
+                }
+            }
+        }
+        if (resumen.stream().noneMatch(
+                linea -> linea.startsWith("AUDIO DE ORIGEN"))) {
+            resumen.add("AUDIO DE ORIGEN: —");
+        }
+        estadoPreparar.setPlanResumen(resumen);
+        estadoPreparar.setPlanIntervalos(intervalos);
+        estadoPreparar.setPlanTexto(completo);
     }
 
     private String joinDurations(java.util.Collection<Integer> values) {
@@ -5641,6 +5691,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
                             kb == ajustes.objetivoKb && ajustes.automatico
                                     ? "accent" : "text", 4,
                             () -> {
+                                // Elegir objetivo aquí es la elección
+                                // expresa de optimizar.
+                                ajustes.optimizarExpreso = true;
                                 ajustes.automatico = true;
                                 ajustes.objetivoKb = kb;
                                 // Automático = calidad por defecto, como
@@ -5666,6 +5719,22 @@ public abstract class MainActivityControlador extends ComponentActivity {
         opciones.add(new DialogoPrincipalCompose.Opcion(
                 "VER INFORME COMPARATIVO COMPLETO",
                 false, "green", 6, this::showWebpOptimizerReport));
+        DialogoPrincipalCompose.Opcion desactivar =
+                new DialogoPrincipalCompose.Opcion(
+                        "NO OPTIMIZAR · CREAR SIN BAJAR CALIDAD",
+                        false,
+                        ajustes.optimizarExpreso ? "text" : "accent", 6,
+                        () -> {
+                            ajustes.optimizarExpreso = false;
+                            WebpOptimizer.guardarAjustes(this, ajustes);
+                            uiToast("Optimización desactivada: crear no "
+                                    + "bajará la calidad",
+                                    Toast.LENGTH_LONG).show();
+                        });
+        desactivar.cerrarAntes = false;
+        desactivar.colorRolDinamico = () ->
+                ajustes.optimizarExpreso ? "text" : "accent";
+        opciones.add(desactivar);
         opciones.add(new DialogoPrincipalCompose.Opcion(
                 "CERRAR", false, "text", 6, () -> { }));
         DialogoPrincipalCompose.Bloque bloque =
@@ -5673,7 +5742,14 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         texto.toString(), "text", 9f, 8, 8);
         // Vivo: al elegir objetivo sin cerrar, modo/objetivo/calidad
         // del encabezado se actualizan en la misma ventana.
-        bloque.textoDinamico = () -> "Modo: " + ajustes.modoLegible()
+        bloque.textoDinamico = () -> (ajustes.optimizarExpreso
+                ? "Optimización expresa ACTIVADA: al crear se podrá bajar "
+                        + "la calidad para caber en el objetivo.\n"
+                : "Optimización DESACTIVADA: al crear NO se baja la "
+                        + "calidad; si no cabe en 499 KB con la calidad "
+                        + "mínima, se avisa con el error real. Elige un "
+                        + "objetivo aquí solo si quieres optimizar.\n")
+                + "Modo: " + ajustes.modoLegible()
                 + " · objetivo: " + ajustes.objetivoKb + " KB"
                 + " · calidad mínima SSIM: "
                 + String.format(java.util.Locale.US, "%.2f",
@@ -5729,6 +5805,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         return false;
                     }
                     WebpOptimizer.Ajustes nuevos = new WebpOptimizer.Ajustes();
+                    nuevos.optimizarExpreso = true;
                     nuevos.automatico = false;
                     nuevos.objetivoKb = valorKb;
                     nuevos.calidadMinima = valorCalidad;
@@ -5736,6 +5813,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     // La ventana del optimizador que queda debajo en la
                     // pila muestra estos valores al volver.
                     if (ajustesPadre != null) {
+                        ajustesPadre.optimizarExpreso = true;
                         ajustesPadre.automatico = false;
                         ajustesPadre.objetivoKb = valorKb;
                         ajustesPadre.calidadMinima = valorCalidad;

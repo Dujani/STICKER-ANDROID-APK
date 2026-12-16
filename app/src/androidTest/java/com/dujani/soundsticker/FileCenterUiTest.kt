@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -89,12 +90,14 @@ class FileCenterUiTest {
         // solo busca hacia abajo; irA desplaza en ambas direcciones.
         val total = rule.activity.fileCenterViewModel.state.value.files.size
         val conteo = "$total DE $total ARCHIVO(S)"
-        irA(conteo, substring = true)
+        irA("ARCHIVOS")
         rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText(conteo, substring = true)
-                .fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText(
+                conteo, substring = true, ignoreCase = true
+            ).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText(conteo, substring = true).assertIsDisplayed()
+        rule.onNodeWithText(conteo, substring = true, ignoreCase = true)
+            .assertIsDisplayed()
         // Ya no hay lista interna: los archivos son ítems de la lista
         // exterior única (fileCenterList).
         irA(testName)
@@ -104,13 +107,27 @@ class FileCenterUiTest {
             rule.onAllNodesWithText("COMPARTIR").fetchSemanticsNodes().isNotEmpty()
         )
 
+        // Botón TODOS: despliega el menú de formatos; elegir MP4
+        // filtra de verdad (el .webp de prueba desaparece) y
+        // volver a TODOS lo muestra otra vez.
         irA("FILTROS Y ORDEN")
-        rule.onNode(hasText("MP4") and hasClickAction()).performClick()
+        rule.onNode(hasText("TODOS", substring = true) and hasClickAction())
+            .performClick()
         rule.waitForIdle()
+        rule.onNode(hasText("MP4 ·", substring = true) and hasClickAction())
+            .performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(testName)
+                .fetchSemanticsNodes().isEmpty()
+        }
         rule.onNodeWithText(testName).assertDoesNotExist()
 
-        irA("TODO")
-        rule.onNodeWithText("TODO").performClick()
+        irA("FILTROS Y ORDEN")
+        rule.onNode(hasText("MP4", substring = true) and hasClickAction())
+            .performClick()
+        rule.waitForIdle()
+        rule.onAllNodes(hasText("TODOS ·", substring = true) and hasClickAction())[0]
+            .performClick()
         rule.waitForIdle()
         irA(testName)
         rule.onNodeWithText(testName).assertIsDisplayed()

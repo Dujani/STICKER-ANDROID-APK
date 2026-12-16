@@ -264,6 +264,16 @@ public final class WebpOptimizer {
     }
 
     public static final class Ajustes {
+        /**
+         * Solo true si el usuario eligió expresamente OPTIMIZAR
+         * STICKERS (objetivo o personalizado). En creación normal
+         * (false) no se baja la calidad: se codifica en el nivel 1
+         * (512, 15 FPS, paleta completa) ajustando solo el bitrate
+         * para caber en el límite, y si aun así la calidad medida
+         * queda bajo el mínimo, la creación falla con el error real
+         * en vez de degradar en silencio con un aviso.
+         */
+        public boolean optimizarExpreso = false;
         public boolean automatico = true;
         public int objetivoKb = 499;
         public double calidadMinima = CALIDAD_MINIMA_POR_DEFECTO;
@@ -331,6 +341,7 @@ public final class WebpOptimizer {
     public static Ajustes leerAjustes(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         Ajustes ajustes = new Ajustes();
+        ajustes.optimizarExpreso = prefs.getBoolean("optimizarExpreso", false);
         ajustes.automatico = prefs.getBoolean("automatico", true);
         ajustes.objetivoKb = prefs.getInt("objetivoKb", 499);
         ajustes.calidadMinima = prefs.getFloat("calidadMinima",
@@ -349,6 +360,7 @@ public final class WebpOptimizer {
         if (ajustes == null) return;
         SharedPreferences.Editor editor =
                 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+        editor.putBoolean("optimizarExpreso", ajustes.optimizarExpreso);
         editor.putBoolean("automatico", ajustes.automatico);
         editor.putInt("objetivoKb", ajustes.objetivoKb);
         editor.putFloat("calidadMinima", (float) ajustes.calidadMinima);
@@ -448,7 +460,9 @@ public final class WebpOptimizer {
 
         // En duraciones largas los niveles altos nunca caben: se empieza
         // donde hay posibilidad real, sin perder minutos por sticker.
-        int nivelInicial = segundos > 25 ? 11 : (segundos > 15 ? 7 : 1);
+        boolean expreso = ajustes.optimizarExpreso;
+        int nivelInicial = !expreso ? 1
+                : (segundos > 25 ? 11 : (segundos > 15 ? 7 : 1));
         String claveDuracion = Math.round(segundos) + "|" + objetivo + "|"
                 + ajustes.calidadMinima + "|" + source.getAbsolutePath()
                 + "|" + source.length() + "|" + source.lastModified();
@@ -492,6 +506,10 @@ public final class WebpOptimizer {
         try {
         for (Perfil perfil : ordenPerfiles) {
             if (perfil.nivel < nivelInicial) continue;
+            // Creación normal: solo nivel 1, sin bajar paleta, FPS ni
+            // resolución. Bajar niveles es optimizar, y eso solo lo
+            // elige el usuario expresamente en OPTIMIZAR STICKERS.
+            if (!expreso && perfil.nivel > 1) break;
             double bps = objetivo * 8.0 * 0.90 / segundos;
             bps = bps * perfil.factorBitrate;
             if (semilla != null && perfil.nivel == (int) semilla[0]
@@ -652,8 +670,27 @@ public final class WebpOptimizer {
                         + "reintentando sin caché y con perfiles menores. "
                         + "Prueba una duración menor o un fragmento más corto.");
             }
-            throw new IOException("No se pudo generar un WebP animado por debajo de "
-                    + objetivo + " bytes. Prueba un objetivo mayor o un fragmento más corto.");
+            throw new IOException(expreso
+                    ? "No se pudo generar un WebP animado por debajo de "
+                            + objetivo + " bytes. Prueba un objetivo mayor o un fragmento más corto."
+                    : "Sin bajar la calidad, el sticker de "
+                            + Math.round(segundos) + " s no cabe en el límite de "
+                            + objetivo + " bytes (512×512, máximo 499 KB). "
+                            + "No se bajó la calidad en silencio: elige "
+                            + "OPTIMIZAR STICKERS si quieres optimizarlo, o usa "
+                            + "una duración menor.");
+        }
+        if (!expreso && !mejor.calidadSuficiente) {
+            new File(mejor.archivoTemporal).delete();
+            throw new IOException("Sin bajar la calidad, el sticker de "
+                    + Math.round(segundos) + " s no alcanza la calidad "
+                    + "mínima fijada dentro del límite de 499 KB: SSIM "
+                    + String.format(java.util.Locale.US, "%.3f", mejor.ssim)
+                    + " < " + String.format(java.util.Locale.US, "%.2f",
+                            ajustes.calidadMinima)
+                    + ". No se bajó la calidad en silencio ni se quitó el "
+                    + "audio: elige OPTIMIZAR STICKERS si quieres "
+                    + "optimizarlo, o usa una duración menor.");
         }
         File temporalFinal = new File(mejor.archivoTemporal);
         if (salida.exists()) salida.delete();

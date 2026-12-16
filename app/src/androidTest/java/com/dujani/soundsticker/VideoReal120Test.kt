@@ -33,7 +33,7 @@ class VideoReal120Test {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     private fun intermedio(): File {
-        val fuente = File("/sdcard/Download/p0_gollum.mp4")
+        val fuente = EntornoPrueba.videoReal(context)
         // Material real de Dujani, no va al repo ni se sustituye por
         // sintético (la prueba es sobre ese HE-AAC concreto): sin el
         // archivo se omite con causa, no se declara fallo ni éxito.
@@ -61,7 +61,7 @@ class VideoReal120Test {
     }
 
     private fun escenario(segundos: Int) {
-        val fuenteReal = File("/sdcard/Download/p0_gollum.mp4")
+        val fuenteReal = EntornoPrueba.videoReal(context)
         val intermedio = intermedio()
         // Nivel del original por ventanas de 250 ms para comparar cada Ogg
         // con su tramo equivalente del vídeo de Dujani.
@@ -78,7 +78,18 @@ class VideoReal120Test {
         val pares = mutableListOf<Pair<File, File>>()
         val maxInicioMs = 46_030L - segundos * 1000L - 100L
         val inicioTotal = System.currentTimeMillis()
-        for (i in 1..30) {
+        // Rango opcional por argumentos de instrumentación
+        // (-e vr120_desde N -e vr120_hasta M): en el clon del teléfono
+        // el proceso murió a mitad de escenario sin marcar fallo, así
+        // que la corrida real se hace en tandas con las mismas
+        // aserciones por sticker. Sin argumentos, 1..30 como siempre.
+        val argumentos = InstrumentationRegistry.getArguments()
+        val desde = argumentos.getString("vr120_desde")?.toIntOrNull() ?: 1
+        val hasta = argumentos.getString("vr120_hasta")?.toIntOrNull() ?: 30
+        check(desde in 1..30 && hasta in desde..30) {
+            "rango vr120 inválido: $desde-$hasta"
+        }
+        for (i in desde..hasta) {
             val t0 = System.currentTimeMillis()
             var error = ""
             var webpMs = 0L
@@ -163,7 +174,7 @@ class VideoReal120Test {
                         rmsOgg, if (ok) "OK" else "FALLO $error",
                         System.currentTimeMillis() - t0))
             // CSV incremental: si el proceso muere, queda lo ya medido.
-            File(context.filesDir, "vr120-${segundos}s.csv")
+            File(context.filesDir, "vr120-${segundos}s-$desde-$hasta.csv")
                 .writeText(csv.toString())
             // Liberar recursos entre generaciones: la siguiente parte de cero.
             System.gc()
@@ -173,7 +184,7 @@ class VideoReal120Test {
                 fallos.add("final: falta par ${indice + 1} (borrado)")
             }
         }
-        val archivoCsv = File(context.filesDir, "vr120-${segundos}s.csv")
+        val archivoCsv = File(context.filesDir, "vr120-${segundos}s-$desde-$hasta.csv")
         archivoCsv.writeText(csv.toString())
         Log.i("VideoReal120", "ESCENARIO ${segundos}s total " +
             "${System.currentTimeMillis() - inicioTotal} ms fallos=$fallos csv=${archivoCsv.absolutePath}")
