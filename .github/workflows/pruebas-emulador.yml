@@ -17,11 +17,11 @@ on:
   workflow_dispatch:
     inputs:
       api-level:
-        description: "API del emulador (37 = Android 17)"
+        description: "API del emulador (37.1 = Android 17)"
         required: true
-        default: "37"
+        default: "37.1"
         type: choice
-        options: ["37", "36"]
+        options: ["37.1", "36"]
   push:
     branches: [pruebas-emulador-112]
 
@@ -55,8 +55,8 @@ jobs:
       - name: Pruebas instrumentadas en emulador
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: ${{ inputs.api-level || '37' }}
-          target: google_apis
+          api-level: ${{ inputs.api-level || '37.1' }}
+          target: ${{ inputs.api-level == '36' && 'google_apis' || 'google_apis_ps16k' }}
           arch: x86_64
           profile: pixel_7
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
@@ -68,7 +68,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: informes-instrumentadas-api-${{ inputs.api-level || '37' }}
+          name: informes-instrumentadas-api-${{ inputs.api-level || '37.1' }}
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
