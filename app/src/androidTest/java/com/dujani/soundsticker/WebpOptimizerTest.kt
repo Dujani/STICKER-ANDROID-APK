@@ -50,7 +50,7 @@ class WebpOptimizerTest {
         )
 
         assertTrue("El WebP debe existir", salida.isFile)
-        assertTrue("Debe respetar el objetivo", salida.length() <= 499_000)
+        assertTrue("Debe respetar el objetivo", salida.length() <= 510_976)
         assertEquals(0, salida.length() % 2)
         val cabecera = ByteArray(12)
         salida.inputStream().use { it.read(cabecera) }
@@ -63,14 +63,14 @@ class WebpOptimizerTest {
         assertTrue(resultado.ssim <= 1.0001)
         assertTrue(resultado.msSsim > 0.5)
         assertTrue(resultado.vmaf in 0.0..100.0)
-        assertEquals(499_000, resultado.objetivoBytes)
+        assertEquals(508_928, resultado.objetivoBytes) // 499 KiB menos margen EXIF
         assertTrue(resultado.archivo.isFile)
 
         val informe = resultado.informe!!
         assertEquals("9.3", informe.getString("version"))
         assertTrue(informe.getJSONArray("intentos").length() >= 1)
         val elegido = informe.getJSONObject("elegido")
-        assertTrue(elegido.getInt("bytes") <= 499_000)
+        assertTrue(elegido.getInt("bytes") <= 508_928)
         assertTrue(elegido.getDouble("ssim") > 0.5)
         assertTrue(WebpOptimizer.ultimoInforme(context) != null)
     }
@@ -89,11 +89,11 @@ class WebpOptimizerTest {
 
         assertTrue(salida.isFile)
         assertTrue("Debe respetar el objetivo personalizado",
-            salida.length() <= 120_000)
+            salida.length() <= 122_880)
         assertTrue("Debe comparar varios intentos", resultado.intentos.size >= 2)
         assertEquals("personalizado", resultado.modo)
         val informe = resultado.informe!!
-        assertEquals(120_000, informe.getInt("objetivoBytes"))
+        assertEquals(122_880, informe.getInt("objetivoBytes")) // 120 KiB
         assertTrue(informe.getJSONArray("intentos").length() >= 2)
         assertTrue(resultado.vmaf in 0.0..100.0)
     }

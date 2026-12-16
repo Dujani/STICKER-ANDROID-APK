@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,7 +39,7 @@ class MotorBenchTest {
     @Test
     fun medirMotor() {
         val src = fuente()
-        check(src.isFile) { "Falta el vídeo de prueba: $src" }
+        assumeTrue("Sin vídeo motion real en files/motion: banco omitido", src.isFile)
         val out = File(context.filesDir, "bench-motor")
         out.mkdirs()
         val informe = JSONObject()
