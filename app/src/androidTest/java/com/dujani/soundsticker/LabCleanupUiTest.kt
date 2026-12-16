@@ -178,11 +178,26 @@ class LabCleanupUiTest {
 
     @Test
     fun mp4QuedaJustoDebajoDeCentrarFotogramaYVideo() {
-        EntornoPrueba.esperarHasta(15_000) {
+        // CENTRAR/MP4/REENVIAR viven bajo el pliegue de la principal:
+        // el árbol de accesibilidad solo trae la primera parte
+        // (LABORATORIO…FOTOGRAMA/VÍDEO) hasta desplazar la lista.
+        assertTrue(
+            "No se llegó a REENVIAR ÚLTIMO STICKER desplazando la " +
+                "principal: ${textosDeVentanaActiva()}",
+            desplazarHastaVisibleEnPantalla("REENVIAR ÚLTIMO STICKER")
+        )
+        // Con REENVIAR en pantalla, CENTRAR y MP4 (justo encima)
+        // también están en el árbol; si el salto de página dejó
+        // CENTRAR fuera por arriba, se retrocede un paso.
+        EntornoPrueba.esperarHasta(10_000) {
             val actuales = textosDeVentanaActiva().map { it.trim().uppercase() }
-            "CENTRAR FOTOGRAMA / VÍDEO" in actuales &&
+            val completos = "CENTRAR FOTOGRAMA / VÍDEO" in actuales &&
                 "CREAR VÍDEO MP4 512X512" in actuales &&
                 "REENVIAR ÚLTIMO STICKER" in actuales
+            if (!completos && "REENVIAR ÚLTIMO STICKER" in actuales) {
+                desplazarVentanaActiva(haciaAbajo = false)
+            }
+            completos
         }
         val etiquetas = textosDeVentanaActiva()
             .map { it.trim().uppercase() }
@@ -212,6 +227,13 @@ class LabCleanupUiTest {
     fun crearMp4YReenviarNoSeDisparanEntreSi() {
         // Sin !! a ciegas: si un botón no está, el fallo debe decir qué
         // textos había en pantalla (antes era un NPE sin contexto).
+        // Ambos botones están bajo el pliegue: primero se desplaza la
+        // principal hasta que REENVIAR quede en pantalla.
+        assertTrue(
+            "No se llegó a REENVIAR ÚLTIMO STICKER: " +
+                textosDeVentanaActiva(),
+            desplazarHastaVisibleEnPantalla("REENVIAR ÚLTIMO STICKER")
+        )
         EntornoPrueba.esperarHasta(15_000) {
             nodoPulsable("CREAR VÍDEO MP4 512X512") != null &&
                 nodoPulsable("REENVIAR ÚLTIMO STICKER") != null
@@ -241,6 +263,11 @@ class LabCleanupUiTest {
         instrumentation.waitForIdleSync()
         assertEquals("El reenvío no debe producir ni borrar un MP4",
             ficheroAntes, campo("exportedFile"))
+        // Si el aviso del reenvío desplazó la lista, se vuelve a
+        // traer el botón a pantalla antes de comprobarlo.
+        if (nodoPulsable("CREAR VÍDEO MP4 512X512") == null) {
+            desplazarHastaVisibleEnPantalla("CREAR VÍDEO MP4 512X512")
+        }
         val exportarDespues = nodoPulsable("CREAR VÍDEO MP4 512X512")
         assertNotNull(
             "CREAR VÍDEO MP4 desapareció tras reenviar: " +
@@ -352,9 +379,14 @@ class LabCleanupUiTest {
                 Intent(context, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             ) as MainActivity
-            EntornoPrueba.esperarHasta(20_000) {
-                nodoPulsable("REENVIAR ÚLTIMO STICKER") != null
-            }
+            // REENVIAR está bajo el pliegue de la principal: sin
+            // desplazar, el nodo no existe en el árbol y la pulsación
+            // no ejecutaba ninguna acción (fallo en CI).
+            assertTrue(
+                "No se llegó a REENVIAR ÚLTIMO STICKER: " +
+                    textosDeVentanaActiva(),
+                desplazarHastaVisibleEnPantalla("REENVIAR ÚLTIMO STICKER")
+            )
 
             assertTrue("REENVIAR no ejecutó su acción",
                 pulsarTextoEnVentanaActiva("REENVIAR ÚLTIMO STICKER"))
@@ -377,7 +409,11 @@ class LabCleanupUiTest {
             assertTrue("El diálogo debe cerrarse con CERRAR",
                 pulsarTextoEnVentanaActiva("CERRAR"))
             // Al cerrar, el registro de la pantalla principal indica que
-            // el reenvío quedó preparado y nada se envió.
+            // el reenvío quedó preparado y nada se envió. El registro
+            // vive al pie, bajo el pliegue: se desplaza hasta él.
+            desplazarHastaVisibleEnPantalla(
+                "REENVÍO PREPARADO", substring = true
+            )
             val estadoVisible = EntornoPrueba.esperarHasta(15_000) {
                 textosDeVentanaActiva().any { it.contains("REENVÍO PREPARADO") }
             }
@@ -503,20 +539,111 @@ class LabCleanupUiTest {
         return textosDeVentanaActiva().any { it.trim().equals(texto, true) }
     }
 
-    private fun desplazarVentanaActiva(): Boolean {
-        val raiz = instrumentation.uiAutomation.rootInActiveWindow ?: return false
-        fun buscar(nodo: AccessibilityNodeInfo?): Boolean {
-            if (nodo == null) return false
-            if (nodo.isScrollable &&
-                nodo.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
-                return true
+    /**
+     * Desplaza la ventana activa hasta que el texto quede dentro de
+     * la pantalla (centro dentro de los límites de la raíz). La
+     * principal es una columna con scroll y el árbol de
+     * accesibilidad poda lo que queda bajo el pliegue, así que
+     * buscar sin desplazar no encontraba CENTRAR/MP4/REENVIAR.
+     * Si el nodo existe pero está por encima, se retrocede; si no
+     * existe, se avanza y al llegar al final se busca hacia arriba.
+     */
+    private fun desplazarHastaVisibleEnPantalla(
+        texto: String,
+        substring: Boolean = false
+    ): Boolean {
+        var haciaAbajo = true
+        repeat(80) {
+            val raiz = instrumentation.uiAutomation.rootInActiveWindow
+                ?: return false
+            val ventana = android.graphics.Rect()
+            raiz.getBoundsInScreen(ventana)
+            val limites = limitesTextoBuscado(texto, substring)
+            if (limites != null) {
+                if (limites.centerY() in ventana.top..ventana.bottom &&
+                    limites.height() > 0
+                ) {
+                    return true
+                }
+                haciaAbajo = limites.centerY() > ventana.bottom
+            }
+            if (!desplazarVentanaActiva(haciaAbajo)) {
+                if (haciaAbajo && limites == null) {
+                    haciaAbajo = false
+                } else {
+                    return limites != null &&
+                        limites.centerY() in ventana.top..ventana.bottom
+                }
+            }
+            // Se sondea el árbol tras cada paso en vez de dormir:
+            // el scroll de accesibilidad es asíncrono.
+            EntornoPrueba.esperarHasta(1_500) {
+                val nuevos = limitesTextoBuscado(texto, substring)
+                nuevos != null && nuevos != limites
+            }
+        }
+        val ventana = android.graphics.Rect()
+        instrumentation.uiAutomation.rootInActiveWindow
+            ?.getBoundsInScreen(ventana)
+        val limites = limitesTextoBuscado(texto, substring)
+        return limites != null &&
+            limites.centerY() in ventana.top..ventana.bottom
+    }
+
+    private fun limitesTextoBuscado(
+        texto: String,
+        substring: Boolean
+    ): android.graphics.Rect? {
+        val raiz = instrumentation.uiAutomation.rootInActiveWindow
+            ?: return null
+        fun buscar(nodo: AccessibilityNodeInfo?): android.graphics.Rect? {
+            if (nodo == null) return null
+            val actual = nodo.text?.toString()?.trim()
+            if (actual != null &&
+                if (substring) {
+                    actual.contains(texto, true)
+                } else {
+                    actual.equals(texto, true)
+                }
+            ) {
+                val rect = android.graphics.Rect()
+                nodo.getBoundsInScreen(rect)
+                return rect
             }
             for (i in 0 until nodo.childCount) {
-                if (buscar(nodo.getChild(i))) return true
+                buscar(nodo.getChild(i))?.let { return it }
             }
-            return false
+            return null
         }
         return buscar(raiz)
+    }
+
+    /**
+     * Un paso de scroll sobre el contenedor desplazable más alto de
+     * la ventana (la columna principal o la lista de Temas), no
+     * sobre la primera fila horizontal que aparezca en el árbol.
+     */
+    private fun desplazarVentanaActiva(haciaAbajo: Boolean = true): Boolean {
+        val raiz = instrumentation.uiAutomation.rootInActiveWindow ?: return false
+        val desplazables = ArrayList<AccessibilityNodeInfo>()
+        fun recoger(nodo: AccessibilityNodeInfo?) {
+            if (nodo == null) return
+            if (nodo.isScrollable) desplazables.add(nodo)
+            for (i in 0 until nodo.childCount) recoger(nodo.getChild(i))
+        }
+        recoger(raiz)
+        val principal = desplazables.maxByOrNull { nodo ->
+            val rect = android.graphics.Rect()
+            nodo.getBoundsInScreen(rect)
+            rect.height()
+        } ?: return false
+        return principal.performAction(
+            if (haciaAbajo) {
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            } else {
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            }
+        )
     }
 
     private fun textosDeVentanaActiva(): List<String> {

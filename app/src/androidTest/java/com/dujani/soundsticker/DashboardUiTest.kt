@@ -1,10 +1,11 @@
 package com.dujani.soundsticker
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dujani.soundsticker.dashboard.DashboardActivity
 import org.junit.Assert.assertTrue
@@ -42,29 +43,58 @@ class DashboardUiTest {
         rule.onNodeWithText("INFORMACIÓN", substring = true).assertExists()
         assertTrue(rule.onAllNodesWithText("LABORATORIO", substring = true)
             .fetchSemanticsNodes().isNotEmpty())
-        rule.onNodeWithText("GUÍA RÁPIDA", substring = true)
-            .performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("VERSIÓN DE LA APP", substring = true)
-            .performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("VOLVER A STICKERS", substring = true)
-            .performScrollTo().assertIsDisplayed()
-        // Botón real de actualización manual al final de Información.
-        rule.onNodeWithText("Actualizar aplicación", substring = true)
-            .performScrollTo().assertIsDisplayed()
+        // La columna de Información es el único scroll de la pantalla.
+        // Se desplaza con ScrollBy en ambas direcciones (ver
+        // EntornoPrueba.desplazarHastaTexto): performScrollTo fallaba
+        // al final porque el botón de actualización se pinta en
+        // mayúsculas puras («ACTUALIZAR APLICACIÓN», TextoMayusculas)
+        // y la prueba buscaba el literal del código.
+        val columna = rule.onAllNodes(hasScrollAction()).onFirst()
+        for (seccion in listOf(
+            "GUÍA RÁPIDA", "VERSIÓN DE LA APP", "VOLVER A STICKERS"
+        )) {
+            assertTrue(
+                "No se llegó a «$seccion» en Información",
+                EntornoPrueba.desplazarHastaTexto(
+                    rule, columna, seccion, substring = true
+                )
+            )
+            rule.onNodeWithText(seccion, substring = true)
+                .assertIsDisplayed()
+        }
+        // Botón real de actualización manual al final de Información,
+        // tal como se muestra: en mayúsculas.
+        assertTrue(
+            "No se llegó a «ACTUALIZAR APLICACIÓN» en Información",
+            EntornoPrueba.desplazarHastaTexto(
+                rule, columna, "ACTUALIZAR APLICACIÓN",
+                substring = true, useUnmergedTree = true
+            )
+        )
+        rule.onNodeWithText(
+            "ACTUALIZAR APLICACIÓN", substring = true,
+            useUnmergedTree = true
+        ).assertIsDisplayed()
 
         // La versión instalada vive debajo de ese botón, al final del
-        // scroll: hay que desplazar hasta ella y esperar a que exista
-        // (antes se leía sin desplazar y la lista salía vacía).
+        // scroll, también en mayúsculas («VERSIÓN ACTUAL: …»).
         rule.waitUntil(timeoutMillis = 15_000) {
             rule.onAllNodesWithText(
-                "Versión actual:", substring = true, useUnmergedTree = true
+                "VERSIÓN ACTUAL:", substring = true, useUnmergedTree = true
             ).fetchSemanticsNodes().isNotEmpty()
         }
+        assertTrue(
+            "No se llegó a la versión actual en Información",
+            EntornoPrueba.desplazarHastaTexto(
+                rule, columna, "VERSIÓN ACTUAL:",
+                substring = true, useUnmergedTree = true
+            )
+        )
         rule.onNodeWithText(
-            "Versión actual:", substring = true, useUnmergedTree = true
-        ).performScrollTo().assertIsDisplayed()
+            "VERSIÓN ACTUAL:", substring = true, useUnmergedTree = true
+        ).assertIsDisplayed()
         val textos = rule.onAllNodesWithText(
-            "Versión actual:", substring = true, useUnmergedTree = true
+            "VERSIÓN ACTUAL:", substring = true, useUnmergedTree = true
         ).fetchSemanticsNodes().flatMap { nodo ->
             nodo.config.getOrElse(
                 androidx.compose.ui.semantics.SemanticsProperties.Text
@@ -72,7 +102,9 @@ class DashboardUiTest {
         }
         assertTrue(
             "No apareció la versión actual instalada: $textos",
-            textos.any { Regex("""Versión actual: .+ \(\d+\)""").containsMatchIn(it) }
+            textos.any {
+                Regex("""VERSIÓN ACTUAL: .+ \(\d+\)""").containsMatchIn(it)
+            }
         )
         // Y coincide con la versión real del paquete instalado.
         val instalada = Actualizaciones.versionInstalada(rule.activity)

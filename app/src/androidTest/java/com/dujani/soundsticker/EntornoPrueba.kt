@@ -3,6 +3,14 @@ package com.dujani.soundsticker
 import android.Manifest
 import android.content.Context
 import android.os.Build
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assume
 import org.junit.rules.TestRule
@@ -103,6 +111,136 @@ object EntornoPrueba {
             Thread.sleep(100)
         }
         return runCatching { condicion() }.getOrDefault(false)
+    }
+
+    /**
+     * Desplaza [lista] hasta que un texto quede dentro de su ventana.
+     *
+     * `performScrollToNode` solo busca hacia abajo: si el destino ya
+     * quedó por encima (tarjetas enormes de Temas, conteo del Centro
+     * de Archivos tras bajar a Opciones avanzadas) seguía hasta el
+     * final de la lista y fallaba con la lista ya al fondo. Aquí se
+     * lee la posición real del nodo en la semántica y se desplaza con
+     * la acción ScrollBy en la dirección que toca, en pasos de como
+     * mucho el 85 % de la ventana; si el nodo aún no está compuesto
+     * (LazyColumn) se avanza hacia abajo y, al llegar al final sin
+     * encontrarlo, se busca hacia arriba. Devuelve si quedó visible;
+     * quien llama aserta con el texto buscado en el mensaje.
+     *
+     * Ojo con el texto: la interfaz se pinta en mayúsculas puras
+     * (TextoMayusculas), así que hay que buscar el texto tal como se
+     * muestra («ACTUALIZAR APLICACIÓN»), no el literal del código.
+     */
+    fun desplazarHastaTexto(
+        rule: ComposeContentTestRule,
+        lista: SemanticsNodeInteraction,
+        texto: String,
+        substring: Boolean = false,
+        useUnmergedTree: Boolean = false,
+        maxPasos: Int = 160
+    ): Boolean = desplazarHastaNodo(rule, lista, maxPasos) {
+        rule.onAllNodesWithText(
+            texto, substring = substring, useUnmergedTree = useUnmergedTree
+        ).fetchSemanticsNodes()
+    }
+
+    /** Igual que [desplazarHastaTexto], buscando por testTag. */
+    fun desplazarHastaEtiqueta(
+        rule: ComposeContentTestRule,
+        lista: SemanticsNodeInteraction,
+        etiqueta: String,
+        maxPasos: Int = 160
+    ): Boolean = desplazarHastaNodo(rule, lista, maxPasos) {
+        rule.onAllNodesWithTag(etiqueta).fetchSemanticsNodes()
+    }
+
+    private fun desplazarHastaNodo(
+        rule: ComposeContentTestRule,
+        lista: SemanticsNodeInteraction,
+        maxPasos: Int,
+        buscar: () -> List<SemanticsNode>
+    ): Boolean {
+        var direccion = 1f
+        repeat(maxPasos) {
+            val ventana = runCatching {
+                lista.fetchSemanticsNode().boundsInRoot
+            }.getOrNull() ?: return false
+            if (ventana.height <= 0f) return false
+            val nodo = buscar().minByOrNull { candidato ->
+                kotlin.math.abs(
+                    candidato.boundsInRoot.center.y - ventana.center.y
+                )
+            }
+            if (nodo != null) {
+                val limites = nodo.boundsInRoot
+                if (limites.height > 0f &&
+                    limites.center.y >= ventana.top &&
+                    limites.center.y <= ventana.bottom
+                ) {
+                    return true
+                }
+                val dy = (limites.center.y - ventana.center.y)
+                    .coerceIn(-ventana.height * 0.85f, ventana.height * 0.85f)
+                if (kotlin.math.abs(dy) < 1f) return false
+                if (!desplazarLista(rule, lista, dy)) {
+                    // Sin recorrido en esa dirección el nodo existe
+                    // pero no puede entrar en la ventana: se informa
+                    // en vez de seguir girando hasta agotar pasos.
+                    return false
+                }
+            } else {
+                val dy = direccion * ventana.height * 0.85f
+                if (!desplazarLista(rule, lista, dy)) {
+                    if (direccion > 0f) {
+                        direccion = -1f
+                    } else {
+                        return false
+                    }
+                }
+            }
+        }
+        val ventana = runCatching {
+            lista.fetchSemanticsNode().boundsInRoot
+        }.getOrNull() ?: return false
+        return buscar().any { nodo ->
+            val limites = nodo.boundsInRoot
+            limites.height > 0f &&
+                limites.center.y >= ventana.top &&
+                limites.center.y <= ventana.bottom
+        }
+    }
+
+    /**
+     * Un paso ScrollBy; devuelve si la lista se movió de verdad. La
+     * acción semántica devuelve true aunque ya esté al final, así que
+     * el movimiento se comprueba con el rango de scroll publicado.
+     */
+    private fun desplazarLista(
+        rule: ComposeContentTestRule,
+        lista: SemanticsNodeInteraction,
+        dy: Float
+    ): Boolean {
+        fun posicion(): Float? = runCatching {
+            lista.fetchSemanticsNode().config[
+                SemanticsProperties.VerticalScrollAxisRange
+            ].value()
+        }.getOrNull()
+        val antes = posicion()
+        var consumido = false
+        runCatching {
+            lista.performSemanticsAction(SemanticsActions.ScrollBy) { accion ->
+                consumido = accion(0f, dy)
+            }
+        }
+        if (!consumido) return false
+        // ScrollBy se lanza en corrutina: se espera a que Compose
+        // quede en reposo y a que la posición publicada cambie, sin
+        // dormir a ciegas. Si no cambia, ya no hay recorrido.
+        runCatching { rule.waitForIdle() }
+        return esperarHasta(800) {
+            val ahora = posicion()
+            antes == null || ahora == null || ahora != antes
+        }
     }
 
     /**

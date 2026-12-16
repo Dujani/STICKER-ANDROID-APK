@@ -3,10 +3,7 @@ package com.dujani.soundsticker
 import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
-import androidx.compose.ui.semantics.AccessibilityAction
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.font.FontFamily
@@ -73,10 +70,13 @@ class UniversalMainUiTest {
             val textos = nodo.config.getOrElse(SemanticsProperties.Text) {
                 emptyList()
             }
-            val layouts = mutableListOf<TextLayoutResult>()
-            nodo.config.getOrElse(SemanticsActions.GetTextLayoutResult) {
-                AccessibilityAction(null) { false }
-            }.action?.invoke(layouts)
+            // TextLayoutResult se lee con su acción semántica
+            // (GetTextLayoutResult), no como propiedad.
+            val layouts = ArrayList<androidx.compose.ui.text.TextLayoutResult>()
+            runCatching {
+                nodo.config[androidx.compose.ui.semantics
+                    .SemanticsActions.GetTextLayoutResult]
+            }.getOrNull()?.action?.invoke(layouts)
             textos.mapIndexed { indice, texto ->
                 val layout = layouts.getOrNull(indice) ?: layouts.firstOrNull()
                 val estilo = layout?.layoutInput?.style
@@ -142,13 +142,58 @@ class UniversalMainUiTest {
                     "Texto sin tamaño en «${vista.texto}»",
                     vista.tamanoSp > 0f
                 )
-                assertEquals(
-                    "Ancho condensado no aplicado a «${vista.texto}»",
-                    0.88f,
-                    vista.escalaX,
-                    0.0001f
-                )
+                // Ancho condensado (0,88) en todo texto corto. El
+                // párrafo largo justificado es la única excepción,
+                // deliberada y documentada en TextoMayusculas
+                // (estiloParrafoJustificado): con escala 0,88 el
+                // texto quedaba más estrecho que su caja y dejaba
+                // un hueco a la derecha, así que el párrafo va a
+                // escala 1,0. No es un fallo de AppTypographyScope:
+                // familia y tamaño sí le llegan (asertados arriba).
+                val largo = vista.texto.trim().length >= 90
+                if (largo) {
+                    assertEquals(
+                        "Párrafo justificado sin escala neutra " +
+                            "«${vista.texto}»",
+                        1f,
+                        vista.escalaX,
+                        0.0001f
+                    )
+                } else if (vista.texto.trim().length < 80) {
+                    assertEquals(
+                        "Ancho condensado no aplicado a «${vista.texto}»",
+                        0.88f,
+                        vista.escalaX,
+                        0.0001f
+                    )
+                } else {
+                    // Zona frontera del umbral de párrafo (la
+                    // compactación de saltos puede acortar el texto
+                    // mostrado): solo valen los dos valores reales.
+                    assertTrue(
+                        "Escala inesperada ${vista.escalaX} en " +
+                            "«${vista.texto}»",
+                        kotlin.math.abs(vista.escalaX - 0.88f) < 0.0001f ||
+                            kotlin.math.abs(vista.escalaX - 1f) < 0.0001f
+                    )
+                }
             }
+            // Ambas rutas existen de verdad en la pantalla: textos
+            // cortos condensados y al menos un párrafo justificado.
+            assertTrue(
+                "Debe haber textos cortos condensados",
+                vistas.any {
+                    it.texto.trim().length < 80 &&
+                        kotlin.math.abs(it.escalaX - 0.88f) < 0.0001f
+                }
+            )
+            assertTrue(
+                "Debe haber un párrafo largo justificado a escala 1,0",
+                vistas.any {
+                    it.texto.trim().length >= 90 &&
+                        kotlin.math.abs(it.escalaX - 1f) < 0.0001f
+                }
+            )
             // Las funciones principales comparten exactamente un tamaño:
             // el de fspFuncion() con la escala global aplicada.
             val funcionesVistas = vistas.filter {
@@ -228,6 +273,11 @@ class UniversalMainUiTest {
 
     @Test
     fun laFamiliaElegidaSeAplicaTambienEnLaTerminal() {
+        // Solo esta prueba: TerminalView y su JNI solo existen para
+        // ARM64; en emulador x86_64 el entorno nunca termina de
+        // prepararse y la vista no aparece (timeout en CI). El resto
+        // de la clase sí corre en x86_64.
+        EntornoPrueba.requiereArm64()
         EntornoPrueba.prepararUi()
         val intent = Intent(context, TerminalActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

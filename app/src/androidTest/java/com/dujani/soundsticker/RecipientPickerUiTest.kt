@@ -132,8 +132,42 @@ class RecipientPickerUiTest {
         }
         assertTrue("El contador no volvió a cero: $vacio",
             vacio.any { it.contains("SELECCIONADOS: 0") })
+        // La casilla se lee de un nodo fresco tras la recomposición,
+        // esperando por condición: leerla en el mismo fotograma que
+        // el contador devolvía el estado anterior en CI.
+        val desmarcada = EntornoPrueba.esperarHasta(6_000) {
+            casillaDe("Ana")?.isChecked == false
+        }
+        assertTrue(
+            "La casilla de Ana sigue marcada\n${volcado()}",
+            desmarcada
+        )
         assertEquals("La casilla de Ana sigue marcada", false,
             casillaDe("Ana")?.isChecked)
+
+        // Y la propia casilla marca y desmarca al pulsarla
+        // directamente (segundo clic sobre el nodo checkable).
+        assertTrue("No se pudo volver a marcar a Ana",
+            pulsarCasillaDe("Ana"))
+        val remarcado = esperarTextos(6_000) {
+            it.any { t -> t.contains("SELECCIONADOS: 1") }
+        }
+        assertTrue("El contador no refleja el remarcado: $remarcado",
+            remarcado.any { it.contains("SELECCIONADOS: 1") })
+        assertTrue("No se pudo desmarcar a Ana desde su casilla",
+            pulsarCasillaDe("Ana"))
+        val desmarcado = esperarTextos(6_000) {
+            it.any { t -> t.contains("SELECCIONADOS: 0") }
+        }
+        assertTrue("Desmarcar desde la casilla no volvió a cero: $desmarcado",
+            desmarcado.any { it.contains("SELECCIONADOS: 0") })
+        assertTrue(
+            "La casilla de Ana sigue marcada tras el segundo clic\n" +
+                volcado(),
+            EntornoPrueba.esperarHasta(6_000) {
+                casillaDe("Ana")?.isChecked == false
+            }
+        )
     }
 
     private fun abrirSelector(destinos: List<SoundStickerSendFlow.Destino>) {
@@ -205,17 +239,18 @@ class RecipientPickerUiTest {
     /**
      * Casilla de un destinatario. En Compose la fila no se fusiona: el
      * Checkbox es un nodo checkable sin texto y el nombre («ANA\nJID»,
-     * en mayúsculas) es un nodo hermano; se emparejan por solape
-     * vertical de sus límites en pantalla.
+     * en mayúsculas) es un nodo hermano dentro del mismo ítem de la
+     * LazyColumn. Se emparejan por estructura —se sube desde la
+     * etiqueta hasta el primer ancestro con exactamente una casilla
+     * descendiente, que es su fila— y no por solape vertical: el
+     * solape confundía la casilla de Ana con la del modo nativo
+     * (marcada por defecto) cuando la lista se desplazaba al cambiar
+     * el resumen, y la prueba leía «sigue marcada» con el contador
+     * ya a cero.
      */
     private fun casillaDe(nombre: String): AccessibilityNodeInfo? {
         val nodos = ArrayList<AccessibilityNodeInfo>()
         recorrer(instrumentation.uiAutomation.rootInActiveWindow) { nodos.add(it) }
-        fun limites(nodo: AccessibilityNodeInfo): android.graphics.Rect {
-            val rect = android.graphics.Rect()
-            nodo.getBoundsInScreen(rect)
-            return rect
-        }
         // La etiqueta de la fila es «NOMBRE\nJID»: se exige la arroba
         // del JID para no confundirla con el resumen «CHAT ANA».
         val etiqueta = nodos.firstOrNull {
@@ -223,6 +258,20 @@ class RecipientPickerUiTest {
             texto.contains(nombre, true) && texto.contains("@") &&
                 !it.isCheckable
         } ?: return null
+        var ancestro: AccessibilityNodeInfo? = etiqueta.parent
+        while (ancestro != null) {
+            val casillas = ArrayList<AccessibilityNodeInfo>()
+            recorrer(ancestro) { if (it.isCheckable) casillas.add(it) }
+            if (casillas.size == 1) return casillas[0]
+            if (casillas.size > 1) break
+            ancestro = ancestro.parent
+        }
+        // Respaldo por solape vertical si la jerarquía cambia.
+        fun limites(nodo: AccessibilityNodeInfo): android.graphics.Rect {
+            val rect = android.graphics.Rect()
+            nodo.getBoundsInScreen(rect)
+            return rect
+        }
         val fila = limites(etiqueta)
         return nodos.filter { it.isCheckable }
             .minByOrNull { casilla ->
@@ -242,6 +291,9 @@ class RecipientPickerUiTest {
     }
 
     private fun pulsarCasillaDe(nombre: String): Boolean {
+        // Nodo checkable fresco en cada pulsación, pulsado
+        // directamente: un nodo guardado de una recomposición
+        // anterior ya no representa la casilla en pantalla.
         val casilla = casillaDe(nombre) ?: return false
         return casilla.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }

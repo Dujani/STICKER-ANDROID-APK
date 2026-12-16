@@ -2,14 +2,12 @@ package com.dujani.soundsticker
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -54,12 +52,10 @@ class FileCenterUiTest {
         // Cada tarjeta se desplaza a la vista antes de asertar: en una
         // LazyColumn lo que queda bajo el pliegue ni siquiera se compone.
         for (titulo in listOf("RESUMEN", "FILTROS Y ORDEN", "ARCHIVOS")) {
-            rule.onNodeWithTag("fileCenterList")
-                .performScrollToNode(hasText(titulo))
+            irA(titulo)
             rule.onNodeWithText(titulo).assertIsDisplayed()
         }
-        rule.onNodeWithTag("fileCenterList")
-            .performScrollToNode(hasTestTag("advancedCard"))
+        irAEtiqueta("advancedCard")
         for (accion in listOf(
             "OPCIONES AVANZADAS",
             "ACTUALIZAR",
@@ -67,8 +63,7 @@ class FileCenterUiTest {
             "AÑADIR ÚLTIMO PACK A WHATSAPP (API OFICIAL)",
             "LIMPIAR CENTRO (MOVER A PAPELERA)"
         )) {
-            rule.onNodeWithTag("fileCenterList")
-                .performScrollToNode(hasText(accion))
+            irA(accion)
             rule.onNodeWithText(accion).assertIsDisplayed()
         }
 
@@ -87,12 +82,14 @@ class FileCenterUiTest {
                 .any { it.name == testName }
         }
         // El conteo real de la tarjeta es «N de N archivo(s) · tamaño»
-        // (filtrados de totales); se desplaza hasta él y se espera a
-        // que exista, en vez de leerlo sin desplazar.
+        // (filtrados de totales), pintado en mayúsculas puras como
+        // toda la interfaz: «1 DE 1 ARCHIVO(S) · …». Buscar el literal
+        // en minúsculas era el fallo en CI, y además la lista ya
+        // estaba al fondo (Opciones avanzadas) y performScrollToNode
+        // solo busca hacia abajo; irA desplaza en ambas direcciones.
         val total = rule.activity.fileCenterViewModel.state.value.files.size
-        val conteo = "$total de $total archivo(s)"
-        rule.onNodeWithTag("fileCenterList")
-            .performScrollToNode(hasText(conteo, substring = true))
+        val conteo = "$total DE $total ARCHIVO(S)"
+        irA(conteo, substring = true)
         rule.waitUntil(timeoutMillis = 10_000) {
             rule.onAllNodesWithText(conteo, substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
@@ -100,41 +97,33 @@ class FileCenterUiTest {
         rule.onNodeWithText(conteo, substring = true).assertIsDisplayed()
         // Ya no hay lista interna: los archivos son ítems de la lista
         // exterior única (fileCenterList).
-        rule.onNodeWithTag("fileCenterList")
-            .performScrollToNode(hasText(testName))
+        irA(testName)
         rule.onNodeWithText(testName).assertIsDisplayed()
         assertTrue(
             "El archivo de prueba no tiene acciones",
             rule.onAllNodesWithText("COMPARTIR").fetchSemanticsNodes().isNotEmpty()
         )
 
-        rule.onNodeWithTag("fileCenterList")
-            .performScrollToNode(hasText("FILTROS Y ORDEN"))
+        irA("FILTROS Y ORDEN")
         rule.onNode(hasText("MP4") and hasClickAction()).performClick()
         rule.waitForIdle()
         rule.onNodeWithText(testName).assertDoesNotExist()
 
-        rule.onNodeWithTag("fileCenterList")
-            .performScrollToNode(hasText("TODO"))
+        irA("TODO")
         rule.onNodeWithText("TODO").performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("fileCenterList")
-            .performScrollToNode(hasText(testName))
+        irA(testName)
         rule.onNodeWithText(testName).assertIsDisplayed()
 
         // Opciones avanzadas desplegadas dentro del mismo centro, sin abrir
         // la pantalla clásica: limpiar y papelera se abren como diálogos.
-        rule.onNodeWithTag("fileCenterList")
-            .performScrollToNode(hasTestTag("advancedCard"))
+        irAEtiqueta("advancedCard")
         rule.onNodeWithText("LIMPIAR CENTRO (MOVER A PAPELERA)").performClick()
         rule.onNodeWithText("LIMPIAR CENTRO DE ARCHIVOS").assertIsDisplayed()
         rule.onNodeWithText("CANCELAR").performClick()
         rule.waitForIdle()
 
-        rule.onNodeWithTag("fileCenterList")
-            .performScrollToNode(
-                hasText("PAPELERA DE RECICLAJE", substring = true)
-            )
+        irA("PAPELERA DE RECICLAJE", substring = true)
         rule.onNodeWithText("PAPELERA DE RECICLAJE", substring = true)
             .performClick()
         rule.waitUntil(timeoutMillis = 5_000) {
@@ -142,5 +131,28 @@ class FileCenterUiTest {
         }
         rule.onNodeWithText("CERRAR").performClick()
         rule.waitForIdle()
+    }
+
+    /**
+     * Desplaza la lista única del centro hasta un texto, en la
+     * dirección que toque (ver EntornoPrueba.desplazarHastaTexto).
+     */
+    private fun irA(texto: String, substring: Boolean = false) {
+        assertTrue(
+            "No se llegó a «$texto» en el Centro de Archivos",
+            EntornoPrueba.desplazarHastaTexto(
+                rule, rule.onNodeWithTag("fileCenterList"), texto,
+                substring = substring
+            )
+        )
+    }
+
+    private fun irAEtiqueta(etiqueta: String) {
+        assertTrue(
+            "No se llegó a la tarjeta «$etiqueta» en el Centro de Archivos",
+            EntornoPrueba.desplazarHastaEtiqueta(
+                rule, rule.onNodeWithTag("fileCenterList"), etiqueta
+            )
+        )
     }
 }

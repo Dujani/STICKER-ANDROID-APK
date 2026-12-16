@@ -1,14 +1,13 @@
 package com.dujani.soundsticker
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -30,26 +29,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TerminalBotonesTest {
 
-    // Regla vacía a propósito: createAndroidComposeRule lanzaría
-    // TerminalActivity (PTY/JNI ARM64) antes de que corriera el
-    // @Before con la guarda. La actividad se lanza en preparar(),
-    // ya pasada la guarda.
+    @Before fun soloArm64() = EntornoPrueba.requiereArm64()
+
     @get:Rule
-    val rule = createEmptyComposeRule()
-
-    private lateinit var escenario: ActivityScenario<TerminalActivity>
-
-    private fun actividadTerminando(): Boolean {
-        var terminando = false
-        escenario.onActivity { terminando = it.isFinishing }
-        return terminando
-    }
-
-    @Before
-    fun preparar() {
-        EntornoPrueba.requiereArm64()
-        escenario = ActivityScenario.launch(TerminalActivity::class.java)
-    }
+    val rule = createAndroidComposeRule<TerminalActivity>()
 
     private fun transcript(): String =
         TerminalActivity.sesionPrueba?.emulator?.screen?.transcriptText ?: ""
@@ -78,7 +61,6 @@ class TerminalBotonesTest {
     @After
     fun limpiar() {
         TerminalActivity.sesionPrueba = null
-        if (this::escenario.isInitialized) escenario.close()
     }
 
     @Test
@@ -225,17 +207,30 @@ class TerminalBotonesTest {
 
         rule.onNodeWithText("CERRAR").performClick()
         rule.waitUntil(10_000) { TerminalActivity.sesionPrueba === primera }
-        assertFalse("CERRAR no debe salir de la aplicación", actividadTerminando())
+        assertFalse("CERRAR no debe salir de la aplicación", actividadTerminando(actividadActual()))
         rule.waitUntil(10_000) { !segunda!!.isRunning }
         assertTrue("La otra sesión debe seguir abierta", primera!!.isRunning)
     }
 
+    /**
+     * Si la actividad ya terminó. Se captura la instancia y el
+     * escenario antes de pulsar SALIR: leer rule.activity tras el
+     * finish puede lanzar porque la actividad ya no existe.
+     */
+    private fun actividadActual(): TerminalActivity = rule.activity
+
+    private fun actividadTerminando(
+        actividad: TerminalActivity
+    ): Boolean =
+        actividad.isFinishing || actividad.isDestroyed
+
     @Test
     fun salirTerminaLaActividad() {
         esperarSesion()
+        val actividad = actividadActual()
         rule.onNodeWithText("SALIR").performClick()
-        rule.waitUntil(10_000) { actividadTerminando() }
-        assertTrue(actividadTerminando())
+        rule.waitUntil(10_000) { actividadTerminando(actividad) }
+        assertTrue(actividadTerminando(actividad))
     }
 
     @Test

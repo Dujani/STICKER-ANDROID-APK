@@ -185,9 +185,27 @@ class EditingDirectivesTest {
 
     @Test
     fun editor512GuardaClavesYLasPuedeDeshacer() {
+        // Tipografía mínima mientras dura la prueba: el diálogo del
+        // editor no lleva scroll propio y con tamaños grandes el
+        // contenido supera la ventana del emulador y la fila de
+        // claves queda fuera del árbol de accesibilidad.
+        val tipografiaPrevia = AppearanceStore.tipografia()
+        AppearanceStore.setTamano(
+            instrumentation.targetContext, AppearanceStore.TAMANO_MIN
+        )
+        AppearanceStore.setFunciones(
+            instrumentation.targetContext, AppearanceStore.FUNCIONES_MIN
+        )
+        try {
         instrumentation.runOnMainSync {
+            // Vídeo seleccionado con su fragmento, como al abrir el
+            // editor desde el menú de edición: sin fragmento la
+            // línea de tiempo y las claves no se ofrecen.
             setField("selectedVideo", android.net.Uri.parse("file:///tmp/demo.mp4"))
             setField("sourceDurationMs", 10_000L)
+            setField("fragmentStartMs", 0L)
+            setField("fragmentEndMs", 10_000L)
+            setField("selectedFrameMs", 1_000L)
             val bitmap = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
             val method = MainActivityControlador::class.java.getDeclaredMethod(
                 "showCropEditorDialog", Boolean::class.javaPrimitiveType,
@@ -218,12 +236,20 @@ class EditingDirectivesTest {
         assertEquals("El recuadro de referencia debe ser 512×512",
             box.width(), box.height())
 
-        assertTrue("El editor de vídeo debe ofrecer claves",
-            EntornoPrueba.esperarHasta(10_000) {
-                nodoAccesible("+ CLAVE") != null
-            })
+        // La fila de claves es «+ CLAVE» / «− CLAVE» (CropEditorUi);
+        // se busca por contenido recorriendo el árbol, no con
+        // findAccessibilityNodeInfosByText, y el fallo vuelca los
+        // textos del diálogo para ver qué se pintó de verdad.
+        val ofreceClaves = EntornoPrueba.esperarHasta(10_000) {
+            nodoPulsableAccesibleContiene("+ CLAVE") != null
+        }
+        assertTrue(
+            "El editor de vídeo debe ofrecer claves: " +
+                textosAccesibles(),
+            ofreceClaves
+        )
         assertTrue("«+ CLAVE» debe poder pulsarse",
-            pulsarNodoAccesible("+ CLAVE"))
+            pulsarNodoAccesibleContiene("+ CLAVE"))
         assertTrue("Añadir clave debe registrarla en el vídeo",
             EntornoPrueba.esperarHasta(10_000) {
                 (field("videoTrack") as MotionTrack).size() == 1
@@ -236,6 +262,11 @@ class EditingDirectivesTest {
 
         assertFalse("Tras deshacer la clave la pila vuelve a estar vacía",
             (field("editHistory") as EditHistory).canUndo())
+        } finally {
+            AppearanceStore.setTipografia(
+                instrumentation.targetContext, tipografiaPrevia
+            )
+        }
     }
 
     @Test
@@ -595,6 +626,38 @@ class EditingDirectivesTest {
     ): List<String> {
         EntornoPrueba.esperarHasta(15_000) { condicion(textosAccesibles()) }
         return textosAccesibles()
+    }
+
+    /**
+     * Ancestro pulsable del nodo cuyo texto contiene [fragmento].
+     * Recorre el árbol a mano: findAccessibilityNodeInfosByText no
+     * encontraba «+ CLAVE» en el diálogo del editor en CI.
+     */
+    private fun nodoPulsableAccesibleContiene(
+        fragmento: String
+    ): android.view.accessibility.AccessibilityNodeInfo? {
+        var encontrado: android.view.accessibility.AccessibilityNodeInfo? = null
+        fun recorrer(nodo: android.view.accessibility.AccessibilityNodeInfo?) {
+            if (nodo == null || encontrado != null) return
+            if (nodo.text?.toString()?.contains(fragmento, true) == true) {
+                var pulsable: android.view.accessibility.AccessibilityNodeInfo? = nodo
+                while (pulsable != null && !pulsable.isClickable) {
+                    pulsable = pulsable.parent
+                }
+                encontrado = pulsable ?: nodo
+                return
+            }
+            for (i in 0 until nodo.childCount) recorrer(nodo.getChild(i))
+        }
+        recorrer(instrumentation.uiAutomation.rootInActiveWindow)
+        return encontrado
+    }
+
+    private fun pulsarNodoAccesibleContiene(fragmento: String): Boolean {
+        val nodo = nodoPulsableAccesibleContiene(fragmento) ?: return false
+        return nodo.performAction(
+            android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        )
     }
 
     /** Ancestro pulsable del nodo con ese texto exacto, si existe. */

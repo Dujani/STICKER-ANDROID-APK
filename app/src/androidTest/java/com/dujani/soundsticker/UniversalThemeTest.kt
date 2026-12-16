@@ -4,12 +4,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.semantics.AccessibilityAction
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -90,35 +88,6 @@ class UniversalThemeTest {
     }
 
     @Test
-    fun labThemeConservaEsquemaYTipografiaDelProveedorGlobal() {
-        ThemeManager.setMode(context, ThemeManager.MODE_AMOLED)
-        val palette = ThemeManager.load(context)
-        AppearanceStore.setTipografia(
-            context,
-            tipografiaPrevia.copy(family = "serif", weight = 400, italic = false)
-        )
-        var primario: Color? = null
-        var fondo: Color? = null
-        var familia: androidx.compose.ui.text.font.FontFamily? = null
-        rule.setContent {
-            AppTypographyScope {
-                LabTheme(palette) {
-                    primario = MaterialTheme.colorScheme.primary
-                    fondo = MaterialTheme.colorScheme.background
-                    familia = MaterialTheme.typography.bodyMedium.fontFamily
-                    ContenidoPrueba()
-                }
-            }
-        }
-        rule.waitForIdle()
-        rule.runOnIdle {
-            assertEquals(Color(palette.accent), primario)
-            assertEquals(Color(palette.bg), fondo)
-            assertEquals(androidx.compose.ui.text.font.FontFamily.Serif, familia)
-        }
-    }
-
-    @Test
     fun mainActivityReconstruyeSuInterfazConLaPaletaNueva() {
         val activity = rule.activity
         rule.waitUntil(timeoutMillis = 20_000) {
@@ -188,10 +157,13 @@ class UniversalThemeTest {
             val textos = nodo.config.getOrElse(SemanticsProperties.Text) {
                 emptyList()
             }
-            val layouts = mutableListOf<TextLayoutResult>()
-            nodo.config.getOrElse(SemanticsActions.GetTextLayoutResult) {
-                AccessibilityAction(null) { false }
-            }.action?.invoke(layouts)
+            // TextLayoutResult se lee con su acción semántica
+            // (GetTextLayoutResult), no como propiedad.
+            val layouts = ArrayList<androidx.compose.ui.text.TextLayoutResult>()
+            runCatching {
+                nodo.config[androidx.compose.ui.semantics
+                    .SemanticsActions.GetTextLayoutResult]
+            }.getOrNull()?.action?.invoke(layouts)
             textos.mapIndexed { indice, texto ->
                 val estilo = (layouts.getOrNull(indice)
                     ?: layouts.firstOrNull())?.layoutInput?.style
@@ -215,6 +187,67 @@ class UniversalThemeTest {
     private fun instrumentationRunOnMain(bloque: () -> Unit) {
         androidx.test.platform.app.InstrumentationRegistry
             .getInstrumentation().runOnMainSync(bloque)
+    }
+}
+
+/**
+ * El envoltorio de laboratorio conserva esquema y tipografía del
+ * proveedor global. Vive en su propia clase con createComposeRule()
+ * vacío: antes hacía setContent sobre MainActivity, que ya tiene
+ * contenido, y Compose lo rechazaba.
+ */
+@RunWith(AndroidJUnit4::class)
+class UniversalThemeLabTest {
+
+    @get:Rule(order = 0)
+    val entorno = EntornoPrueba.ReglaUiDeterminista()
+
+    @get:Rule(order = 1)
+    val rule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private var modoPrevio = 0
+    private var tipografiaPrevia = AppTypography()
+
+    @Before
+    fun guardar() {
+        modoPrevio = ThemeManager.getMode(context)
+        tipografiaPrevia = AppearanceStore.tipografia()
+    }
+
+    @After
+    fun restaurar() {
+        ThemeManager.setMode(context, modoPrevio)
+        AppearanceStore.setTipografia(context, tipografiaPrevia)
+    }
+
+    @Test
+    fun labThemeConservaEsquemaYTipografiaDelProveedorGlobal() {
+        ThemeManager.setMode(context, ThemeManager.MODE_AMOLED)
+        val palette = ThemeManager.load(context)
+        AppearanceStore.setTipografia(
+            context,
+            tipografiaPrevia.copy(family = "serif", weight = 400, italic = false)
+        )
+        var primario: Color? = null
+        var fondo: Color? = null
+        var familia: androidx.compose.ui.text.font.FontFamily? = null
+        rule.setContent {
+            AppTypographyScope {
+                LabTheme(palette) {
+                    primario = MaterialTheme.colorScheme.primary
+                    fondo = MaterialTheme.colorScheme.background
+                    familia = MaterialTheme.typography.bodyMedium.fontFamily
+                    ContenidoPrueba()
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            assertEquals(Color(palette.accent), primario)
+            assertEquals(Color(palette.bg), fondo)
+            assertEquals(androidx.compose.ui.text.font.FontFamily.Serif, familia)
+        }
     }
 
     @Composable

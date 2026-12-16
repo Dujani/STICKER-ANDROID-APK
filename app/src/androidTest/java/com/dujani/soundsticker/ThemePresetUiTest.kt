@@ -130,7 +130,11 @@ class ThemePresetUiTest {
 
         // El diálogo de confirmación es otra ventana: se espera a que
         // exista en vez de leer la jerarquía en el mismo fotograma.
-        val confirmacion = activity.getString(R.string.theme_reset_confirm)
+        // El diálogo pinta el texto en mayúsculas puras, como toda
+        // la interfaz: buscar el recurso tal cual agotaba la espera.
+        val confirmacion = MayusculasUi.aplicar(
+            activity.getString(R.string.theme_reset_confirm)
+        ).toString()
         rule.waitUntil(timeoutMillis = 10_000) {
             rule.onAllNodesWithText(confirmacion)
                 .fetchSemanticsNodes().isNotEmpty()
@@ -138,8 +142,7 @@ class ThemePresetUiTest {
         rule.onNodeWithText(confirmacion).assertIsDisplayed()
         rule.onNodeWithText(activity.getString(R.string.theme_cancel))
             .performClick()
-        rule.onNodeWithText(activity.getString(R.string.theme_reset_confirm))
-            .assertDoesNotExist()
+        rule.onNodeWithText(confirmacion).assertDoesNotExist()
     }
 
     @Test
@@ -182,8 +185,7 @@ class ThemePresetUiTest {
         val total = activity.resources.getQuantityString(
             R.plurals.typography_total, 1961, 1961
         )
-        irATarjeta(5, total)
-        rule.onNodeWithText(total).assertIsDisplayed()
+        rule.onNodeWithText(irATarjeta(5, total)).assertIsDisplayed()
 
         val contorno = activity.getString(R.string.typography_contour_card)
         irATarjeta(6, contorno)
@@ -207,8 +209,7 @@ class ThemePresetUiTest {
         )
         val nota = "El redondeo de esquinas se configura por estilo en " +
             "ESTILO DE INTERFAZ."
-        irATarjeta(6, nota)
-        rule.onNodeWithText(nota).assertIsDisplayed()
+        rule.onNodeWithText(irATarjeta(6, nota)).assertIsDisplayed()
         // Las tarjetas ya no llevan número: el título es solo el texto
         // del recurso, sin «01 ·» ni «07».
         val estilo = activity.getString(R.string.ui_style_card)
@@ -326,12 +327,23 @@ class ThemePresetUiTest {
      * 0 cabecera, 1 aleatorio, 2 fondo, 3 idioma, 4 archivo,
      * 5 tipografía, 6 contornos, 7 estilo de interfaz, 8 pie.
      */
-    private fun irATarjeta(indice: Int, texto: String) {
+    private fun irATarjeta(indice: Int, texto: String): String {
         val lista = rule.onNodeWithTag("theme_list")
-        lista.performScrollToIndex(indice)
+        runCatching { lista.performScrollToIndex(indice) }
         rule.waitForIdle()
-        lista.performScrollToNode(hasText(texto))
+        // El texto se pinta en mayúsculas puras (TextoMayusculas):
+        // la nota de redondeo y el total de tipografías se buscaban
+        // con el literal en minúsculas y nunca aparecían. Y dentro
+        // de una tarjeta enorme el destino puede quedar por encima
+        // de la ventana, donde performScrollToNode (solo hacia
+        // abajo) se iba al final de la lista y fallaba.
+        val mostrado = MayusculasUi.aplicar(texto).toString()
+        assertTrue(
+            "No se llegó a «$mostrado» en la tarjeta $indice de Temas",
+            EntornoPrueba.desplazarHastaTexto(rule, lista, mostrado)
+        )
         rule.waitForIdle()
+        return mostrado
     }
 
     @Test
