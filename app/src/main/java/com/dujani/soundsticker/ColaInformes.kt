@@ -136,7 +136,7 @@ object FormatoInforme {
         val fecha = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
             .format(Date(ahoraMs))
         val completo = buildString {
-            appendLine("SoundStickerStudio · Log completo de informes")
+            appendLine("Laboratorio de Sticker · Log completo de informes")
             appendLine("Generado: $fecha")
             appendLine("Informes en este envío: ${informes.size}")
             for (informe in informes) {

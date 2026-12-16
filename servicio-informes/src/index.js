@@ -213,7 +213,7 @@ export default {
     }
 
     const cabecera =
-      `<b><i>SoundStickerStudio ${escaparHtml(datos.app)} · informe de otra ` +
+      `<b><i>Laboratorio de Sticker ${escaparHtml(datos.app)} · informe de otra ` +
       `instalación (${datos.gravedad})</i></b>`;
     const formatos = ["HTML", ...(datos.formatos ||
       datos.mensajes.map(() => "TEXTO"))];

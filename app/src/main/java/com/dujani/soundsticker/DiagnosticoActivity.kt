@@ -1521,7 +1521,7 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
                                     type = "text/plain"
                                     putExtra(
                                         Intent.EXTRA_SUBJECT,
-                                        "Informe de diagnóstico SoundStickerStudio"
+                                        "Informe de diagnóstico Laboratorio de Sticker"
                                     )
                                     putExtra(Intent.EXTRA_TEXT, informe)
                                 }
@@ -1704,7 +1704,7 @@ private fun informeManual(
     resultados: List<ResultadoApartado>,
     eventos: List<EventoDiagnostico>
 ): String = buildString {
-    appendLine("INFORME DE DIAGNÓSTICO — SoundStickerStudio")
+    appendLine("INFORME DE DIAGNÓSTICO — Laboratorio de Sticker")
     appendLine(
         "Versión ${Actualizaciones.versionInstalada(context)} · " +
             fechaTexto(System.currentTimeMillis())
