@@ -106,7 +106,7 @@ class TerminalBotonesTest {
         rule.onNodeWithText("PERSONALIZAR").performClick()
         rule.onNodeWithText(
             "Nombre que aparecerá en la terminal", substring = true, ignoreCase = true
-        ).performScrollTo().assertIsDisplayed()
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -122,8 +122,8 @@ class TerminalBotonesTest {
         esperarSesion()
         rule.onNodeWithText("PERMISOS").performClick()
         rule.onNodeWithText("ESTADO REAL").assertIsDisplayed()
-        rule.onNodeWithText("Notificaciones:", substring = true, ignoreCase = true).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Todos los archivos:", substring = true, ignoreCase = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Notificaciones:", substring = true, ignoreCase = true).assertIsDisplayed()
+        rule.onNodeWithText("Todos los archivos:", substring = true, ignoreCase = true).assertIsDisplayed()
     }
 
     @Test
@@ -244,7 +244,7 @@ class TerminalBotonesTest {
             .performClick()
         rule.onNodeWithText("PAÍS DEL NÚMERO").assertIsDisplayed()
         // El catálogo compartido con la CLI incluye los 250 países y territorios.
-        rule.onNodeWithText("250 países o territorios", ignoreCase = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("250 países o territorios", ignoreCase = true).assertIsDisplayed()
         rule.onNodeWithText("México", ignoreCase = true).performScrollTo().assertIsDisplayed().performClick()
         rule.onNodeWithText("PAÍS: 🇲🇽 México (+52)").assertIsDisplayed()
     }
