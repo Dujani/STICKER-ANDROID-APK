@@ -45,6 +45,17 @@ class Ajustes26583Test {
     }
 
     @Test
+    fun dominioActivoSinTokenActivaTodo() {
+        val texto = TelegramBot.textoEstadosConfiguracion(
+            ConfigTelegram(), 1_700_000_000_000L,
+            envioDominioActivo = true
+        )
+        assertTrue(texto.contains("CONFIGURACIÓN: ACTIVADA"))
+        assertTrue(texto.contains("ENVÍO PRINCIPAL: ACTIVADA"))
+        assertTrue(texto.contains("INFORMES DE ERRORES: ACTIVADA"))
+    }
+
+    @Test
     fun tokenSinDestinoNoActivaNada() {
         val config = ConfigTelegram(
             tokenIv = "iv", tokenCifrado = "cifrado"

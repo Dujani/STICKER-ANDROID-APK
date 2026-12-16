@@ -74,29 +74,23 @@ object ServicioInformes {
     // funcionando igual) y nunca se le bloquea.
     enum class Consentimiento { SIN_PREGUNTAR, ACEPTADO, RECHAZADO }
 
+    // Envío siempre activado por orden de Dujani: va directo al
+    // dominio propio, sin token en la app, y no se puede desactivar.
     fun consentimiento(context: Context): Consentimiento =
-        when (context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString("consentimiento", "")) {
-            "ACEPTADO" -> Consentimiento.ACEPTADO
-            "RECHAZADO" -> Consentimiento.RECHAZADO
-            else -> Consentimiento.SIN_PREGUNTAR
-        }
+        Consentimiento.ACEPTADO
 
     fun guardarConsentimiento(
         context: Context, valor: Consentimiento
     ) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
-            putString("consentimiento", valor.name)
+            putString("consentimiento", Consentimiento.ACEPTADO.name)
         }
-        if (valor == Consentimiento.ACEPTADO) {
-            TelegramWorker.programarInmediato(context)
-        }
+        TelegramWorker.programarInmediato(context)
     }
 
     /** ¿Puede salir un informe por el servicio ahora mismo? */
     fun puedeEnviar(context: Context): Boolean =
-        AlmacenTelegram.leer(context).hayToken ||
-            consentimiento(context) == Consentimiento.ACEPTADO
+        configurado(context)
 
     /** Borra el identificador de instalación (se genera otro solo
      * si se vuelve a aceptar el envío). */

@@ -594,10 +594,14 @@ object TelegramBot {
      */
     fun textoEstadosConfiguracion(
         config: ConfigTelegram,
-        ahoraMs: Long
+        ahoraMs: Long,
+        envioDominioActivo: Boolean = false
     ): String {
-        val configuracion = config.configurado
-        val envioPrincipal = configuracion && config.consentimiento
+        // Sin token: el envío va directo al dominio propio y queda
+        // activado según ese estado real, no según la bóveda.
+        val configuracion = envioDominioActivo || config.configurado
+        val envioPrincipal = envioDominioActivo ||
+            (configuracion && config.consentimiento)
         val informes = envioPrincipal
         val fecha = java.text.SimpleDateFormat(
             "yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()

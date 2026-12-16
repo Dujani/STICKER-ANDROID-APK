@@ -159,11 +159,13 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
     // Con token en la bóveda nunca se vuelve a pedir: aunque el
     // destino anterior esté cancelado, la reconfiguración es
     // automática solo con el bot.
-    val mostrarFormulario = !config.hayToken
+    val mostrarFormulario = false
     // Contorno por estado real: activada = verde, desactivada o
     // reconfigurando = amarillo, fallo = rojo. El texto no se tiñe.
+    val envioDominioActivo = ServicioInformes.configurado(context) &&
+        ServicioInformes.puedeEnviar(context)
     val estadoConfig = estadoContornoConfiguracion(
-        config.configurado, config.ultimoEstado
+        envioDominioActivo || config.configurado, config.ultimoEstado
     )
     LabCard(
         palette, "", "CONFIGURACIÓN",
@@ -173,7 +175,7 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
         TextoRectangulo(
             palette,
             TelegramBot.textoEstadosConfiguracion(
-                config, System.currentTimeMillis()
+                config, System.currentTimeMillis(), envioDominioActivo
             ),
             color = Color(palette.text),
             tamano = 10f, negrita = true, centrado = true,
@@ -508,8 +510,8 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                     "nunca se bloquean. El ajuste siguiente solo " +
                     "afecta a instalaciones sin configuración propia."
             } else {
-                "Sin configuración directa, los diagnósticos solo " +
-                    "salen si aceptas expresamente. Estado: " +
+                "Los diagnósticos salen directamente al dominio " +
+                    "propio, sin token en la app. Estado: " +
                     when (consentimientoServicio) {
                         ServicioInformes.Consentimiento.ACEPTADO ->
                             "ACEPTADO"
@@ -532,62 +534,6 @@ fun SeccionTelegram(palette: ThemeManager.Palette) {
                 else -> EstadoContorno.PENDIENTE
             }
         )
-        if (!config.hayToken) {
-            Spacer(Modifier.height(8.dp))
-            LabAction(
-                label = if (
-                    consentimientoServicio ==
-                    ServicioInformes.Consentimiento.ACEPTADO
-                ) "DESACTIVAR ENVÍO DE INFORMES"
-                else "ACTIVAR ENVÍO DE INFORMES",
-                style = LabActionStyle.OUTLINE_ACCENT,
-                palette = palette,
-                enabled = !ocupado,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    scope.launch {
-                        withContext(Dispatchers.IO) {
-                            if (
-                                consentimientoServicio ==
-                                ServicioInformes.Consentimiento.ACEPTADO
-                            ) {
-                                ServicioInformes.guardarConsentimiento(
-                                    context,
-                                    ServicioInformes
-                                        .Consentimiento.RECHAZADO
-                                )
-                            } else {
-                                ServicioInformes.guardarConsentimiento(
-                                    context,
-                                    ServicioInformes
-                                        .Consentimiento.ACEPTADO
-                                )
-                            }
-                            cargar()
-                        }
-                    }
-                }
-            )
-            Spacer(Modifier.height(6.dp))
-            LabAction(
-                label = "BORRAR IDENTIFICADOR DE INSTALACIÓN",
-                style = LabActionStyle.OUTLINE_MUTED,
-                palette = palette,
-                enabled = !ocupado,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    scope.launch {
-                        withContext(Dispatchers.IO) {
-                            ServicioInformes.borrarInstalacionId(context)
-                            cargar()
-                        }
-                        estado = "Identificador de instalación " +
-                            "borrado. Se generará uno nuevo solo si " +
-                            "el envío sigue aceptado y sale un informe."
-                    }
-                }
-            )
-        }
         Spacer(Modifier.height(8.dp))
         TextoRectangulo(
             palette,
