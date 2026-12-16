@@ -1094,6 +1094,27 @@ object AyudaModoActualizacionCompose {
             androidx.compose.runtime.mutableIntStateOf(0)
         }
         val versionActual = version
+        // Barra de carga del modo elegido (0-100, unos 5 s): el
+        // cambio real se aplica una sola vez al tocar; mientras
+        // carga, los botones quedan deshabilitados para no duplicar
+        // el cambio. Salir con atrás no deshace el modo ya aplicado.
+        var cargandoModo by remember { mutableStateOf<String?>(null) }
+        var porcentajeCarga by remember { mutableIntStateOf(0) }
+        androidx.compose.runtime.LaunchedEffect(cargandoModo) {
+            if (cargandoModo == null) return@LaunchedEffect
+            porcentajeCarga = 0
+            val inicio = androidx.compose.runtime.withFrameMillis { it }
+            while (porcentajeCarga < 100) {
+                val ahora = androidx.compose.runtime.withFrameMillis { it }
+                porcentajeCarga = CargaModo.porcentaje(ahora - inicio)
+            }
+            cerrar()
+        }
+        fun elegirModo(modo: String) {
+            if (cargandoModo != null) return
+            cargandoModo = modo
+            alElegir.accept(modo)
+        }
         // Altura de la PANTALLA real, no del contenedor del propio
         // diálogo: LocalWindowInfo dentro de un Dialog devuelve el
         // tamaño de esa ventana (aún sin medir al componer), y la
@@ -1153,10 +1174,8 @@ object AyudaModoActualizacionCompose {
                     rellenoHorizontal = 14,
                     rellenoVertical = 10,
                     espaciadoLetras = true,
-                    onClick = {
-                        cerrar()
-                        alElegir.accept(ModoOperacion.OFFLINE)
-                    }
+                    habilitado = cargandoModo == null,
+                    onClick = { elegirModo(ModoOperacion.OFFLINE) }
                 )
                 BotonEnvio(
                     "ONLINE COMPLETO",
@@ -1169,11 +1188,42 @@ object AyudaModoActualizacionCompose {
                     rellenoHorizontal = 14,
                     rellenoVertical = 10,
                     espaciadoLetras = true,
-                    onClick = {
-                        cerrar()
-                        alElegir.accept(ModoOperacion.ONLINE)
-                    }
+                    habilitado = cargandoModo == null,
+                    onClick = { elegirModo(ModoOperacion.ONLINE) }
                 )
+                if (cargandoModo != null) {
+                    TextoEnvio(
+                        "CARGANDO MODO " +
+                            ModoOperacion.etiqueta(cargandoModo),
+                        if (cargandoModo == ModoOperacion.OFFLINE) {
+                            palette.green
+                        } else {
+                            palette.accent
+                        },
+                        tamanoBase = 11f,
+                        centrado = true,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)
+                    )
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { porcentajeCarga / 100f },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color(
+                            if (cargandoModo == ModoOperacion.OFFLINE) {
+                                palette.green
+                            } else {
+                                palette.accent
+                            }
+                        ),
+                        trackColor = Color(palette.stroke)
+                    )
+                    TextoEnvio(
+                        porcentajeCarga.toString() + " %",
+                        palette.text,
+                        tamanoBase = 12f,
+                        centrado = true,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                    )
+                }
                 if (inicial) {
                     BotonEnvio(
                         "ELEGIR DESPUÉS",
@@ -1185,6 +1235,7 @@ object AyudaModoActualizacionCompose {
                         rellenoHorizontal = 14,
                         rellenoVertical = 10,
                         espaciadoLetras = true,
+                        habilitado = cargandoModo == null,
                         onClick = {
                             cerrar()
                             alDespues.run()
