@@ -1,3 +1,11 @@
+/*
+ * Laboratorio de Stickers (SoundStickerStudio)
+ * Copyright (c) 2026 Dujani. Todos los derechos reservados.
+ *
+ * Sin licencia de uso, copia, modificación ni redistribución sin el
+ * permiso previo y por escrito de su autor. Véase el archivo LICENSE.
+ */
+
 package com.dujani.soundsticker
 
 import androidx.core.graphics.scale

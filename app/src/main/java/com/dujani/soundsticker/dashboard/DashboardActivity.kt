@@ -1,3 +1,11 @@
+/*
+ * Laboratorio de Stickers (SoundStickerStudio)
+ * Copyright (c) 2026 Dujani. Todos los derechos reservados.
+ *
+ * Sin licencia de uso, copia, modificación ni redistribución sin el
+ * permiso previo y por escrito de su autor. Véase el archivo LICENSE.
+ */
+
 package com.dujani.soundsticker.dashboard
 
 import android.content.BroadcastReceiver
@@ -451,6 +459,17 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
         // actualizaciones y, debajo, la versión instalada.
         Spacer(Modifier.height(22.dp))
         SeccionActualizacion(scheme)
+        // Debajo de la versión actual: aviso de licencia visible.
+        Spacer(Modifier.height(22.dp))
+        TarjetaInfo(
+            scheme,
+            "LICENCIA",
+            "© 2026 Dujani. Todos los derechos reservados. Sin licencia " +
+                "de uso, copia, modificación ni redistribución sin el " +
+                "permiso previo y por escrito de su autor. Los " +
+                "componentes de terceros conservan sus propias licencias.",
+            scheme.accent
+        )
     }
 
     @Composable
