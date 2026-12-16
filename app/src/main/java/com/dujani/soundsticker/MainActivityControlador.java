@@ -8489,41 +8489,16 @@ public abstract class MainActivityControlador extends ComponentActivity {
                             + "sticker ya no existe. No se envía nada.");
                     return;
                 }
-                setStatus("REENVÍO PREPARADO\n" + ultimo.sticker.fileName
+                int totalUltimos = ultimo.pack.stickers.size();
+                setStatus("REENVÍO PREPARADO\n" + totalUltimos
+                        + (totalUltimos == 1 ? " sticker" : " stickers")
                         + " · " + tipo
                         + "\nAún no se ha enviado nada. Elige mecanismo y destinatario.");
                 prep.mensaje.set(
-                        "Preparando el menú con el último sticker verificado…");
-                // Vista individual: solo ese sticker, no el pack completo.
-                StickerPackBuilder.Pack vista = new StickerPackBuilder.Pack();
-                vista.id = ultimo.pack.id;
-                vista.name = ultimo.pack.name;
-                vista.publisher = ultimo.pack.publisher;
-                vista.trayFile = ultimo.pack.trayFile;
-                vista.animated = ultimo.pack.animated;
-                vista.segmentSeconds = ultimo.pack.segmentSeconds;
-                vista.imageDataVersion = ultimo.pack.imageDataVersion;
-                vista.sourcePath = ultimo.pack.sourcePath;
-                vista.sourceKey = ultimo.pack.sourceKey;
-                vista.createdAt = ultimo.pack.createdAt;
-                vista.vistaIndividual = true;
-                vista.stickers.add(ultimo.sticker);
-                int indiceNombre = numeroDePar(ultimo.sticker.fileName) - 1;
-                if (indiceNombre < 0) {
-                    for (int i = 0; i < ultimo.pack.stickers.size(); i++) {
-                        if (ultimo.pack.stickers.get(i).fileName
-                                .equals(ultimo.sticker.fileName)) {
-                            indiceNombre = i;
-                            break;
-                        }
-                    }
-                }
-                if (indiceNombre >= 0
-                        && indiceNombre < ultimo.pack.stickerNames.size()) {
-                    vista.stickerNames.add(
-                            ultimo.pack.stickerNames.get(indiceNombre));
-                }
-                prepararMenuAsync(prep, vista, ultimo.sound, ultimo.media);
+                        "Preparando el menú con los últimos stickers verificados…");
+                // Pack entero creado (1, 10, 20 o 50): conteo, vista y
+                // opciones reflejan todos, igual que al crear.
+                prepararMenuAsync(prep, ultimo.pack, ultimo.sound, ultimo.media);
             });
         }, "reenviar-ultimo-sticker").start();
     }

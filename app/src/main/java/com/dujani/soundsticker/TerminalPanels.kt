@@ -1,12 +1,18 @@
 package com.dujani.soundsticker
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -196,6 +202,49 @@ internal fun PanelWhatsApp(
         mutableStateOf(EstadoIdentidades(emptyList(), ""))
     }
     var panelPerfil by remember { mutableStateOf(false) }
+    var codigoVinculacion by remember { mutableStateOf<String?>(null) }
+    var codigoCopiado by remember { mutableStateOf(false) }
+    // Código de vinculación generado por el motor (whatsapp/codigo.json):
+    // al aparecer uno nuevo se copia solo al portapapeles con aviso, y
+    // dejándolo presionado se vuelve a copiar.
+    LaunchedEffect(Unit) {
+        var ultimoTiempo = 0L
+        while (true) {
+            val leido = withContext(Dispatchers.IO) {
+                runCatching {
+                    val archivo = java.io.File(
+                        context.filesDir, "terminal/whatsapp/codigo.json"
+                    )
+                    if (!archivo.isFile) return@runCatching null
+                    val json = org.json.JSONObject(archivo.readText())
+                    if (json.optString("estado") != "pendiente") {
+                        return@runCatching null
+                    }
+                    val tiempo = json.optLong("tiempo")
+                    if (System.currentTimeMillis() - tiempo > 120_000L) {
+                        return@runCatching null
+                    }
+                    json.optString("codigo").takeIf { it.isNotBlank() }
+                        ?.let { it to tiempo }
+                }.getOrNull()
+            }
+            if (leido != null && leido.second != ultimoTiempo) {
+                val primero = ultimoTiempo == 0L
+                ultimoTiempo = leido.second
+                codigoVinculacion = leido.first
+                if (!primero || System.currentTimeMillis() -
+                    leido.second < 15_000L
+                ) {
+                    copiarCodigoVinculacion(context, leido.first)
+                    codigoCopiado = true
+                }
+            } else if (leido == null) {
+                codigoVinculacion = null
+                codigoCopiado = false
+            }
+            delay(1000)
+        }
+    }
     var pais by remember { mutableStateOf(WhatsAppPaises.detectar(context)) }
     var panelPais by remember { mutableStateOf(false) }
     val pedirNotificaciones = rememberLauncherForActivityResult(
@@ -482,6 +531,50 @@ internal fun PanelWhatsApp(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            if (codigoVinculacion != null) {
+                Spacer(Modifier.height(8.dp))
+                @OptIn(ExperimentalFoundationApi::class)
+                Box(
+                    Modifier.fillMaxWidth()
+                        .border(
+                            1.dp, Color(palette.green),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .combinedClickable(
+                            onClick = {},
+                            onLongClick = {
+                                copiarCodigoVinculacion(
+                                    context, codigoVinculacion!!
+                                )
+                                codigoCopiado = true
+                            }
+                        )
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            "CÓDIGO DE VINCULACIÓN",
+                            color = Color(palette.muted),
+                            fontSize = fsp(10f)
+                        )
+                        Text(
+                            codigoVinculacion!!,
+                            color = Color(palette.text),
+                            fontSize = fsp(22f)
+                        )
+                        Text(
+                            if (codigoCopiado) {
+                                "Copiado al portapapeles: pégalo en WhatsApp"
+                            } else {
+                                "Déjalo presionado para copiarlo"
+                            },
+                            color = Color(palette.green),
+                            fontSize = fsp(10f)
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(12.dp))
             LabSectionLabel("SESIÓN", palette)
             Spacer(Modifier.height(6.dp))
@@ -533,14 +626,14 @@ internal fun PanelWhatsApp(
             Text(
                 inspeccion.detalle,
                 color = Color(palette.muted),
-                fontSize = fsp(9f)
+                fontSize = fsp(10f)
             )
             Text(
                 "Servicio: ${inspeccion.servicio} · Notificación: ${inspeccion.notificacion}\n" +
                     "Sesión: ${inspeccion.sesion} · Conexión: ${inspeccion.conexion}",
                 color = Color(palette.muted),
-                fontSize = fsp(8f),
-                lineHeight = fsp(11f)
+                fontSize = fsp(10f),
+                lineHeight = fsp(13f)
             )
             val autoarranque = remember(inspeccion.actualizado) {
                 PermisosApp.autoarranqueRecibido(context)
@@ -552,7 +645,7 @@ internal fun PanelWhatsApp(
                         "conexión no vuelve sola, activa el autoarranque de la " +
                         "app en PERMISOS.",
                     color = Color(palette.amber),
-                    fontSize = fsp(9f)
+                    fontSize = fsp(10f)
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -1445,7 +1538,12 @@ private fun EditorIdentidad(
                 " · icono " + WhatsAppIdentidad.etiquetaIcono(icono) +
                 if (version.isBlank()) " · sin versión"
                 else " · versión " + version.trim()
-        },
+        } + if (icono == "WEAR_OS") {
+            ". Con el icono Reloj Wear OS, WhatsApp sustituye el " +
+                "nombre por «Wear OS» en Dispositivos vinculados: " +
+                "el icono manda y tu nombre personalizado no se " +
+                "mostrará con este icono"
+        } else "",
         color = Color(palette.accent),
         fontSize = fsp(11f)
     )
@@ -1810,4 +1908,15 @@ internal fun PanelPermisos(
             )
         }
     }
+}
+/** Copia el código de vinculación y avisa en pantalla. */
+private fun copiarCodigoVinculacion(context: Context, codigo: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE)
+        as? ClipboardManager ?: return
+    cm.setPrimaryClip(ClipData.newPlainText("Código de vinculación", codigo))
+    Toast.makeText(
+        context,
+        "Código de vinculación copiado: pégalo en WhatsApp",
+        Toast.LENGTH_LONG
+    ).show()
 }

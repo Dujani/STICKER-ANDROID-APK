@@ -603,6 +603,15 @@ object WhatsAppIdentidad {
         "UNKNOWN" to "Desconocido"
     )
 
+    /**
+     * Iconos con los que WhatsApp sustituye el nombre anunciado por
+     * el suyo en Dispositivos vinculados (comprobado en el teléfono
+     * de Dujani con «HOLA SOY TU RELOJ» + Reloj Wear OS: se vio
+     * «Wear OS»). El icono solo debería añadir el icono, pero el
+     * servidor manda: la vista previa dice el nombre real.
+     */
+    val NOMBRES_SUSTITUIDOS = mapOf("WEAR_OS" to "Wear OS")
+
     /** Iconos de navegador: WhatsApp antepone su nombre al texto. */
     val ICONOS_NAVEGADOR = setOf(
         "CHROME", "FIREFOX", "EDGE", "SAFARI", "OPERA", "IE"
@@ -765,6 +774,7 @@ object WhatsAppIdentidad {
         val normalizada = normalizar(identidad).getOrThrow()
         val tupla = tuplaAnunciada(normalizada)
         val icono = iconoValido(normalizada.icono)
+        NOMBRES_SUSTITUIDOS[icono]?.let { return it }
         val navegador = when {
             icono in ICONOS_NAVEGADOR -> nombreNavegadorIcono(icono)
             icono.isNotEmpty() -> ""

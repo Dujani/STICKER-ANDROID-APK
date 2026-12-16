@@ -2803,9 +2803,16 @@ function listaConservados() {
     'conexion.json', 'estado.txt', 'daemon.pid', 'pausa.req',
     'socket.owner', 'bloqueo', 'codigo.json'
   ])
+  // Ocultos de la vista por petición de Dujani (la limpieza real no
+  // cambia; solo no se listan).
+  const ocultosWa = new Set([
+    'arranque_recibido.txt', 'aud.json', 'aud.log', 'control.token',
+    'corruptos', 'cripto.log.1', 'fondo_anterior.log', 'fondo.log',
+    'mensajes-recientes.json'
+  ])
   try {
     for (const nombre of fs.readdirSync(WA).sort()) {
-      if (!conocidas.has(nombre)) {
+      if (!conocidas.has(nombre) && !ocultosWa.has(nombre)) {
         anadir(path.join(WA, nombre), `whatsapp/${nombre}`)
       }
     }
@@ -2814,20 +2821,26 @@ function listaConservados() {
     ['stickers', 'Los stickers creados'],
     ['audios', 'Los audios creados'],
     ['packs', 'Los packs creados'],
-    ['tareas', 'Las tareas'],
-    ['registros', 'Los registros de actividad'],
-    ['node', 'El motor Node/Baileys extraído'],
     ['temas', 'Los temas'],
     ['ajustes', 'Los ajustes']
   ]
-  const vistas = new Set(['whatsapp'])
+  // Ocultas de la vista: tareas, registros y motor extraído.
+  const vistas = new Set(['whatsapp', 'tareas', 'registros', 'node'])
   for (const [nombre, etiqueta] of categorias) {
     vistas.add(nombre)
     anadir(path.join(HOME, nombre), etiqueta)
   }
+  const ocultosHome = new Set([
+    '_node.lock', 'bin', 'cache', 'e2e.sh', 'e2e2.sh', 'home',
+    'informes', 'media', 'mediciones', 'profile.sh', 'salida',
+    'tls', 'tmp', 'ultimo'
+  ])
   try {
     for (const nombre of fs.readdirSync(HOME).sort()) {
-      if (!vistas.has(nombre) && !/^node\.tmp-/.test(nombre)) {
+      if (!vistas.has(nombre) && !ocultosHome.has(nombre) &&
+          !/^node\.tmp-/.test(nombre) &&
+          !/^debug-.*\.json$/.test(nombre) &&
+          !/^res-.*\.json$/.test(nombre)) {
         anadir(path.join(HOME, nombre), nombre)
       }
     }
