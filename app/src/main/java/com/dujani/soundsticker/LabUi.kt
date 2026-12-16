@@ -9,6 +9,18 @@
 package com.dujani.soundsticker
 
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -155,8 +167,7 @@ fun firmaPaletaIcono(palette: ThemeManager.Palette): String =
 
 /**
  * Icono animado con contorno de la cabecera principal, tal cual: mismo
- * tamaño por defecto (64 dp), mismo movimiento (EqualizerView en modo
- * neón), mismos colores derivados del tema y mismo contorno global.
+ * tamaño por defecto (64 dp), corazón con latido de audio, mismos colores derivados del tema y mismo contorno global.
  * Se usa en la cabecera principal y en los encabezados de los demás
  * menús y submenús; al cambiar el tema/personalización se recrea con
  * los colores nuevos, igual que en la cabecera principal.
@@ -182,24 +193,83 @@ fun IconoLaboratorioAnimado(
             ),
         contentAlignment = Alignment.Center
     ) {
-        key(firmaPaletaIcono(palette)) {
-            val animacionesIcono = AnimacionesUi.activasCompose()
-            AndroidView(
-                factory = { contexto ->
-                    com.dujani.soundsticker.dashboard.EqualizerView(
-                        contexto, true
-                    ).apply {
-                        contentDescription =
-                            "Icono de ecualizador StickerTech"
-                    }
-                },
-                update = { vista ->
-                    vista.setAnimationsEnabled(animacionesIcono)
-                },
+        // Átomo (opción 4, sin nota ni barras): electrones
+        // orbitando alrededor del núcleo. Con animaciones
+        // reducidas queda fijo.
+        val animacionesIcono = AnimacionesUi.activasCompose()
+        val fase = if (animacionesIcono) {
+            val transicion = rememberInfiniteTransition(label = "orbita")
+            val f by transicion.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(3600, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "fase-orbita"
+            )
+            f
+        } else {
+            0f
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(R.drawable.icono_atomo),
+                contentDescription = "Átomo de Laboratorio de Stickers",
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(4.dp)
+                    .clip(forma)
             )
+            if (animacionesIcono) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val centro = androidx.compose.ui.geometry.Offset(
+                        size.width / 2f, size.height / 2f
+                    )
+                    val colores = listOf(
+                        Color(0xFF4DD0E1), Color(0xFF69F0AE),
+                        Color(0xFFFFD54F)
+                    )
+                    // Tres órbitas inclinadas; un electrón brillante
+                    // recorre cada una alrededor del núcleo.
+                    for (i in 0..2) {
+                        val inclinacion = Math.toRadians(
+                            (i * 60 - 20).toDouble()
+                        )
+                        val angulo = fase * 2.0 * Math.PI +
+                            i * 2.1
+                        val rx = size.width * 0.42f
+                        val ry = size.height * 0.16f
+                        val ex = (rx * kotlin.math.cos(angulo)).toFloat()
+                        val ey = (ry * kotlin.math.sin(angulo)).toFloat()
+                        val cosI = kotlin.math.cos(inclinacion).toFloat()
+                        val sinI = kotlin.math.sin(inclinacion).toFloat()
+                        val pos = androidx.compose.ui.geometry.Offset(
+                            centro.x + ex * cosI - ey * sinI,
+                            centro.y + ex * sinI + ey * cosI
+                        )
+                        drawCircle(
+                            color = colores[i].copy(alpha = 0.35f),
+                            radius = 6.5f, center = pos
+                        )
+                        drawCircle(
+                            color = colores[i],
+                            radius = 3.4f, center = pos
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = 1.4f,
+                            center = pos + androidx.compose.ui.geometry
+                                .Offset(-1f, -1f)
+                        )
+                    }
+                }
+            }
         }
     }
 }
