@@ -298,13 +298,47 @@ class ThemePresetUiTest {
         val estilo = ThemeManager.getUiStyle(activity)
         val original = StyleConfigStore.forStyle(activity, estilo)
         try {
-            irATarjeta(7, "RECTOS")
+            // RECTOS vive cerca del principio de la tarjeta 7 (fila
+            // BOTONES Y CONTROLES). Ruta acotada y directa: salto por
+            // índice a la tarjeta y ScrollBy exacto hasta centrar el
+            // chip, sin gestos repetidos ni waitForIdle. El recorrido
+            // genérico anterior (hasta 300 pasos con gesto de media
+            // ventana y espera a idle en cada paso, repetido dos
+            // veces) oscilaba alrededor del chip y agotaba el timeout
+            // de 120 s de la prueba en waitForIdle/Espresso onIdle.
+            // Las animaciones ya van reducidas desde prepararUi
+            // (AnimacionesUi.reducirForzado), pero esta prueba no
+            // depende de llegar a idle: espera por condición.
+            val lista = rule.onNodeWithTag("theme_list")
+            runCatching { lista.performScrollToIndex(7) }
+            assertTrue(
+                "RECTOS no se compuso en la tarjeta 7 de Temas",
+                EntornoPrueba.esperarHasta(10_000) {
+                    rule.onAllNodesWithText("RECTOS")
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+            )
+            assertTrue(
+                "No se centró «RECTOS» en la tarjeta 7 de Temas",
+                EntornoPrueba.desplazarHastaTexto(
+                    rule, lista, "RECTOS",
+                    maxPasos = 16, timeoutMs = 15_000,
+                    permitirGesto = false
+                )
+            )
+            rule.onNodeWithText("RECTOS").assertIsDisplayed()
             // El chip vive en una fila con desplazamiento horizontal: se
             // invoca su acción de clic para no depender de la posición
             // exacta en pantalla.
             rule.onNodeWithText("RECTOS")
                 .performSemanticsAction(SemanticsActions.OnClick)
-            rule.waitForIdle()
+            assertTrue(
+                "RECTOS no guardó la preferencia del estilo activo",
+                EntornoPrueba.esperarHasta(10_000) {
+                    StyleConfigStore.forStyle(activity, estilo).controls ==
+                        StyleVisuals.CONTROL_SQUARE
+                }
+            )
             assertEquals(
                 StyleVisuals.CONTROL_SQUARE,
                 StyleConfigStore.forStyle(activity, estilo).controls
@@ -338,19 +372,18 @@ class ThemePresetUiTest {
         // de la ventana, donde performScrollToNode (solo hacia
         // abajo) se iba al final de la lista y fallaba.
         val mostrado = MayusculasUi.aplicar(texto).toString()
-        // RECTOS vive en lo hondo de la tarjeta 7: si el recorrido
-        // dentro del ítem enorme se queda corto, se vuelve al
-        // principio de la tarjeta y se recorre de nuevo antes de
-        // fallar (desplazamiento bidireccional con movimiento
-        // verificado, ver EntornoPrueba).
+        // Si el recorrido dentro del ítem enorme se queda corto, se
+        // vuelve al principio de la tarjeta y se recorre de nuevo
+        // antes de fallar (desplazamiento bidireccional centrado con
+        // movimiento verificado y límites de pasos/tiempo, ver
+        // EntornoPrueba).
         var llegado = EntornoPrueba.desplazarHastaTexto(
-            rule, lista, mostrado
+            rule, lista, mostrado, maxPasos = 60, timeoutMs = 25_000
         )
         if (!llegado) {
             runCatching { lista.performScrollToIndex(indice) }
-            rule.waitForIdle()
             llegado = EntornoPrueba.desplazarHastaTexto(
-                rule, lista, mostrado
+                rule, lista, mostrado, maxPasos = 60, timeoutMs = 20_000
             )
         }
         assertTrue(

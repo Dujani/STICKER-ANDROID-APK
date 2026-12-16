@@ -87,7 +87,7 @@ class RecipientPickerUiTest {
             inicial.any { it.equals("ENVIAR A SELECCIONADOS", true) })
 
         // Marcar a Ana actualiza el contador y el resumen individual.
-        assertTrue("No se pudo marcar a Ana", pulsarCasillaDe("Ana"))
+        assertTrue("No se pudo marcar a Ana\n${volcado()}", pulsarCasillaDe("Ana"))
         val marcado = esperarTextos(6_000) {
             it.any { t -> t.contains("SELECCIONADOS: 1") }
         }
@@ -147,14 +147,15 @@ class RecipientPickerUiTest {
 
         // Y la propia casilla marca y desmarca al pulsarla
         // directamente (segundo clic sobre el nodo checkable).
-        assertTrue("No se pudo volver a marcar a Ana",
+        assertTrue("No se pudo volver a marcar a Ana\n${volcado()}",
             pulsarCasillaDe("Ana"))
         val remarcado = esperarTextos(6_000) {
             it.any { t -> t.contains("SELECCIONADOS: 1") }
         }
         assertTrue("El contador no refleja el remarcado: $remarcado",
             remarcado.any { it.contains("SELECCIONADOS: 1") })
-        assertTrue("No se pudo desmarcar a Ana desde su casilla",
+        assertTrue(
+            "No se pudo desmarcar a Ana desde su casilla\n${volcado()}",
             pulsarCasillaDe("Ana"))
         val desmarcado = esperarTextos(6_000) {
             it.any { t -> t.contains("SELECCIONADOS: 0") }
@@ -237,88 +238,111 @@ class RecipientPickerUiTest {
     }
 
     /**
-     * Casilla de un destinatario. La fila NO es clickable: el único
-     * nodo con OnClick que alterna la selección es el Checkbox
-     * (onCheckedChange en MainDialogsUi.mostrarDestinos), y hay otra
-     * casilla marcada por defecto encima (audio integrado Baileys).
+     * Casilla de un destinatario. Estructura real de la fila en
+     * MainDialogsUi.mostrarDestinos: Row { Checkbox; TextoEnvio(
+     * "NOMBRE\nJID") }, sin fila clickable: el único nodo que alterna
+     * la selección es el Checkbox. Encima, fuera de la LazyColumn,
+     * hay otra casilla marcada por defecto (modo nativo, «Audio
+     * integrado en el sticker (Baileys)»), que no debe confundirse
+     * con la de ningún destinatario.
      *
-     * Emparejado por orden del árbol: en la jerarquía de
-     * accesibilidad cada fila publica su Checkbox inmediatamente
-     * antes que su etiqueta «NOMBRE\nJID», así que la casilla de Ana
-     * es la checkable que precede a su etiqueta. El emparejado por
-     * ancestro/solape anterior devolvía la casilla del modo nativo
-     * (sigue marcada) tras DESELECCIONAR TODOS con el contador ya a
-     * cero. Como cordura geométrica se exige que la casilla
-     * precedente comparta fila con la etiqueta; si no, se cae al
-     * solape vertical.
+     * Emparejado por fila: la etiqueta es el nodo de texto más corto
+     * que contiene el nombre y la arroba del JID (un ancestro que
+     * agregara textos de descendientes sería más largo y su índice
+     * en el recorrido previo a la etiqueta emparejaba con la casilla
+     * equivocada); la casilla es la checkable a la izquierda de la
+     * etiqueta, con solape vertical con ella y el centro más cercano
+     * al suyo. Eso excluye la del modo nativo, que está varias filas
+     * por encima. Si los límites vinieran vacíos (fila recortada por
+     * el scroll del diálogo), se cae a la checkable que precede a la
+     * etiqueta en el recorrido del árbol.
      */
     private fun casillaDe(nombre: String): AccessibilityNodeInfo? {
         val nodos = ArrayList<AccessibilityNodeInfo>()
         recorrer(instrumentation.uiAutomation.rootInActiveWindow) { nodos.add(it) }
-        // La etiqueta de la fila es «NOMBRE\nJID»: se exige la arroba
-        // del JID para no confundirla con el resumen «CHAT ANA».
-        val indice = nodos.indexOfFirst {
-            val texto = it.text?.toString() ?: ""
-            texto.contains(nombre, true) && texto.contains("@") &&
-                !it.isCheckable
-        }
-        if (indice < 0) return null
-        val etiqueta = nodos[indice]
+        val etiqueta = nodos
+            .filter {
+                val texto = it.text?.toString() ?: ""
+                texto.contains(nombre, true) && texto.contains("@") &&
+                    !it.isCheckable
+            }
+            .minByOrNull { it.text?.toString()?.length ?: Int.MAX_VALUE }
+            ?: return null
         fun limites(nodo: AccessibilityNodeInfo): android.graphics.Rect {
             val rect = android.graphics.Rect()
             nodo.getBoundsInScreen(rect)
             return rect
         }
         val fila = limites(etiqueta)
-        val precedente = (indice - 1 downTo 0)
+        if (fila.width() > 0 && fila.height() > 0) {
+            val deLaFila = nodos.filter { it.isCheckable }
+                .filter { casilla ->
+                    val rect = limites(casilla)
+                    rect.width() > 0 && rect.height() > 0 &&
+                        rect.centerX() < fila.left &&
+                        minOf(rect.bottom, fila.bottom) >
+                        maxOf(rect.top, fila.top)
+                }
+                .minByOrNull { casilla ->
+                    kotlin.math.abs(
+                        limites(casilla).centerY() - fila.centerY()
+                    )
+                }
+            if (deLaFila != null) return deLaFila
+        }
+        // Respaldo por orden del árbol: la checkable que precede a la
+        // etiqueta (en la fila, el Checkbox va antes que el texto).
+        val indice = nodos.indexOf(etiqueta)
+        if (indice <= 0) return null
+        return (indice - 1 downTo 0)
             .map { nodos[it] }
             .firstOrNull { it.isCheckable }
-        if (precedente != null) {
-            val rect = limites(precedente)
-            val mismaFila = minOf(rect.bottom, fila.bottom) >
-                maxOf(rect.top, fila.top) ||
-                kotlin.math.abs(rect.centerY() - fila.centerY()) <=
-                    maxOf(fila.height(), rect.height())
-            if (mismaFila) return precedente
-        }
-        // Respaldo por solape vertical si el orden cambia.
-        return nodos.filter { it.isCheckable }
-            .filter { casilla ->
-                val rect = limites(casilla)
-                minOf(rect.bottom, fila.bottom) >
-                    maxOf(rect.top, fila.top)
-            }
-            .minByOrNull { casilla ->
-                kotlin.math.abs(
-                    limites(casilla).centerY() - fila.centerY()
-                )
-            }
     }
 
     /**
      * Pulsa la casilla y verifica que alterna de verdad, con nodo
      * fresco en cada intento: primero la acción de clic del nodo
-     * checkable (el Checkbox, único OnClick que alterna) y, si el
-     * estado no cambia, un toque real en el centro de la casilla.
+     * checkable (el Checkbox, único OnClick que alterna) y solo si
+     * el estado sigue sin cambiar tras verificarlo de nuevo, un toque
+     * real en el centro de la casilla fresca y visible. El toque
+     * inyectado sin esa verificación deshacía el marcado que la
+     * acción de accesibilidad ya había hecho (doble alternancia) y
+     * la prueba fallaba en el marcado inicial.
      */
     private fun pulsarCasillaDe(nombre: String): Boolean {
         val antes = casillaDe(nombre)?.isChecked ?: return false
-        fun alterno(): Boolean = EntornoPrueba.esperarHasta(3_000) {
+        fun alterno(): Boolean = EntornoPrueba.esperarHasta(4_000) {
+            instrumentation.waitForIdleSync()
             casillaDe(nombre)?.isChecked == !antes
         }
-        val casilla = casillaDe(nombre) ?: return false
-        if (casilla.performAction(AccessibilityNodeInfo.ACTION_CLICK) &&
-            alterno()
-        ) {
-            return true
+        repeat(2) {
+            // Estado verificado antes de cada intento: si ya alternó,
+            // no se vuelve a pulsar.
+            if (casillaDe(nombre)?.isChecked == !antes) return true
+            val casilla = casillaDe(nombre) ?: return false
+            if (casilla.performAction(AccessibilityNodeInfo.ACTION_CLICK) &&
+                alterno()
+            ) {
+                return true
+            }
+            if (casillaDe(nombre)?.isChecked == !antes) return true
         }
-        // La acción de accesibilidad no alternó: toque real sobre el
-        // centro de la casilla fresca.
+        // La acción de accesibilidad no alternó en dos intentos con
+        // nodo fresco: toque real, solo con el estado aún sin cambiar
+        // y la casilla entera dentro de la pantalla (un toque sobre
+        // una casilla recortada por el scroll caería en otro control).
         val fresca = casillaDe(nombre) ?: return false
         if (fresca.isChecked != antes) return true
         val rect = android.graphics.Rect()
         fresca.getBoundsInScreen(rect)
-        if (rect.width() <= 0 || rect.height() <= 0) return false
+        val pantalla = context.resources.displayMetrics
+        if (rect.width() <= 0 || rect.height() <= 0 ||
+            rect.left < 0 || rect.top < 0 ||
+            rect.right > pantalla.widthPixels ||
+            rect.bottom > pantalla.heightPixels
+        ) {
+            return false
+        }
         val ahora = android.os.SystemClock.uptimeMillis()
         val x = rect.centerX().toFloat()
         val y = rect.centerY().toFloat()

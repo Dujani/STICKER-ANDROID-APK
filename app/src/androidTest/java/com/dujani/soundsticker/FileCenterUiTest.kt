@@ -143,10 +143,15 @@ class FileCenterUiTest {
         // corto se reintenta una vez (el desplazamiento es
         // bidireccional y verifica movimiento real) antes de fallar.
         val lista = rule.onNodeWithTag("fileCenterList")
+        // Centrado completo en ventana (no solo asomar): ACTUALIZAR
+        // quedaba parcialmente fuera y assertIsDisplayed fallaba con
+        // el nodo ya encontrado. Recorridos acotados en tiempo.
         val llegado = EntornoPrueba.desplazarHastaTexto(
-            rule, lista, texto, substring = substring
+            rule, lista, texto, substring = substring,
+            maxPasos = 60, timeoutMs = 25_000
         ) || EntornoPrueba.desplazarHastaTexto(
-            rule, lista, texto, substring = substring
+            rule, lista, texto, substring = substring,
+            maxPasos = 60, timeoutMs = 15_000
         )
         assertTrue(
             "No se llegó a «$texto» en el Centro de Archivos",

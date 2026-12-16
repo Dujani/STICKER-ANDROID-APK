@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -118,18 +119,30 @@ object EntornoPrueba {
     }
 
     /**
-     * Desplaza [lista] hasta que un texto quede dentro de su ventana.
+     * Desplaza [lista] hasta que un texto quede CENTRADO en su ventana.
      *
      * `performScrollToNode` solo busca hacia abajo: si el destino ya
      * quedó por encima (tarjetas enormes de Temas, conteo del Centro
      * de Archivos tras bajar a Opciones avanzadas) seguía hasta el
      * final de la lista y fallaba con la lista ya al fondo. Aquí se
      * lee la posición real del nodo en la semántica y se desplaza con
-     * la acción ScrollBy en la dirección que toca, en pasos de como
-     * mucho el 85 % de la ventana; si el nodo aún no está compuesto
-     * (LazyColumn) se avanza hacia abajo y, al llegar al final sin
-     * encontrarlo, se busca hacia arriba. Devuelve si quedó visible;
-     * quien llama aserta con el texto buscado en el mensaje.
+     * la acción ScrollBy en la dirección que toca; si el nodo aún no
+     * está compuesto (LazyColumn) se avanza hacia abajo y, al llegar
+     * al final sin encontrarlo, se busca hacia arriba.
+     *
+     * Éxito = nodo completo dentro de la ventana y centrado (o, en el
+     * límite del scroll, completo aunque no se pueda centrar; o nodo
+     * más alto que la ventana con su centro alineado). Antes bastaba
+     * que el centro asomara en la ventana o que se viera el 50 %:
+     * VOLVER A STICKERS (Información) y ACTUALIZAR (Centro de
+     * Archivos) quedaban parcialmente fuera y `assertIsDisplayed`
+     * fallaba con el nodo ya encontrado.
+     *
+     * Sin `waitForIdle`: con una animación constante en la pantalla
+     * (Temas) cada paso esperaba a un idle que no llegaba y el bucle
+     * agotaba el timeout de 120 s de la prueba. El movimiento se
+     * verifica sondeando la posición real con límite por paso, y el
+     * recorrido entero tiene [maxPasos] y [timeoutMs] acotados.
      *
      * Ojo con el texto: la interfaz se pinta en mayúsculas puras
      * (TextoMayusculas), así que hay que buscar el texto tal como se
@@ -141,8 +154,12 @@ object EntornoPrueba {
         texto: String,
         substring: Boolean = false,
         useUnmergedTree: Boolean = false,
-        maxPasos: Int = 300
-    ): Boolean = desplazarHastaNodo(rule, lista, maxPasos) {
+        maxPasos: Int = 80,
+        timeoutMs: Long = 30_000,
+        permitirGesto: Boolean = true
+    ): Boolean = desplazarHastaNodo(
+        rule, lista, maxPasos, timeoutMs, permitirGesto
+    ) {
         rule.onAllNodesWithText(
             texto, substring = substring, useUnmergedTree = useUnmergedTree
         ).fetchSemanticsNodes()
@@ -153,8 +170,12 @@ object EntornoPrueba {
         rule: ComposeContentTestRule,
         lista: SemanticsNodeInteraction,
         etiqueta: String,
-        maxPasos: Int = 300
-    ): Boolean = desplazarHastaNodo(rule, lista, maxPasos) {
+        maxPasos: Int = 80,
+        timeoutMs: Long = 30_000,
+        permitirGesto: Boolean = true
+    ): Boolean = desplazarHastaNodo(
+        rule, lista, maxPasos, timeoutMs, permitirGesto
+    ) {
         rule.onAllNodesWithTag(etiqueta).fetchSemanticsNodes()
     }
 
@@ -162,16 +183,24 @@ object EntornoPrueba {
         rule: ComposeContentTestRule,
         lista: SemanticsNodeInteraction,
         maxPasos: Int,
+        timeoutMs: Long,
+        permitirGesto: Boolean,
         buscar: () -> List<SemanticsNode>
     ): Boolean {
         // Dirección de búsqueda cuando el nodo aún no está compuesto
         // (LazyColumn): primero hacia abajo y, al llegar al final sin
         // encontrarlo, hacia arriba. Cuando el nodo existe manda su
         // posición real, no esta dirección.
+        val limiteTiempo = System.currentTimeMillis() + timeoutMs
         var direccion = 1f
         var sinMovimientoAbajo = false
         var sinMovimientoArriba = false
-        repeat(maxPasos) {
+        // Pasos de centrado con el nodo ya completo en ventana: si el
+        // desplazamiento se pasa de largo alternando lados, se acepta
+        // completo en vez de oscilar alrededor del centro.
+        var pasosCentrado = 0
+        for (paso in 0 until maxPasos) {
+            if (System.currentTimeMillis() >= limiteTiempo) break
             val ventana = runCatching {
                 lista.fetchSemanticsNode().boundsInRoot
             }.getOrNull() ?: return false
@@ -183,32 +212,55 @@ object EntornoPrueba {
             }
             if (nodo != null) {
                 val limites = nodo.boundsInRoot
-                if (esVisible(limites, ventana)) return true
-                // Paso de como mucho el 60 % de la ventana: con el
-                // 85 % anterior un ScrollBy asíncrono aún sin aplicar
-                // se repetía y la lista oscilaba alrededor del
-                // destino (VOLVER A STICKERS, ACTUALIZAR al fondo de
-                // la tarjeta avanzada, RECTOS dentro de la tarjeta 7)
-                // sin que el centro entrara nunca en la ventana.
-                val dy = (limites.center.y - ventana.center.y)
-                    .coerceIn(-ventana.height * 0.6f, ventana.height * 0.6f)
-                if (kotlin.math.abs(dy) < 1f) {
-                    // Centro alineado pero fuera: nodo más alto que
-                    // la ventana; vale la intersección real.
-                    return interseccion(limites, ventana) > 0f
+                if (limites.height <= 0f) {
+                    // Compuesto pero aún sin medir: se reintenta en
+                    // el siguiente paso en vez de darlo por visible.
+                    Thread.sleep(80)
+                    continue
                 }
-                if (!desplazarLista(rule, lista, dy) { buscar() }) {
-                    // Sin movimiento ni con ScrollBy ni con gesto:
-                    // o ya estamos en el límite de la lista. Si el
-                    // nodo asoma de verdad en la ventana se acepta
-                    // (assertIsDisplayed lo ve); si no, no hay más
-                    // recorrido en esa dirección y se informa.
-                    return interseccion(limites, ventana) >=
-                        minOf(limites.height, ventana.height) * 0.5f
+                val diferencia = limites.center.y - ventana.center.y
+                val completo = dentroCompleto(limites, ventana)
+                val centrado = kotlin.math.abs(diferencia) <=
+                    maxOf(2f, ventana.height * 0.02f)
+                if (centrado &&
+                    (completo || limites.height > ventana.height)
+                ) {
+                    return true
+                }
+                if (completo) {
+                    pasosCentrado++
+                    if (pasosCentrado > 3) return true
+                }
+                // ScrollBy exacto hasta el centro, acotado a la
+                // ventana para no saltar por encima del destino.
+                val dy = diferencia.coerceIn(
+                    -ventana.height * 0.85f, ventana.height * 0.85f
+                )
+                if (kotlin.math.abs(dy) < 1f) {
+                    return completo ||
+                        interseccion(limites, ventana) >
+                        ventana.height * 0.5f
+                }
+                if (!desplazarLista(lista, dy, permitirGesto) { buscar() }) {
+                    // Sin movimiento: límite real del scroll. Solo
+                    // vale si el nodo fresco quedó completo en la
+                    // ventana (o es enorme y la cubre); asomar el
+                    // 50 % ya no se acepta.
+                    val fresco = buscar().minByOrNull { candidato ->
+                        kotlin.math.abs(
+                            candidato.boundsInRoot.center.y -
+                                ventana.center.y
+                        )
+                    } ?: return false
+                    val limitesFrescos = fresco.boundsInRoot
+                    return dentroCompleto(limitesFrescos, ventana) ||
+                        (limitesFrescos.height > ventana.height &&
+                            interseccion(limitesFrescos, ventana) >
+                            ventana.height * 0.5f)
                 }
             } else {
                 val dy = direccion * ventana.height * 0.6f
-                if (!desplazarLista(rule, lista, dy) { buscar() }) {
+                if (!desplazarLista(lista, dy, permitirGesto) { buscar() }) {
                     if (direccion > 0f) {
                         sinMovimientoAbajo = true
                         direccion = -1f
@@ -225,24 +277,22 @@ object EntornoPrueba {
             lista.fetchSemanticsNode().boundsInRoot
         }.getOrNull() ?: return false
         return buscar().any { nodo ->
-            esVisible(nodo.boundsInRoot, ventana)
+            val limites = nodo.boundsInRoot
+            dentroCompleto(limites, ventana) ||
+                (limites.height > ventana.height &&
+                    kotlin.math.abs(
+                        limites.center.y - ventana.center.y
+                    ) <= maxOf(2f, ventana.height * 0.02f))
         }
     }
 
-    /** Centro dentro de la ventana, o nodo enorme que la cubre. */
-    private fun esVisible(
+    /** Nodo entero dentro de la ventana, sin recorte arriba ni abajo. */
+    private fun dentroCompleto(
         limites: androidx.compose.ui.geometry.Rect,
         ventana: androidx.compose.ui.geometry.Rect
-    ): Boolean {
-        if (limites.height <= 0f) return false
-        if (limites.center.y >= ventana.top &&
-            limites.center.y <= ventana.bottom
-        ) {
-            return true
-        }
-        return limites.height > ventana.height &&
-            interseccion(limites, ventana) > ventana.height * 0.5f
-    }
+    ): Boolean = limites.height > 0f &&
+        limites.top >= ventana.top - 1f &&
+        limites.bottom <= ventana.bottom + 1f
 
     private fun interseccion(
         limites: androidx.compose.ui.geometry.Rect,
@@ -252,19 +302,23 @@ object EntornoPrueba {
 
     /**
      * Un paso de desplazamiento; devuelve si la lista se movió de
-     * verdad. Primero la acción semántica ScrollBy y, si no mueve
-     * nada (dentro de un ítem enorme de LazyColumn el rango de
-     * scroll publicado puede no cambiar aunque haya recorrido, y
-     * darlo por «sin recorrido» era el fallo de ACTUALIZAR/RECTOS),
-     * un gesto vertical real sobre la lista. El movimiento se
-     * verifica por los límites del nodo buscado y por la posición
-     * publicada, esperando por condición a que el desplazamiento
-     * asíncrono se aplique en vez de dormir a ciegas.
+     * verdad. Primero la acción semántica ScrollBy exacta y, solo si
+     * no mueve nada (dentro de un ítem enorme de LazyColumn el rango
+     * de scroll publicado puede no cambiar aunque haya recorrido) y
+     * [permitirGesto], un gesto vertical PROPORCIONAL a la distancia
+     * que falta: el gesto fijo anterior desplazaba media ventana
+     * aunque faltaran unos píxeles, se pasaba del destino y el bucle
+     * oscilaba hasta agotar el timeout de la prueba.
+     *
+     * El movimiento se verifica por los límites del nodo buscado y
+     * por la posición publicada, sondeando con límite y esperando a
+     * que la firma se estabilice; sin `waitForIdle`, que con una
+     * animación constante en pantalla no llega nunca a idle.
      */
     private fun desplazarLista(
-        rule: ComposeContentTestRule,
         lista: SemanticsNodeInteraction,
         dy: Float,
+        permitirGesto: Boolean,
         buscar: () -> List<SemanticsNode>
     ): Boolean {
         fun posicion(): Float? = runCatching {
@@ -292,49 +346,55 @@ object EntornoPrueba {
             return "${posicion()}|$centro|$hijos"
         }
         fun esperarMovimiento(antes: String): Boolean {
-            runCatching { rule.waitForIdle() }
-            if (!esperarHasta(1_200) { firma() != antes }) return false
-            // Movimiento neto, no el rebote transitorio del
-            // overscroll en el límite de la lista.
-            runCatching { rule.waitForIdle() }
+            if (!esperarHasta(700) { firma() != antes }) return false
+            // Asentamiento: firma estable en dos lecturas seguidas,
+            // para no leer la posición a mitad del desplazamiento ni
+            // el rebote transitorio del overscroll en el límite.
+            var previa = firma()
+            var estables = 0
+            val limite = System.currentTimeMillis() + 900
+            while (System.currentTimeMillis() < limite && estables < 2) {
+                Thread.sleep(60)
+                val actual = firma()
+                if (actual == previa) {
+                    estables++
+                } else {
+                    previa = actual
+                    estables = 0
+                }
+            }
             return firma() != antes
         }
         val antes = firma()
-        var consumido = false
         runCatching {
             lista.performSemanticsAction(SemanticsActions.ScrollBy) { accion ->
-                consumido = accion(0f, dy)
+                accion(0f, dy)
             }
         }
-        if (consumido && esperarMovimiento(antes)) return true
-        // Respaldo con gesto real: ScrollBy puede devolver true sin
-        // mover (ítem enorme) o false quedando recorrido.
+        if (esperarMovimiento(antes)) return true
+        if (!permitirGesto) return false
+        // Respaldo con gesto proporcional a lo que falta por recorrer.
         val antesGesto = firma()
+        if (antesGesto != antes) return true
         val gesto = runCatching {
             lista.performTouchInput {
-                if (dy > 0f) {
-                    // Borde izquierdo: no arrastrar sliders ni
-                    // filas horizontales del contenido.
-                    swipe(
-                        androidx.compose.ui.geometry.Offset(
-                            width * 0.06f, height * 0.8f
-                        ),
-                        androidx.compose.ui.geometry.Offset(
-                            width * 0.06f, height * 0.25f
-                        ),
-                        250
-                    )
+                val distancia = kotlin.math.abs(dy)
+                    .coerceIn(48f, height * 0.65f)
+                // Borde izquierdo: no arrastrar sliders ni filas
+                // horizontales del contenido.
+                val x = width * 0.06f
+                val centroY = height / 2f
+                val inicioY = if (dy > 0f) {
+                    centroY + distancia / 2f
                 } else {
-                    swipe(
-                        androidx.compose.ui.geometry.Offset(
-                            width * 0.06f, height * 0.2f
-                        ),
-                        androidx.compose.ui.geometry.Offset(
-                            width * 0.06f, height * 0.75f
-                        ),
-                        250
-                    )
+                    centroY - distancia / 2f
                 }
+                val finY = if (dy > 0f) {
+                    centroY - distancia / 2f
+                } else {
+                    centroY + distancia / 2f
+                }
+                swipe(Offset(x, inicioY), Offset(x, finY), 250)
             }
             true
         }.getOrDefault(false)
