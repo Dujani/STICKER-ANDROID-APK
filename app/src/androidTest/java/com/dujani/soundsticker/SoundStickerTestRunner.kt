@@ -38,6 +38,14 @@ class SoundStickerTestRunner : AndroidJUnitRunner() {
             ModoOperacion.guardar(targetContext, ModoOperacion.ONLINE)
         }
         runCatching {
+            // Rechazado en pruebas: ni diálogo tapando la UI ni
+            // informes saliendo del emulador.
+            ServicioInformes.guardarConsentimiento(
+                targetContext,
+                ServicioInformes.Consentimiento.RECHAZADO
+            )
+        }
+        runCatching {
             uiAutomation.grantRuntimePermission(
                 targetContext.packageName,
                 android.Manifest.permission.POST_NOTIFICATIONS

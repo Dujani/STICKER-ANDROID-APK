@@ -210,7 +210,7 @@ class StyleConfigTest {
                     cardOpacity = 181,
                     blur = 24,
                     bottomStyle = ThemeManager.BOTTOM_MINIMAL,
-                    controlScale = 2
+                    controlScale = 2, controlSizePercent = 100
                 )
             )
             StyleConfigStore.aplicar(context, estilo)
@@ -235,9 +235,9 @@ class StyleConfigTest {
         // Compacto reduce la altura; normal la conserva.
         val estilo = ThemeManager.getUiStyle(context)
         val original = StyleConfigStore.forStyle(context, estilo)
-        StyleConfigStore.save(context, estilo, original.copy(controlScale = 0))
+        StyleConfigStore.save(context, estilo, original.copy(controlScale = 0, controlSizePercent = 0))
         assertEquals(40, StyleConfigStore.controlHeightDp(context, 46))
-        StyleConfigStore.save(context, estilo, original.copy(controlScale = 1))
+        StyleConfigStore.save(context, estilo, original.copy(controlScale = 1, controlSizePercent = 50))
         assertEquals(46, StyleConfigStore.controlHeightDp(context, 46))
     }
 }

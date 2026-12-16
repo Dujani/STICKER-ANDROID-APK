@@ -141,12 +141,13 @@ class RecipientPickerUiTest {
                 StickerPackBuilder.Pack::class.java,
                 SoundStickerWriter.SoundSticker::class.java,
                 File::class.java,
-                java.util.List::class.java
+                java.util.List::class.java,
+                String::class.java
             )
             metodo.isAccessible = true
             // El selector solo usa pack/sound/media al pulsar enviar o
             // compartir; esta prueba verifica la pantalla y no envía nada.
-            metodo.invoke(activity, null, null, null, destinos)
+            metodo.invoke(activity, null, null, null, destinos, null)
         }
         instrumentation.waitForIdleSync()
         // El diálogo es una ventana propia; se espera a que reciba el foco.
