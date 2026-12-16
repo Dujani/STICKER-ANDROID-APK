@@ -526,20 +526,6 @@ object DestinosCompose {
                 val gruposVisibles = remember(visibles) {
                     visibles.filter { it.esGrupo }
                 }
-                // Marcados leídos AQUÍ, fuera de la LazyColumn, y
-                // pasados a cada fila como conjunto inmutable. Antes
-                // cada fila leía seleccion.containsKey(jid) dentro del
-                // ítem perezoso y, tras DESELECCIONAR TODOS, el
-                // contador volvía a 0 pero la casilla de la fila ya
-                // compuesta seguía marcada en su semántica de
-                // accesibilidad (visto en CI esperando 6 s: lo que
-                // lee un lector de pantalla quedaba obsoleto). Con la
-                // lectura en el padre, vaciar la selección recompone
-                // el diálogo, el conjunto capturado por el lambda de
-                // ítems cambia y cada fila recibe su marcado nuevo,
-                // así que el Checkbox y su ToggleableState se
-                // actualizan en el sitio, sin recrear la fila.
-                val marcados = seleccion.keys.toSet()
                 // Lista perezosa: solo se componen las filas visibles, no
                 // miles de contactos de golpe.
                 LazyColumn(
@@ -576,7 +562,16 @@ object DestinosCompose {
                             )
                         }
                         items(seccion, key = { it.jid }) { destino ->
-                            val marcado = destino.jid in marcados
+                            // Lectura con get(), no containsKey():
+                            // en SnapshotStateMap, get(jid) se
+                            // suscribe al estado de esa clave y la
+                            // fila recompone al marcar/desmarcar o
+                            // al vaciar con DESELECCIONAR TODOS;
+                            // containsKey() no invalidaba la fila ya
+                            // compuesta y su casilla quedaba marcada
+                            // en semántica de accesibilidad aunque el
+                            // contador dijera 0 (visto en CI, 6 s).
+                            val marcado = seleccion[destino.jid] != null
                             androidx.compose.foundation.layout.Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -639,7 +634,7 @@ object DestinosCompose {
                         // una fila a mano (remove), que sí refresca
                         // la casilla; clear() dejaba la semántica de
                         // la fila compuesta marcada aunque el
-                        // contador ya dijera 0 (ver marcados arriba).
+                        // contador ya dijera 0.
                         seleccion.keys.toList().forEach {
                             seleccion.remove(it)
                         }
