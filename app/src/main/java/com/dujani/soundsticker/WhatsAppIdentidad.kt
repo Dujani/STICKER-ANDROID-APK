@@ -604,18 +604,77 @@ object WhatsAppIdentidad {
     )
 
     /**
-     * Iconos con los que WhatsApp sustituye el nombre anunciado por
-     * el suyo en Dispositivos vinculados (comprobado en el teléfono
-     * de Dujani con «HOLA SOY TU RELOJ» + Reloj Wear OS: se vio
-     * «Wear OS»). El icono solo debería añadir el icono, pero el
-     * servidor manda: la vista previa dice el nombre real.
+     * Cómo trata WhatsApp el nombre personalizado según el icono.
+     * El registro (deviceProps) solo lleva tres datos de identidad:
+     * `os` (texto libre, ahí viaja tu etiqueta tal como se
+     * escribió), `platformType` (el icono) y `version`. No hay
+     * otro campo donde guardar el nombre: cómo se compone la
+     * etiqueta de Dispositivos vinculados lo decide WhatsApp a
+     * partir de ese platformType, y no todos los tipos muestran
+     * el texto de `os`:
+     *
+     * · CONSERVAN: Computadora, Teléfono Android y Tableta
+     *   Android muestran solo tu etiqueta, tal cual
+     *   (comprobado: «Prueba (1)» con Computadora).
+     * · NAVEGADOR: antepone su nombre y tu etiqueta se conserva
+     *   entre paréntesis («Google Chrome (Prueba (1))»).
+     * · SUSTITUYEN: Reloj Wear OS se vio como «Wear OS» en el
+     *   teléfono de Dujani pese a llevar «HOLA SOY TU RELOJ» en
+     *   `os`, y Desconocido se muestra como otro dispositivo
+     *   sin el texto. El servidor manda: la vista previa dice
+     *   el nombre real antes de vincular.
+     * · SIN CONFIRMAR: el resto de tipos de dispositivo. Tu
+     *   etiqueta viaja en `os` con el icono elegido, pero no
+     *   está confirmado que WhatsApp la muestre en vez del
+     *   nombre fijo de ese tipo; solo se comprueba vinculando
+     *   y mirando Dispositivos vinculados.
      */
-    val NOMBRES_SUSTITUIDOS = mapOf("WEAR_OS" to "Wear OS")
+    val ICONOS_CONSERVAN = setOf(
+        "DESKTOP", "ANDROID_PHONE", "ANDROID_TABLET"
+    )
+
+    val NOMBRES_SUSTITUIDOS = mapOf(
+        "WEAR_OS" to "Wear OS",
+        "UNKNOWN" to "Otro dispositivo"
+    )
 
     /** Iconos de navegador: WhatsApp antepone su nombre al texto. */
     val ICONOS_NAVEGADOR = setOf(
         "CHROME", "FIREFOX", "EDGE", "SAFARI", "OPERA", "IE"
     )
+
+    /**
+     * Aviso exacto de qué pasará con tu nombre al elegir este
+     * icono, para la vista previa del editor. Vacío = automático.
+     */
+    fun avisoIcono(icono: String): String {
+        val valor = iconoValido(icono)
+        if (valor.isEmpty()) return ""
+        NOMBRES_SUSTITUIDOS[valor]?.let { sustituto ->
+            return ". Con el icono " + etiquetaIcono(valor) +
+                ", WhatsApp sustituye el nombre por «" + sustituto +
+                "» en Dispositivos vinculados: tu nombre " +
+                "personalizado viaja en el registro, pero no se " +
+                "mostrará con este icono"
+        }
+        if (valor in ICONOS_CONSERVAN) {
+            return ". Con el icono " + etiquetaIcono(valor) +
+                ", tu nombre personalizado se conserva tal cual " +
+                "en Dispositivos vinculados"
+        }
+        if (valor in ICONOS_NAVEGADOR) {
+            return ". Con el icono " + etiquetaIcono(valor) +
+                ", WhatsApp antepone «" + nombreNavegadorIcono(valor) +
+                "» y tu nombre personalizado se conserva entre " +
+                "paréntesis"
+        }
+        return ". Con el icono " + etiquetaIcono(valor) +
+            ", tu nombre personalizado viaja en el registro con " +
+            "este icono, pero no está confirmado que WhatsApp " +
+            "lo muestre en vez del nombre fijo de este tipo de " +
+            "dispositivo: se comprueba en Dispositivos " +
+            "vinculados al vincular"
+    }
 
     fun iconoValido(icono: String): String =
         icono.trim().uppercase().takeIf { valor ->

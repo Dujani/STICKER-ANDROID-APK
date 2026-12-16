@@ -1032,9 +1032,15 @@ private fun PanelPerfil(
                     "aleatorio.\n" +
                     "· Icono: PERSONALIZAR ICONO en el editor, con " +
                     "los presets y todos los iconos que WhatsApp " +
-                    "admite; se aplica de verdad al vincular. Con " +
-                    "icono de navegador, WhatsApp antepone su " +
-                    "nombre (p. ej. Google Chrome (Prueba (1))).\n" +
+                    "admite; se aplica de verdad al vincular y tu " +
+                    "nombre viaja siempre en el registro. " +
+                    "Computadora, Teléfono Android y Tableta " +
+                    "Android lo conservan tal cual; el navegador " +
+                    "antepone su nombre (p. ej. Google Chrome " +
+                    "(Prueba (1))); Reloj Wear OS y Desconocido " +
+                    "lo sustituyen por el nombre fijo de " +
+                    "WhatsApp; en el resto no está confirmado " +
+                    "que lo muestre.\n" +
                     "· Versión: se aplica siempre que escribas " +
                     "algo; vacía no se envía ninguna. Mostrarla " +
                     "junto al nombre lo decide WhatsApp.\n" +
@@ -1392,9 +1398,15 @@ private fun EditorIdentidad(
         Spacer(Modifier.height(8.dp))
         Text(
             "Todos los iconos que WhatsApp admite. Se aplica de " +
-                "verdad al vincular, en QR y en código. Con icono " +
-                "de navegador, WhatsApp antepone su nombre; con " +
-                "icono de dispositivo se ve solo tu etiqueta.",
+                "verdad al vincular, en QR y en código, y tu " +
+                "nombre viaja siempre en el registro. " +
+                "Computadora, Teléfono Android y Tableta Android " +
+                "lo conservan tal cual; los navegadores lo " +
+                "conservan entre paréntesis tras su nombre; " +
+                "Reloj Wear OS y Desconocido lo sustituyen por " +
+                "el nombre fijo de WhatsApp; en el resto no " +
+                "está confirmado que lo muestre. La vista " +
+                "previa lo dice exacto para el icono elegido.",
             color = Color(palette.muted),
             fontSize = fsp(9f)
         )
@@ -1538,12 +1550,7 @@ private fun EditorIdentidad(
                 " · icono " + WhatsAppIdentidad.etiquetaIcono(icono) +
                 if (version.isBlank()) " · sin versión"
                 else " · versión " + version.trim()
-        } + if (icono == "WEAR_OS") {
-            ". Con el icono Reloj Wear OS, WhatsApp sustituye el " +
-                "nombre por «Wear OS» en Dispositivos vinculados: " +
-                "el icono manda y tu nombre personalizado no se " +
-                "mostrará con este icono"
-        } else "",
+        } + WhatsAppIdentidad.avisoIcono(icono),
         color = Color(palette.accent),
         fontSize = fsp(11f)
     )

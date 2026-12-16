@@ -170,6 +170,43 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
                     "query companion_hello no aplicada"
                 z.writestr(destino, texto)
             elif destino.endswith(
+                "baileys/lib/Utils/companion-reg-client-utils.js"
+            ):
+                # Parche QR: de serie Baileys solo distingue
+                # navegadores/Electron/UWP y todo icono de
+                # dispositivo (iPad, Wear OS, VR…) sale en el QR
+                # como 9 (otro cliente web). El teléfono lee el
+                # carácter de plataforma del QR con su tabla
+                # propia; con el parche cada icono viaja con su
+                # carácter real, igual que el platformType del
+                # registro, para que icono y nombre se anuncien
+                # coherentes en QR y en código.
+                texto = open(ruta, encoding="utf-8").read()
+                texto = texto.replace(
+                    "export const getCompanionPlatformId = (browser) => {\n"
+                    "    return getCompanionWebClientType(browser)"
+                    ".toString();\n"
+                    "};",
+                    "const QR_PLATFORM_CHARS = {\n"
+                    "    CHROME: '1', EDGE: '2', FIREFOX: '3', IE: '4',\n"
+                    "    OPERA: '5', SAFARI: '6', DESKTOP: '7', UWP: '8',\n"
+                    "    IPAD: 'a', IOS_PHONE: 'b', IOS_CATALYST: 'c',\n"
+                    "    ANDROID_TABLET: 'd', ANDROID_PHONE: 'e',\n"
+                    "    ANDROID: 'e', ANDROID_AMBIGUOUS: 'f',\n"
+                    "    WEAR_OS: 'g', AR_DEVICE: 'i', VR: 'k',\n"
+                    "    SMARTGLASSES: 'l'\n"
+                    "};\n"
+                    "export const getCompanionPlatformId = (browser) => {\n"
+                    "    const tipo = String(browser[1] || '')"
+                    ".trim().toUpperCase();\n"
+                    "    return QR_PLATFORM_CHARS[tipo] ||\n"
+                    "        getCompanionWebClientType(browser).toString();\n"
+                    "};",
+                )
+                assert "QR_PLATFORM_CHARS" in texto, \
+                    "parche QR no aplicado"
+                z.writestr(destino, texto)
+            elif destino.endswith(
                 "baileys/lib/Utils/validate-connection.js"
             ):
                 # Parche de identidad: de serie Baileys ignora
@@ -200,6 +237,21 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
                     "                : undefined;\n"
                     "        })()",
                 )
+                # UNKNOWN (0) caía en CHROME por el `||` de serie:
+                # el icono Desconocido se registraba como Chrome.
+                # Con el parche viaja UNKNOWN de verdad.
+                texto = texto.replace(
+                    "    return (proto.DeviceProps.PlatformType"
+                    "[platformType] ||\n"
+                    "        proto.DeviceProps.PlatformType.CHROME);",
+                    "    const tipo = proto.DeviceProps.PlatformType"
+                    "[platformType];\n"
+                    "    return tipo === undefined\n"
+                    "        ? proto.DeviceProps.PlatformType.CHROME"
+                    " : tipo;",
+                )
+                assert "tipo === undefined" in texto, \
+                    "parche UNKNOWN no aplicado"
                 assert "config.browser[2]" in texto, "parche no aplicado"
                 z.writestr(destino, texto)
             else:

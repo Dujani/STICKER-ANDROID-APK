@@ -1815,12 +1815,31 @@ function sistemaParaCodigo(perfil) {
   return 'Ubuntu'
 }
 
+// Iconos con los que WhatsApp sustituye el nombre por el suyo en
+// Dispositivos vinculados aunque `os` lleve tu etiqueta: Reloj
+// Wear OS se vio como «Wear OS» y Desconocido como otro
+// dispositivo sin el texto. El registro solo lleva `os`,
+// `platformType` y `version`; no hay otro campo para el nombre.
+const NOMBRES_SUSTITUIDOS = {
+  WEAR_OS: 'Wear OS',
+  UNKNOWN: 'Otro dispositivo'
+}
+const ICONOS_CONSERVAN = new Set([
+  'DESKTOP', 'ANDROID_PHONE', 'ANDROID_TABLET'
+])
+
 /** Identidad que WhatsApp anunciará de verdad para esta tupla. */
 function identidadAnunciada(navegador) {
   const sistema = navegador[0]
   const aplicacion = navegador[1]
-  // Icono de navegador: WhatsApp antepone su nombre. Icono de
-  // dispositivo o nombre personalizado: solo el texto de `os`.
+  const sustituido = NOMBRES_SUSTITUIDOS[
+    String(aplicacion || '').trim().toUpperCase()]
+  if (sustituido) return sustituido
+  // Icono de navegador: WhatsApp antepone su nombre y tu
+  // etiqueta se conserva entre paréntesis. Computadora,
+  // Teléfono/Tableta Android y nombre personalizado: solo el
+  // texto de `os`, tal cual. El resto de tipos de dispositivo
+  // lleva tu etiqueta en `os`, sin confirmar que la muestre.
   const conocida = aplicacionConocida(aplicacion)
   if (!conocida || conocida === 'Desktop') return sistema
   const visible = conocida === 'Chrome' ? 'Google Chrome' : conocida
