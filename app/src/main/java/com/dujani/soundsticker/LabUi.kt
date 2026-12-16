@@ -181,9 +181,12 @@ fun IconoLaboratorioAnimado(
     val forma = RoundedCornerShape(
         (14f * ThemeManager.cornerScale(context)).dp
     )
-    // Solo el átomo, sin contorno ni fondo.
+    // Átomo sobre fondo completamente negro, sin contorno blanco.
     Box(
-        modifier.size(64.dp),
+        modifier
+            .size(64.dp)
+            .clip(forma)
+            .background(Color.Black),
         contentAlignment = Alignment.Center
     ) {
         // Átomo (opción 4, sin nota ni barras): electrones

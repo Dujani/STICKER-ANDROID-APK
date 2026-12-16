@@ -9,7 +9,6 @@
 package com.dujani.soundsticker
 
 import android.graphics.Bitmap
-import android.net.Uri
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.view.View
@@ -52,7 +51,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -75,6 +73,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -973,7 +972,8 @@ object SeccionesPrincipalesCompose {
         alArrastrar: BiConsumer<Boolean, Float>,
         alSoltarArrastrando: Runnable,
         alTocar: Runnable,
-        alTerminar: Runnable
+        alTerminar: Runnable,
+        alLargo: Runnable
     ) {
         BoxWithConstraints(
             Modifier
@@ -998,25 +998,49 @@ object SeccionesPrincipalesCompose {
                             val esInicio = abs(cambio.position.x - inicioX) <
                                 abs(cambio.position.x - finX)
                             val abajoX = cambio.position.x
+                            val plazoLargo = cambio.uptimeMillis + 450L
+                            var ultimoTiempo = cambio.uptimeMillis
                             var movido = false
+                            var largo = false
                             var terminado = false
                             while (!terminado) {
-                                val evento = awaitPointerEvent()
+                                val restante = plazoLargo -
+                                    ultimoTiempo
+                                val evento = if (!movido && !largo &&
+                                    restante > 0L
+                                ) {
+                                    withTimeoutOrNull(restante) {
+                                        awaitPointerEvent()
+                                    }
+                                } else {
+                                    awaitPointerEvent()
+                                }
+                                if (evento == null) {
+                                    // Dejado presionado sin mover:
+                                    // menú anterior del vídeo.
+                                    largo = true
+                                    alTerminar.run()
+                                    alLargo.run()
+                                    continue
+                                }
                                 val actual = evento.changes
                                     .firstOrNull { it.id == cambio.id }
                                     ?: break
+                                ultimoTiempo = actual.uptimeMillis
                                 if (actual.changedToUp()) {
                                     actual.consume()
-                                    if (movido) {
-                                        alSoltarArrastrando.run()
-                                    } else {
-                                        alTocar.run()
+                                    if (!largo) {
+                                        if (movido) {
+                                            alSoltarArrastrando.run()
+                                        } else {
+                                            alTocar.run()
+                                        }
+                                        alTerminar.run()
                                     }
-                                    alTerminar.run()
                                     terminado = true
                                 } else if (!actual.pressed) {
                                     // Cancelación: solo se cierra el gesto.
-                                    alTerminar.run()
+                                    if (!largo) alTerminar.run()
                                     terminado = true
                                 } else {
                                     if (abs(actual.position.x - abajoX) >
@@ -1025,7 +1049,7 @@ object SeccionesPrincipalesCompose {
                                         movido = true
                                     }
                                     actual.consume()
-                                    if (ancho > 0f) {
+                                    if (!largo && ancho > 0f) {
                                         alArrastrar.accept(
                                             esInicio,
                                             (actual.position.x / ancho)
@@ -1139,11 +1163,10 @@ object SeccionesPrincipalesCompose {
                     }
                 }
             }
-            if (estado.modoVideo) {
-                // Modo VÍDEO: únicamente el vídeo, a lo largo, en el
-                // sitio de las miniaturas, como aparecía antes.
-                VideoAnchoFotogramas(estado, palette)
-            }
+            // Modo VÍDEO: sin cuadro grande; bajo los chips va la
+            // tira horizontal de fotogramas con INICIO/FINAL, como
+            // aparecía antes. Dejarla presionada abre el menú del
+            // vídeo (alFragmentoLargo).
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth()) {
                 ChipModo(
@@ -1165,7 +1188,7 @@ object SeccionesPrincipalesCompose {
                 LineaFragmento(
                     estado, palette,
                     alLineaEmpezar, alLineaArrastrar, alLineaSoltar,
-                    alLineaTocar, alLineaTerminar
+                    alLineaTocar, alLineaTerminar, alFragmentoLargo
                 )
                 val largoFragmento = Modifier.combinedClickable(
                     interactionSource = remember {
@@ -1474,91 +1497,6 @@ object SeccionesPrincipalesCompose {
                         )
                     }
                 }
-            }
-        }
-    }
-
-    /**
-     * Vídeo fuente a todo el ancho de la tarjeta FOTOGRAMAS en modo
-     * VÍDEO: solo el vídeo, en bucle y sin sonido (el sonido es de
-     * ENTREGA), toque para pausar/reanudar. Se libera al salir del
-     * modo o de la pantalla.
-     */
-    @Composable
-    private fun VideoAnchoFotogramas(
-        estado: EstadoFotogramas,
-        palette: ThemeManager.Palette
-    ) {
-        val uriTexto = estado.videoUri ?: return
-        val context = LocalContext.current
-        var ancho by remember(uriTexto) {
-            mutableIntStateOf(estado.videoAncho)
-        }
-        var alto by remember(uriTexto) {
-            mutableIntStateOf(estado.videoAlto)
-        }
-        val reproductor = remember(uriTexto) {
-            NativeVideoPlayer(context).apply {
-                setListener(object : NativeVideoPlayer.Listener {
-                    override fun onPrepared(width: Int, height: Int) {
-                        if (width > 0 && height > 0) {
-                            ancho = width
-                            alto = height
-                        }
-                    }
-
-                    override fun onCompletion() {
-                        seekTo(0)
-                        start()
-                    }
-
-                    override fun onError(message: String?) = Unit
-                })
-                setVolume(0f)
-                setVideoURI(Uri.parse(uriTexto))
-            }
-        }
-        DisposableEffect(reproductor) {
-            reproductor.start()
-            onDispose {
-                reproductor.pause()
-                reproductor.release()
-            }
-        }
-        BoxWithConstraints(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp)
-        ) {
-            val aspecto = if (ancho > 0 && alto > 0) {
-                ancho / alto.toFloat()
-            } else {
-                16f / 9f
-            }
-            val altoVideo = (maxWidth / aspecto)
-                .coerceIn(140.dp, maxWidth * 1.25f)
-            val forma = RoundedCornerShape(
-                (14f * ThemeManager.cornerScale(context)).dp
-            )
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(altoVideo)
-                    .clip(forma)
-                    .background(Color(palette.card))
-                    .labBorder(Color(palette.stroke), forma, 1.dp)
-                    .clickable {
-                        if (reproductor.isPlaying) {
-                            reproductor.pause()
-                        } else {
-                            reproductor.start()
-                        }
-                    }
-            ) {
-                AndroidView(
-                    factory = { reproductor },
-                    modifier = Modifier.fillMaxSize()
-                )
             }
         }
     }

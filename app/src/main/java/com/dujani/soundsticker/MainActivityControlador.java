@@ -2012,7 +2012,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
     }
 
     private void updateFragmentUi() {
-        // Modo VÍDEO de FOTOGRAMAS: el vídeo fuente a lo largo.
+        // Modo VÍDEO de FOTOGRAMAS: tira horizontal de fotogramas.
         estadoFotogramas.setVideoUri(
                 selectedVideo == null ? null : selectedVideo.toString());
         if (entregVideoWidth > 0 && entregVideoHeight > 0) {
@@ -2020,10 +2020,11 @@ public abstract class MainActivityControlador extends ComponentActivity {
             estadoFotogramas.setVideoAlto(entregVideoHeight);
         }
         boolean visible = stickerModeVideo && selectedVideo != null && sourceDurationMs > 0;
-        // La tira de fotogramas y las barritas INICIO/FINAL no viven
-        // en la interfaz principal: solo aparecen en el menú
-        // CORTAR VÍDEO. Aquí solo se prepara la tira para ese menú.
-        estadoFotogramas.setFragmentoVisible(false);
+        // Modo VÍDEO de FOTOGRAMAS: tira horizontal de fotogramas
+        // con INICIO/FINAL bajo los chips IMÁGENES/VÍDEO, como
+        // aparecía antes (sin cuadro grande de vídeo). Dejar la
+        // tira presionada abre el menú del vídeo.
+        estadoFotogramas.setFragmentoVisible(visible);
         if (!visible) {
             if (fragmentVideoView != null) fragmentVideoView.pause();
             return;
