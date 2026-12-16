@@ -138,12 +138,19 @@ class FileCenterUiTest {
      * dirección que toque (ver EntornoPrueba.desplazarHastaTexto).
      */
     private fun irA(texto: String, substring: Boolean = false) {
+        // ACTUALIZAR vive al fondo de la tarjeta avanzada, un ítem
+        // enorme de la LazyColumn: si el primer recorrido se queda
+        // corto se reintenta una vez (el desplazamiento es
+        // bidireccional y verifica movimiento real) antes de fallar.
+        val lista = rule.onNodeWithTag("fileCenterList")
+        val llegado = EntornoPrueba.desplazarHastaTexto(
+            rule, lista, texto, substring = substring
+        ) || EntornoPrueba.desplazarHastaTexto(
+            rule, lista, texto, substring = substring
+        )
         assertTrue(
             "No se llegó a «$texto» en el Centro de Archivos",
-            EntornoPrueba.desplazarHastaTexto(
-                rule, rule.onNodeWithTag("fileCenterList"), texto,
-                substring = substring
-            )
+            llegado
         )
     }
 

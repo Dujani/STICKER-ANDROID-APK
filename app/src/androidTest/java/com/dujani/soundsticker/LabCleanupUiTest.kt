@@ -404,8 +404,21 @@ class LabCleanupUiTest {
             assertTrue("El menú de envío no se abrió: $dialogo", dialogoVisible)
             assertTrue("El menú debe titular el pack: $dialogo",
                 dialogo.any { it.contains("PACK") && it.contains("STICKERS") })
-            assertTrue("El diálogo debe ofrecer cerrar: $dialogo",
-                dialogo.any { it.trim().equals("CERRAR", true) })
+            // CERRAR es la última opción y queda bajo el pliegue del
+            // diálogo con scroll propio: en CI el menú abrió con
+            // todas las opciones de envío y CERRAR aún no estaba en
+            // el árbol. Se desplaza dentro del diálogo (la ventana
+            // activa) hasta que CERRAR quede en pantalla.
+            assertTrue(
+                "El diálogo debe ofrecer cerrar: " +
+                    textosDeVentanaActiva(),
+                desplazarHastaVisibleEnPantalla("CERRAR")
+            )
+            assertTrue("El diálogo debe ofrecer cerrar: " +
+                textosDeVentanaActiva(),
+                textosDeVentanaActiva().any {
+                    it.trim().equals("CERRAR", true)
+                })
             assertTrue("El diálogo debe cerrarse con CERRAR",
                 pulsarTextoEnVentanaActiva("CERRAR"))
             // Al cerrar, el registro de la pantalla principal indica que

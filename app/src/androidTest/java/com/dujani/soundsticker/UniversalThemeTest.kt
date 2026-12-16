@@ -161,9 +161,11 @@ class UniversalThemeTest {
             // (GetTextLayoutResult), no como propiedad.
             val layouts = ArrayList<androidx.compose.ui.text.TextLayoutResult>()
             runCatching {
-                nodo.config[androidx.compose.ui.semantics
-                    .SemanticsActions.GetTextLayoutResult]
-            }.getOrNull()?.action?.invoke(layouts)
+                nodo.config[
+                    androidx.compose.ui.semantics.SemanticsActions
+                        .GetTextLayoutResult
+                ].action?.invoke(layouts)
+            }
             textos.mapIndexed { indice, texto ->
                 val estilo = (layouts.getOrNull(indice)
                     ?: layouts.firstOrNull())?.layoutInput?.style

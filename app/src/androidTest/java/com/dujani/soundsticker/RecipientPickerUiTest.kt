@@ -231,71 +231,111 @@ class RecipientPickerUiTest {
             val desc = n.contentDescription?.toString()?.replace("\n", " ")
             val r = android.graphics.Rect()
             n.getBoundsInScreen(r)
-            lineas.add("${n.className} t='${texto ?: ""}' d='${desc ?: ""}' b=$r c=${n.isClickable} k=${n.isCheckable}")
+            lineas.add("${n.className} t='${texto ?: ""}' d='${desc ?: ""}' b=$r c=${n.isClickable} k=${n.isCheckable} m=${n.isChecked}")
         }
         return lineas.joinToString("\n")
     }
 
     /**
-     * Casilla de un destinatario. En Compose la fila no se fusiona: el
-     * Checkbox es un nodo checkable sin texto y el nombre («ANA\nJID»,
-     * en mayúsculas) es un nodo hermano dentro del mismo ítem de la
-     * LazyColumn. Se emparejan por estructura —se sube desde la
-     * etiqueta hasta el primer ancestro con exactamente una casilla
-     * descendiente, que es su fila— y no por solape vertical: el
-     * solape confundía la casilla de Ana con la del modo nativo
-     * (marcada por defecto) cuando la lista se desplazaba al cambiar
-     * el resumen, y la prueba leía «sigue marcada» con el contador
-     * ya a cero.
+     * Casilla de un destinatario. La fila NO es clickable: el único
+     * nodo con OnClick que alterna la selección es el Checkbox
+     * (onCheckedChange en MainDialogsUi.mostrarDestinos), y hay otra
+     * casilla marcada por defecto encima (audio integrado Baileys).
+     *
+     * Emparejado por orden del árbol: en la jerarquía de
+     * accesibilidad cada fila publica su Checkbox inmediatamente
+     * antes que su etiqueta «NOMBRE\nJID», así que la casilla de Ana
+     * es la checkable que precede a su etiqueta. El emparejado por
+     * ancestro/solape anterior devolvía la casilla del modo nativo
+     * (sigue marcada) tras DESELECCIONAR TODOS con el contador ya a
+     * cero. Como cordura geométrica se exige que la casilla
+     * precedente comparta fila con la etiqueta; si no, se cae al
+     * solape vertical.
      */
     private fun casillaDe(nombre: String): AccessibilityNodeInfo? {
         val nodos = ArrayList<AccessibilityNodeInfo>()
         recorrer(instrumentation.uiAutomation.rootInActiveWindow) { nodos.add(it) }
         // La etiqueta de la fila es «NOMBRE\nJID»: se exige la arroba
         // del JID para no confundirla con el resumen «CHAT ANA».
-        val etiqueta = nodos.firstOrNull {
+        val indice = nodos.indexOfFirst {
             val texto = it.text?.toString() ?: ""
             texto.contains(nombre, true) && texto.contains("@") &&
                 !it.isCheckable
-        } ?: return null
-        var ancestro: AccessibilityNodeInfo? = etiqueta.parent
-        while (ancestro != null) {
-            val casillas = ArrayList<AccessibilityNodeInfo>()
-            recorrer(ancestro) { if (it.isCheckable) casillas.add(it) }
-            if (casillas.size == 1) return casillas[0]
-            if (casillas.size > 1) break
-            ancestro = ancestro.parent
         }
-        // Respaldo por solape vertical si la jerarquía cambia.
+        if (indice < 0) return null
+        val etiqueta = nodos[indice]
         fun limites(nodo: AccessibilityNodeInfo): android.graphics.Rect {
             val rect = android.graphics.Rect()
             nodo.getBoundsInScreen(rect)
             return rect
         }
         val fila = limites(etiqueta)
+        val precedente = (indice - 1 downTo 0)
+            .map { nodos[it] }
+            .firstOrNull { it.isCheckable }
+        if (precedente != null) {
+            val rect = limites(precedente)
+            val mismaFila = minOf(rect.bottom, fila.bottom) >
+                maxOf(rect.top, fila.top) ||
+                kotlin.math.abs(rect.centerY() - fila.centerY()) <=
+                    maxOf(fila.height(), rect.height())
+            if (mismaFila) return precedente
+        }
+        // Respaldo por solape vertical si el orden cambia.
         return nodos.filter { it.isCheckable }
-            .minByOrNull { casilla ->
-                val rect = limites(casilla)
-                val solape = minOf(rect.bottom, fila.bottom) -
-                    maxOf(rect.top, fila.top)
-                if (solape > 0) {
-                    kotlin.math.abs(rect.centerY() - fila.centerY())
-                } else {
-                    Int.MAX_VALUE
-                }
-            }?.takeIf { casilla ->
+            .filter { casilla ->
                 val rect = limites(casilla)
                 minOf(rect.bottom, fila.bottom) >
                     maxOf(rect.top, fila.top)
             }
+            .minByOrNull { casilla ->
+                kotlin.math.abs(
+                    limites(casilla).centerY() - fila.centerY()
+                )
+            }
     }
 
+    /**
+     * Pulsa la casilla y verifica que alterna de verdad, con nodo
+     * fresco en cada intento: primero la acción de clic del nodo
+     * checkable (el Checkbox, único OnClick que alterna) y, si el
+     * estado no cambia, un toque real en el centro de la casilla.
+     */
     private fun pulsarCasillaDe(nombre: String): Boolean {
-        // Nodo checkable fresco en cada pulsación, pulsado
-        // directamente: un nodo guardado de una recomposición
-        // anterior ya no representa la casilla en pantalla.
+        val antes = casillaDe(nombre)?.isChecked ?: return false
+        fun alterno(): Boolean = EntornoPrueba.esperarHasta(3_000) {
+            casillaDe(nombre)?.isChecked == !antes
+        }
         val casilla = casillaDe(nombre) ?: return false
-        return casilla.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        if (casilla.performAction(AccessibilityNodeInfo.ACTION_CLICK) &&
+            alterno()
+        ) {
+            return true
+        }
+        // La acción de accesibilidad no alternó: toque real sobre el
+        // centro de la casilla fresca.
+        val fresca = casillaDe(nombre) ?: return false
+        if (fresca.isChecked != antes) return true
+        val rect = android.graphics.Rect()
+        fresca.getBoundsInScreen(rect)
+        if (rect.width() <= 0 || rect.height() <= 0) return false
+        val ahora = android.os.SystemClock.uptimeMillis()
+        val x = rect.centerX().toFloat()
+        val y = rect.centerY().toFloat()
+        val bajar = android.view.MotionEvent.obtain(
+            ahora, ahora, android.view.MotionEvent.ACTION_DOWN, x, y, 0
+        )
+        val subir = android.view.MotionEvent.obtain(
+            ahora, ahora + 80, android.view.MotionEvent.ACTION_UP, x, y, 0
+        )
+        val inyectado = try {
+            instrumentation.uiAutomation.injectInputEvent(bajar, true) &&
+                instrumentation.uiAutomation.injectInputEvent(subir, true)
+        } finally {
+            bajar.recycle()
+            subir.recycle()
+        }
+        return inyectado && alterno()
     }
 
     private fun pulsarNodo(condicion: (AccessibilityNodeInfo) -> Boolean): Boolean {

@@ -338,9 +338,24 @@ class ThemePresetUiTest {
         // de la ventana, donde performScrollToNode (solo hacia
         // abajo) se iba al final de la lista y fallaba.
         val mostrado = MayusculasUi.aplicar(texto).toString()
+        // RECTOS vive en lo hondo de la tarjeta 7: si el recorrido
+        // dentro del ítem enorme se queda corto, se vuelve al
+        // principio de la tarjeta y se recorre de nuevo antes de
+        // fallar (desplazamiento bidireccional con movimiento
+        // verificado, ver EntornoPrueba).
+        var llegado = EntornoPrueba.desplazarHastaTexto(
+            rule, lista, mostrado
+        )
+        if (!llegado) {
+            runCatching { lista.performScrollToIndex(indice) }
+            rule.waitForIdle()
+            llegado = EntornoPrueba.desplazarHastaTexto(
+                rule, lista, mostrado
+            )
+        }
         assertTrue(
             "No se llegó a «$mostrado» en la tarjeta $indice de Temas",
-            EntornoPrueba.desplazarHastaTexto(rule, lista, mostrado)
+            llegado
         )
         rule.waitForIdle()
         return mostrado

@@ -74,9 +74,11 @@ class UniversalMainUiTest {
             // (GetTextLayoutResult), no como propiedad.
             val layouts = ArrayList<androidx.compose.ui.text.TextLayoutResult>()
             runCatching {
-                nodo.config[androidx.compose.ui.semantics
-                    .SemanticsActions.GetTextLayoutResult]
-            }.getOrNull()?.action?.invoke(layouts)
+                nodo.config[
+                    androidx.compose.ui.semantics.SemanticsActions
+                        .GetTextLayoutResult
+                ].action?.invoke(layouts)
+            }
             textos.mapIndexed { indice, texto ->
                 val layout = layouts.getOrNull(indice) ?: layouts.firstOrNull()
                 val estilo = layout?.layoutInput?.style

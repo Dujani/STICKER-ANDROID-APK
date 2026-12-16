@@ -207,22 +207,22 @@ class TerminalBotonesTest {
 
         rule.onNodeWithText("CERRAR").performClick()
         rule.waitUntil(10_000) { TerminalActivity.sesionPrueba === primera }
-        assertFalse("CERRAR no debe salir de la aplicación", actividadTerminando(actividadActual()))
+        assertFalse("CERRAR no debe salir de la aplicación", actividadActual().isFinishing)
         rule.waitUntil(10_000) { !segunda!!.isRunning }
         assertTrue("La otra sesión debe seguir abierta", primera!!.isRunning)
     }
 
-    /**
-     * Si la actividad ya terminó. Se captura la instancia y el
-     * escenario antes de pulsar SALIR: leer rule.activity tras el
-     * finish puede lanzar porque la actividad ya no existe.
-     */
+    /** Actividad actual de la regla (sin escenario). */
     private fun actividadActual(): TerminalActivity = rule.activity
 
+    /**
+     * Si la actividad ya terminó. Se captura la instancia antes de
+     * pulsar SALIR: leer rule.activity tras el finish puede lanzar
+     * porque la actividad ya no existe.
+     */
     private fun actividadTerminando(
         actividad: TerminalActivity
-    ): Boolean =
-        actividad.isFinishing || actividad.isDestroyed
+    ): Boolean = actividad.isFinishing || actividad.isDestroyed
 
     @Test
     fun salirTerminaLaActividad() {

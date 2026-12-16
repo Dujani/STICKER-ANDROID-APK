@@ -53,14 +53,20 @@ class DashboardUiTest {
         for (seccion in listOf(
             "GUÍA RÁPIDA", "VERSIÓN DE LA APP", "VOLVER A STICKERS"
         )) {
+            // Árbol sin fusionar: el texto real de la sección, no el
+            // nodo fusionado del botón/tarjeta que lo contiene
+            // (VOLVER A STICKERS vive en un Box clickable que fusiona
+            // su texto y el centro fusionado no entraba en ventana).
             assertTrue(
                 "No se llegó a «$seccion» en Información",
                 EntornoPrueba.desplazarHastaTexto(
-                    rule, columna, seccion, substring = true
+                    rule, columna, seccion, substring = true,
+                    useUnmergedTree = true
                 )
             )
-            rule.onNodeWithText(seccion, substring = true)
-                .assertIsDisplayed()
+            rule.onNodeWithText(
+                seccion, substring = true, useUnmergedTree = true
+            ).assertIsDisplayed()
         }
         // Botón real de actualización manual al final de Información,
         // tal como se muestra: en mayúsculas.
