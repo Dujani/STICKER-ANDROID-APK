@@ -70,6 +70,7 @@ class WhatsAppSegundoPlanoCliTest {
 
     @Test
     fun estadoImprimeElArchivoRealDeLaAplicacion() {
+        WhatsAppFondoManager.inspeccionar(context)
         val salida = ejecutar("whatsapp", "segundo-plano", "estado")
         assertTrue("Salida inesperada:\n$salida", salida.contains("Estado:"))
         assertTrue("Salida inesperada:\n$salida", salida.contains("Persistencia:"))
@@ -79,6 +80,7 @@ class WhatsAppSegundoPlanoCliTest {
 
     @Test
     fun diagnosticoMuestraServicioPermisosYArchivos() {
+        WhatsAppFondoManager.inspeccionar(context)
         val salida = ejecutar("whatsapp", "segundo-plano", "diagnostico")
         assertTrue("Salida inesperada:\n$salida", salida.contains("DIAGNÓSTICO"))
         assertTrue("Salida inesperada:\n$salida", salida.contains("Servicio:"))
@@ -154,7 +156,7 @@ class WhatsAppSegundoPlanoCliTest {
             val salida = ejecutar("whatsapp", "perfil")
             assertTrue(
                 "La CLI no lee el perfil escrito por la app:\n$salida",
-                salida.contains("Nombre:       Mi equipo")
+                salida.contains("Navegador:    Mi equipo")
             )
             assertTrue(
                 "La CLI no lee el sistema escrito por la app:\n$salida",

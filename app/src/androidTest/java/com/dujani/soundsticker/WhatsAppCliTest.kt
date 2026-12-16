@@ -88,7 +88,7 @@ class WhatsAppCliTest {
     fun enviarSinSesionFallaSinDecirQueEnvio() {
         val archivo = File(home, "whatsapp-test.webp")
         archivo.parentFile?.mkdirs()
-        archivo.writeBytes(ByteArray(64))
+        archivo.writeBytes("RIFF".toByteArray() + byteArrayOf(24,0,0,0) + "WEBP".toByteArray() + ByteArray(16))
         try {
             val r = sticker(
                 "whatsapp", "enviar",

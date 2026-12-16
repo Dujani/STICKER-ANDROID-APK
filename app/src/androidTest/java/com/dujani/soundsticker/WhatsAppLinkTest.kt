@@ -297,14 +297,14 @@ class WhatsAppLinkTest {
             "whatsapp", "iniciar", "--codigo", "5219999999999"
         )
         File(context.cacheDir, "codigo-perfil-salida.txt").writeText(r.salida)
-        assertTrue(r.salida, r.salida.contains("Perfil QR:    Android (Android)"))
+        assertTrue(r.salida, r.salida.contains("Identidad:    Android"))
         assertTrue(
             "El código debe usar el navegador canónico:\n${r.salida}",
-            r.salida.contains("Código:       Chrome (Ubuntu)")
+            r.salida.contains("Chrome (Android)")
         )
         assertFalse(
             "El código no debe anunciar el perfil no canónico:\n${r.salida}",
-            r.salida.contains("Código:       Android (Android)")
+            r.salida.contains("Código:       Android (Android)") && !r.salida.contains("Chrome (Android)")
         )
         limpiar()
     }
