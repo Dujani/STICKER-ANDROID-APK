@@ -981,10 +981,23 @@ object SeccionesPrincipalesCompose {
         alTerminar: Runnable,
         alLargo: Runnable
     ) {
-        BoxWithConstraints(
+        val context = LocalContext.current
+        val forma = RoundedCornerShape(
+            (12f * ThemeManager.cornerScale(context)).dp
+        )
+        // Mismo tamaño que la tira de imágenes: miniaturas de
+        // 78 dp con 8 dp de separación, desplazable en horizontal.
+        val anchoTira = (estado.tiraFragmento.size * 86).dp
+        Box(
             Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(78.dp)
+                .horizontalScroll(rememberScrollState())
+        ) {
+        Box(
+            Modifier
+                .width(anchoTira)
+                .height(78.dp)
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
@@ -1074,22 +1087,23 @@ object SeccionesPrincipalesCompose {
                 for (bitmap in estado.tiraFragmento) {
                     Box(
                         Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .padding(horizontal = 1.dp)
+                            .padding(end = 8.dp)
+                            .size(78.dp)
                     ) {
                         if (!bitmap.isRecycled) {
                             Image(
                                 bitmap = bitmap.asImageBitmap(),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(forma)
                             )
                         }
                     }
                 }
             }
-            val anchoDp = maxWidth
+            val anchoDp = anchoTira
             val inicioX = (anchoDp * estado.inicioFraccion)
                 .coerceIn(0.dp, anchoDp - 9.dp)
             val finX = (anchoDp * estado.finFraccion - 9.dp)
@@ -1108,6 +1122,7 @@ object SeccionesPrincipalesCompose {
                     .fillMaxHeight()
                     .background(Color(palette.red))
             )
+        }
         }
     }
 
@@ -1171,10 +1186,20 @@ object SeccionesPrincipalesCompose {
                     }
                 }
             }
-            // Modo VÍDEO: sin cuadro grande; bajo los chips va la
-            // tira horizontal de fotogramas con INICIO/FINAL, como
-            // aparecía antes. Dejarla presionada abre el menú del
-            // vídeo (alFragmentoLargo).
+            // Modo VÍDEO: sin cuadro grande; la tira horizontal de
+            // fotogramas va encima de los botones IMÁGENES/VÍDEO,
+            // igual que la tira de imágenes y con el mismo tamaño.
+            // Dejarla presionada abre el menú del vídeo
+            // (alFragmentoLargo).
+            if (estado.modoVideo && estado.fragmentoVisible) {
+                Box(Modifier.padding(top = 10.dp, bottom = 2.dp)) {
+                    LineaFragmento(
+                        estado, palette,
+                        alLineaEmpezar, alLineaArrastrar, alLineaSoltar,
+                        alLineaTocar, alLineaTerminar, alFragmentoLargo
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth()) {
                 ChipModo(
@@ -1190,15 +1215,9 @@ object SeccionesPrincipalesCompose {
                     alPulsarLargo = { alModoVideoLargo.run() }
                 )
             }
-            if (estado.fragmentoVisible) {
+            if (estado.fragmentoVisible && estado.corteVisible) {
                 Spacer(Modifier.height(4.dp))
                 Spacer(Modifier.height(6.dp))
-                LineaFragmento(
-                    estado, palette,
-                    alLineaEmpezar, alLineaArrastrar, alLineaSoltar,
-                    alLineaTocar, alLineaTerminar, alFragmentoLargo
-                )
-                if (estado.corteVisible) {
                 val largoFragmento = Modifier.combinedClickable(
                     interactionSource = remember {
                         MutableInteractionSource()
@@ -1266,7 +1285,6 @@ object SeccionesPrincipalesCompose {
                         .padding(top = 2.dp)
                         .then(largoFragmento)
                 )
-                }
             }
             if (estado.seleccionVisible) {
                 Spacer(Modifier.height(8.dp))

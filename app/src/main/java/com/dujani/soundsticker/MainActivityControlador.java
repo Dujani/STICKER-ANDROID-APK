@@ -2021,9 +2021,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
         }
         boolean visible = stickerModeVideo && selectedVideo != null && sourceDurationMs > 0;
         // Modo VÍDEO de FOTOGRAMAS: tira horizontal de fotogramas
-        // con INICIO/FINAL bajo los chips IMÁGENES/VÍDEO, como
-        // aparecía antes (sin cuadro grande de vídeo). Dejar la
-        // tira presionada abre el menú del vídeo.
+        // encima de los botones IMÁGENES/VÍDEO, igual que la tira
+        // de imágenes y con el mismo tamaño (sin cuadro grande de
+        // vídeo). Dejar la tira presionada abre el menú del vídeo;
+        // INICIO/FINAL solo tras seleccionar Cortar vídeo.
         estadoFotogramas.setFragmentoVisible(visible);
         if (!visible) {
             estadoFotogramas.setCorteVisible(false);
