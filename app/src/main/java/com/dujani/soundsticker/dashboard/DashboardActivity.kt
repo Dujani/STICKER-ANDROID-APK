@@ -474,6 +474,29 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
                 "componentes de terceros conservan sus propias licencias.",
             scheme.accent
         )
+        Spacer(Modifier.height(22.dp))
+        TarjetaInfo(
+            scheme,
+            "LICENCIAS DE TERCEROS",
+            "Esta aplicación incluye componentes de código abierto de " +
+                "terceros, que conservan sus propias licencias y no forman " +
+                "parte del software de Dujani:\n\n" +
+                "FFmpeg 9.1 — LGPL versión 2.1 o posterior. Dujani no es " +
+                "propietario de FFmpeg. Código fuente: " +
+                "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz\n" +
+                "libsignal 6.0.0 — GPL versión 3. Código fuente: " +
+                "https://github.com/WhiskeySockets/libsignal-node\n" +
+                "Baileys 7.0.0 — MIT. Node.js 24 — MIT. OpenSSL — " +
+                "Apache 2.0. ICU — licencia Unicode. SQLite — dominio " +
+                "público. Opus y WebP — BSD. c-ares — MIT. zlib — " +
+                "licencia zlib. Terminal de Termux — Apache 2.0. " +
+                "AndroidX, Jetpack Compose, Media3 y MIUIX — Apache 2.0. " +
+                "Kotlin y kotlinx-coroutines — Apache 2.0. protobufjs — " +
+                "BSD. sharp — Apache 2.0. El resto de paquetes Node " +
+                "incluidos conservan su aviso y licencia dentro de la " +
+                "aplicación.",
+            scheme.accent
+        )
     }
 
     @Composable
