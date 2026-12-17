@@ -22,8 +22,8 @@ android {
         // compileSdk sigue en 37.1 y minSdk en 31: en Android 16
         // (RedMagic 10 Pro) no se pierde nada.
         targetSdk = 37
-        versionCode = 268
-        versionName = "2.65.129"
+        versionCode = 269
+        versionName = "2.65.130"
         testInstrumentationRunner = "com.dujani.soundsticker.SoundStickerTestRunner"
         // Timeout por prueba instrumentada (residual 138): un cuelgue
         // falla esa prueba a los 120 s en vez de colgar toda la suite.
@@ -60,13 +60,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    // Firma: el certificado es el mismo de siempre (actualización
-    // directa sin reinstalar), pero la contraseña ya no vive en el
-    // repositorio: se lee de un archivo local fuera del proyecto
-    // (~/.android/firma-soundsticker.properties, permisos 600) que
-    // apunta a una copia protegida del almacén de claves. Sin ese
-    // archivo la compilación se detiene con instrucciones en vez de
-    // firmar con credenciales conocidas.
+    // Firma: desde la 2.65.130 se firma con la clave nueva del
+    // propietario (~/claves/dujani-apps.jks, alias dujani), por
+    // decisión expresa suya aunque no actualice encima de las
+    // versiones firmadas con la clave anterior. Las contraseñas se
+    // leen de ~/claves/firma.properties, fuera del repositorio y
+    // nunca se imprimen ni se confirman. Si esa clave no existe se
+    // usa el archivo histórico ~/.android/firma-soundsticker.properties.
     // En CI (emulador de GitHub Actions) no existe la firma local ni
     // debe existir: con -PciSinFirmaPublicada el debug se firma con
     // la clave debug estándar solo para pruebas instrumentadas en
@@ -76,15 +76,16 @@ android {
         project.findProperty("ciSinFirmaPublicada") != null &&
             (project.findProperty("ciSinFirmaPublicada") as String?)
                 ?.lowercase() != "false"
-    val propsFirma = File(
-        System.getProperty("user.home"),
-        ".android/firma-soundsticker.properties"
-    )
-    val hayFirmaPublicada = propsFirma.isFile
+    val hogar = System.getProperty("user.home")
+    val claveNueva = File(hogar, "claves/dujani-apps.jks")
+    val propsClaveNueva = File(hogar, "claves/firma.properties")
+    val propsFirma = File(hogar, ".android/firma-soundsticker.properties")
+    val usarClaveNueva = claveNueva.isFile && propsClaveNueva.isFile
+    val hayFirmaPublicada = usarClaveNueva || propsFirma.isFile
     if (!hayFirmaPublicada && !ciSinFirmaPublicada) {
         throw GradleException(
-            "Falta ~/.android/firma-soundsticker.properties " +
-                "(firma local fuera del repositorio). " +
+            "Falta la firma local fuera del repositorio " +
+                "(~/claves/dujani-apps.jks y ~/claves/firma.properties). " +
                 "Restaura la copia de seguridad de la firma " +
                 "antes de compilar la versión publicada."
         )
@@ -92,12 +93,21 @@ android {
     signingConfigs {
         if (hayFirmaPublicada) {
             create("publicada") {
-                val props = Properties()
-                propsFirma.inputStream().use { props.load(it) }
-                storeFile = File(props.getProperty("storeFile"))
-                storePassword = props.getProperty("storePassword")
-                keyAlias = props.getProperty("keyAlias")
-                keyPassword = props.getProperty("keyPassword")
+                if (usarClaveNueva) {
+                    val props = Properties()
+                    propsClaveNueva.inputStream().use { props.load(it) }
+                    storeFile = claveNueva
+                    storePassword = props.getProperty("storePassword")
+                    keyAlias = "dujani"
+                    keyPassword = props.getProperty("keyPassword")
+                } else {
+                    val props = Properties()
+                    propsFirma.inputStream().use { props.load(it) }
+                    storeFile = File(props.getProperty("storeFile"))
+                    storePassword = props.getProperty("storePassword")
+                    keyAlias = props.getProperty("keyAlias")
+                    keyPassword = props.getProperty("keyPassword")
+                }
             }
         }
     }
@@ -124,10 +134,10 @@ android {
             matchingFallbacks += listOf("debug")
         }
         // Publicada: no depurable y sin ganchos de prueba accesibles
-        // (BuildConfig.DEBUG=false, FLAG_DEBUGGABLE apagado). Se firma con
-        // la misma clave que las versiones anteriores para que Dujani
-        // actualice directamente, sin reinstalar ni perder datos; cambiar
-        // de clave exigiría desinstalar. Minificada con R8 (reglas en proguard-rules.pro).
+        // (BuildConfig.DEBUG=false, FLAG_DEBUGGABLE apagado). Desde la
+        // 2.65.130 se firma con la clave nueva del propietario: no
+        // actualiza encima de la clave anterior y exige reinstalar.
+        // Minificada con R8 (reglas en proguard-rules.pro).
         getByName("release") {
             if (hayFirmaPublicada) {
                 signingConfig = signingConfigs.getByName("publicada")
