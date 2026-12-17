@@ -1663,25 +1663,28 @@ private fun TarjetaEvento(
     onAbrir: () -> Unit,
     onTecnico: () -> Unit
 ) {
-    val estado = estadoContornoDeEvento(
-        evento.gravedad, evento.estadoEvento
-    )
+    // Sin contorno de estado: nada de contorno naranja en el aviso;
+    // queda el contorno real del tema y el texto justificado a lo
+    // largo de todo el ancho disponible.
     RectanguloDiagnostico(
-        palette, modifier = modifier, estado = estado,
+        palette, modifier = modifier,
         rellenoHorizontal = 6.dp, rellenoVertical = 8.dp
     ) {
         Text(
             evento.resumen(), color = Color(palette.text),
             fontSize = fsp(9.5f), fontWeight = pesoGlobal(),
+            textAlign = TextAlign.Justify,
             modifier = Modifier.fillMaxWidth().clickable { onAbrir() }
         )
         if (abierto) {
             Spacer(Modifier.height(6.dp))
-            RectanguloDiagnostico(palette, estado = estado) {
+            RectanguloDiagnostico(palette) {
                 Text(
                     if (tecnico) evento.registroTecnico()
                     else evento.informeComprensible(),
                     color = Color(palette.text), fontSize = fsp(8.5f),
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth(),
                     fontFamily = if (tecnico) FontFamily.Monospace
                     else FontFamily.Default
                 )

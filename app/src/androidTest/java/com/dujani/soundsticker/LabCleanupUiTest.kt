@@ -103,6 +103,8 @@ class LabCleanupUiTest {
         fun buscar(nodo: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             if (nodo == null) return null
             if (nodo.text?.toString()?.trim()
+                    ?.equals(etiqueta, true) == true ||
+                nodo.contentDescription?.toString()?.trim()
                     ?.equals(etiqueta, true) == true
             ) {
                 var pulsable: AccessibilityNodeInfo? = nodo
@@ -301,41 +303,32 @@ class LabCleanupUiTest {
     }
 
     @Test
-    fun informacionViveBajoElTituloSinFondoNiContorno() {
-        // En Compose no hay tag/fondo/color de TextView que inspeccionar:
-        // se comprueba existencia, posición bajo el título y que sigue
-        // ahí al cambiar de modo en vivo.
-        pruebaConModo(ThemeManager.MODE_LIGHT)
-        EntornoPrueba.esperarHasta(15_000) {
-            limitesTexto("INFORMACIÓN") != null &&
-                limitesTexto("LABORATORIO") != null
-        }
-        val infoClara = limitesTexto("INFORMACIÓN")
-            ?: limitesTexto("INFORMACION")
-        assertNotNull("Falta la entrada INFORMACIÓN", infoClara)
-        val titulo = limitesTexto("LABORATORIO")
-        assertNotNull("Falta el título LABORATORIO", titulo)
-        assertTrue("INFORMACIÓN debe quedar bajo el título",
-            infoClara!!.top > titulo!!.top)
-
-        pruebaConModo(ThemeManager.MODE_DARK)
-        val infoOscura = limitesTexto("INFORMACIÓN")
-            ?: limitesTexto("INFORMACION")
-        assertNotNull("INFORMACIÓN desapareció al cambiar el tema", infoOscura)
+    fun informacionYaNoEsPalabraEnLaCabecera() {
+        // Sin la palabra INFORMACIÓN: el puente es el icono.
+        assertTrue(
+            "La palabra INFORMACIÓN ya no debe verse en la cabecera",
+            textosDeVentanaActiva().none {
+                it.trim().equals("INFORMACIÓN", true)
+            }
+        )
+        assertNotNull(
+            "El icono debe conservar la acción de información",
+            nodoPulsable("Información")
+        )
     }
 
     @Test
     fun informacionSigueAbriendoLaPantallaDeInformacion() {
         val enPrimerPlano = EntornoPrueba.esperarHasta(20_000) {
             activity.hasWindowFocus() &&
-                nodoPulsable("INFORMACIÓN") != null
+                nodoPulsable("Información") != null
         }
         assertTrue(
             "La pantalla principal debe estar en primer plano: " +
                 textosDeVentanaActiva(),
             enPrimerPlano
         )
-        val pulsado = pulsarTextoEnVentanaActiva("INFORMACIÓN")
+        val pulsado = pulsarTextoEnVentanaActiva("Información")
         assertTrue("La entrada INFORMACIÓN no ejecutó su acción", pulsado)
 
         var abierta: android.app.Activity? = null
@@ -675,7 +668,9 @@ class LabCleanupUiTest {
         val raiz = instrumentation.uiAutomation.rootInActiveWindow ?: return false
         fun buscar(nodo: AccessibilityNodeInfo?): Boolean {
             if (nodo == null) return false
-            if (nodo.text?.toString()?.trim()?.equals(texto, true) == true) {
+            if (nodo.text?.toString()?.trim()?.equals(texto, true) == true ||
+                nodo.contentDescription?.toString()?.trim()
+                    ?.equals(texto, true) == true) {
                 var clickable: AccessibilityNodeInfo? = nodo
                 while (clickable != null && !clickable.isClickable) {
                     clickable = clickable.parent

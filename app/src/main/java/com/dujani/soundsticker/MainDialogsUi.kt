@@ -1093,7 +1093,13 @@ object AyudaModoActualizacionCompose {
         modoActual: String?,
         alElegir: java.util.function.Consumer<String>,
         alDespues: Runnable
-    ): Dialog? = mostrarDialogoCompose(activity) { atras, cerrar ->
+    ): Dialog? = mostrarDialogoCompose(
+        activity,
+        // Bienvenida inicial: elegir modo es obligatorio, sin
+        // cerrar ni saltar tocando fuera o con atrás.
+        cancelable = !inicial,
+        canceledOnTouchOutside = !inicial
+    ) { atras, cerrar ->
         val palette = rememberLabPalette()
         val context = LocalContext.current
         // Repintado tras acciones que no cierran (objetivos del
@@ -1230,24 +1236,6 @@ object AyudaModoActualizacionCompose {
                         tamanoBase = 12f,
                         centrado = true,
                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-                    )
-                }
-                if (inicial) {
-                    BotonEnvio(
-                        "ELEGIR DESPUÉS",
-                        estiloAccionPrincipal(
-                            context, "ELEGIR DESPUÉS", false,
-                            palette.muted, palette.muted, palette
-                        ),
-                        margenSuperiorDp = 8,
-                        rellenoHorizontal = 14,
-                        rellenoVertical = 10,
-                        espaciadoLetras = true,
-                        habilitado = cargandoModo == null,
-                        onClick = {
-                            cerrar()
-                            alDespues.run()
-                        }
                     )
                 }
             }

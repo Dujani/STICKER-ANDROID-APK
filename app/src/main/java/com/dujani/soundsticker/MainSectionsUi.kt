@@ -60,6 +60,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -484,11 +486,21 @@ object SeccionesPrincipalesCompose {
                 .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically
         ) {
+        // Sin la palabra INFORMACIÓN: el icono es el puente; al
+        // presionarlo aparece lo mismo que aparecía con esa palabra.
         IconoLaboratorioAnimado(
             palette,
             Modifier
                 .width(logoAncho.dp)
                 .fillMaxHeight()
+                .semantics { contentDescription = "Información" }
+                .clickable(
+                    interactionSource = remember {
+                        MutableInteractionSource()
+                    },
+                    indication = null,
+                    onClick = { alInformacion.run() }
+                )
         )
             Column(
                 Modifier
@@ -521,25 +533,6 @@ object SeccionesPrincipalesCompose {
                     literal = true,
                     espaciadoEm = 0.22f,
                     espaciadoLineaDp = -2f
-                )
-                val tamanoInfo = tamanoEntrada()
-                Text(
-                    "INFORMACIÓN",
-                    color = Color(palette.accent),
-                    fontSize = tamanoInfo,
-                    fontFamily = appFontFamily(),
-                    fontWeight = pesoGlobal(),
-                    letterSpacing = tamanoInfo * 0.10f,
-                    lineHeight = tamanoInfo,
-                    modifier = Modifier
-                        .clickable(
-                            interactionSource = remember {
-                                MutableInteractionSource()
-                            },
-                            indication = null,
-                            onClick = { alInformacion.run() }
-                        )
-                        .padding(top = 2.dp, bottom = 4.dp)
                 )
             }
         }
