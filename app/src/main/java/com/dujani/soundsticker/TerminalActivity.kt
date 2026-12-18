@@ -120,6 +120,7 @@ class TerminalActivity : ComponentActivity() {
             AppTypographyScope {
                 val palette = rememberLabPalette()
                 MiuixAppTheme(palette = palette) {
+                    CabinaShell("TERMINAL") {
                     TerminalScreen(
                         palette = palette,
                         onBack = { finish() },
@@ -128,6 +129,7 @@ class TerminalActivity : ComponentActivity() {
                         scriptAutomatico = script,
                         tituloAutomatico = titulo
                     )
+                    }
                 }
             }
         }

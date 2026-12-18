@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -677,6 +678,7 @@ private fun ThemePresetScreen(
     val uiNames = arrayOf("MATERIAL 3", "LIQUID GLASS", "MIUIX")
     // La posición llega ya recordada desde la Activity para sobrevivir al
     // cambio de estilo sin volver al inicio de Temas.
+    CabinaShell("TEMAS") {
     Box(Modifier.fillMaxSize()) {
         GlobalAnimatedBackground(palette)
         LazyColumn(
@@ -695,6 +697,8 @@ private fun ThemePresetScreen(
                     onBack = onBack
                 )
             }
+
+            item { TarjetaCabina(palette) }
 
             item {
                 LabCard(
@@ -1168,6 +1172,44 @@ private fun ThemePresetScreen(
                 )
             }
         }
+    }
+    }
+}
+
+@Composable
+private fun TarjetaCabina(palette: ThemeManager.Palette) {
+    val context = LocalContext.current
+    val activa by CabinaStore.estado
+        .collectAsStateWithLifecycle()
+    LabCard(
+        palette = palette,
+        number = "",
+        title = "INTERFAZ CABINA ESPACIAL",
+        sectionColor = Color(palette.accent),
+        centerTitle = true
+    ) {
+        TemaHelp(
+            "Consolas laterales y pantalla central en toda la " +
+                "aplicación, con el motor 3D visible. Mismas " +
+                "funciones. La elección se conserva al cerrar.",
+            palette
+        )
+        Spacer(Modifier.height(10.dp))
+        LabAction(
+            label = if (activa) {
+                "VOLVER A LA INTERFAZ ORIGINAL"
+            } else {
+                "APLICAR CABINA ESPACIAL"
+            },
+            style = if (activa) {
+                LabActionStyle.OUTLINE_AMBER
+            } else {
+                LabActionStyle.FILLED_ACCENT
+            },
+            palette = palette,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { CabinaStore.aplicar(context, !activa) }
+        )
     }
 }
 

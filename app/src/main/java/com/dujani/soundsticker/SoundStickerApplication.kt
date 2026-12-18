@@ -31,6 +31,9 @@ class SoundStickerApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // Cabina Espacial: restaurar la elección antes del primer
+        // frame (original por defecto desde la 2.65.143).
+        CabinaStore.cargar(this)
         // Diseños futuristas retirados (2.65.143): si uno estaba
         // activo, volver al tema original antes del primer frame.
         LimpiezaDisenosRetirados.ejecutar(this)

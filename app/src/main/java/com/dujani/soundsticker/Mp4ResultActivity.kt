@@ -64,7 +64,9 @@ class Mp4ResultActivity : ComponentActivity() {
         setContent {
             AppTypographyScope {
                 MiuixAppTheme(palette = palette) {
-                    Mp4ResultScreen(paths)
+                    CabinaShell("RESULTADO MP4") {
+                        Mp4ResultScreen(paths)
+                    }
                 }
             }
         }

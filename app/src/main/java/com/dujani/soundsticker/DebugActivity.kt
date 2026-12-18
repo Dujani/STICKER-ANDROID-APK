@@ -90,7 +90,9 @@ class DebugActivity : ComponentActivity() {
         setContent {
             AppTypographyScope {
                 MiuixAppTheme {
-                    PantallaDebug()
+                    CabinaShell("DEPURACIÓN") {
+                        PantallaDebug()
+                    }
                 }
             }
         }

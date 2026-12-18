@@ -8,6 +8,8 @@
 
 package com.dujani.soundsticker.dashboard
 
+import com.dujani.soundsticker.CabinaShell
+
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -170,7 +172,9 @@ class DashboardActivity : ComponentActivity(), DashboardViewModel.Listener {
         setContent {
             AppTypographyScope {
                 MiuixAppTheme {
-                    PantallaDashboard()
+                    CabinaShell("COMPATIBILIDAD") {
+                        PantallaDashboard()
+                    }
                 }
             }
         }

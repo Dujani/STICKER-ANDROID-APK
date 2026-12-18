@@ -45,6 +45,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -76,6 +77,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -1145,10 +1148,19 @@ fun LabDialog(
                     ) { onDismiss() }
             )
             val context = LocalContext.current
-            val shape = RoundedCornerShape(
-                StyleConfigStore.dialogRadius(context, 22f)
-                    .times(ThemeManager.cornerScale(context)).dp
-            )
+            val cabina by CabinaStore.estado
+                .collectAsState()
+            val shape: androidx.compose.ui.graphics.Shape =
+                if (cabina) {
+                    CutCornerShape(
+                        topStart = 20.dp, bottomEnd = 20.dp
+                    )
+                } else {
+                    RoundedCornerShape(
+                        StyleConfigStore.dialogRadius(context, 22f)
+                            .times(ThemeManager.cornerScale(context)).dp
+                    )
+                }
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -1162,7 +1174,17 @@ fun LabDialog(
                         indication = null
                     ) { }
                     .clip(shape)
-                    .background(Color(StyleConfigStore.surfaceColor(context, palette)))
+                    .background(
+                        if (cabina) {
+                            Color(0xFF04222B)
+                        } else {
+                            Color(
+                                StyleConfigStore.surfaceColor(
+                                    context, palette
+                                )
+                            )
+                        }
+                    )
                     .labBorder(
                         Color(palette.accent).copy(alpha = 0.45f),
                         shape
@@ -1171,7 +1193,7 @@ fun LabDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        title,
+                        if (cabina) "◢ CABINA · $title" else title,
                         modifier = Modifier.weight(1f),
                         color = Color(palette.accent),
                         fontSize = fsp(12f),

@@ -102,10 +102,12 @@ class FileCenterActivity : ComponentActivity() {
         setContent {
             AppTypographyScope {
                 MiuixAppTheme() {
-                    FileCenterScreen(
-                        onBack = { finish() },
-                        vm = fileCenterViewModel
-                    )
+                    CabinaShell("ARCHIVOS") {
+                        FileCenterScreen(
+                            onBack = { finish() },
+                            vm = fileCenterViewModel
+                        )
+                    }
                 }
             }
         }

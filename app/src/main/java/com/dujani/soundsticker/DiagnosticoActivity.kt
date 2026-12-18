@@ -99,7 +99,9 @@ class DiagnosticoActivity : ComponentActivity() {
         setContent {
             AppTypographyScope {
                 MiuixAppTheme() {
-                    CentroDiagnostico(onBack = { finish() })
+                    CabinaShell("DIAGNÓSTICO") {
+                        CentroDiagnostico(onBack = { finish() })
+                    }
                 }
             }
         }

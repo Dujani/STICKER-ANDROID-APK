@@ -155,10 +155,12 @@ fun mostrarDialogoCompose(
     vista.setContent {
         AppTypographyScope {
             MiuixAppTheme {
+                CabinaMarcoMenu {
                 contenido(
                     { DialogNav.atras(activity, dialog) },
                     { dialog.dismiss() }
                 )
+                }
             }
         }
     }

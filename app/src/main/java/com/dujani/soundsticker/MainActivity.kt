@@ -62,10 +62,12 @@ class MainActivity : MainActivityControlador() {
         setContent {
             AppTypographyScope {
                 MiuixAppTheme {
+                    CabinaShell("PRINCIPAL") {
                     Box(Modifier.fillMaxSize()) {
                         SeccionesPrincipalesCompose.PantallaPrincipal(datos)
                         AvisoConexionAutomatico()
                         ConsentimientoInformesPrimerUso()
+                    }
                     }
                 }
             }

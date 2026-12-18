@@ -93,7 +93,9 @@ class StickerFinderActivity : ComponentActivity() {
         setContent {
             AppTypographyScope {
                 MiuixAppTheme() {
-                    StickerFinderScreen(onBack = { finish() })
+                    CabinaShell("BUSCADOR") {
+                        StickerFinderScreen(onBack = { finish() })
+                    }
                 }
             }
         }

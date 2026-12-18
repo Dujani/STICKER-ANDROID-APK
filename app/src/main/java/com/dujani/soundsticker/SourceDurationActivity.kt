@@ -64,7 +64,9 @@ class SourceDurationActivity : ComponentActivity() {
         setContent {
             AppTypographyScope {
                 MiuixAppTheme(palette = palette) {
-                    SourceDurationScreen(onClose = { finish() })
+                    CabinaShell("FUENTE Y DURACIÓN") {
+                        SourceDurationScreen(onClose = { finish() })
+                    }
                 }
             }
         }
