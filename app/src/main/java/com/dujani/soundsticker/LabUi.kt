@@ -386,6 +386,7 @@ fun LabCard(
     Column(
         modifier
             .fillMaxWidth()
+            .labRelieveFuturista(shape)
             .clip(shape)
             .background(Color(StyleConfigStore.surfaceColor(context, palette)))
             .labSuperficieFuturista(palette, shape)
@@ -506,6 +507,7 @@ fun TemaTile(
         modifier
             .fillMaxWidth()
             .heightIn(min = StyleConfigStore.controlHeightBaseDp(context, 64).dp)
+            .labRelieveFuturista(shape)
             .clip(shape)
             .background(
                 Brush.verticalGradient(
@@ -565,6 +567,7 @@ fun TemaOption(
             .fillMaxWidth()
             .heightIn(min = StyleConfigStore.controlHeightBaseDp(context, 40).dp)
             .alpha(if (enabled) 1f else 0.35f)
+            .labRelieveFuturista(shape)
             .clip(shape)
             .background(
                 if (selected) accent.copy(alpha = 0.18f)
@@ -638,6 +641,7 @@ fun TemaAction(
                 ).dp
             )
             .alpha(if (enabled) 1f else 0.35f)
+            .labRelieveFuturista(shape)
             .clip(shape)
             .background(
                 if (principal) Color(color).copy(alpha = 0.18f)
@@ -732,6 +736,7 @@ fun LabSurface(
     Column(
         modifier
             .fillMaxWidth()
+            .labRelieveFuturista(shape)
             .clip(shape)
             .background(Color(StyleConfigStore.surfaceColor(context, palette)))
             .labSuperficieFuturista(palette, shape)
@@ -880,6 +885,7 @@ fun LabAction(
                     LocalContext.current, if (mini) 28 else if (compact) 40 else 46
                 ).dp
             )
+            .labRelieveFuturista(shape)
             .clip(shape)
             .background(
                 if (filled) Color(color).copy(alpha = alpha) else Color.Transparent
@@ -936,6 +942,7 @@ fun LabChip(
         modifier
             .heightIn(min = StyleConfigStore.controlHeightBaseDp(context, 36).dp)
             .alpha(if (enabled) 1f else 0.35f)
+            .labRelieveFuturista(shape)
             .clip(shape)
             .background(if (selected) color.copy(alpha = 0.18f) else Color.Transparent)
             .labSuperficieFuturista(palette, shape)
@@ -1165,6 +1172,7 @@ fun LabDialog(
                         },
                         indication = null
                     ) { }
+                    .labRelieveFuturista(shape)
                     .clip(shape)
                     .background(Color(StyleConfigStore.surfaceColor(context, palette)))
             .labSuperficieFuturista(palette, shape)

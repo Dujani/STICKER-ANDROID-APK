@@ -1957,14 +1957,17 @@ fun Modifier.labBorder(
                 start = androidx.compose.ui.geometry.Offset(0f, 0f),
                 end = androidx.compose.ui.geometry.Offset(size.width, size.height)
             )
-            // Resplandor: mismo contorno más grueso y tenue debajo.
-            drawPath(
-                ruta, pincel,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = (ancho.toPx() * 3.2f)
-                ),
-                alpha = 0.28f * diseno.resplandor
-            )
+            // Resplandor acumulado: tres pasadas gruesas bajo el contorno
+            // principal para que el halo neón se vea de verdad en pantalla.
+            listOf(9f to 0.20f, 6f to 0.32f, 3.6f to 0.48f).forEach { (factor, alfaGlow) ->
+                drawPath(
+                    ruta, pincel,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = (ancho.toPx() * factor)
+                    ),
+                    alpha = alfaGlow * diseno.resplandor
+                )
+            }
             drawPath(
                 ruta, pincel,
                 style = androidx.compose.ui.graphics.drawscope.Stroke(

@@ -81,12 +81,23 @@ class Ajustes265136Test {
         // activo y el borde de siempre sin él.
         val apariencia = fuente("Appearance.kt")
         assertTrue(apariencia.contains("disenoFuturistaActivo()"))
-        assertTrue(apariencia.contains("Resplandor: mismo contorno"))
+        assertTrue(apariencia.contains("Resplandor acumulado"))
         // Superficie con relieve en tarjetas, botones, chips y diálogos.
         val lab = fuente("LabUi.kt")
         assertTrue(lab.split("labSuperficieFuturista").size >= 8)
         val principal = fuente("MainSectionsUi.kt")
         assertTrue(principal.split("labSuperficieFuturista").size >= 3)
+        // 137: textura y relieve visibles por diseño, no alphas tenues.
+        val disenos = fuente("DisenosFuturistas.kt")
+        for (marca in listOf(
+            "labRelieveFuturista", "Halo acumulado", "Cristal: bandas",
+            "Metal/terminal", "Holograma: capas", "Carbono: tejido",
+            "Cyberpunk: rejilla", "Vidrio líquido: manchas",
+            "Bisel luz/sombra"
+        )) assertTrue(marca, disenos.contains(marca))
+        assertTrue(lab.split("labRelieveFuturista").size >= 8)
+        assertTrue(DisenosFuturistas.lista.all { it.resplandor >= 0.8f })
+        assertTrue(DisenosFuturistas.lista.all { it.degradadoSuperficie >= 0.9f })
         // Tarjeta de diseños con vista previa y aplicar en Temas.
         val temas = fuente("ThemePresetActivity.kt")
         assertTrue(temas.contains("DISEÑOS FUTURISTAS"))

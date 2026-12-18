@@ -14,6 +14,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -121,7 +124,7 @@ object DisenosFuturistas {
                 dialogos = StyleVisuals.DIALOG_NEON,
                 superficies = StyleVisuals.SURFACE_ELEVATED
             ),
-            resplandor = 0.55f, bisel = 0.65f, degradadoSuperficie = 0.35f
+            resplandor = 0.95f, bisel = 1f, degradadoSuperficie = 1f
         ),
         // 2 · Neón Terminal: negro profundo, verde fosforescente, matrix.
         DisenoFuturista(
@@ -147,7 +150,7 @@ object DisenosFuturistas {
                 dialogos = StyleVisuals.DIALOG_NEON,
                 superficies = StyleVisuals.SURFACE_FLAT
             ),
-            resplandor = 0.45f, bisel = 0.25f, degradadoSuperficie = 0.15f
+            resplandor = 0.9f, bisel = 0.75f, degradadoSuperficie = 0.9f
         ),
         // 3 · Holograma Violeta: azul/violeta translúcido, galaxia.
         DisenoFuturista(
@@ -173,7 +176,7 @@ object DisenosFuturistas {
                 dialogos = StyleVisuals.DIALOG_NEON,
                 superficies = StyleVisuals.SURFACE_ELEVATED
             ),
-            resplandor = 0.60f, bisel = 0.55f, degradadoSuperficie = 0.40f
+            resplandor = 1f, bisel = 0.95f, degradadoSuperficie = 1f
         ),
         // 4 · Carbono Dorado: fibra de carbono, dorado, relieve fuerte.
         DisenoFuturista(
@@ -199,7 +202,7 @@ object DisenosFuturistas {
                 dialogos = StyleVisuals.DIALOG_PANEL,
                 superficies = StyleVisuals.SURFACE_ELEVATED
             ),
-            resplandor = 0.35f, bisel = 0.80f, degradadoSuperficie = 0.30f,
+            resplandor = 0.8f, bisel = 1f, degradadoSuperficie = 0.95f,
             carbono = true
         ),
         // 5 · Cyberpunk Magenta/Cian: dos neones, partículas.
@@ -226,7 +229,7 @@ object DisenosFuturistas {
                 dialogos = StyleVisuals.DIALOG_NEON,
                 superficies = StyleVisuals.SURFACE_ELEVATED
             ),
-            resplandor = 0.70f, bisel = 0.50f, degradadoSuperficie = 0.35f
+            resplandor = 1f, bisel = 0.95f, degradadoSuperficie = 1f
         ),
         // 6 · Vidrio Líquido: gradientes multicapa, malla, claro.
         DisenoFuturista(
@@ -252,7 +255,7 @@ object DisenosFuturistas {
                 dialogos = StyleVisuals.DIALOG_SHEET,
                 superficies = StyleVisuals.SURFACE_ELEVATED
             ),
-            resplandor = 0.40f, bisel = 0.90f, degradadoSuperficie = 0.45f
+            resplandor = 0.85f, bisel = 1f, degradadoSuperficie = 1f
         )
     )
 
@@ -307,10 +310,60 @@ fun disenoFuturistaActivo(): DisenoFuturista? {
 }
 
 /**
- * Superficie con relieve del diseño activo: degradado multicapa, bisel
- * superior luminoso y textura carbono cuando el diseño la pide. Sin
- * diseño activo no dibuja nada (la superficie de siempre manda). Solo
- * visual: no intercepta toques ni cambia tamaños.
+ * Sombra profunda + halo de color del diseño activo. Debe ir ANTES de
+ * clip() en los componentes: si va después, el recorte se come la sombra
+ * y el relieve se ve plano (causa de la queja en 2.65.136).
+ */
+@Composable
+fun Modifier.labRelieveFuturista(shape: Shape): Modifier {
+    val diseno = disenoFuturistaActivo() ?: return this
+    val paleta = rememberLabPalette()
+    val acento = Color(paleta.accent)
+    val segundo = Color(paleta.section[1])
+    return this
+        .shadow(
+            elevation = (14f + 10f * diseno.resplandor).dp,
+            shape = shape,
+            clip = false,
+            ambientColor = acento.copy(alpha = 0.55f * diseno.resplandor),
+            spotColor = segundo.copy(alpha = 0.65f * diseno.resplandor)
+        )
+        .drawBehind {
+            val contorno = shape.createOutline(size, layoutDirection, this)
+            val ruta = when (contorno) {
+                is Outline.Generic -> contorno.path
+                is Outline.Rounded -> Path().apply { addRoundRect(contorno.roundRect) }
+                is Outline.Rectangle -> Path().apply { addRect(contorno.rect) }
+            }
+            // Halo acumulado en tres pasadas fuera de la forma.
+            listOf(26f to 0.16f, 17f to 0.24f, 10f to 0.34f).forEach { (ancho, alfa) ->
+                drawPath(
+                    ruta,
+                    Brush.linearGradient(
+                        listOf(
+                            acento.copy(alpha = alfa * diseno.resplandor),
+                            segundo.copy(alpha = alfa * diseno.resplandor),
+                            acento.copy(alpha = alfa * diseno.resplandor)
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, size.height)
+                    ),
+                    style = Stroke(width = ancho)
+                )
+            }
+            // Sombra de contacto desplazada hacia abajo.
+            drawPath(
+                ruta, Color.Black.copy(alpha = 0.42f),
+                style = Stroke(width = 7f)
+            )
+        }
+}
+
+/**
+ * Superficie con relieve VISIBLE del diseño activo (2.65.137): degradado
+ * multicapa fuerte, luz superior, sombra inferior, bisel luz/sombra,
+ * brillo diagonal y textura propia por diseño recortada a la forma.
+ * Sin diseño activo no dibuja nada. Solo visual.
  */
 @Composable
 fun Modifier.labSuperficieFuturista(
@@ -319,7 +372,9 @@ fun Modifier.labSuperficieFuturista(
 ): Modifier {
     val diseno = disenoFuturistaActivo() ?: return this
     val acento = Color(palette.accent)
-    val secundario = Color(palette.section[1])
+    val segundo = Color(palette.section[1])
+    val tercero = Color(palette.section[2])
+    val claro = diseno.id == 6
     return drawBehind {
         val contorno = shape.createOutline(size, layoutDirection, this)
         val ruta = when (contorno) {
@@ -327,49 +382,230 @@ fun Modifier.labSuperficieFuturista(
             is Outline.Rounded -> Path().apply { addRoundRect(contorno.roundRect) }
             is Outline.Rectangle -> Path().apply { addRect(contorno.rect) }
         }
-        // Degradado multicapa acento → secundario, muy tenue.
-        drawPath(
-            ruta,
-            Brush.linearGradient(
-                listOf(
-                    acento.copy(alpha = 0.16f * diseno.degradadoSuperficie + 0.04f),
-                    Color.Transparent,
-                    secundario.copy(alpha = 0.12f * diseno.degradadoSuperficie + 0.03f)
-                ),
-                start = Offset(0f, 0f),
-                end = Offset(size.width, size.height)
+        clipPath(ruta) {
+            // 1) Volumen: luz arriba, cuerpo de color, sombra abajo.
+            drawRect(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (claro) 0.55f else 0.34f * diseno.bisel),
+                        acento.copy(alpha = 0.30f * diseno.degradadoSuperficie),
+                        Color.Transparent,
+                        segundo.copy(alpha = 0.26f * diseno.degradadoSuperficie),
+                        Color.Black.copy(alpha = if (claro) 0.16f else 0.46f)
+                    )
+                )
             )
-        )
-        if (diseno.carbono) {
-            // Fibra de carbono: diagonales cruzadas tenues recortadas.
-            val paso = 7f
-            var x = -size.height
-            while (x < size.width) {
-                drawLine(
-                    Color.White.copy(alpha = 0.045f),
-                    Offset(x, size.height), Offset(x + size.height, 0f), 2.2f
+            // 2) Diagonal de color acento -> segundo -> tercero.
+            drawRect(
+                Brush.linearGradient(
+                    listOf(
+                        acento.copy(alpha = 0.34f * diseno.degradadoSuperficie),
+                        Color.Transparent,
+                        tercero.copy(alpha = 0.20f),
+                        segundo.copy(alpha = 0.34f * diseno.degradadoSuperficie)
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, size.height)
                 )
-                drawLine(
-                    Color.Black.copy(alpha = 0.16f),
-                    Offset(x + paso / 2f, size.height),
-                    Offset(x + paso / 2f + size.height, 0f), 2.2f
+            )
+            // 3) Foco radial superior izquierdo.
+            drawRect(
+                Brush.radialGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.30f * diseno.bisel),
+                        acento.copy(alpha = 0.16f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.18f, 0f),
+                    radius = size.width * 0.85f + 1f
                 )
-                x += paso
+            )
+            // 4) Textura propia por diseño, con alpha visible.
+            when (diseno.id) {
+                1 -> { // Cristal: bandas de reflejo y facetas.
+                    var x = -size.height
+                    var i = 0
+                    while (x < size.width) {
+                        val ancho = if (i % 3 == 0) 34f else 12f
+                        drawLine(
+                            Color.White.copy(alpha = if (i % 3 == 0) 0.20f else 0.09f),
+                            Offset(x, size.height), Offset(x + size.height * 0.55f, 0f), ancho
+                        )
+                        drawLine(
+                            acento.copy(alpha = 0.22f),
+                            Offset(x + ancho, size.height),
+                            Offset(x + ancho + size.height * 0.55f, 0f), 2.5f
+                        )
+                        x += 74f; i++
+                    }
+                }
+                2 -> { // Metal/terminal: cepillado horizontal + hexágonos.
+                    var y = 0f
+                    while (y < size.height) {
+                        drawLine(Color.White.copy(alpha = 0.07f), Offset(0f, y), Offset(size.width, y), 1.6f)
+                        drawLine(Color.Black.copy(alpha = 0.22f), Offset(0f, y + 3f), Offset(size.width, y + 3f), 1.6f)
+                        y += 7f
+                    }
+                    val r = 26f
+                    var fila = 0
+                    var cy = r
+                    while (cy < size.height + r) {
+                        var cx = if (fila % 2 == 0) r else r * 2.5f
+                        while (cx < size.width + r) {
+                            val hex = Path()
+                            for (k in 0..5) {
+                                val a = Math.PI / 3.0 * k + Math.PI / 6.0
+                                val px = cx + (r * kotlin.math.cos(a)).toFloat()
+                                val py = cy + (r * kotlin.math.sin(a)).toFloat()
+                                if (k == 0) hex.moveTo(px, py) else hex.lineTo(px, py)
+                            }
+                            hex.close()
+                            drawPath(hex, acento.copy(alpha = 0.20f), style = Stroke(width = 2.2f))
+                            cx += r * 3f
+                        }
+                        cy += r * 1.55f; fila++
+                    }
+                }
+                3 -> { // Holograma: capas horizontales, columnas y anillos.
+                    var y = 0f
+                    var i = 0
+                    while (y < size.height) {
+                        drawRect(
+                            (if (i % 2 == 0) acento else segundo).copy(alpha = 0.13f),
+                            topLeft = Offset(0f, y), size = androidx.compose.ui.geometry.Size(size.width, 9f)
+                        )
+                        drawLine(Color.White.copy(alpha = 0.16f), Offset(0f, y), Offset(size.width, y), 1.8f)
+                        y += 18f; i++
+                    }
+                    var x = 24f
+                    while (x < size.width) {
+                        drawLine(segundo.copy(alpha = 0.18f), Offset(x, 0f), Offset(x - 18f, size.height), 5f)
+                        x += 72f
+                    }
+                    drawCircle(acento.copy(alpha = 0.20f), size.height * 0.62f,
+                        Offset(size.width * 0.82f, size.height * 0.2f), style = Stroke(width = 3f))
+                    drawCircle(segundo.copy(alpha = 0.16f), size.height * 0.42f,
+                        Offset(size.width * 0.82f, size.height * 0.2f), style = Stroke(width = 2.4f))
+                }
+                4 -> { // Carbono: tejido 2x2 visible luz/sombra.
+                    val paso = 13f
+                    var y = 0f; var fila = 0
+                    while (y < size.height) {
+                        var x = 0f; var col = 0
+                        while (x < size.width) {
+                            val horizontal = (fila + col) % 2 == 0
+                            drawRect(
+                                Brush.linearGradient(
+                                    if (horizontal) listOf(
+                                        Color.White.copy(alpha = 0.26f),
+                                        Color.Black.copy(alpha = 0.34f)
+                                    ) else listOf(
+                                        Color.Black.copy(alpha = 0.34f),
+                                        Color.White.copy(alpha = 0.22f)
+                                    ),
+                                    start = Offset(x, y), end = Offset(x + paso, y + paso)
+                                ),
+                                topLeft = Offset(x, y),
+                                size = androidx.compose.ui.geometry.Size(paso, paso)
+                            )
+                            x += paso; col++
+                        }
+                        y += paso; fila++
+                    }
+                }
+                5 -> { // Cyberpunk: rejilla neón, partículas y cortes.
+                    var x = 0f
+                    while (x < size.width) {
+                        drawLine(acento.copy(alpha = 0.20f), Offset(x, 0f), Offset(x, size.height), 2f)
+                        x += 34f
+                    }
+                    var y = 0f
+                    while (y < size.height) {
+                        drawLine(segundo.copy(alpha = 0.18f), Offset(0f, y), Offset(size.width, y), 2f)
+                        y += 34f
+                    }
+                    // Partículas deterministas (sin aleatoriedad por frame).
+                    var semilla = 1234567L
+                    repeat(46) {
+                        semilla = (semilla * 1103515245L + 12345L) and 0x7fffffffL
+                        val px = (semilla % 1000L) / 1000f * size.width
+                        semilla = (semilla * 1103515245L + 12345L) and 0x7fffffffL
+                        val py = (semilla % 1000L) / 1000f * size.height
+                        val c = if (it % 2 == 0) acento else segundo
+                        drawCircle(c.copy(alpha = 0.55f), 3.2f, Offset(px, py))
+                        drawCircle(Color.White.copy(alpha = 0.75f), 1.3f, Offset(px, py))
+                    }
+                    drawLine(acento.copy(alpha = 0.38f), Offset(-10f, size.height),
+                        Offset(size.width * 0.45f, 0f), 9f)
+                    drawLine(segundo.copy(alpha = 0.34f), Offset(size.width * 0.55f, size.height),
+                        Offset(size.width + 10f, 0f), 9f)
+                }
+                else -> { // Vidrio líquido: manchas de color y brillo.
+                    drawRect(
+                        Brush.radialGradient(
+                            listOf(acento.copy(alpha = 0.34f), Color.Transparent),
+                            center = Offset(size.width * 0.12f, size.height * 0.1f),
+                            radius = size.width * 0.62f + 1f
+                        )
+                    )
+                    drawRect(
+                        Brush.radialGradient(
+                            listOf(segundo.copy(alpha = 0.30f), Color.Transparent),
+                            center = Offset(size.width * 0.9f, size.height * 0.85f),
+                            radius = size.width * 0.58f + 1f
+                        )
+                    )
+                    drawRect(
+                        Brush.radialGradient(
+                            listOf(tercero.copy(alpha = 0.26f), Color.Transparent),
+                            center = Offset(size.width * 0.62f, 0f),
+                            radius = size.width * 0.5f + 1f
+                        )
+                    )
+                    var x = -size.height
+                    while (x < size.width) {
+                        drawLine(Color.White.copy(alpha = 0.24f),
+                            Offset(x, size.height), Offset(x + size.height * 0.6f, 0f), 20f)
+                        x += 96f
+                    }
+                }
             }
+            // 5) Brillo superior tipo cristal (mitad superior).
+            drawRect(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.30f * diseno.bisel),
+                        Color.White.copy(alpha = 0.06f),
+                        Color.Transparent
+                    ),
+                    startY = 0f, endY = size.height * 0.52f
+                )
+            )
         }
-        // Bisel: línea de luz en el borde superior interior.
+        // 6) Bisel luz/sombra: borde interior claro arriba, oscuro abajo.
         drawPath(
             ruta,
             Brush.verticalGradient(
                 listOf(
-                    lerp(acento, Color.White, 0.55f)
-                        .copy(alpha = 0.55f * diseno.bisel),
-                    Color.Transparent
-                ),
-                startY = 0f,
-                endY = size.height * 0.22f
+                    Color.White.copy(alpha = 0.85f * diseno.bisel),
+                    acento.copy(alpha = 0.55f),
+                    Color.Transparent,
+                    Color.Black.copy(alpha = 0.65f)
+                )
             ),
-            style = Stroke(width = 2.4f)
+            style = Stroke(width = 5f)
+        )
+        drawPath(
+            ruta,
+            Brush.linearGradient(
+                listOf(
+                    lerp(acento, Color.White, 0.65f).copy(alpha = 0.9f),
+                    segundo.copy(alpha = 0.9f),
+                    lerp(segundo, Color.Black, 0.35f).copy(alpha = 0.9f)
+                ),
+                start = Offset(0f, 0f), end = Offset(size.width, size.height)
+            ),
+            style = Stroke(width = 2.6f)
         )
     }
 }

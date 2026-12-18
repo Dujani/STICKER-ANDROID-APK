@@ -391,6 +391,7 @@ object SeccionesPrincipalesCompose {
             Modifier
                 .fillMaxWidth()
                 .shadow(elevacion.dp, forma)
+                .labRelieveFuturista(forma)
                 .clip(forma)
                 .background(Brush.linearGradient(colores))
                 .labSuperficieFuturista(palette, forma)
@@ -438,6 +439,7 @@ object SeccionesPrincipalesCompose {
                 .heightIn(
                     min = StyleConfigStore.controlHeightBaseDp(context, 46).dp
                 )
+                .labRelieveFuturista(forma)
                 .clip(forma)
                 .then(fondo)
                 .labSuperficieFuturista(palette, forma)
@@ -1390,6 +1392,7 @@ object SeccionesPrincipalesCompose {
         Box(
             modifier
                 .height(46.dp)
+                .labRelieveFuturista(forma)
                 .clip(forma)
                 .then(fondo)
                 .labBorder(estilo.borde, forma, estilo.anchoBordeDp.dp)
