@@ -76,6 +76,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -2064,17 +2067,20 @@ object SeccionesPrincipalesCompose {
             )
             val barras = WindowInsets.systemBars
                 .only(WindowInsetsSides.Vertical).asPaddingValues()
+            val organizacion = disenoFuturistaActivo()?.organizacion ?: 0
+            val contextoOrg = LocalContext.current
             Column(
                 Modifier
                     .fillMaxSize()
                     .padding(barras)
                     .verticalScroll(datos.desplazamiento)
                     .padding(
-                        start = 20.dp,
-                        top = if (datos.compacta) 10.dp else 20.dp,
-                        end = 20.dp,
-                        // 28 del contenido clásico + 24 del ScrollView.
-                        bottom = 52.dp
+                        start = if (organizacion == 3 || organizacion == 8) 76.dp else 20.dp,
+                        top = if (datos.compacta ||
+                            StyleConfigStore.toolbarCompact(contextoOrg)
+                        ) 6.dp else 20.dp,
+                        end = if (organizacion == 8) 76.dp else 20.dp,
+                        bottom = if (organizacion == 2) 118.dp else 52.dp
                     )
             ) {
                 Cabecera(
@@ -2154,6 +2160,232 @@ object SeccionesPrincipalesCompose {
                 Spacer(Modifier.height(14.dp))
                 TarjetaRegistro(datos.estadoRegistro)
                 NotaFinal()
+            }
+            OrganizacionDiseno(datos)
+        }
+    }
+
+    /**
+     * Organización real de botones según diseño 17-22 (141): radial,
+     * dock flotante, columna lateral, bento, HUD y carrusel. Son los
+     * mismos accesos a las mismas secciones (desplazan a ellas); ninguna
+     * función ni acción cambia, solo la disposición.
+     */
+    @Composable
+    private fun OrganizacionDiseno(datos: DatosPantallaPrincipal) {
+        val diseno = disenoFuturistaActivo() ?: return
+        if (diseno.organizacion == 0) return
+        val palette = rememberLabPalette()
+        val alcance = rememberCoroutineScope()
+        val secciones = listOf(
+            "CREAR" to 0f, "ENTREGA" to 0.22f, "FOTOGRAMAS" to 0.45f,
+            "PACKS" to 0.68f, "ARCHIVOS" to 0.88f
+        )
+        fun ir(fraccion: Float) {
+            alcance.launch {
+                val maximo = datos.desplazamiento.maxValue
+                if (maximo > 0) {
+                    datos.desplazamiento.animateScrollTo(
+                        (maximo * fraccion).toInt()
+                    )
+                }
+            }
+        }
+        @Composable
+        fun BotonOrg(etiqueta: String, fraccion: Float, circular: Boolean) {
+            val forma = if (circular) CircleShape else RoundedCornerShape(14.dp)
+            Box(
+                Modifier
+                    .labRelieveFuturista(forma)
+                    .clip(forma)
+                    .background(Color(palette.card).copy(alpha = 0.92f))
+                    .labBorder(Color(palette.accent), forma)
+                    .clickable { ir(fraccion) }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    etiqueta, color = Color(palette.accent),
+                    fontSize = fsp(8f), fontWeight = pesoGlobal(),
+                    maxLines = 1
+                )
+            }
+        }
+        when (diseno.organizacion) {
+            1 -> Box(
+                Modifier.fillMaxSize().padding(top = 92.dp),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Box(Modifier.size(230.dp), contentAlignment = Alignment.Center) {
+                    secciones.forEachIndexed { indice, (etiqueta, fraccion) ->
+                        val angulo = Math.toRadians(-90.0 + indice * 72.0)
+                        Box(
+                            Modifier.offset(
+                                x = (88 * kotlin.math.cos(angulo)).dp,
+                                y = (88 * kotlin.math.sin(angulo)).dp
+                            )
+                        ) { BotonOrg(etiqueta, fraccion, circular = true) }
+                    }
+                    Text(
+                        "◉", color = Color(palette.accent),
+                        fontSize = fsp(26f), fontWeight = pesoGlobal()
+                    )
+                }
+            }
+            2 -> Box(
+                Modifier.fillMaxSize().padding(bottom = 26.dp),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(Color(palette.card).copy(alpha = 0.94f))
+                        .labBorder(Color(palette.accent), RoundedCornerShape(26.dp))
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    secciones.forEach { (etiqueta, fraccion) ->
+                        BotonOrg(etiqueta, fraccion, circular = false)
+                    }
+                }
+            }
+            3 -> Box(
+                Modifier.fillMaxSize().padding(start = 8.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    secciones.forEach { (etiqueta, fraccion) ->
+                        BotonOrg(etiqueta, fraccion, circular = false)
+                    }
+                }
+            }
+            4 -> Box(
+                Modifier.fillMaxSize().padding(top = 150.dp, start = 20.dp, end = 20.dp),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.weight(1.4f)) {
+                            BotonOrg(secciones[0].first, secciones[0].second, false)
+                        }
+                        Box(Modifier.weight(1f)) {
+                            BotonOrg(secciones[1].first, secciones[1].second, false)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            BotonOrg(secciones[2].first, secciones[2].second, false)
+                        }
+                        Box(Modifier.weight(1.4f)) {
+                            BotonOrg(secciones[3].first, secciones[3].second, false)
+                        }
+                        Box(Modifier.weight(1f)) {
+                            BotonOrg(secciones[4].first, secciones[4].second, false)
+                        }
+                    }
+                }
+            }
+            5 -> Box(Modifier.fillMaxSize().padding(10.dp)) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val c = Color(palette.accent)
+                    val l = 44f; val g = 5f
+                    listOf(
+                        Offset(0f, 0f) to Offset(l, 0f),
+                        Offset(0f, 0f) to Offset(0f, l),
+                        Offset(size.width, 0f) to Offset(size.width - l, 0f),
+                        Offset(size.width, 0f) to Offset(size.width, l),
+                        Offset(0f, size.height) to Offset(l, size.height),
+                        Offset(0f, size.height) to Offset(0f, size.height - l),
+                        Offset(size.width, size.height) to
+                            Offset(size.width - l, size.height),
+                        Offset(size.width, size.height) to
+                            Offset(size.width, size.height - l)
+                    ).forEach { (a, b) -> drawLine(c, a, b, strokeWidth = g) }
+                }
+                Row(
+                    Modifier.align(Alignment.TopCenter),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    secciones.forEach { (etiqueta, fraccion) ->
+                        BotonOrg(etiqueta, fraccion, circular = false)
+                    }
+                }
+            }
+
+            7 -> Box(
+                Modifier.fillMaxSize().padding(top = 86.dp),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Box(Modifier.size(260.dp), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val c = Color(palette.accent)
+                        listOf(0.42f, 0.34f, 0.26f).forEach { f ->
+                            drawCircle(c.copy(alpha = 0.55f),
+                                radius = size.minDimension * f,
+                                style = Stroke(width = 3f))
+                        }
+                        drawCircle(Color(palette.amber),
+                            radius = size.minDimension * 0.09f)
+                    }
+                    secciones.forEachIndexed { indice, (etiqueta, fraccion) ->
+                        val angulo = Math.toRadians(-90.0 + indice * 72.0)
+                        val radio = if (indice % 2 == 0) 112.0 else 82.0
+                        Box(
+                            Modifier.offset(
+                                x = (radio * kotlin.math.cos(angulo)).dp,
+                                y = (radio * kotlin.math.sin(angulo)).dp
+                            )
+                        ) { BotonOrg(etiqueta, fraccion, circular = true) }
+                    }
+                    Text(
+                        "◎", color = Color(palette.amber),
+                        fontSize = fsp(30f), fontWeight = pesoGlobal()
+                    )
+                }
+            }
+            8 -> Box(Modifier.fillMaxSize().padding(6.dp)) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val c = Color(palette.accent)
+                    drawRoundRect(c, style = Stroke(width = 6f),
+                        cornerRadius = CornerRadius(36f, 36f))
+                    drawLine(c, Offset(size.width * 0.22f, 0f),
+                        Offset(size.width * 0.30f, 54f), strokeWidth = 5f)
+                    drawLine(c, Offset(size.width * 0.78f, 0f),
+                        Offset(size.width * 0.70f, 54f), strokeWidth = 5f)
+                }
+                Column(
+                    Modifier.align(Alignment.CenterStart),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    secciones.take(3).forEach { (etiqueta, fraccion) ->
+                        BotonOrg(etiqueta, fraccion, circular = false)
+                    }
+                }
+                Column(
+                    Modifier.align(Alignment.CenterEnd),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    secciones.drop(3).forEach { (etiqueta, fraccion) ->
+                        BotonOrg(etiqueta, fraccion, circular = false)
+                    }
+                    BotonOrg("INICIO", 0f, circular = false)
+                }
+            }
+            6 -> Box(
+                Modifier.fillMaxSize().padding(top = 150.dp),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    secciones.forEach { (etiqueta, fraccion) ->
+                        Box(Modifier.size(150.dp, 84.dp)) {
+                            BotonOrg(etiqueta, fraccion, circular = false)
+                        }
+                    }
+                }
             }
         }
     }

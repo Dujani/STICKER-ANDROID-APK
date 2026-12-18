@@ -36,7 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Los 16 diseños futuristas aprobados por Dujani desde las imágenes de
+ * Los 24 diseños futuristas aprobados por Dujani desde las imágenes de
  * ejemplo. SOLO apariencia: paleta, fondo animado, esquinas, contornos,
  * superficies y relieve (bisel luminoso, resplandor de borde, degradado
  * de superficie y textura carbono). Ninguna función ni acción cambia.
@@ -61,7 +61,9 @@ data class DisenoFuturista(
     /** Fuerza del degradado de superficie, 0..1. */
     val degradadoSuperficie: Float,
     /** Textura de fibra de carbono dibujada por código. */
-    val carbono: Boolean = false
+    val carbono: Boolean = false,
+    /** Organización de botones/interfaz: 0 normal, 1 radial, 2 dock, 3 lateral, 4 bento, 5 HUD, 6 carrusel, 7 núcleo orbital, 8 cabina. */
+    val organizacion: Int = 0
 )
 
 object DisenosFuturistas {
@@ -512,6 +514,226 @@ object DisenosFuturistas {
             ),
             resplandor = 0.95f, bisel = 1f, degradadoSuperficie = 1f
         )
+        ,
+        // 17 · Radial: menú circular alrededor del átomo.
+        DisenoFuturista(
+            id = 17, nombre = "RADIAL",
+            descripcion = "MENÚ CIRCULAR · CIAN / VIOLETA",
+            estiloInterfaz = ThemeManager.STYLE_GLASS,
+            combinacion = combinacion(
+                semilla = -61017L, nombre = "RADIAL",
+                bg = 0xFF050A1F.toInt(), card = 0xFF0B1B3D.toInt(),
+                stroke = 0xFF38BDF8.toInt(), text = 0xFFF0F9FF.toInt(),
+                muted = 0xFFA5C8F0.toInt(), accent = 0xFF38BDF8.toInt(),
+                green = 0xFF34D399.toInt(), amber = 0xFFFBBF24.toInt(),
+                red = 0xFFFB7185.toInt(),
+                sec1 = 0xFF38BDF8.toInt(), sec2 = 0xFFA78BFA.toInt(),
+                sec3 = 0xFF34D399.toInt(), sec4 = 0xFFF472B6.toInt(),
+                fondo = "galaxia", fondoLegado = ThemeManager.BG_GALAXY,
+                esquinas = 85, opacidad = 195,
+                modoOpciones = ThemeManager.OPTION_GRADIENT,
+                contorno = 95, grosor = 2,
+                progreso = StyleVisuals.PROGRESS_NEON,
+                controles = StyleVisuals.CONTROL_PILL,
+                menus = StyleVisuals.MENU_NEON,
+                dialogos = StyleVisuals.DIALOG_NEON,
+                superficies = StyleVisuals.SURFACE_ELEVATED
+            ),
+            resplandor = 0.95f, bisel = 1f, degradadoSuperficie = 1f,
+            organizacion = 1
+        ),
+        // 18 · Dock flotante inferior.
+        DisenoFuturista(
+            id = 18, nombre = "DOCK FLOTANTE",
+            descripcion = "DOCK INFERIOR · GRAFITO / LIMA",
+            estiloInterfaz = ThemeManager.STYLE_GLASS,
+            combinacion = combinacion(
+                semilla = -61018L, nombre = "DOCK FLOTANTE",
+                bg = 0xFF0A0F0A.toInt(), card = 0xFF16211A.toInt(),
+                stroke = 0xFFA3E635.toInt(), text = 0xFFF7FEE7.toInt(),
+                muted = 0xFFBEE3A8.toInt(), accent = 0xFFA3E635.toInt(),
+                green = 0xFF4ADE80.toInt(), amber = 0xFFFACC15.toInt(),
+                red = 0xFFF87171.toInt(),
+                sec1 = 0xFFA3E635.toInt(), sec2 = 0xFF2DD4BF.toInt(),
+                sec3 = 0xFFFACC15.toInt(), sec4 = 0xFF38BDF8.toInt(),
+                fondo = "espacio", fondoLegado = ThemeManager.BG_CIRCUITS,
+                esquinas = 90, opacidad = 200,
+                modoOpciones = ThemeManager.OPTION_GRADIENT,
+                contorno = 92, grosor = 2,
+                progreso = StyleVisuals.PROGRESS_NEON,
+                controles = StyleVisuals.CONTROL_PILL,
+                menus = StyleVisuals.MENU_SHEET,
+                dialogos = StyleVisuals.DIALOG_SHEET,
+                superficies = StyleVisuals.SURFACE_ELEVATED
+            ),
+            resplandor = 0.9f, bisel = 1f, degradadoSuperficie = 1f,
+            organizacion = 2
+        ),
+        // 19 · Columna lateral.
+        DisenoFuturista(
+            id = 19, nombre = "COLUMNA LATERAL",
+            descripcion = "RAÍL LATERAL · AZUL ACERO",
+            estiloInterfaz = ThemeManager.STYLE_M3,
+            combinacion = combinacion(
+                semilla = -61019L, nombre = "COLUMNA LATERAL",
+                bg = 0xFF07111F.toInt(), card = 0xFF10233D.toInt(),
+                stroke = 0xFF60A5FA.toInt(), text = 0xFFEFF6FF.toInt(),
+                muted = 0xFFA8C4E8.toInt(), accent = 0xFF60A5FA.toInt(),
+                green = 0xFF34D399.toInt(), amber = 0xFFFBBF24.toInt(),
+                red = 0xFFFB7185.toInt(),
+                sec1 = 0xFF60A5FA.toInt(), sec2 = 0xFF22D3EE.toInt(),
+                sec3 = 0xFFA78BFA.toInt(), sec4 = 0xFFF59E0B.toInt(),
+                fondo = "malla", fondoLegado = ThemeManager.BG_GRID,
+                esquinas = 35, opacidad = 225,
+                modoOpciones = ThemeManager.OPTION_GRADIENT,
+                contorno = 90, grosor = 2,
+                progreso = StyleVisuals.PROGRESS_SEGMENTS,
+                controles = StyleVisuals.CONTROL_SOFT,
+                menus = StyleVisuals.MENU_PANEL,
+                dialogos = StyleVisuals.DIALOG_PANEL,
+                superficies = StyleVisuals.SURFACE_ELEVATED
+            ),
+            resplandor = 0.85f, bisel = 0.95f, degradadoSuperficie = 0.95f,
+            organizacion = 3
+        ),
+        // 20 · Bento.
+        DisenoFuturista(
+            id = 20, nombre = "BENTO",
+            descripcion = "REJILLA BENTO · CORAL / TURQUESA",
+            estiloInterfaz = ThemeManager.STYLE_GLASS,
+            combinacion = combinacion(
+                semilla = -61020L, nombre = "BENTO",
+                bg = 0xFF160B12.toInt(), card = 0xFF2A1420.toInt(),
+                stroke = 0xFFFB7185.toInt(), text = 0xFFFFF1F2.toInt(),
+                muted = 0xFFF0B8C4.toInt(), accent = 0xFFFB7185.toInt(),
+                green = 0xFF2DD4BF.toInt(), amber = 0xFFFBBF24.toInt(),
+                red = 0xFFF43F5E.toInt(),
+                sec1 = 0xFFFB7185.toInt(), sec2 = 0xFF2DD4BF.toInt(),
+                sec3 = 0xFFFBBF24.toInt(), sec4 = 0xFFA78BFA.toInt(),
+                fondo = "nebulosa", fondoLegado = ThemeManager.BG_NEBULA,
+                esquinas = 70, opacidad = 205,
+                modoOpciones = ThemeManager.OPTION_GRADIENT,
+                contorno = 93, grosor = 2,
+                progreso = StyleVisuals.PROGRESS_NEON,
+                controles = StyleVisuals.CONTROL_PILL,
+                menus = StyleVisuals.MENU_NEON,
+                dialogos = StyleVisuals.DIALOG_NEON,
+                superficies = StyleVisuals.SURFACE_ELEVATED
+            ),
+            resplandor = 0.92f, bisel = 1f, degradadoSuperficie = 1f,
+            organizacion = 4
+        ),
+        // 21 · HUD táctico.
+        DisenoFuturista(
+            id = 21, nombre = "HUD TÁCTICO",
+            descripcion = "HUD · VERDE TÁCTICO / ÁMBAR",
+            estiloInterfaz = ThemeManager.STYLE_M3,
+            combinacion = combinacion(
+                semilla = -61021L, nombre = "HUD TÁCTICO",
+                bg = 0xFF031007.toInt(), card = 0xFF0A2412.toInt(),
+                stroke = 0xFF4ADE80.toInt(), text = 0xFFF0FDF4.toInt(),
+                muted = 0xFFA7D8B0.toInt(), accent = 0xFF4ADE80.toInt(),
+                green = 0xFF22C55E.toInt(), amber = 0xFFF59E0B.toInt(),
+                red = 0xFFEF4444.toInt(),
+                sec1 = 0xFF4ADE80.toInt(), sec2 = 0xFFF59E0B.toInt(),
+                sec3 = 0xFF22D3EE.toInt(), sec4 = 0xFFA3E635.toInt(),
+                fondo = "matrix", fondoLegado = ThemeManager.BG_MATRIX,
+                esquinas = 12, opacidad = 215,
+                modoOpciones = ThemeManager.OPTION_OUTLINE,
+                contorno = 100, grosor = 2,
+                progreso = StyleVisuals.PROGRESS_SEGMENTS,
+                controles = StyleVisuals.CONTROL_SQUARE,
+                menus = StyleVisuals.MENU_PANEL,
+                dialogos = StyleVisuals.DIALOG_PANEL,
+                superficies = StyleVisuals.SURFACE_FLAT
+            ),
+            resplandor = 0.88f, bisel = 0.9f, degradadoSuperficie = 0.92f,
+            organizacion = 5
+        ),
+        // 22 · Carrusel.
+        DisenoFuturista(
+            id = 22, nombre = "CARRUSEL",
+            descripcion = "CARRUSEL · MAGENTA / DORADO",
+            estiloInterfaz = ThemeManager.STYLE_GLASS,
+            combinacion = combinacion(
+                semilla = -61022L, nombre = "CARRUSEL",
+                bg = 0xFF170722.toInt(), card = 0xFF2B1042.toInt(),
+                stroke = 0xFFE879F9.toInt(), text = 0xFFFAF5FF.toInt(),
+                muted = 0xFFD8B4FE.toInt(), accent = 0xFFE879F9.toInt(),
+                green = 0xFF34D399.toInt(), amber = 0xFFFBBF24.toInt(),
+                red = 0xFFFB7185.toInt(),
+                sec1 = 0xFFE879F9.toInt(), sec2 = 0xFFFBBF24.toInt(),
+                sec3 = 0xFF38BDF8.toInt(), sec4 = 0xFF34D399.toInt(),
+                fondo = "galaxia", fondoLegado = ThemeManager.BG_PARTICLES,
+                esquinas = 80, opacidad = 195,
+                modoOpciones = ThemeManager.OPTION_GRADIENT,
+                contorno = 95, grosor = 2,
+                progreso = StyleVisuals.PROGRESS_NEON,
+                controles = StyleVisuals.CONTROL_PILL,
+                menus = StyleVisuals.MENU_SHEET,
+                dialogos = StyleVisuals.DIALOG_SHEET,
+                superficies = StyleVisuals.SURFACE_ELEVATED
+            ),
+            resplandor = 0.95f, bisel = 1f, degradadoSuperficie = 1f,
+            organizacion = 6
+        )
+
+        ,
+        // 23 · Núcleo Orbital: anillos concéntricos con núcleo central.
+        DisenoFuturista(
+            id = 23, nombre = "NÚCLEO ORBITAL",
+            descripcion = "ANILLOS ORBITALES · CIAN / DORADO",
+            estiloInterfaz = ThemeManager.STYLE_GLASS,
+            combinacion = combinacion(
+                semilla = -61023L, nombre = "NÚCLEO ORBITAL",
+                bg = 0xFF040B18.toInt(), card = 0xFF0A1E38.toInt(),
+                stroke = 0xFF22D3EE.toInt(), text = 0xFFECFEFF.toInt(),
+                muted = 0xFFA5D8E8.toInt(), accent = 0xFF22D3EE.toInt(),
+                green = 0xFF34D399.toInt(), amber = 0xFFFBBF24.toInt(),
+                red = 0xFFFB7185.toInt(),
+                sec1 = 0xFF22D3EE.toInt(), sec2 = 0xFFFBBF24.toInt(),
+                sec3 = 0xFFA78BFA.toInt(), sec4 = 0xFF34D399.toInt(),
+                fondo = "galaxia", fondoLegado = ThemeManager.BG_GALAXY,
+                esquinas = 88, opacidad = 195,
+                modoOpciones = ThemeManager.OPTION_GRADIENT,
+                contorno = 96, grosor = 2,
+                progreso = StyleVisuals.PROGRESS_NEON,
+                controles = StyleVisuals.CONTROL_PILL,
+                menus = StyleVisuals.MENU_NEON,
+                dialogos = StyleVisuals.DIALOG_NEON,
+                superficies = StyleVisuals.SURFACE_ELEVATED
+            ),
+            resplandor = 0.97f, bisel = 1f, degradadoSuperficie = 1f,
+            organizacion = 7
+        ),
+        // 24 · Cabina Espacial: marco de cabina y consolas laterales.
+        DisenoFuturista(
+            id = 24, nombre = "CABINA ESPACIAL",
+            descripcion = "CABINA · TITANIO / NARANJA",
+            estiloInterfaz = ThemeManager.STYLE_M3,
+            combinacion = combinacion(
+                semilla = -61024L, nombre = "CABINA ESPACIAL",
+                bg = 0xFF0B0D10.toInt(), card = 0xFF1A2027.toInt(),
+                stroke = 0xFFFB923C.toInt(), text = 0xFFFFF7ED.toInt(),
+                muted = 0xFFCBD5E1.toInt(), accent = 0xFFFB923C.toInt(),
+                green = 0xFF4ADE80.toInt(), amber = 0xFFFBBF24.toInt(),
+                red = 0xFFEF4444.toInt(),
+                sec1 = 0xFFFB923C.toInt(), sec2 = 0xFF38BDF8.toInt(),
+                sec3 = 0xFF4ADE80.toInt(), sec4 = 0xFFFBBF24.toInt(),
+                fondo = "espacio", fondoLegado = ThemeManager.BG_CIRCUITS,
+                esquinas = 18, opacidad = 230,
+                modoOpciones = ThemeManager.OPTION_OUTLINE,
+                contorno = 94, grosor = 2,
+                progreso = StyleVisuals.PROGRESS_SEGMENTS,
+                controles = StyleVisuals.CONTROL_SQUARE,
+                menus = StyleVisuals.MENU_PANEL,
+                dialogos = StyleVisuals.DIALOG_PANEL,
+                superficies = StyleVisuals.SURFACE_ELEVATED
+            ),
+            resplandor = 0.9f, bisel = 0.95f, degradadoSuperficie = 0.95f,
+            organizacion = 8
+        )
+
     )
 
     fun porId(id: Int): DisenoFuturista? = lista.firstOrNull { it.id == id }

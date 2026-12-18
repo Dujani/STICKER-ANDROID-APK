@@ -60,7 +60,7 @@ class Ajustes265138Test {
     }
 
     private fun assertEquals6() {
-        assertTrue(DisenosFuturistas.lista.size == 16)
+        assertTrue(DisenosFuturistas.lista.size == 24)
         for (diseno in DisenosFuturistas.lista) {
             assertTrue(diseno.resplandor >= 0.8f)
             assertTrue(diseno.degradadoSuperficie >= 0.9f)

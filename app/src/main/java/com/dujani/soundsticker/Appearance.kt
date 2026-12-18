@@ -202,6 +202,16 @@ object AppearanceStore {
     private val descargasEnCurso =
         java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
+    // 141: descargas de fuentes en su propio alcance con paralelismo
+    // real (antes compartían el hilo único de persistencia y una
+    // descarga lenta retenía el candado de su variante minutos).
+    private val alcanceFuentes = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO.limitedParallelism(4) +
+            manejadorErroresAlcance("fuentes")
+    )
+    private val esperasFuente =
+        java.util.concurrent.ConcurrentHashMap<String, MutableList<(Boolean, String) -> Unit>>()
+
     @Volatile
     private var cargado = false
 
@@ -1135,23 +1145,51 @@ object AppearanceStore {
             destino.delete()
         }
         if (descargasEnCurso.putIfAbsent(clave, true) != null) {
-            callback(false, "Ya hay una descarga en curso para esta variante")
+            // 141: unirse a la descarga viva en vez de error: el toque
+            // repetido espera el mismo resultado, nunca «ya hay una
+            // descarga en curso» como fallo.
+            synchronized(esperasFuente) {
+                esperasFuente.getOrPut(clave) { mutableListOf() }.add(callback)
+            }
             return
         }
         publicarFuente(clave, FuenteDescarga(EstadoFuente.DESCARGANDO, 0f, "Conectando…"))
-        alcance.launch {
-            val resultado = withContext(Dispatchers.IO) {
-                descargarFuenteBloqueante(context, family, weight, italic, destino) { progreso ->
-                    publicarFuente(
-                        clave,
-                        FuenteDescarga(EstadoFuente.DESCARGANDO, progreso, "Descargando…")
-                    )
+        alcanceFuentes.launch {
+            var resultado = ResultadoDescarga(false, "Sin respuesta de Google Fonts: revisa la conexión")
+            try {
+                // Reintentos solo ante fallo transitorio de red/servidor;
+                // INCOMPATIBLE (4xx, no TTF) no se reintenta.
+                for (intento in 1..3) {
+                    resultado = descargarFuenteBloqueante(
+                        context, family, weight, italic, destino
+                    ) { progreso ->
+                        publicarFuente(
+                            clave,
+                            FuenteDescarga(EstadoFuente.DESCARGANDO, progreso, "Descargando…")
+                        )
+                    }
+                    if (resultado.ok || resultado.incompatible) break
+                    if (intento < 3) {
+                        publicarFuente(
+                            clave,
+                            FuenteDescarga(
+                                EstadoFuente.DESCARGANDO, 0f,
+                                "Reintentando ($intento de 3)…"
+                            )
+                        )
+                        kotlinx.coroutines.delay(1200L * intento)
+                    }
                 }
+            } catch (e: Exception) {
+                resultado = ResultadoDescarga(
+                    false, e.message ?: "No se pudo descargar la fuente"
+                )
+            } finally {
+                // El candado se libera SIEMPRE: éxito, error o cancelación.
+                descargasEnCurso.remove(clave)
             }
             withContext(Dispatchers.Main) {
-                descargasEnCurso.remove(clave)
                 if (resultado.ok && destino != null) {
-                    // Actualiza el typeface activo si la familia elegida es esta.
                     invalidarFuenteCache()
                     publicarFuente(clave, FuenteDescarga(EstadoFuente.DESCARGADA, 1f))
                     if (_estado.value.typography.family == family) {
@@ -1169,6 +1207,10 @@ object AppearanceStore {
                     )
                 }
                 callback(resultado.ok, resultado.mensaje)
+                val esperas = synchronized(esperasFuente) {
+                    esperasFuente.remove(clave).orEmpty()
+                }
+                esperas.forEach { it(resultado.ok, resultado.mensaje) }
             }
         }
     }

@@ -788,7 +788,15 @@ object StyleConfigStore {
         val estilo = actual(activity)
         val nav = navBarColor(activity, palette)
         val transparente = estilo.bottomStyle == ThemeManager.BOTTOM_MINIMAL
-        val color = if (transparente) Color.TRANSPARENT else nav
+        // 141: CRISTAL/SÓLIDA/MÍNIMA se distinguen de verdad (antes
+        // SÓLIDA solo cambiaba el divisor, invisible): cristal =
+        // superficie translúcida con divisor de acento, sólida =
+        // fondo opaco, mínima = transparente.
+        val color = when (estilo.bottomStyle) {
+            ThemeManager.BOTTOM_MINIMAL -> Color.TRANSPARENT
+            ThemeManager.BOTTOM_SOLID -> palette.bg
+            else -> (0xB3 shl 24) or (palette.card and 0x00FFFFFF)
+        }
         runCatchingSeguro {
             activity.window.navigationBarColor = color
             activity.window.statusBarColor = palette.bg
