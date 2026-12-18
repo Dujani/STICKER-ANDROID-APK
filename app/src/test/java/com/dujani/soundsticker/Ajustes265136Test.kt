@@ -38,15 +38,18 @@ class Ajustes265136Test {
     @Test
     fun seisDisenosFuturistasCompletos() {
         val lista = DisenosFuturistas.lista
-        assertEquals(6, lista.size)
+        assertEquals(16, lista.size)
         assertEquals(
             listOf(
                 "CRISTAL ÁTOMO", "NEÓN TERMINAL", "HOLOGRAMA VIOLETA",
-                "CARBONO DORADO", "CYBERPUNK MAGENTA / CIAN", "VIDRIO LÍQUIDO"
+                "CARBONO DORADO", "CYBERPUNK MAGENTA / CIAN", "VIDRIO LÍQUIDO",
+                "ÓRBITA SOLAR", "ABISMO BIOLUMINISCENTE", "CROMO LÍQUIDO",
+                "PLASMA ROJO / NEGRO", "AURORA BOREAL", "MÁRMOL NEGRO / ORO",
+                "HIELO ÁRTICO", "LAVA VOLCÁNICA", "ESMERALDA IMPERIAL", "GALAXIA PÚRPURA"
             ),
             lista.map { it.nombre }
         )
-        assertEquals((1..6).toList(), lista.map { it.id })
+        assertEquals((1..16).toList(), lista.map { it.id })
         for (diseno in lista) {
             val c = diseno.combinacion
             // Fondo real del catálogo y relieve en rango.
