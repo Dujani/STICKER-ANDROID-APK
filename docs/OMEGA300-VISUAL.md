@@ -27,8 +27,9 @@ componentes compartidos (tarjetas, botones, chips, diálogos, menús).
 - **Haze**: evaluado, no integrado (OPTIONAL/DISABLED): exige
   reestructurar con `hazeSource` y desenfoque real con coste de
   GPU/batería; no aporta sobre cristal simulado + AGSL.
-- **Filament/3D**: evaluado, no integrado: los diseños son
-  superficies 2D; añadiría tamaño y superficie de fallo.
+- **SceneView 4.81.0 + Filament 1.77.3** (Apache-2.0): motor 3D
+  real integrado físicamente; átomo héroe PBR en cabecera a 30 fps
+  con teselación baja y respaldo 2D. Nativas solo arm64-v8a.
 
 Manifiesto empaquetado en la APK: `assets/omega300-manifest.json`.
 

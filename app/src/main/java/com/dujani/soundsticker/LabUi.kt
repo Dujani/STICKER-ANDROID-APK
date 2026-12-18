@@ -273,6 +273,9 @@ fun IconoLaboratorioAnimado(
                 }
             }
         }
+        // OMEGA 300: atomo 3D real (SceneView + Filament) sobre el
+        // respaldo 2D de arriba; solo apariencia.
+        Atomo3D(palette, Modifier.size(64.dp))
     }
 }
 
