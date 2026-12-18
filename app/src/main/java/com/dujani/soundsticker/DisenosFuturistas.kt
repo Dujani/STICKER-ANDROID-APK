@@ -322,11 +322,11 @@ fun Modifier.labRelieveFuturista(shape: Shape): Modifier {
     val segundo = Color(paleta.section[1])
     return this
         .shadow(
-            elevation = (14f + 10f * diseno.resplandor).dp,
+            elevation = (24f + 16f * diseno.resplandor).dp,
             shape = shape,
             clip = false,
-            ambientColor = acento.copy(alpha = 0.55f * diseno.resplandor),
-            spotColor = segundo.copy(alpha = 0.65f * diseno.resplandor)
+            ambientColor = acento.copy(alpha = 0.85f * diseno.resplandor),
+            spotColor = segundo.copy(alpha = 0.95f * diseno.resplandor)
         )
         .drawBehind {
             val contorno = shape.createOutline(size, layoutDirection, this)
@@ -336,7 +336,7 @@ fun Modifier.labRelieveFuturista(shape: Shape): Modifier {
                 is Outline.Rectangle -> Path().apply { addRect(contorno.rect) }
             }
             // Halo acumulado en tres pasadas fuera de la forma.
-            listOf(26f to 0.16f, 17f to 0.24f, 10f to 0.34f).forEach { (ancho, alfa) ->
+            listOf(44f to 0.22f, 30f to 0.34f, 18f to 0.48f, 9f to 0.62f).forEach { (ancho, alfa) ->
                 drawPath(
                     ruta,
                     Brush.linearGradient(
@@ -353,8 +353,8 @@ fun Modifier.labRelieveFuturista(shape: Shape): Modifier {
             }
             // Sombra de contacto desplazada hacia abajo.
             drawPath(
-                ruta, Color.Black.copy(alpha = 0.42f),
-                style = Stroke(width = 7f)
+                ruta, Color.Black.copy(alpha = 0.62f),
+                style = Stroke(width = 11f)
             )
         }
 }
@@ -387,11 +387,11 @@ fun Modifier.labSuperficieFuturista(
             drawRect(
                 Brush.verticalGradient(
                     listOf(
-                        Color.White.copy(alpha = if (claro) 0.55f else 0.34f * diseno.bisel),
-                        acento.copy(alpha = 0.30f * diseno.degradadoSuperficie),
+                        Color.White.copy(alpha = if (claro) 0.70f else 0.52f * diseno.bisel),
+                        acento.copy(alpha = 0.48f * diseno.degradadoSuperficie),
                         Color.Transparent,
-                        segundo.copy(alpha = 0.26f * diseno.degradadoSuperficie),
-                        Color.Black.copy(alpha = if (claro) 0.16f else 0.46f)
+                        segundo.copy(alpha = 0.42f * diseno.degradadoSuperficie),
+                        Color.Black.copy(alpha = if (claro) 0.22f else 0.62f)
                     )
                 )
             )
@@ -399,10 +399,10 @@ fun Modifier.labSuperficieFuturista(
             drawRect(
                 Brush.linearGradient(
                     listOf(
-                        acento.copy(alpha = 0.34f * diseno.degradadoSuperficie),
+                        acento.copy(alpha = 0.52f * diseno.degradadoSuperficie),
                         Color.Transparent,
-                        tercero.copy(alpha = 0.20f),
-                        segundo.copy(alpha = 0.34f * diseno.degradadoSuperficie)
+                        tercero.copy(alpha = 0.34f),
+                        segundo.copy(alpha = 0.52f * diseno.degradadoSuperficie)
                     ),
                     start = Offset(0f, 0f),
                     end = Offset(size.width, size.height)
@@ -412,8 +412,8 @@ fun Modifier.labSuperficieFuturista(
             drawRect(
                 Brush.radialGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.30f * diseno.bisel),
-                        acento.copy(alpha = 0.16f),
+                        Color.White.copy(alpha = 0.46f * diseno.bisel),
+                        acento.copy(alpha = 0.28f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.18f, 0f),
@@ -581,6 +581,25 @@ fun Modifier.labSuperficieFuturista(
                     startY = 0f, endY = size.height * 0.52f
                 )
             )
+            // 5b) Especular superior y sombra interior: volumen 300%.
+            drawRect(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.42f * diseno.bisel),
+                        Color.Transparent
+                    ),
+                    startY = 0f, endY = size.height * 0.30f
+                )
+            )
+            drawRect(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.Transparent,
+                        Color.Black.copy(alpha = if (claro) 0.18f else 0.44f)
+                    ),
+                    startY = size.height * 0.62f, endY = size.height
+                )
+            )
         }
         // 6) Bisel luz/sombra: borde interior claro arriba, oscuro abajo.
         drawPath(
@@ -593,7 +612,7 @@ fun Modifier.labSuperficieFuturista(
                     Color.Black.copy(alpha = 0.65f)
                 )
             ),
-            style = Stroke(width = 5f)
+            style = Stroke(width = 8f)
         )
         drawPath(
             ruta,
@@ -605,7 +624,7 @@ fun Modifier.labSuperficieFuturista(
                 ),
                 start = Offset(0f, 0f), end = Offset(size.width, size.height)
             ),
-            style = Stroke(width = 2.6f)
+            style = Stroke(width = 4f)
         )
     }
 }

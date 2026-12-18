@@ -646,8 +646,10 @@ object SeccionesPrincipalesCompose {
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .labRelieveFuturista(forma)
                     .clip(forma)
                     .background(Color(palette.card))
+                    .labSuperficieFuturista(palette, forma)
                     .labBorder(Color(palette.amber), forma, 2.dp)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {

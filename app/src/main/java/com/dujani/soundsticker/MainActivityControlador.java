@@ -1395,8 +1395,23 @@ public abstract class MainActivityControlador extends ComponentActivity {
         datos.setAlInformacion(
                 () -> startActivity(new Intent(this, DashboardActivity.class)));
         datos.setAlVerActualizacion(() -> {
-            if (actualizacionInfo != null) {
-                showUpdateDialog(actualizacionInfo);
+            // Pulsación expresa: nunca muda. Si el diálogo no se abre,
+            // se dice en pantalla con la causa en español.
+            if (actualizacionInfo == null) {
+                setStatus("ACTUALIZACIONES\nNo hay actualización "
+                        + "pendiente en este momento.");
+                return;
+            }
+            if (!showUpdateDialog(actualizacionInfo, true)) {
+                setStatus("ACTUALIZACIONES\nNo se pudo abrir la "
+                        + "ventana de descarga de la v"
+                        + actualizacionInfo.getVersion()
+                        + ". Cierra y abre la aplicación y vuelve a "
+                        + "pulsar VER Y DESCARGAR.");
+                android.widget.Toast.makeText(this,
+                        "No se pudo abrir la descarga. "
+                                + "Vuelve a pulsar VER Y DESCARGAR.",
+                        android.widget.Toast.LENGTH_LONG).show();
             }
         });
         datos.setAlDescartarActualizacion(() -> {
@@ -3041,6 +3056,11 @@ public abstract class MainActivityControlador extends ComponentActivity {
 
     /** Detalle: notas completas, metadatos y descarga verificada. */
     private boolean showUpdateDialog(final Actualizaciones.Info info) {
+        return showUpdateDialog(info, false);
+    }
+
+    private boolean showUpdateDialog(
+            final Actualizaciones.Info info, boolean forzar) {
         // Fase 1: ventana única compartida con Información y el resto
         // de pantallas (mismo composable, mismos textos y progreso
         // 0-100); detectar y avisar no descarga ni instala nada.
@@ -3055,7 +3075,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                         actualizacionInfo = null;
                         actualizarBannerActualizacion();
                     }
-                });
+                }, forzar);
         if (mostrado) {
             VigilanteActualizacionGlobal.INSTANCE
                     .marcarMostrada(info.getVersion());

@@ -65,7 +65,12 @@ object VigilanteActualizacionGlobal {
 
     private val comprobando = AtomicBoolean(false)
     private val dialogoVisible = AtomicBoolean(false)
-    private val manejador = Handler(Looper.getMainLooper())
+    @Volatile private var dialogoVisibleDesde = 0L
+    // Un diálogo real no vive más que esto sin cerrarse; pasado el
+    // plazo el candado se considera pegado (actividad destruida sin
+    // aviso de cierre) y deja de bloquear VER Y DESCARGAR en silencio.
+    const val CADUCIDAD_DIALOGO_MS = 120_000L
+    private val manejador by lazy { Handler(Looper.getMainLooper()) }
     private var actividadesIniciadas = 0
     private var actividadPeriodica: Activity? = null
 
@@ -88,6 +93,10 @@ object VigilanteActualizacionGlobal {
                 override fun onActivityStopped(activity: Activity) {
                     actividadesIniciadas =
                         (actividadesIniciadas - 1).coerceAtLeast(0)
+                    // Sin actividades visibles no puede quedar un diálogo
+                    // de actualización abierto: soltar el candado para que
+                    // no bloquee el botón al volver (fallo mudo 2.65.137).
+                    if (actividadesIniciadas == 0) dialogoCerrado()
                 }
 
                 override fun onActivityCreated(
@@ -112,12 +121,34 @@ object VigilanteActualizacionGlobal {
     }
 
 
-    /** Reserva la única ventana de actualización; false si ya hay una. */
-    fun intentarMarcarDialogoVisible(): Boolean =
-        dialogoVisible.compareAndSet(false, true)
+    /** Reserva la única ventana; un candado caducado no bloquea. */
+    fun intentarMarcarDialogoVisible(
+        ahora: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (dialogoVisible.get() &&
+            ahora - dialogoVisibleDesde > CADUCIDAD_DIALOGO_MS
+        ) dialogoVisible.set(false)
+        val ok = dialogoVisible.compareAndSet(false, true)
+        if (ok) dialogoVisibleDesde = ahora
+        return ok
+    }
+
+    /**
+     * Pulsación expresa de VER Y DESCARGAR: el usuario pide la ventana
+     * ahora; un candado anterior sin ventana real no puede dejar el
+     * botón mudo. Reserva siempre y devuelve true.
+     */
+    fun forzarDialogoVisible(
+        ahora: Long = System.currentTimeMillis()
+    ): Boolean {
+        dialogoVisible.set(true)
+        dialogoVisibleDesde = ahora
+        return true
+    }
 
     fun dialogoCerrado() {
         dialogoVisible.set(false)
+        dialogoVisibleDesde = 0L
     }
 
     fun hayDialogoVisible(): Boolean = dialogoVisible.get()

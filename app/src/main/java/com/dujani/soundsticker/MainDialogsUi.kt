@@ -1509,11 +1509,15 @@ object AyudaModoActualizacionCompose {
     fun mostrarActualizacionInfo(
         activity: Activity,
         info: Actualizaciones.Info,
-        alAhoraNoExtra: Runnable = Runnable { }
+        alAhoraNoExtra: Runnable = Runnable { },
+        forzar: Boolean = false
     ): Boolean {
-        if (!VigilanteActualizacionGlobal.intentarMarcarDialogoVisible()) {
-            return false
+        val reservado = if (forzar) {
+            VigilanteActualizacionGlobal.forzarDialogoVisible()
+        } else {
+            VigilanteActualizacionGlobal.intentarMarcarDialogoVisible()
         }
+        if (!reservado) return false
         val apkDescargado = arrayOfNulls<java.io.File>(1)
         val mostrado = mostrarActualizacion(
             activity,

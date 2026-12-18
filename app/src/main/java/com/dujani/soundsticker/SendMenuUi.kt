@@ -444,8 +444,10 @@ fun PanelEnvio(
     Column(
         modifier
             .fillMaxWidth()
+            .labRelieveFuturista(forma)
             .clip(forma)
             .background(Brush.linearGradient(colores))
+            .labSuperficieFuturista(palette, forma)
             .labBorder(borde, forma, if (neon) 2.dp else 1.dp)
             .padding(
                 horizontal = rellenoHorizontal.dp,
@@ -573,8 +575,10 @@ fun BotonEnvio(
                 .heightIn(
                     min = StyleConfigStore.controlHeightBaseDp(context, 46).dp
                 )
+                .labRelieveFuturista(forma)
                 .clip(forma)
                 .then(fondo)
+                .labSuperficieFuturista(rememberLabPalette(), forma)
                 .labBorder(estilo.borde, forma, estilo.anchoBordeDp.dp)
                 .clickable(
                     interactionSource = interaccion,
