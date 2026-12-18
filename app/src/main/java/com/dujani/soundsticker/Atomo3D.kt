@@ -28,14 +28,16 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * OMEGA 300 · motor 3D real dentro de la aplicación.
+ * Motor 3D real dentro de la aplicación.
  *
  * SceneView 4.81.0 + Google Filament 1.77.3 (Apache-2.0), integrados
  * físicamente en la APK: bibliotecas nativas arm64, materiales
  * .filamat y entornos KTX viajan en el paquete final.
  *
- * Uso visible: el átomo héroe de la cabecera (núcleo PBR + tres
- * anillos orbitales + electrones) con los colores del diseño activo.
+ * Uso visible: el átomo héroe de la cabecera de la interfaz
+ * original (núcleo PBR + tres anillos orbitales + electrones) con
+ * los colores del tema activo. Se conserva tras retirar los diseños
+ * futuristas en la 2.65.143, por orden expresa de Dujani.
  * Solo apariencia: ninguna función ni acción cambia. Detrás queda el
  * átomo 2D de siempre como respaldo si el 3D no renderiza.
  *

@@ -88,6 +88,7 @@ object ThemeArchive {
         val valores = JSONObject()
         for ((clave, valor) in prefs(context).all) {
             if (clave == "preset_index") continue
+            if (clave == "diseno_futurista_activo") continue
             when (valor) {
                 is Int -> valores.put(clave, valor)
                 is Long -> valores.put(clave, valor)
@@ -165,6 +166,7 @@ object ThemeArchive {
             // `preset_index` es una clave muerta de los antiguos presets:
             // no se escribe en el ZIP ni se restaura.
             if (clave == "preset_index") continue
+            if (clave == "diseno_futurista_activo") continue
             when (valor) {
                 is Int -> valores.put(clave, valor)
                 is Long -> valores.put(clave, valor)

@@ -42,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -518,20 +517,6 @@ class ThemePresetActivity : ComponentActivity() {
                 },
                 onReset = { confirmReset = true },
                 onUiStyle = { estilo -> aplicarEstilo(estilo) },
-                onDisenoFuturista = { diseno ->
-                    // Solo apariencia: estilo visual + combinación fija +
-                    // relieve. Ninguna función ni acción cambia.
-                    aplicarEstilo(diseno.estiloInterfaz)
-                    DisenosFuturistas.aplicar(activity, diseno)
-                    combinacion = diseno.combinacion
-                    labState = InfiniteThemeLab.record(activity, diseno.combinacion)
-                    styleVisuals = StyleConfigStore.current(activity)
-                    corners = ThemeManager.getCornerPercent(activity)
-                    generation += 1
-                    messageIsError = false
-                    message = "Diseño aplicado: " + diseno.nombre
-                    activity.setResult(RESULT_OK)
-                },
                 onMiuixCambio = { transformar ->
                     val nuevo = transformar(MiuixStore.load(activity))
                     MiuixStore.save(activity, nuevo)
@@ -683,7 +668,6 @@ private fun ThemePresetScreen(
     onRestore: () -> Unit,
     onReset: () -> Unit,
     onUiStyle: (Int) -> Unit,
-    onDisenoFuturista: (DisenoFuturista) -> Unit,
     onMiuixCambio: ((MiuixSettings) -> MiuixSettings) -> Unit,
     onMiuixAplicar: () -> Unit,
     onMiuixDesactivar: () -> Unit,
@@ -710,35 +694,6 @@ private fun ThemePresetScreen(
                     subtitle = stringResource(R.string.theme_subtitle),
                     onBack = onBack
                 )
-            }
-
-            item {
-                LabCard(
-                    palette = palette,
-                    number = "",
-                    title = "DISEÑOS FUTURISTAS",
-                    sectionColor = Color(palette.accent),
-                    centerTitle = true
-                ) {
-                    TemaHelp(
-                        "SEIS DISEÑOS COMPLETOS: PALETA, FONDO, CONTORNOS, " +
-                            "SUPERFICIES Y RELIEVE EN TODA LA APLICACIÓN. " +
-                            "SOLO CAMBIA LA APARIENCIA; NINGUNA FUNCIÓN " +
-                            "NI BOTÓN CAMBIA DE COMPORTAMIENTO.",
-                        palette
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    val activo = disenoFuturistaActivo()
-                    TemaGrid2(DisenosFuturistas.lista.size) { indice ->
-                        val diseno = DisenosFuturistas.lista[indice]
-                        VistaPreviaDiseno(
-                            diseno = diseno,
-                            palette = palette,
-                            activo = activo?.id == diseno.id,
-                            onAplicar = { onDisenoFuturista(diseno) }
-                        )
-                    }
-                }
             }
 
             item {
@@ -1217,102 +1172,3 @@ private fun ThemePresetScreen(
 }
 
 private fun hex(color: Int): String = String.format(java.util.Locale.US, "#%06X", color and 0xFFFFFF)
-
-/**
- * Vista previa de un diseño futurista: miniatura con su paleta, relieve y
- * secciones, tal como se verá aplicado. Solo visual.
- */
-@Composable
-private fun VistaPreviaDiseno(
-    diseno: DisenoFuturista,
-    palette: ThemeManager.Palette,
-    activo: Boolean,
-    onAplicar: () -> Unit
-) {
-    val c = diseno.combinacion
-    val forma = RoundedCornerShape(
-        (c.cornerPercent / 50f * 14f).dp
-    )
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(forma)
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(c.bg), Color(c.card), Color(c.bg))
-                )
-            )
-            .border(
-                if (activo) 2.dp else 1.dp,
-                Brush.linearGradient(
-                    listOf(Color(c.accent), Color(c.sec2), Color(c.accent))
-                ),
-                forma
-            )
-            .padding(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Átomo simplificado: círculo con órbita en el acento del diseño.
-        Box(
-            Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(Color(c.accent).copy(alpha = 0.18f))
-                .border(1.5.dp, Color(c.accent), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                Modifier
-                    .size(9.dp)
-                    .clip(CircleShape)
-                    .background(Color(c.accent))
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        androidx.compose.material3.Text(
-            diseno.nombre,
-            color = Color(c.text),
-            fontSize = fsp(11f),
-            fontFamily = appFontFamily(),
-            fontWeight = pesoGlobal(),
-            letterSpacing = fsp(0.8f),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            maxLines = 2
-        )
-        androidx.compose.material3.Text(
-            diseno.descripcion,
-            color = Color(c.muted),
-            fontSize = fsp(8.5f),
-            fontFamily = appFontFamily(),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            maxLines = 2
-        )
-        Spacer(Modifier.height(8.dp))
-        // Barras de sección con los cuatro colores del diseño.
-        listOf(c.sec1, c.sec2, c.sec3, c.sec4).forEach { colorSeccion ->
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(13.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(c.card).copy(alpha = 0.85f))
-                    .border(
-                        1.dp,
-                        Color(colorSeccion).copy(alpha = 0.8f),
-                        RoundedCornerShape(6.dp)
-                    )
-            )
-            Spacer(Modifier.height(4.dp))
-        }
-        Spacer(Modifier.height(4.dp))
-        TemaAction(
-            if (activo) "ACTIVO" else "APLICAR",
-            if (activo) LabActionStyle.FILLED_GREEN
-            else LabActionStyle.OUTLINE_ACCENT,
-            palette,
-            onAplicar,
-            modifier = Modifier.fillMaxWidth(),
-            compact = true
-        )
-    }
-}

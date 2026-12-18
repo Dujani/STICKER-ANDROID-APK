@@ -22,8 +22,8 @@ android {
         // compileSdk sigue en 37.1 y minSdk en 31: en Android 16
         // (RedMagic 10 Pro) no se pierde nada.
         targetSdk = 37
-        versionCode = 281
-        versionName = "2.65.142"
+        versionCode = 282
+        versionName = "2.65.143"
         testInstrumentationRunner = "com.dujani.soundsticker.SoundStickerTestRunner"
         // Timeout por prueba instrumentada (residual 138): un cuelgue
         // falla esa prueba a los 120 s en vez de colgar toda la suite.
@@ -221,8 +221,9 @@ dependencies {
     // MIUIX: sistema de componentes real para Temas → Estilo de interfaz.
     implementation("top.yukonga.miuix.kmp:miuix:0.8.8")
 
-    // OMEGA 300: motor 3D real SceneView + Filament (Apache-2.0),
-    // integrado fisicamente en la APK (nativas arm64 + materiales).
+    // Motor 3D real SceneView + Filament (Apache-2.0), integrado
+    // fisicamente en la APK (nativas arm64 + materiales): atomo de
+    // cabecera de la interfaz original, con respaldo 2D.
     implementation("io.github.sceneview:sceneview:4.81.0")
 
     implementation("androidx.media3:media3-exoplayer:1.11.1")

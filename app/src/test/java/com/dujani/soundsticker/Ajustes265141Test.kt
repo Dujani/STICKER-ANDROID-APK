@@ -1,6 +1,5 @@
 package com.dujani.soundsticker
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -41,22 +40,4 @@ class Ajustes265141Test {
         assertTrue(main.contains("toolbarCompact"))
     }
 
-    @Test
-    fun veintidosDisenosConOrganizacion() {
-        val lista = DisenosFuturistas.lista
-        assertEquals(24, lista.size)
-        assertEquals((1..24).toList(), lista.map { it.id })
-        val nuevos = lista.filter { it.id >= 17 }
-        assertEquals(
-            listOf("RADIAL", "DOCK FLOTANTE", "COLUMNA LATERAL",
-                "BENTO", "HUD TÁCTICO", "CARRUSEL",
-                "NÚCLEO ORBITAL", "CABINA ESPACIAL"),
-            nuevos.map { it.nombre }
-        )
-        assertEquals((1..8).toList(), nuevos.map { it.organizacion })
-        assertTrue(lista.take(16).all { it.organizacion == 0 })
-        val main = fuente("MainSectionsUi.kt")
-        assertTrue(main.contains("ContenidoPrincipal"))
-        assertTrue(main.contains("animateScrollTo"))
-    }
 }

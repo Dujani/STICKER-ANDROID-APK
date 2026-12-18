@@ -273,8 +273,8 @@ fun IconoLaboratorioAnimado(
                 }
             }
         }
-        // OMEGA 300: atomo 3D real (SceneView + Filament) sobre el
-        // respaldo 2D de arriba; solo apariencia.
+        // Átomo 3D real (SceneView + Filament) sobre el respaldo 2D
+        // de arriba, en la interfaz original; solo apariencia.
         Atomo3D(palette, Modifier.size(64.dp))
     }
 }
@@ -389,10 +389,8 @@ fun LabCard(
     Column(
         modifier
             .fillMaxWidth()
-            .labRelieveFuturista(shape)
             .clip(shape)
             .background(Color(StyleConfigStore.surfaceColor(context, palette)))
-            .labSuperficieFuturista(palette, shape)
             .labBorder(
                 borderColor ?: sectionColor.copy(alpha = 0.55f), shape
             )
@@ -510,7 +508,6 @@ fun TemaTile(
         modifier
             .fillMaxWidth()
             .heightIn(min = StyleConfigStore.controlHeightBaseDp(context, 64).dp)
-            .labRelieveFuturista(shape)
             .clip(shape)
             .background(
                 Brush.verticalGradient(
@@ -525,7 +522,6 @@ fun TemaTile(
                     )
                 )
             )
-            .labSuperficieFuturista(palette, shape)
             .labBorder(
                 if (selected) accent else accent.copy(alpha = 0.45f),
                 shape,
@@ -570,13 +566,11 @@ fun TemaOption(
             .fillMaxWidth()
             .heightIn(min = StyleConfigStore.controlHeightBaseDp(context, 40).dp)
             .alpha(if (enabled) 1f else 0.35f)
-            .labRelieveFuturista(shape)
             .clip(shape)
             .background(
                 if (selected) accent.copy(alpha = 0.18f)
                 else Color(palette.bg).copy(alpha = 0.35f)
             )
-            .labSuperficieFuturista(palette, shape)
             .labBorder(
                 if (selected) accent else Color(palette.stroke)
                     .copy(alpha = 0.55f),
@@ -644,13 +638,11 @@ fun TemaAction(
                 ).dp
             )
             .alpha(if (enabled) 1f else 0.35f)
-            .labRelieveFuturista(shape)
             .clip(shape)
             .background(
                 if (principal) Color(color).copy(alpha = 0.18f)
                 else Color(palette.bg).copy(alpha = 0.35f)
             )
-            .labSuperficieFuturista(palette, shape)
             .labBorder(
                 if (principal) Color(color)
                 else Color(palette.stroke).copy(alpha = 0.55f),
@@ -739,10 +731,8 @@ fun LabSurface(
     Column(
         modifier
             .fillMaxWidth()
-            .labRelieveFuturista(shape)
             .clip(shape)
             .background(Color(StyleConfigStore.surfaceColor(context, palette)))
-            .labSuperficieFuturista(palette, shape)
             .labBorder(Color(palette.accent).copy(alpha = 0.45f), shape)
             .padding(14.dp),
         content = content
@@ -888,12 +878,10 @@ fun LabAction(
                     LocalContext.current, if (mini) 28 else if (compact) 40 else 46
                 ).dp
             )
-            .labRelieveFuturista(shape)
             .clip(shape)
             .background(
                 if (filled) Color(color).copy(alpha = alpha) else Color.Transparent
             )
-            .labSuperficieFuturista(palette, shape)
             .labBorder(Color(color).copy(alpha = alpha), shape, 1.5.dp)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(
@@ -945,10 +933,8 @@ fun LabChip(
         modifier
             .heightIn(min = StyleConfigStore.controlHeightBaseDp(context, 36).dp)
             .alpha(if (enabled) 1f else 0.35f)
-            .labRelieveFuturista(shape)
             .clip(shape)
             .background(if (selected) color.copy(alpha = 0.18f) else Color.Transparent)
-            .labSuperficieFuturista(palette, shape)
             .labBorder(
                 if (selected) color else Color(palette.stroke),
                 shape
@@ -1175,10 +1161,8 @@ fun LabDialog(
                         },
                         indication = null
                     ) { }
-                    .labRelieveFuturista(shape)
                     .clip(shape)
                     .background(Color(StyleConfigStore.surfaceColor(context, palette)))
-            .labSuperficieFuturista(palette, shape)
                     .labBorder(
                         Color(palette.accent).copy(alpha = 0.45f),
                         shape

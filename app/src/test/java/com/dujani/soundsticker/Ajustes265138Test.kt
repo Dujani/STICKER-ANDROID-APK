@@ -43,27 +43,4 @@ class Ajustes265138Test {
         assertTrue(ui.contains("forzarDialogoVisible()"))
     }
 
-    @Test
-    fun disenos300EnComponentesCompartidos() {
-        for (nombre in listOf(
-            "LabUi.kt", "MainSectionsUi.kt", "SendMenuUi.kt"
-        )) {
-            val s = fuente(nombre)
-            assertTrue(nombre, s.contains("labRelieveFuturista"))
-            assertTrue(nombre, s.contains("labSuperficieFuturista"))
-        }
-        val d = fuente("DisenosFuturistas.kt")
-        // Relieve 300%: halo acumulado, especular y sombra interior.
-        assertTrue(d.contains("44f to 0.22f"))
-        assertTrue(d.contains("Especular superior"))
-        assertEquals6()
-    }
-
-    private fun assertEquals6() {
-        assertTrue(DisenosFuturistas.lista.size == 24)
-        for (diseno in DisenosFuturistas.lista) {
-            assertTrue(diseno.resplandor >= 0.8f)
-            assertTrue(diseno.degradadoSuperficie >= 0.9f)
-        }
-    }
 }

@@ -605,9 +605,6 @@ object InfiniteThemeLab {
 
     /** Aplica la combinación a los motores globales sin cambiar el estilo. */
     fun apply(context: Context, combinacion: ThemeCombination) {
-        // Otra combinación aplicada a mano: el diseño futurista deja de
-        // estar activo (su relieve no debe quedar sobre colores ajenos).
-        DisenosFuturistas.alAplicarOtraCombinacion(context)
         val p = combinacion.palette()
         ThemeManager.setMode(context, ThemeManager.MODE_CUSTOM)
         ThemeManager.setCustom(context, ThemeManager.KEY_BG, p.bg)

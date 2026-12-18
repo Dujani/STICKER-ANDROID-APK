@@ -178,12 +178,21 @@ object InterfaceStyleStore {
         )
     }
 
+    @Volatile
+    private var trabajoEscritura: Job? = null
+
+    /** Espera a que la escritura del estilo llegue a disco. */
+    fun esperarPersistencia() {
+        val trabajo = trabajoEscritura
+        if (trabajo != null) runCatchingSeguro { runBlocking { trabajo.join() } }
+    }
+
     private fun escribir(context: Context, style: Int) {
         // 111: en segundo plano y en orden; la caché ya es optimista.
         // Elegir estilo es una decisión explícita: se escribe aunque la
         // primera lectura hubiera fallado.
         val app = context.applicationContext
-        alcance.launch {
+        trabajoEscritura = alcance.launch {
             var intento = 0
             while (intento < 3) {
                 try {

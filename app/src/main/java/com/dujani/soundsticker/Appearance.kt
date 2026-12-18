@@ -26,6 +26,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +43,6 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import androidx.compose.foundation.border
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -529,11 +529,20 @@ object AppearanceStore {
         return activo
     }
 
+    @Volatile
+    private var trabajoGuardado: Job? = null
+
+    /** Espera a que el último guardado llegue a disco (migraciones). */
+    fun esperarPersistencia() {
+        val trabajo = trabajoGuardado
+        if (trabajo != null) runCatchingSeguro { runBlocking { trabajo.join() } }
+    }
+
     private fun guardar(
         context: Context,
         transformacion: (androidx.datastore.preferences.core.MutablePreferences) -> Unit
     ) {
-        alcance.launch {
+        trabajoGuardado = alcance.launch {
             // 113: en orden (hilo único) y con reintento + error visible;
             // nunca silencioso.
             var ultimoFallo: Exception? = null
@@ -1970,53 +1979,5 @@ fun Modifier.labBorder(
     if (factor <= 0.001f || grosor <= 0) return this
     val ancho = grosor.dp
     val alfa = (color.alpha * factor).coerceIn(0f, 1f)
-    // Diseño futurista activo: contorno con degradado entre el color del
-    // componente y el segundo color de sección, más resplandor exterior.
-    // Solo dibujo: no cambia tamaños ni intercepta toques.
-    val diseno = disenoFuturistaActivo()
-    if (diseno != null) {
-        val paleta = rememberLabPalette()
-        val segundo = androidx.compose.ui.graphics.Color(paleta.section[1])
-        return drawBehind {
-            val contorno = shape.createOutline(size, layoutDirection, this)
-            val ruta = when (contorno) {
-                is androidx.compose.ui.graphics.Outline.Generic -> contorno.path
-                is androidx.compose.ui.graphics.Outline.Rounded ->
-                    androidx.compose.ui.graphics.Path().apply {
-                        addRoundRect(contorno.roundRect)
-                    }
-                is androidx.compose.ui.graphics.Outline.Rectangle ->
-                    androidx.compose.ui.graphics.Path().apply {
-                        addRect(contorno.rect)
-                    }
-            }
-            val pincel = androidx.compose.ui.graphics.Brush.linearGradient(
-                listOf(
-                    color.copy(alpha = alfa),
-                    segundo.copy(alpha = alfa * 0.85f),
-                    color.copy(alpha = alfa)
-                ),
-                start = androidx.compose.ui.geometry.Offset(0f, 0f),
-                end = androidx.compose.ui.geometry.Offset(size.width, size.height)
-            )
-            // Resplandor acumulado: tres pasadas gruesas bajo el contorno
-            // principal para que el halo neón se vea de verdad en pantalla.
-            listOf(9f to 0.20f, 6f to 0.32f, 3.6f to 0.48f).forEach { (factor, alfaGlow) ->
-                drawPath(
-                    ruta, pincel,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(
-                        width = (ancho.toPx() * factor)
-                    ),
-                    alpha = alfaGlow * diseno.resplandor
-                )
-            }
-            drawPath(
-                ruta, pincel,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = ancho.toPx()
-                )
-            )
-        }
-    }
     return border(ancho, color.copy(alpha = alfa), shape)
 }
