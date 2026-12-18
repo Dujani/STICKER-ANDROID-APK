@@ -17,6 +17,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -738,13 +739,19 @@ object DisenosFuturistas {
 
     fun porId(id: Int): DisenoFuturista? = lista.firstOrNull { it.id == id }
 
-    /** Lee el diseño activo guardado (0 = ninguno). */
+    /**
+     * Lee el diseño activo guardado (0 = ninguno). Debe llamarse al
+     * arrancar el proceso (Application) antes del primer frame; en
+     * 2.65.141 nadie la llamaba y el diseño se perdía al salir.
+     */
+    @Synchronized
     fun cargar(context: Context): Int {
         if (!cargado) {
             cargado = true
-            _activo.value = context
+            val guardado = context
                 .getSharedPreferences("theme", Context.MODE_PRIVATE)
                 .getInt(PREF, 0)
+            _activo.value = if (porId(guardado) != null) guardado else 0
         }
         return _activo.value
     }
@@ -752,8 +759,10 @@ object DisenosFuturistas {
     fun marcarActivo(context: Context, id: Int) {
         cargado = true
         _activo.value = id
+        // Commit síncrono: si la app se detiene justo después de
+        // aplicar, la selección ya está en disco.
         context.getSharedPreferences("theme", Context.MODE_PRIVATE)
-            .edit { putInt(PREF, id) }
+            .edit(commit = true) { putInt(PREF, id) }
         ThemeManager.notificarCambio()
     }
 
@@ -782,6 +791,8 @@ object DisenosFuturistas {
 /** Diseño futurista activo en Compose, con recomposición al cambiar. */
 @Composable
 fun disenoFuturistaActivo(): DisenoFuturista? {
+    val contexto = LocalContext.current
+    remember(contexto) { DisenosFuturistas.cargar(contexto) }
     val id by DisenosFuturistas.activo.collectAsState()
     return DisenosFuturistas.porId(id)
 }

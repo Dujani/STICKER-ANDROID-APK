@@ -56,7 +56,7 @@ class Ajustes265141Test {
         assertEquals((1..8).toList(), nuevos.map { it.organizacion })
         assertTrue(lista.take(16).all { it.organizacion == 0 })
         val main = fuente("MainSectionsUi.kt")
-        assertTrue(main.contains("OrganizacionDiseno"))
+        assertTrue(main.contains("ContenidoPrincipal"))
         assertTrue(main.contains("animateScrollTo"))
     }
 }

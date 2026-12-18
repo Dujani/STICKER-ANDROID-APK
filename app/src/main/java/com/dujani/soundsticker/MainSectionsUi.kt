@@ -19,6 +19,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -81,6 +82,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -2023,22 +2025,19 @@ object SeccionesPrincipalesCompose {
     fun nuevoDesplazamiento(): ScrollState = ScrollState(0)
 
     /**
-     * Raíz única de la pantalla principal (conversión final, 2.65.43):
-     * fondo animado global detrás, scroll vertical y todas las
-     * secciones en una sola composición, con el mismo orden, márgenes
-     * y rellenos que el layout clásico de `buildUi` (cabecera, banner
-     * solo si hay actualización, TEMAS/MODO, CREAR STICKERS, ENTREGA,
-     * FOTOGRAMAS, PREPARAR PACKS, ARCHIVOS Y HERRAMIENTAS, REGISTRO y
-     * nota final). El relleno de barras del sistema replica el
-     * `fitsSystemWindows` del ScrollView clásico con edge-to-edge: el
-     * fondo llega a los bordes y el contenido queda dentro.
+     * Raíz única de la pantalla principal. La organización de los
+     * diseños 17-24 SUSTITUYE la disposición original (2.65.142): la
+     * navegación radial/orbital/bento/HUD va EN FLUJO con su espacio
+     * reservado, el dock ocupa su propia fila inferior, la columna
+     * lateral y las consolas de cabina ocupan columnas reales, y el
+     * carrusel dispone las secciones en horizontal. Nada se dibuja
+     * encima del contenido ni duplica accesos sobre TEMAS/MODO o las
+     * tarjetas (causa de la captura del diseño 23 en 2.65.141).
+     * Diseños 1-16 y sin diseño: disposición original intacta.
      */
     @Composable
     fun PantallaPrincipal(datos: DatosPantallaPrincipal) {
         Box(Modifier.fillMaxSize()) {
-            // El fondo animado global vive en una capa propia detrás del
-            // contenido, como el FrameLayout clásico; se recrea en cada
-            // reconstrucción de la pantalla con el tema vigente.
             AndroidView(
                 factory = { contexto ->
                     GlobalBackgroundView(
@@ -2068,38 +2067,303 @@ object SeccionesPrincipalesCompose {
             val barras = WindowInsets.systemBars
                 .only(WindowInsetsSides.Vertical).asPaddingValues()
             val organizacion = disenoFuturistaActivo()?.organizacion ?: 0
-            val contextoOrg = LocalContext.current
             Column(
                 Modifier
                     .fillMaxSize()
                     .padding(barras)
-                    .verticalScroll(datos.desplazamiento)
-                    .padding(
-                        start = if (organizacion == 3 || organizacion == 8) 76.dp else 20.dp,
-                        top = if (datos.compacta ||
-                            StyleConfigStore.toolbarCompact(contextoOrg)
-                        ) 6.dp else 20.dp,
-                        end = if (organizacion == 8) 76.dp else 20.dp,
-                        bottom = if (organizacion == 2) 118.dp else 52.dp
-                    )
             ) {
-                Cabecera(
-                    datos.compacta, datos.alTituloLargo,
-                    datos.alInformacion
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    if (organizacion == 3) {
+                        RailOrganizacion(datos, listOf(0, 1, 2, 3, 4))
+                    }
+                    if (organizacion == 8) {
+                        RailOrganizacion(datos, listOf(0, 1, 2))
+                    }
+                    ContenidoPrincipal(
+                        datos, organizacion, Modifier.weight(1f)
+                    )
+                    if (organizacion == 8) {
+                        RailOrganizacion(datos, listOf(3, 4, -1))
+                    }
+                }
+                if (organizacion == 2) {
+                    DockOrganizacion(datos)
+                }
+            }
+        }
+    }
+
+    /** Etiqueta corta, nombre completo y fracción de desplazamiento. */
+    private val accesosOrganizacion = listOf(
+        Triple("CREAR", "CREAR STICKERS", 0f),
+        Triple("ENTREGA", "ENTREGA", 0.22f),
+        Triple("FOTOS", "FOTOGRAMAS", 0.45f),
+        Triple("PACKS", "PREPARAR PACKS", 0.68f),
+        Triple("ARCHIVOS", "ARCHIVOS Y HERRAMIENTAS", 0.88f)
+    )
+
+    @Composable
+    private fun BotonOrganizacion(
+        datos: DatosPantallaPrincipal,
+        indice: Int,
+        circular: Boolean,
+        modifier: Modifier = Modifier
+    ) {
+        val palette = rememberLabPalette()
+        val alcance = rememberCoroutineScope()
+        val (etiqueta, descripcion, fraccion) =
+            if (indice >= 0) accesosOrganizacion[indice]
+            else Triple("INICIO", "INICIO", 0f)
+        val forma = if (circular) CircleShape
+            else RoundedCornerShape(14.dp)
+        Box(
+            modifier
+                .labRelieveFuturista(forma)
+                .clip(forma)
+                .background(Color(palette.card).copy(alpha = 0.94f))
+                .labBorder(Color(palette.accent), forma)
+                .semantics { contentDescription = descripcion }
+                .clickable {
+                    alcance.launch {
+                        val maximo = datos.desplazamiento.maxValue
+                        if (maximo > 0) {
+                            datos.desplazamiento.animateScrollTo(
+                                (maximo * fraccion).toInt()
+                            )
+                        }
+                    }
+                }
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                etiqueta, color = Color(palette.accent),
+                fontSize = fsp(8f), fontWeight = pesoGlobal(),
+                maxLines = 1, textAlign = TextAlign.Center
+            )
+        }
+    }
+
+    /** Columna lateral / consola de cabina: columna real reservada. */
+    @Composable
+    private fun RailOrganizacion(
+        datos: DatosPantallaPrincipal,
+        indices: List<Int>
+    ) {
+        val palette = rememberLabPalette()
+        val forma = RoundedCornerShape(18.dp)
+        Column(
+            Modifier
+                .width(70.dp)
+                .fillMaxHeight()
+                .padding(horizontal = 5.dp, vertical = 10.dp)
+                .clip(forma)
+                .background(Color(palette.card).copy(alpha = 0.94f))
+                .labBorder(Color(palette.accent), forma)
+                .padding(horizontal = 5.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            indices.forEach { indice ->
+                BotonOrganizacion(
+                    datos, indice, circular = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
                 )
-                if (datos.estadoBanner.info != null) {
-                    Spacer(Modifier.height(10.dp))
-                    BannerActualizacion(
-                        datos.estadoBanner, datos.alVerActualizacion,
-                        datos.alDescartarActualizacion
+            }
+            Spacer(Modifier.weight(1f))
+        }
+    }
+
+    /** Dock inferior: fila propia bajo el contenido, nunca encima. */
+    @Composable
+    private fun DockOrganizacion(datos: DatosPantallaPrincipal) {
+        val palette = rememberLabPalette()
+        val forma = RoundedCornerShape(26.dp)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .clip(forma)
+                .background(Color(palette.card).copy(alpha = 0.96f))
+                .labBorder(Color(palette.accent), forma)
+                .padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            accesosOrganizacion.indices.forEach { indice ->
+                BotonOrganizacion(
+                    datos, indice, circular = false,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                )
+            }
+        }
+    }
+
+    /** Radial (17) y Núcleo Orbital (23): menú en flujo, espacio propio. */
+    @Composable
+    private fun NavegacionRadialOrbital(
+        datos: DatosPantallaPrincipal,
+        orbital: Boolean
+    ) {
+        val palette = rememberLabPalette()
+        val lado = if (orbital) 272.dp else 252.dp
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(if (orbital) 292.dp else 272.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(Modifier.size(lado), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val c = Color(palette.accent)
+                    val radios = if (orbital) {
+                        listOf(0.46f, 0.36f, 0.26f)
+                    } else {
+                        listOf(0.40f)
+                    }
+                    radios.forEach { f ->
+                        drawCircle(
+                            c.copy(alpha = 0.55f),
+                            radius = size.minDimension * f,
+                            style = Stroke(width = 3f)
+                        )
+                    }
+                    if (orbital) {
+                        drawCircle(
+                            Color(palette.amber),
+                            radius = size.minDimension * 0.09f
+                        )
+                    }
+                }
+                accesosOrganizacion.indices.forEach { indice ->
+                    val angulo = Math.toRadians(-90.0 + indice * 72.0)
+                    val radio = if (orbital && indice % 2 == 1) {
+                        78.0
+                    } else if (orbital) {
+                        108.0
+                    } else {
+                        92.0
+                    }
+                    Box(
+                        Modifier.offset(
+                            x = (radio * kotlin.math.cos(angulo)).dp,
+                            y = (radio * kotlin.math.sin(angulo)).dp
+                        )
+                    ) {
+                        BotonOrganizacion(datos, indice, circular = true)
+                    }
+                }
+                Text(
+                    if (orbital) "◎" else "◉",
+                    color = Color(
+                        if (orbital) palette.amber else palette.accent
+                    ),
+                    fontSize = fsp(30f), fontWeight = pesoGlobal()
+                )
+            }
+        }
+    }
+
+    /** Bento (20): mosaico de accesos en flujo. */
+    @Composable
+    private fun NavegacionBento(datos: DatosPantallaPrincipal) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BotonOrganizacion(
+                    datos, 0, false,
+                    Modifier.weight(1.5f).height(64.dp)
+                )
+                BotonOrganizacion(
+                    datos, 1, false,
+                    Modifier.weight(1f).height(64.dp)
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BotonOrganizacion(
+                    datos, 2, false,
+                    Modifier.weight(1f).height(54.dp)
+                )
+                BotonOrganizacion(
+                    datos, 3, false,
+                    Modifier.weight(1.4f).height(54.dp)
+                )
+                BotonOrganizacion(
+                    datos, 4, false,
+                    Modifier.weight(1f).height(54.dp)
+                )
+            }
+        }
+    }
+
+    /** HUD (21): consola superior en flujo con esquinas angulares. */
+    @Composable
+    private fun NavegacionHud(datos: DatosPantallaPrincipal) {
+        val palette = rememberLabPalette()
+        Box(Modifier.fillMaxWidth()) {
+            Canvas(Modifier.matchParentSize()) {
+                val c = Color(palette.accent)
+                val l = 40f
+                val g = 5f
+                listOf(
+                    Offset(0f, 0f) to Offset(l, 0f),
+                    Offset(0f, 0f) to Offset(0f, l),
+                    Offset(size.width, 0f) to Offset(size.width - l, 0f),
+                    Offset(size.width, 0f) to Offset(size.width, l),
+                    Offset(0f, size.height) to Offset(l, size.height),
+                    Offset(0f, size.height) to
+                        Offset(0f, size.height - l),
+                    Offset(size.width, size.height) to
+                        Offset(size.width - l, size.height),
+                    Offset(size.width, size.height) to
+                        Offset(size.width, size.height - l)
+                ).forEach { (a, b) -> drawLine(c, a, b, strokeWidth = g) }
+            }
+            Column(
+                Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BotonOrganizacion(
+                        datos, 0, false,
+                        Modifier.weight(1f).height(48.dp)
+                    )
+                    BotonOrganizacion(
+                        datos, 1, false,
+                        Modifier.weight(1f).height(48.dp)
+                    )
+                    BotonOrganizacion(
+                        datos, 2, false,
+                        Modifier.weight(1f).height(48.dp)
                     )
                 }
-                Box(Modifier.padding(top = 6.dp)) {
-                    EntradasTemaModo(
-                        datos.estadoModo, datos.alTemas, datos.alModo
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BotonOrganizacion(
+                        datos, 3, false,
+                        Modifier.weight(1f).height(48.dp)
+                    )
+                    BotonOrganizacion(
+                        datos, 4, false,
+                        Modifier.weight(1f).height(48.dp)
                     )
                 }
-                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    /** Una sección principal completa, mismas funciones de siempre. */
+    @Composable
+    private fun SeccionPrincipal(
+        datos: DatosPantallaPrincipal,
+        indice: Int
+    ) {
+        when (indice) {
+            0 -> {
                 EncabezadoSeccion(
                     "CREAR STICKERS",
                     "Elige el vídeo, ajusta el recorte y crea el MP4 " +
@@ -2107,7 +2371,8 @@ object SeccionesPrincipalesCompose {
                 )
                 Spacer(Modifier.height(10.dp))
                 TarjetaFuente(datos.estadoFuente, datos.alElegirVideo)
-                Spacer(Modifier.height(20.dp))
+            }
+            1 -> {
                 EncabezadoSeccion(
                     "ENTREGA",
                     "Revisa el fragmento elegido, su encuadre y si se repite."
@@ -2118,7 +2383,8 @@ object SeccionesPrincipalesCompose {
                     datos.alAtras, datos.alReproducir, datos.alAdelante,
                     datos.alRepetir
                 )
-                Spacer(Modifier.height(20.dp))
+            }
+            2 -> {
                 EncabezadoSeccion(
                     "FOTOGRAMAS",
                     "Extrae entre 8 y 120 imágenes del vídeo y elige " +
@@ -2137,7 +2403,8 @@ object SeccionesPrincipalesCompose {
                     datos.alSeleccionCancelar, datos.alCentrar,
                     datos.alCrearMp4, datos.alReenviar
                 )
-                Spacer(Modifier.height(20.dp))
+            }
+            3 -> {
                 EncabezadoSeccion(
                     "PREPARAR PACKS",
                     "Crea stickers de 5, 10, 20 o 30 s con su audio y " +
@@ -2148,244 +2415,204 @@ object SeccionesPrincipalesCompose {
                     datos.estadoPreparar, datos.alDuracion, datos.alCrear,
                     datos.alOptimizar
                 )
-                Spacer(Modifier.height(20.dp))
+            }
+            else -> {
                 EncabezadoSeccion(
                     "ARCHIVOS Y HERRAMIENTAS",
                     "Archivos creados y terminal."
                 )
                 Spacer(Modifier.height(10.dp))
-                TarjetaHerramientas(
-                    datos.alArchivos, datos.alTerminal
-                )
-                Spacer(Modifier.height(14.dp))
-                TarjetaRegistro(datos.estadoRegistro)
-                NotaFinal()
+                TarjetaHerramientas(datos.alArchivos, datos.alTerminal)
             }
-            OrganizacionDiseno(datos)
+        }
+    }
+
+    /** Carrusel (22): las secciones son paneles horizontales reales. */
+    @Composable
+    private fun CarruselSecciones(datos: DatosPantallaPrincipal) {
+        val palette = rememberLabPalette()
+        val desplazamientoCarrusel = rememberScrollState()
+        val alcance = rememberCoroutineScope()
+        val densidad = LocalDensity.current
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val anchoPanel = maxWidth * 0.88f
+            Column {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    accesosOrganizacion.forEachIndexed { indice, acceso ->
+                        val forma = RoundedCornerShape(14.dp)
+                        Box(
+                            Modifier
+                                .labRelieveFuturista(forma)
+                                .clip(forma)
+                                .background(
+                                    Color(palette.card)
+                                        .copy(alpha = 0.94f)
+                                )
+                                .labBorder(Color(palette.accent), forma)
+                                .semantics {
+                                    contentDescription = acceso.second
+                                }
+                                .clickable {
+                                    alcance.launch {
+                                        val paso = with(densidad) {
+                                            (anchoPanel + 16.dp).toPx()
+                                        }
+                                        desplazamientoCarrusel
+                                            .animateScrollTo(
+                                                (paso * indice).toInt()
+                                            )
+                                    }
+                                }
+                                .padding(
+                                    horizontal = 14.dp, vertical = 10.dp
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                acceso.first,
+                                color = Color(palette.accent),
+                                fontSize = fsp(9f),
+                                fontWeight = pesoGlobal(), maxLines = 1
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    Modifier.horizontalScroll(desplazamientoCarrusel),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    for (indice in 0..4) {
+                        Column(Modifier.width(anchoPanel)) {
+                            SeccionPrincipal(datos, indice)
+                        }
+                    }
+                    Column(Modifier.width(anchoPanel)) {
+                        TarjetaRegistro(datos.estadoRegistro)
+                        NotaFinal()
+                    }
+                }
+            }
         }
     }
 
     /**
-     * Organización real de botones según diseño 17-22 (141): radial,
-     * dock flotante, columna lateral, bento, HUD y carrusel. Son los
-     * mismos accesos a las mismas secciones (desplazan a ellas); ninguna
-     * función ni acción cambia, solo la disposición.
+     * Contenido principal según organización. Cabecera, banner y
+     * TEMAS/MODO se integran en cada disposición una sola vez.
      */
     @Composable
-    private fun OrganizacionDiseno(datos: DatosPantallaPrincipal) {
-        val diseno = disenoFuturistaActivo() ?: return
-        if (diseno.organizacion == 0) return
+    private fun ContenidoPrincipal(
+        datos: DatosPantallaPrincipal,
+        organizacion: Int,
+        modifier: Modifier = Modifier
+    ) {
         val palette = rememberLabPalette()
-        val alcance = rememberCoroutineScope()
-        val secciones = listOf(
-            "CREAR" to 0f, "ENTREGA" to 0.22f, "FOTOGRAMAS" to 0.45f,
-            "PACKS" to 0.68f, "ARCHIVOS" to 0.88f
+        val contexto = LocalContext.current
+        val formaMarco = RoundedCornerShape(
+            if (organizacion == 5) 8.dp else 24.dp
         )
-        fun ir(fraccion: Float) {
-            alcance.launch {
-                val maximo = datos.desplazamiento.maxValue
-                if (maximo > 0) {
-                    datos.desplazamiento.animateScrollTo(
-                        (maximo * fraccion).toInt()
-                    )
-                }
-            }
+        var mod = modifier.fillMaxHeight()
+        if (organizacion == 5 || organizacion == 8) {
+            mod = mod
+                .padding(6.dp)
+                .clip(formaMarco)
+                .border(2.dp, Color(palette.accent), formaMarco)
         }
-        @Composable
-        fun BotonOrg(etiqueta: String, fraccion: Float, circular: Boolean) {
-            val forma = if (circular) CircleShape else RoundedCornerShape(14.dp)
-            Box(
-                Modifier
-                    .labRelieveFuturista(forma)
-                    .clip(forma)
-                    .background(Color(palette.card).copy(alpha = 0.92f))
-                    .labBorder(Color(palette.accent), forma)
-                    .clickable { ir(fraccion) }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    etiqueta, color = Color(palette.accent),
-                    fontSize = fsp(8f), fontWeight = pesoGlobal(),
-                    maxLines = 1
+        Column(
+            mod
+                .verticalScroll(datos.desplazamiento)
+                .padding(
+                    start = if (organizacion == 3 ||
+                        organizacion == 8) 14.dp else 20.dp,
+                    top = if (datos.compacta ||
+                        StyleConfigStore.toolbarCompact(contexto)
+                    ) 6.dp else 20.dp,
+                    end = if (organizacion == 3 ||
+                        organizacion == 8) 14.dp else 20.dp,
+                    bottom = 52.dp
+                )
+        ) {
+            Cabecera(
+                datos.compacta, datos.alTituloLargo,
+                datos.alInformacion
+            )
+            if (datos.estadoBanner.info != null) {
+                Spacer(Modifier.height(10.dp))
+                BannerActualizacion(
+                    datos.estadoBanner, datos.alVerActualizacion,
+                    datos.alDescartarActualizacion
                 )
             }
-        }
-        when (diseno.organizacion) {
-            1 -> Box(
-                Modifier.fillMaxSize().padding(top = 92.dp),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                Box(Modifier.size(230.dp), contentAlignment = Alignment.Center) {
-                    secciones.forEachIndexed { indice, (etiqueta, fraccion) ->
-                        val angulo = Math.toRadians(-90.0 + indice * 72.0)
-                        Box(
-                            Modifier.offset(
-                                x = (88 * kotlin.math.cos(angulo)).dp,
-                                y = (88 * kotlin.math.sin(angulo)).dp
-                            )
-                        ) { BotonOrg(etiqueta, fraccion, circular = true) }
-                    }
-                    Text(
-                        "◉", color = Color(palette.accent),
-                        fontSize = fsp(26f), fontWeight = pesoGlobal()
+            when (organizacion) {
+                1, 7 -> {
+                    Spacer(Modifier.height(10.dp))
+                    NavegacionRadialOrbital(
+                        datos, orbital = organizacion == 7
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    EntradasTemaModo(
+                        datos.estadoModo, datos.alTemas, datos.alModo
                     )
                 }
-            }
-            2 -> Box(
-                Modifier.fillMaxSize().padding(bottom = 26.dp),
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(Color(palette.card).copy(alpha = 0.94f))
-                        .labBorder(Color(palette.accent), RoundedCornerShape(26.dp))
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    secciones.forEach { (etiqueta, fraccion) ->
-                        BotonOrg(etiqueta, fraccion, circular = false)
-                    }
-                }
-            }
-            3 -> Box(
-                Modifier.fillMaxSize().padding(start = 8.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    secciones.forEach { (etiqueta, fraccion) ->
-                        BotonOrg(etiqueta, fraccion, circular = false)
-                    }
-                }
-            }
-            4 -> Box(
-                Modifier.fillMaxSize().padding(top = 150.dp, start = 20.dp, end = 20.dp),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.weight(1.4f)) {
-                            BotonOrg(secciones[0].first, secciones[0].second, false)
-                        }
-                        Box(Modifier.weight(1f)) {
-                            BotonOrg(secciones[1].first, secciones[1].second, false)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.weight(1f)) {
-                            BotonOrg(secciones[2].first, secciones[2].second, false)
-                        }
-                        Box(Modifier.weight(1.4f)) {
-                            BotonOrg(secciones[3].first, secciones[3].second, false)
-                        }
-                        Box(Modifier.weight(1f)) {
-                            BotonOrg(secciones[4].first, secciones[4].second, false)
-                        }
-                    }
-                }
-            }
-            5 -> Box(Modifier.fillMaxSize().padding(10.dp)) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val c = Color(palette.accent)
-                    val l = 44f; val g = 5f
-                    listOf(
-                        Offset(0f, 0f) to Offset(l, 0f),
-                        Offset(0f, 0f) to Offset(0f, l),
-                        Offset(size.width, 0f) to Offset(size.width - l, 0f),
-                        Offset(size.width, 0f) to Offset(size.width, l),
-                        Offset(0f, size.height) to Offset(l, size.height),
-                        Offset(0f, size.height) to Offset(0f, size.height - l),
-                        Offset(size.width, size.height) to
-                            Offset(size.width - l, size.height),
-                        Offset(size.width, size.height) to
-                            Offset(size.width, size.height - l)
-                    ).forEach { (a, b) -> drawLine(c, a, b, strokeWidth = g) }
-                }
-                Row(
-                    Modifier.align(Alignment.TopCenter),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    secciones.forEach { (etiqueta, fraccion) ->
-                        BotonOrg(etiqueta, fraccion, circular = false)
-                    }
-                }
-            }
-
-            7 -> Box(
-                Modifier.fillMaxSize().padding(top = 86.dp),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                Box(Modifier.size(260.dp), contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val c = Color(palette.accent)
-                        listOf(0.42f, 0.34f, 0.26f).forEach { f ->
-                            drawCircle(c.copy(alpha = 0.55f),
-                                radius = size.minDimension * f,
-                                style = Stroke(width = 3f))
-                        }
-                        drawCircle(Color(palette.amber),
-                            radius = size.minDimension * 0.09f)
-                    }
-                    secciones.forEachIndexed { indice, (etiqueta, fraccion) ->
-                        val angulo = Math.toRadians(-90.0 + indice * 72.0)
-                        val radio = if (indice % 2 == 0) 112.0 else 82.0
-                        Box(
-                            Modifier.offset(
-                                x = (radio * kotlin.math.cos(angulo)).dp,
-                                y = (radio * kotlin.math.sin(angulo)).dp
-                            )
-                        ) { BotonOrg(etiqueta, fraccion, circular = true) }
-                    }
-                    Text(
-                        "◎", color = Color(palette.amber),
-                        fontSize = fsp(30f), fontWeight = pesoGlobal()
+                4 -> {
+                    Spacer(Modifier.height(14.dp))
+                    NavegacionBento(datos)
+                    Spacer(Modifier.height(12.dp))
+                    EntradasTemaModo(
+                        datos.estadoModo, datos.alTemas, datos.alModo
                     )
                 }
-            }
-            8 -> Box(Modifier.fillMaxSize().padding(6.dp)) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val c = Color(palette.accent)
-                    drawRoundRect(c, style = Stroke(width = 6f),
-                        cornerRadius = CornerRadius(36f, 36f))
-                    drawLine(c, Offset(size.width * 0.22f, 0f),
-                        Offset(size.width * 0.30f, 54f), strokeWidth = 5f)
-                    drawLine(c, Offset(size.width * 0.78f, 0f),
-                        Offset(size.width * 0.70f, 54f), strokeWidth = 5f)
+                5 -> {
+                    Spacer(Modifier.height(14.dp))
+                    NavegacionHud(datos)
+                    Spacer(Modifier.height(12.dp))
+                    EntradasTemaModo(
+                        datos.estadoModo, datos.alTemas, datos.alModo
+                    )
                 }
-                Column(
-                    Modifier.align(Alignment.CenterStart),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    secciones.take(3).forEach { (etiqueta, fraccion) ->
-                        BotonOrg(etiqueta, fraccion, circular = false)
+                else -> {
+                    Box(Modifier.padding(top = 6.dp)) {
+                        EntradasTemaModo(
+                            datos.estadoModo, datos.alTemas, datos.alModo
+                        )
                     }
                 }
-                Column(
-                    Modifier.align(Alignment.CenterEnd),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    secciones.drop(3).forEach { (etiqueta, fraccion) ->
-                        BotonOrg(etiqueta, fraccion, circular = false)
-                    }
-                    BotonOrg("INICIO", 0f, circular = false)
-                }
             }
-            6 -> Box(
-                Modifier.fillMaxSize().padding(top = 150.dp),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    secciones.forEach { (etiqueta, fraccion) ->
-                        Box(Modifier.size(150.dp, 84.dp)) {
-                            BotonOrg(etiqueta, fraccion, circular = false)
+            Spacer(Modifier.height(20.dp))
+            if (organizacion == 6) {
+                CarruselSecciones(datos)
+            } else {
+                for (indice in 0..4) {
+                    val (inicio, fin) = when (organizacion) {
+                        4 -> listOf(
+                            0.dp to 30.dp, 34.dp to 0.dp,
+                            0.dp to 18.dp, 22.dp to 0.dp,
+                            0.dp to 30.dp
+                        )[indice]
+                        5 -> if (indice % 2 == 0) {
+                            0.dp to 18.dp
+                        } else {
+                            18.dp to 0.dp
+                        }
+                        1, 7 -> 8.dp to 8.dp
+                        else -> 0.dp to 0.dp
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = inicio, end = fin)
+                    ) {
+                        Column {
+                            SeccionPrincipal(datos, indice)
                         }
                     }
+                    Spacer(Modifier.height(20.dp))
                 }
+                TarjetaRegistro(datos.estadoRegistro)
+                NotaFinal()
             }
         }
     }

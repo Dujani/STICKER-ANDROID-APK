@@ -31,6 +31,9 @@ class SoundStickerApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // Diseño/tema guardado restaurado antes del primer frame,
+        // sin parpadeo ni pérdida al cerrar/detener/reiniciar.
+        DisenosFuturistas.cargar(this)
         FileGuard.iniciar(this)
         VigilanteDiagnostico.iniciar(this)
         VigilanteActualizacionGlobal.iniciar(this)
