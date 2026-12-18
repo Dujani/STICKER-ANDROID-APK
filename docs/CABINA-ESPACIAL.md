@@ -2,7 +2,8 @@
 
 Diseño 2 elegido por Dujani. No es un tema: al aplicarla desde Temas,
 toda la aplicación cambia su organización a cabina de nave (consola
-lateral de navegación con el átomo 3D SceneView + Filament, pantalla
+lateral de navegación con el icono átomo animado original
+(enlace a Información), pantalla
 central enmarcada y consola lateral de estado con VOLVER ORIGINAL).
 Abarca principal, centro de archivos, diagnóstico, terminal, temas,
 buscador, resultado MP4, fuente y duración, compatibilidad,

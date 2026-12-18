@@ -64,15 +64,12 @@ class Ajustes265143Test {
     }
 
     @Test
-    fun motor3dConservadoConRespaldo2d() {
-        val atomo = fuente("Atomo3D.kt")
-        assertTrue(atomo.contains("SceneView"))
-        assertTrue(atomo.contains("Filament"))
-        assertTrue(atomo.contains("SphereNode"))
-        assertTrue(atomo.contains("TorusNode"))
+    fun iconoOriginalSinMotor3d() {
+        // Desde la 2.65.145 el motor 3D se retiró por orden de
+        // Dujani; queda el átomo animado original.
+        assertFalse(existeFuente("Atomo3D.kt"))
         val lab = fuente("LabUi.kt")
-        assertTrue(lab.contains("Atomo3D(palette, Modifier.size(64.dp))"))
-        // Respaldo 2D animado de siempre detrás del 3D.
+        assertFalse(lab.contains("Atomo3D("))
         assertTrue(lab.contains("icono_atomo"))
         assertTrue(lab.contains("animacionesIcono"))
     }
@@ -98,14 +95,14 @@ class Ajustes265143Test {
     }
 
     @Test
-    fun manifiestoSinDisenosNiAgslConMotor3d() {
+    fun manifiestoSinDisenosNiAgslNiMotor3d() {
         val rutas = listOf(
             File("src/main/assets/omega300-manifest.json"),
             File("app/src/main/assets/omega300-manifest.json")
         )
         val manifiesto = rutas.first { it.isFile }.readText()
-        assertTrue(manifiesto.contains("SceneView 4.81.0"))
-        assertTrue(manifiesto.contains("Filament 1.77.3"))
+        assertFalse(manifiesto.contains("SceneView"))
+        assertFalse(manifiesto.contains("Filament"))
         assertFalse(manifiesto.contains("OMEGA_AGSL"))
         assertFalse(manifiesto.contains("\"disenos\""))
         assertFalse(manifiesto.contains("Haze"))

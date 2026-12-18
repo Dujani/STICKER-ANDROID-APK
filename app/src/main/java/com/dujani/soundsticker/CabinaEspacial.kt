@@ -55,7 +55,8 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * No es un tema ni una capa encima: al activarla, la organización de
  * TODA la aplicación cambia a cabina de nave —consola lateral
- * izquierda de navegación con el átomo 3D (SceneView + Filament),
+ * izquierda de navegación con el icono átomo animado original
+ * (enlace a Información al presionarlo),
  * pantalla central enmarcada donde vive el contenido de cada
  * apartado y consola lateral derecha de estado con la vuelta a la
  * interfaz original—. Las funciones, datos y acciones son exactamente
@@ -235,8 +236,8 @@ private fun ConsolaNavegacion(palette: ThemeManager.Palette) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Motor 3D real visible en la consola de la cabina.
-        Atomo3D(palette, Modifier.size(46.dp))
+        // Icono átomo animado original; al presionarlo, Información.
+        IconoLaboratorioAnimado(palette, Modifier.size(46.dp))
         BotonConsola("INICIO", palette) { ir(MainActivity::class.java) }
         BotonConsola("ARCHIVOS", palette) {
             ir(FileCenterActivity::class.java)
@@ -251,13 +252,6 @@ private fun ConsolaNavegacion(palette: ThemeManager.Palette) {
             ir(ThemePresetActivity::class.java)
         }
         Spacer(Modifier.weight(1f))
-        Text(
-            "3D",
-            color = acento,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 2.sp
-        )
     }
 }
 
@@ -388,7 +382,7 @@ fun CabinaMarcoMenu(content: @Composable () -> Unit) {
                     ),
                 contentAlignment = Alignment.TopCenter
             ) {
-                Atomo3D(
+                IconoLaboratorioAnimado(
                     palette,
                     Modifier.padding(top = 8.dp).size(22.dp)
                 )

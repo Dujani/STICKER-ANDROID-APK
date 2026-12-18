@@ -1190,7 +1190,7 @@ private fun TarjetaCabina(palette: ThemeManager.Palette) {
     ) {
         TemaHelp(
             "Consolas laterales y pantalla central en toda la " +
-                "aplicación, con el motor 3D visible. Mismas " +
+                "aplicación. Mismas " +
                 "funciones. La elección se conserva al cerrar.",
             palette
         )

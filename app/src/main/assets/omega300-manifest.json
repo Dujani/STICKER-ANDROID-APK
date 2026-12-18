@@ -2,15 +2,6 @@
   "modo": "A_VISUAL_ONLY",
   "motores": [
     {
-      "nombre": "SceneView 4.81.0 + Google Filament 1.77.3",
-      "categoria": "3D Rendering / PBR / Scene Graph",
-      "proveedor": "io.github.sceneview:sceneview (Maven Central)",
-      "modalidad": "EMBEDDED",
-      "integracion": "BUNDLED_AND_VERIFIED",
-      "detalle": "Atomo heroe 3D en cabecera de la interfaz original (nucleo PBR, anillos, electrones), 30 fps, teselacion baja, respaldo 2D. Nativas solo arm64-v8a; materiales .filamat y entornos KTX en la APK. Conservado tras retirar los disenos futuristas en 2.65.143.",
-      "licencia": "Apache-2.0"
-    },
-    {
       "categoria": "UI Rendering / 2D Rendering",
       "detalle": "Canvas, Brush, Path y sombras de los componentes compartidos LabUi.",
       "integracion": "BUNDLED_AND_VERIFIED",
@@ -34,6 +25,6 @@
   "reglas": [
     "Solo apariencia: ninguna funcion ni accion cambia.",
     "Sin motores financieros ni de negocio en Modo A.",
-    "Sin disenos futuristas: retirados en 2.65.143; queda el motor 3D del atomo de cabecera con respaldo 2D."
+    "Sin disenos futuristas (retirados en 2.65.143) ni motor 3D (retirado en 2.65.145): icono atomo animado original con enlace a Informacion."
   ]
 }

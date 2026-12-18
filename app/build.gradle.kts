@@ -22,8 +22,8 @@ android {
         // compileSdk sigue en 37.1 y minSdk en 31: en Android 16
         // (RedMagic 10 Pro) no se pierde nada.
         targetSdk = 37
-        versionCode = 283
-        versionName = "2.65.144"
+        versionCode = 284
+        versionName = "2.65.145"
         testInstrumentationRunner = "com.dujani.soundsticker.SoundStickerTestRunner"
         // Timeout por prueba instrumentada (residual 138): un cuelgue
         // falla esa prueba a los 120 s en vez de colgar toda la suite.
@@ -179,12 +179,6 @@ android {
 
     packaging {
         jniLibs.useLegacyPackaging = true
-        // Filament solo arm64-v8a (la app es ARM64): fuera x86/x86_64/v7a.
-        jniLibs.excludes += setOf(
-            "lib/x86/libfilament*.so", "lib/x86/libgltfio*.so",
-            "lib/x86_64/libfilament*.so", "lib/x86_64/libgltfio*.so",
-            "lib/armeabi-v7a/libfilament*.so", "lib/armeabi-v7a/libgltfio*.so"
-        )
         resources.excludes += setOf(
             "META-INF/AL2.0",
             "META-INF/LGPL2.1",
@@ -221,10 +215,6 @@ dependencies {
     // MIUIX: sistema de componentes real para Temas → Estilo de interfaz.
     implementation("top.yukonga.miuix.kmp:miuix:0.8.8")
 
-    // Motor 3D real SceneView + Filament (Apache-2.0), integrado
-    // fisicamente en la APK (nativas arm64 + materiales): atomo de
-    // cabecera de la interfaz original, con respaldo 2D.
-    implementation("io.github.sceneview:sceneview:4.81.0")
 
     implementation("androidx.media3:media3-exoplayer:1.11.1")
 

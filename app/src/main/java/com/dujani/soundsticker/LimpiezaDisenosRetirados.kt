@@ -29,7 +29,7 @@ import kotlinx.coroutines.runBlocking
  * descargadas, barra inferior de Aspecto y tamaño de controles (se
  * conservan del estilo que se estaba viendo), ajustes del fondo
  * animado salvo el efecto, temas originales y todas las funciones.
- * El átomo 3D de cabecera (SceneView/Filament) se conserva.
+ * El icono de cabecera es el átomo animado original (2.65.121).
  */
 object LimpiezaDisenosRetirados {
 

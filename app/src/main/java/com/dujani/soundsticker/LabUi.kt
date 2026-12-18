@@ -8,6 +8,7 @@
 
 package com.dujani.soundsticker
 
+import android.content.Intent
 import androidx.compose.foundation.Image
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -67,6 +68,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -172,7 +175,7 @@ fun firmaPaletaIcono(palette: ThemeManager.Palette): String =
 
 /**
  * Icono animado con contorno de la cabecera principal, tal cual: mismo
- * tamaño por defecto (64 dp), corazón con latido de audio, mismos colores derivados del tema y mismo contorno global.
+ * tamaño por defecto (64 dp), átomo animado tal cual la 2.65.121 (electrones orbitando), mismos colores derivados del tema y mismo contorno global. Al presionarlo abre Información.
  * Se usa en la cabecera principal y en los encabezados de los demás
  * menús y submenús; al cambiar el tema/personalización se recrea con
  * los colores nuevos, igual que en la cabecera principal.
@@ -188,6 +191,21 @@ fun IconoLaboratorioAnimado(
     )
     Box(
         modifier
+            .semantics { contentDescription = "Información" }
+            .clickable {
+                // Enlace al área de información, como estaba: al
+                // presionarlo abre Información (Dashboard).
+                context.startActivity(
+                    Intent().setClassName(
+                        context.packageName,
+                        "com.dujani.soundsticker.dashboard." +
+                            "DashboardActivity"
+                    ).addFlags(
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+                )
+            }
             .size(64.dp)
             .clip(forma)
             .background(Color(palette.card))
@@ -276,9 +294,6 @@ fun IconoLaboratorioAnimado(
                 }
             }
         }
-        // Átomo 3D real (SceneView + Filament) sobre el respaldo 2D
-        // de arriba, en la interfaz original; solo apariencia.
-        Atomo3D(palette, Modifier.size(64.dp))
     }
 }
 

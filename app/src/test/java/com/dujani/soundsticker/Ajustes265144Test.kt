@@ -40,7 +40,7 @@ class Ajustes265144Test {
         val cabina = fuente("CabinaEspacial.kt")
         assertTrue(cabina.contains("getBoolean(CLAVE, false)"))
         assertTrue(cabina.contains(".commit()"))
-        assertTrue(cabina.contains("Atomo3D("))
+        assertTrue(cabina.contains("IconoLaboratorioAnimado("))
         assertTrue(cabina.contains("VOLVER"))
         val app = fuente("SoundStickerApplication.kt")
         assertTrue(app.contains("CabinaStore.cargar(this)"))
