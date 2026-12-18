@@ -943,12 +943,10 @@ fun LabChip(
         Text(
             if (!enabled && hint != null) label + " · N/D" else label,
             color = if (selected) color else Color(palette.muted),
-            // Etiquetas largas (INFORMATIVO, VULNERABILIDAD CONFIRMADA)
-            // un punto más pequeñas para verse completas en su columna,
-            // centradas y en hasta dos líneas, sin cortarse.
+            // Mismo tamaño para todas las opciones, sin autoescalado
+            // por longitud: centradas y en hasta dos líneas.
             fontSize = fsp(
-                tamanoEtiqueta
-                    ?: if (label.length > 10) 8.5f else UiText.FUNCTION_SP
+tamanoEtiqueta ?: UiText.FUNCTION_SP
             ),
             fontFamily = appFontFamily(),
             fontWeight = pesoGlobal(),

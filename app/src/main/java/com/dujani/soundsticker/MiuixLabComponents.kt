@@ -327,8 +327,7 @@ internal fun MiuixLabChip(
             if (!enabled && hint != null) label + " · N/D" else label,
             modifier = Modifier.fillMaxWidth(),
             fontSize = fsp(
-                tamanoEtiqueta
-                    ?: if (label.length > 10) 8.5f else UiText.FUNCTION_SP
+tamanoEtiqueta ?: UiText.FUNCTION_SP
             ),
             fontFamily = appFontFamily(),
             fontWeight = pesoGlobal(),

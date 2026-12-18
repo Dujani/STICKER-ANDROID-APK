@@ -44,6 +44,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
@@ -171,6 +174,19 @@ private fun FileCenterScreen(
             ).show()
         }
     }
+
+    // Busqueda automatica real: al entrar o volver a primer plano y
+    // al elegir un formato o TODOS se reescanean las carpetas de la
+    // app (shared, stickerpacks, motion) sin pulsar ACTUALIZAR.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, vm) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) vm.refresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(filter) { vm.refresh() }
 
     val filtered = remember(state.files, filter, sort) {
         val list = state.files.filter {
@@ -363,6 +379,7 @@ private fun FileCenterScreen(
                             ) {
                                 filter = null
                                 menuFormatos = false
+                                vm.refresh()
                             }
                             formatos.forEach { ext ->
                                 LabChip(
@@ -375,6 +392,7 @@ private fun FileCenterScreen(
                                 ) {
                                     filter = ext
                                     menuFormatos = false
+                                    vm.refresh()
                                 }
                             }
                         }
