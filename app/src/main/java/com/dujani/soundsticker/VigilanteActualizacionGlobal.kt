@@ -9,7 +9,11 @@
 package com.dujani.soundsticker
 
 import android.app.Activity
+import android.app.Application
 import android.content.Context
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -41,7 +45,10 @@ object VigilanteActualizacionGlobal {
     const val PREFS = "sound_sticker"
     const val PREF_DESCARTADA = "actualizacion_descartada"
 
-    private const val INTERVALO_MS = 15_000L
+    // Mínimo entre comprobaciones para no duplicar onCreate+onResume;
+    // la petición condicional ETag/304 no consume el límite de GitHub.
+    private const val INTERVALO_MINIMO_MS = 5_000L
+    private const val INTERVALO_PERIODICO_MS = 60_000L
     private const val ESPERA_ERROR_MS = 60_000L
 
     @Volatile
@@ -58,6 +65,52 @@ object VigilanteActualizacionGlobal {
 
     private val comprobando = AtomicBoolean(false)
     private val dialogoVisible = AtomicBoolean(false)
+    private val manejador = Handler(Looper.getMainLooper())
+    private var actividadesIniciadas = 0
+    private var actividadPeriodica: Activity? = null
+
+    /**
+     * «AHORA NO» solo vale para esta apertura: cuando la app vuelve de
+     * segundo plano (aunque el proceso siga vivo) es una apertura nueva
+     * y el aviso vuelve a mostrarse si la actualización sigue ahí.
+     * Antes la marca vivía todo el proceso y reabrir no avisaba.
+     */
+    fun iniciar(aplicacion: Application) {
+        aplicacion.registerActivityLifecycleCallbacks(
+            object : Application.ActivityLifecycleCallbacks {
+                override fun onActivityStarted(activity: Activity) {
+                    if (actividadesIniciadas == 0) {
+                        versionMostrada = null
+                    }
+                    actividadesIniciadas++
+                }
+
+                override fun onActivityStopped(activity: Activity) {
+                    actividadesIniciadas =
+                        (actividadesIniciadas - 1).coerceAtLeast(0)
+                }
+
+                override fun onActivityCreated(
+                    activity: Activity, estado: Bundle?
+                ) = Unit
+
+                override fun onActivityResumed(activity: Activity) = Unit
+                override fun onActivityPaused(activity: Activity) = Unit
+
+                override fun onActivitySaveInstanceState(
+                    activity: Activity, estado: Bundle
+                ) = Unit
+
+                override fun onActivityDestroyed(activity: Activity) {
+                    if (actividadPeriodica === activity) {
+                        actividadPeriodica = null
+                        manejador.removeCallbacksAndMessages(null)
+                    }
+                }
+            }
+        )
+    }
+
 
     /** Reserva la única ventana de actualización; false si ya hay una. */
     fun intentarMarcarDialogoVisible(): Boolean =
@@ -106,9 +159,16 @@ object VigilanteActualizacionGlobal {
                 return
             }
         }
+        programarPeriodica(activity)
         val ahora = System.currentTimeMillis()
-        if (ahora < proximaComprobacion) return
-        if (ahora - ultimaComprobacion < INTERVALO_MS) return
+        // Al abrir o volver a esta pantalla se comprueba en cuanto:
+        // la espera por errores anteriores ya no deja la detección
+        // muda justo cuando el usuario abre la app.
+        if (!Actualizaciones.debeComprobar(
+                ahora, ultimaComprobacion, proximaComprobacion,
+                forzar = true, enCurso = comprobando.get()
+            )
+        ) return
         if (!comprobando.compareAndSet(false, true)) return
         ultimaComprobacion = ahora
         Thread({
@@ -129,6 +189,42 @@ object VigilanteActualizacionGlobal {
                 comprobando.set(false)
             }
         }, "vigilante-actualizacion").start()
+    }
+
+    /**
+     * Con la app abierta en cualquier pantalla se vuelve a comprobar
+     * cada minuto: una versión subida mientras se usa la app aparece
+     * sola, sin reiniciar ni cambiar de pantalla. Sin foco de ventana
+     * (segundo plano u otra pantalla delante) no se consulta la red.
+     */
+    private fun programarPeriodica(activity: Activity) {
+        if (actividadPeriodica === activity) return
+        actividadPeriodica = activity
+        manejador.removeCallbacksAndMessages(null)
+        val tarea = object : Runnable {
+            override fun run() {
+                if (actividadPeriodica !== activity ||
+                    activity.isFinishing || activity.isDestroyed
+                ) return
+                if (activity.hasWindowFocus() &&
+                    !dialogoVisible.get()
+                ) {
+                    val conocida = infoConocida
+                    if (conocida != null &&
+                        !yaMostrada(conocida.version)
+                    ) {
+                        mostrarSiProcede(activity, conocida)
+                    } else {
+                        // Aunque ya se avisara de una versión, se sigue
+                        // comprobando: puede subirse otra más nueva con
+                        // la app abierta y debe aparecer también.
+                        alReanudar(activity)
+                    }
+                }
+                manejador.postDelayed(this, INTERVALO_PERIODICO_MS)
+            }
+        }
+        manejador.postDelayed(tarea, INTERVALO_PERIODICO_MS)
     }
 
     /**

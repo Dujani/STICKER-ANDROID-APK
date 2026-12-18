@@ -89,6 +89,25 @@ object Actualizaciones {
         context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
     }.getOrNull() ?: BuildConfig.VERSION_CODE.toLong()
 
+    /**
+     * Decisión pura de cuándo comprobar: al abrir/volver a primer plano
+     * (forzar) se comprueba en cuanto, sin que la espera por un error
+     * anterior la bloquee; solo frena una comprobación en curso o una
+     * hecha hace menos de 5 s (onCreate+onResume no duplican).
+     */
+    fun debeComprobar(
+        ahora: Long,
+        ultima: Long,
+        proxima: Long,
+        forzar: Boolean,
+        enCurso: Boolean
+    ): Boolean {
+        if (enCurso) return false
+        if (ahora - ultima < 5_000L) return false
+        if (forzar) return true
+        return ahora >= proxima
+    }
+
     /** Comparación semántica de versiones («v2.65.4» > «2.65.3»). null si no parsea. */
     fun compararVersiones(a: String, b: String): Int? {
         val na = versionNumerica(a) ?: return null
@@ -112,11 +131,7 @@ object Actualizaciones {
                 vueltas++
             }
             val abis = Build.SUPPORTED_ABIS.map { it.lowercase() }
-            paginas.firstNotNullOfOrNull { pagina ->
-                analizarReleases(
-                    pagina, versionInstalada(context), abis
-                )
-            }
+            analizarPaginas(paginas, versionInstalada(context), abis)
         }
         // Informe automático: versión subida detectada (con notas) o
         // comprobación fallida, con anti-duplicados.
@@ -174,6 +189,21 @@ object Actualizaciones {
         }
         return mejor?.info
     }
+
+    /**
+     * La más reciente entre TODAS las páginas, aunque salte números:
+     * antes se devolvía la primera página con alguna actualización,
+     * sin comparar con las demás.
+     */
+    fun analizarPaginas(
+        paginas: List<String>,
+        versionActual: String,
+        abis: List<String>
+    ): Info? = paginas
+        .mapNotNull { analizarReleases(it, versionActual, abis) }
+        .maxWithOrNull { a, b ->
+            compararVersiones(a.version, b.version) ?: 0
+        }
 
     /** Puente bloqueante para la interfaz Views; se llama fuera del hilo principal. */
     fun comprobarAhora(context: Context): Result<Info?> =
@@ -570,8 +600,10 @@ object Actualizaciones {
     // ETag y cuerpo son una pareja: se leen/escriben bajo el mismo
     // bloqueo para que dos comprobaciones simultáneas no los crucen.
     private val bloqueoEtag = Any()
-    @Volatile private var etagReleases: String? = null
-    @Volatile private var cuerpoReleases: String? = null
+    // ETag y cuerpo POR URL: compartirlos entre páginas hacía que la
+    // segunda página pudiera responder 304 con el cuerpo de la primera.
+    private val etagPorUrl = mutableMapOf<String, String>()
+    private val cuerpoPorUrl = mutableMapOf<String, String>()
 
     private fun leerUrl(url: String): String = leerPagina(url).first
 
@@ -591,21 +623,21 @@ object Actualizaciones {
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
             setRequestProperty("User-Agent", "SoundStickerStudio/${BuildConfig.VERSION_NAME}")
             setRequestProperty("Cache-Control", "no-cache")
-            synchronized(bloqueoEtag) { etagReleases }?.let {
+            synchronized(bloqueoEtag) { etagPorUrl[url] }?.let {
                 setRequestProperty("If-None-Match", it)
             }
             useCaches = false
         }
         try {
             if (conexion.responseCode == 304) {
-                synchronized(bloqueoEtag) { cuerpoReleases }?.let {
+                synchronized(bloqueoEtag) { cuerpoPorUrl[url] }?.let {
                     return it to enlaceSiguiente(
                         conexion.getHeaderField("Link")
                     )
                 }
                 // 304 sin cuerpo guardado: se olvida el ETag y se pide
                 // de nuevo sin condición, en vez de fallar como error.
-                synchronized(bloqueoEtag) { etagReleases = null }
+                synchronized(bloqueoEtag) { etagPorUrl.remove(url) }
                 conexion.disconnect()
                 return leerPagina(url)
             }
@@ -634,8 +666,10 @@ object Actualizaciones {
                 salida.toString(Charsets.UTF_8.name())
             }
             synchronized(bloqueoEtag) {
-                etagReleases = conexion.getHeaderField("ETag")
-                cuerpoReleases = cuerpo
+                conexion.getHeaderField("ETag")?.let {
+                    etagPorUrl[url] = it
+                }
+                cuerpoPorUrl[url] = cuerpo
             }
             return cuerpo to enlaceSiguiente(
                 conexion.getHeaderField("Link")

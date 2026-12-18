@@ -137,4 +137,18 @@ class ActualizacionesTest {
         assertEquals(100, Actualizaciones.porcentajeDescarga(1500, 1000))
         assertEquals(0, Actualizaciones.porcentajeDescarga(10, 0))
     }
+
+    @Test
+    fun entrePaginasEligeLaMasRecienteAunqueSalteNumeros() {
+        val info = Actualizaciones.analizarPaginas(
+            listOf(
+                json(release("v2.65.133")),
+                json(release("v2.65.140"), release("v2.65.132"))
+            ),
+            "2.65.132",
+            listOf("arm64-v8a")
+        )
+        assertNotNull(info)
+        assertEquals("2.65.140", info!!.version)
+    }
 }

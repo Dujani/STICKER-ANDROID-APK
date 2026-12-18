@@ -33,6 +33,7 @@ class SoundStickerApplication : Application(), Configuration.Provider {
         super.onCreate()
         FileGuard.iniciar(this)
         VigilanteDiagnostico.iniciar(this)
+        VigilanteActualizacionGlobal.iniciar(this)
         // Informe automático al abrir tras actualizar (anterior →
         // nueva) o si una instalación quedó sin completar.
         InformesApp.alArrancar(this)

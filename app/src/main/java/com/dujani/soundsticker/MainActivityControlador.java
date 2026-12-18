@@ -1152,7 +1152,9 @@ public abstract class MainActivityControlador extends ComponentActivity {
             // Menú guardado si la actividad/proceso murió tras el 100 %.
             reabrirMenuResultadoGuardado();
         }
-        buscarActualizacion(false);
+        // Al abrir o volver a primer plano se comprueba en cuanto,
+        // sin que la espera por un error anterior la bloquee.
+        buscarActualizacion(true);
         handlerActualizaciones.removeCallbacks(comprobacionPeriodica);
         handlerActualizaciones.postDelayed(
                 comprobacionPeriodica, INTERVALO_PERIODICO_MS);
@@ -2974,9 +2976,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
         // instala sin aceptación. La puerta OFFLINE dejaba la detección
         // muda y la app instalada no avisaba de versiones nuevas.
         long ahora = System.currentTimeMillis();
-        if (ahora < proximaComprobacionActualizacion) return;
-        if (!forzar && ahora - ultimaComprobacionActualizacion
-                < INTERVALO_COMPROBACION_MS) return;
+        if (!Actualizaciones.INSTANCE.debeComprobar(
+                ahora, ultimaComprobacionActualizacion,
+                proximaComprobacionActualizacion, forzar,
+                comprobandoActualizacion)) return;
         if (comprobandoActualizacion) return;
         comprobandoActualizacion = true;
         ultimaComprobacionActualizacion = ahora;
@@ -3004,9 +3007,7 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     actualizarBannerActualizacion();
                     // Solo avisar: la descarga e instalación empiezan
                     // únicamente si el usuario acepta en el diálogo.
-                    if (!info.getVersion().equals(
-                            versionDialogoActualizacionMostrada)
-                            && !VigilanteActualizacionGlobal.INSTANCE
+                    if (!VigilanteActualizacionGlobal.INSTANCE
                                     .yaMostrada(info.getVersion())
                             && !isFinishing() && !isDestroyed()
                             && showUpdateDialog(info)) {
@@ -3017,11 +3018,10 @@ public abstract class MainActivityControlador extends ComponentActivity {
                     }
                 });
             } catch (Exception e) {
-                // Espera creciente ante errores (80): 1, 2, 4… hasta 30 min,
-                // en vez de reintentar cada minuto/regreso.
+                // Reintento al minuto con la app abierta; al volver a
+                // primer plano se fuerza y esta espera no bloquea.
                 fallosActualizacion = Math.min(fallosActualizacion + 1, 6);
-                long espera = Math.min(
-                        60_000L << (fallosActualizacion - 1), 5L * 60_000L);
+                long espera = 60_000L;
                 proximaComprobacionActualizacion =
                         System.currentTimeMillis() + espera;
                 runOnUiThread(() -> setStatus("ACTUALIZACIONES\n"
