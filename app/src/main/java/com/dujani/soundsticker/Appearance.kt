@@ -42,6 +42,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -1926,9 +1927,51 @@ fun Modifier.labBorder(
     // intensidad sigue controlando el brillo/alfa. 0 desactiva por completo.
     if (factor <= 0.001f || grosor <= 0) return this
     val ancho = grosor.dp
-    return border(
-        ancho,
-        color.copy(alpha = (color.alpha * factor).coerceIn(0f, 1f)),
-        shape
-    )
+    val alfa = (color.alpha * factor).coerceIn(0f, 1f)
+    // Diseño futurista activo: contorno con degradado entre el color del
+    // componente y el segundo color de sección, más resplandor exterior.
+    // Solo dibujo: no cambia tamaños ni intercepta toques.
+    val diseno = disenoFuturistaActivo()
+    if (diseno != null) {
+        val paleta = rememberLabPalette()
+        val segundo = androidx.compose.ui.graphics.Color(paleta.section[1])
+        return drawBehind {
+            val contorno = shape.createOutline(size, layoutDirection, this)
+            val ruta = when (contorno) {
+                is androidx.compose.ui.graphics.Outline.Generic -> contorno.path
+                is androidx.compose.ui.graphics.Outline.Rounded ->
+                    androidx.compose.ui.graphics.Path().apply {
+                        addRoundRect(contorno.roundRect)
+                    }
+                is androidx.compose.ui.graphics.Outline.Rectangle ->
+                    androidx.compose.ui.graphics.Path().apply {
+                        addRect(contorno.rect)
+                    }
+            }
+            val pincel = androidx.compose.ui.graphics.Brush.linearGradient(
+                listOf(
+                    color.copy(alpha = alfa),
+                    segundo.copy(alpha = alfa * 0.85f),
+                    color.copy(alpha = alfa)
+                ),
+                start = androidx.compose.ui.geometry.Offset(0f, 0f),
+                end = androidx.compose.ui.geometry.Offset(size.width, size.height)
+            )
+            // Resplandor: mismo contorno más grueso y tenue debajo.
+            drawPath(
+                ruta, pincel,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = (ancho.toPx() * 3.2f)
+                ),
+                alpha = 0.28f * diseno.resplandor
+            )
+            drawPath(
+                ruta, pincel,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = ancho.toPx()
+                )
+            )
+        }
+    }
+    return border(ancho, color.copy(alpha = alfa), shape)
 }

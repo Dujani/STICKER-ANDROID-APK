@@ -388,6 +388,7 @@ fun LabCard(
             .fillMaxWidth()
             .clip(shape)
             .background(Color(StyleConfigStore.surfaceColor(context, palette)))
+            .labSuperficieFuturista(palette, shape)
             .labBorder(
                 borderColor ?: sectionColor.copy(alpha = 0.55f), shape
             )
@@ -519,6 +520,7 @@ fun TemaTile(
                     )
                 )
             )
+            .labSuperficieFuturista(palette, shape)
             .labBorder(
                 if (selected) accent else accent.copy(alpha = 0.45f),
                 shape,
@@ -568,6 +570,7 @@ fun TemaOption(
                 if (selected) accent.copy(alpha = 0.18f)
                 else Color(palette.bg).copy(alpha = 0.35f)
             )
+            .labSuperficieFuturista(palette, shape)
             .labBorder(
                 if (selected) accent else Color(palette.stroke)
                     .copy(alpha = 0.55f),
@@ -640,6 +643,7 @@ fun TemaAction(
                 if (principal) Color(color).copy(alpha = 0.18f)
                 else Color(palette.bg).copy(alpha = 0.35f)
             )
+            .labSuperficieFuturista(palette, shape)
             .labBorder(
                 if (principal) Color(color)
                 else Color(palette.stroke).copy(alpha = 0.55f),
@@ -730,6 +734,7 @@ fun LabSurface(
             .fillMaxWidth()
             .clip(shape)
             .background(Color(StyleConfigStore.surfaceColor(context, palette)))
+            .labSuperficieFuturista(palette, shape)
             .labBorder(Color(palette.accent).copy(alpha = 0.45f), shape)
             .padding(14.dp),
         content = content
@@ -879,6 +884,7 @@ fun LabAction(
             .background(
                 if (filled) Color(color).copy(alpha = alpha) else Color.Transparent
             )
+            .labSuperficieFuturista(palette, shape)
             .labBorder(Color(color).copy(alpha = alpha), shape, 1.5.dp)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(
@@ -932,6 +938,7 @@ fun LabChip(
             .alpha(if (enabled) 1f else 0.35f)
             .clip(shape)
             .background(if (selected) color.copy(alpha = 0.18f) else Color.Transparent)
+            .labSuperficieFuturista(palette, shape)
             .labBorder(
                 if (selected) color else Color(palette.stroke),
                 shape
@@ -1160,6 +1167,7 @@ fun LabDialog(
                     ) { }
                     .clip(shape)
                     .background(Color(StyleConfigStore.surfaceColor(context, palette)))
+            .labSuperficieFuturista(palette, shape)
                     .labBorder(
                         Color(palette.accent).copy(alpha = 0.45f),
                         shape

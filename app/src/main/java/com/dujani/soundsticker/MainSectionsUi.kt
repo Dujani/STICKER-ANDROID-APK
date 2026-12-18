@@ -393,6 +393,7 @@ object SeccionesPrincipalesCompose {
                 .shadow(elevacion.dp, forma)
                 .clip(forma)
                 .background(Brush.linearGradient(colores))
+                .labSuperficieFuturista(palette, forma)
                 .labBorder(
                     labBlend(palette.accent, palette.text, 0.30f)
                         .copy(alpha = 0x66 / 255f),
@@ -439,6 +440,7 @@ object SeccionesPrincipalesCompose {
                 )
                 .clip(forma)
                 .then(fondo)
+                .labSuperficieFuturista(palette, forma)
                 .labBorder(estilo.borde, forma, estilo.anchoBordeDp.dp)
                 .clickable(
                     interactionSource = interaccion,
