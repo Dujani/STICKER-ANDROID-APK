@@ -147,7 +147,9 @@ object PruebaConexionAutomatica {
                     apartadoId = "red",
                     codigo = CODIGO,
                     tipo = TipoHallazgo.ERROR_OPERATIVO,
-                    gravedad = GravedadDiagnostico.ALTO,
+                    gravedad = IncidenteRed.gravedadFalloConexion(
+                        IncidenteRed.hayRedValidada(context)
+                    ),
                     problema = "Prueba de conexión automática fallida",
                     descripcion = resultado.detalle,
                     causaProbable = "Sin red, red sin salida a internet " +

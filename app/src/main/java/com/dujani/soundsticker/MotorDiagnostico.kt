@@ -195,14 +195,54 @@ object MotorDiagnostico {
         resultados: List<ResultadoApartado>
     ): List<EventoDiagnostico> {
         val eventos = resultados.flatMap { it.eventos }.toMutableList()
+        // Un mismo corte de red no genera varios avisos: si el apartado
+        // de red está en ADVERTENCIA sin red y la comprobación de
+        // actualización falló por la misma causa, se emite un único
+        // aviso agrupado BAJO con ambos detalles íntegros. Con red
+        // validada (DNS/TLS) cada fallo se sigue informando aparte.
+        val sinRed = resultados.filter {
+            it.estado == EstadoApartado.ADVERTENCIA &&
+                it.eventos.isEmpty() &&
+                (it.apartadoId == "red" || it.apartadoId == "actualizacion") &&
+                IncidenteRed.esTextoSinRed(it.detalle + " " + it.evidencia)
+        }
+        val agrupados = if (sinRed.size > 1) sinRed.map { it.apartadoId }.toSet()
+            else emptySet()
+        if (agrupados.isNotEmpty()) {
+            eventos.add(
+                evento(
+                    context, "red", "INCIDENTE_RED_AGRUPADO",
+                    TipoHallazgo.ANOMALIA, GravedadDiagnostico.BAJO,
+                    "Sin conexión: un solo incidente de red",
+                    sinRed.joinToString("\n") {
+                        "· ${it.apartado?.nombre ?: it.apartadoId}: ${it.detalle}"
+                    },
+                    "Corte transitorio de red: sin red activa en ese momento.",
+                    "Los informes quedan en cola y salen al recuperar " +
+                        "conexión; la comprobación de actualización se reintenta sola.",
+                    "Red y conectividad",
+                    "Comprueba wifi/datos; no es un fallo de la aplicación.",
+                    evidencia = sinRed.joinToString(" | ") { it.evidencia },
+                    verificaciones = "Apartados de red y actualización " +
+                        "ejecutados en el mismo diagnóstico."
+                )
+            )
+        }
         for (resultado in resultados) {
+            if (resultado.apartadoId in agrupados) continue
             if (resultado.estado == EstadoApartado.CORRECTO) continue
             if (resultado.eventos.isNotEmpty()) continue
             val apartado = resultado.apartado
-            val (gravedad, tipo) = when (resultado.estado) {
-                EstadoApartado.ERROR ->
+            val (gravedad, tipo) = when {
+                resultado.estado == EstadoApartado.ADVERTENCIA &&
+                    (resultado.apartadoId == "red" ||
+                        resultado.apartadoId == "actualizacion") &&
+                    IncidenteRed.esTextoSinRed(
+                        resultado.detalle + " " + resultado.evidencia
+                    ) -> GravedadDiagnostico.BAJO to TipoHallazgo.ANOMALIA
+                resultado.estado == EstadoApartado.ERROR ->
                     GravedadDiagnostico.ALTO to TipoHallazgo.ERROR_OPERATIVO
-                EstadoApartado.ADVERTENCIA ->
+                resultado.estado == EstadoApartado.ADVERTENCIA ->
                     GravedadDiagnostico.MEDIO to TipoHallazgo.ANOMALIA
                 else ->
                     GravedadDiagnostico.BAJO to TipoHallazgo.ANOMALIA

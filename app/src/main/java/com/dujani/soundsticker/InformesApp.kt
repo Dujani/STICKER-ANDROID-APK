@@ -121,7 +121,9 @@ object InformesApp {
                 apartadoId = "actualizacion",
                 codigo = "COMPROBACION_ACTUALIZACION_FALLIDA",
                 tipo = TipoHallazgo.ERROR_OPERATIVO,
-                gravedad = GravedadDiagnostico.MEDIO,
+                gravedad = IncidenteRed.gravedadFalloConexion(
+                    IncidenteRed.hayRedValidada(context), error
+                ),
                 problema = "No se pudo comprobar si hay actualización",
                 descripcion = error.message ?: error.javaClass.simpleName,
                 causaProbable = "Sin red o repositorio inalcanzable en " +
