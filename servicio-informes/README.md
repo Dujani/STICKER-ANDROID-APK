@@ -12,8 +12,10 @@ servidor**: nunca en este repositorio ni en la aplicación.
 - Deduplicación por instalación + claves del informe (24 h; con KV
   enlazado es persistente, sin KV es best-effort en memoria).
 - Rechazo de cualquier texto con forma de token.
-- Sin endpoint público de lectura: solo `POST /informe` y
-  `GET /salud`.
+- Copia privada de los últimos informes en KV (máx. 50, 30 días),
+  legible solo con `GET /informes` y cabecera
+  `Authorization: Bearer <CLAVE_LECTURA>` (secreto del servidor).
+  Sin KV o sin clave, la lectura responde 503; nunca es pública.
 
 Limitación honesta: sin un secreto en la app (que cualquiera podría
 extraer del APK) no se puede probar criptográficamente que una
@@ -25,13 +27,16 @@ cualquier momento sin actualizar la app.
 
 1. Crea una cuenta gratuita en Cloudflare (workers.dev).
 2. Instala Node.js y, en esta carpeta: `npx wrangler login`.
-3. (Opcional, recomendado) `npx wrangler kv namespace create INFORMES_KV`
+3. `npx wrangler kv namespace create INFORMES_KV` (necesario para
+   la copia privada y la deduplicación persistente)
    y descomenta el bloque `[[kv_namespaces]]` de `wrangler.toml` con
    el id devuelto.
 4. Pon los secretos **solo en el servidor** (wrangler los pide por
    terminal, no quedan en archivos):
    - `npx wrangler secret put TELEGRAM_BOT_TOKEN`
    - `npx wrangler secret put TELEGRAM_CHAT_ID`
+   - `npx wrangler secret put CLAVE_LECTURA` (clave larga generada
+     por el propietario; es la que autoriza leer las copias)
 5. Despliega: `npx wrangler deploy`.
 6. Comprueba: abre `https://soundsticker-informes.<tu-subdominio>.workers.dev/salud`
    (debe responder `{"ok":true,...}`).

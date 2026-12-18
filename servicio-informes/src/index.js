@@ -7,6 +7,10 @@
 //
 //   TELEGRAM_BOT_TOKEN  (secreto)
 //   TELEGRAM_CHAT_ID    (secreto)
+//   CLAVE_LECTURA       (secreto; protege GET /informes)
+//   INFORMES_KV         (binding KV: copia privada de los últimos
+//                        informes, máx. 50 y 30 días; sin KV no se
+//                        guarda copia y la lectura responde 503)
 //
 // Nivel gratuito de Cloudflare Workers. Sin dependencias.
 //
@@ -30,6 +34,8 @@ const VENTANA_MS = 10 * 60 * 1000;
 const MAX_POR_IP = 20;
 const MAX_POR_INSTALACION = 20;
 const DEDUPE_SEGUNDOS = 24 * 60 * 60;
+const MAX_COPIAS = 50;
+const COPIA_SEGUNDOS = 30 * 24 * 60 * 60;
 const PATRON_TOKEN = /\d{5,}:[A-Za-z0-9_-]{20,}/;
 
 const memoria = { limites: new Map(), dedupe: new Map() };
@@ -166,11 +172,79 @@ async function reenviarDocumento(env, documento) {
   return { ok: true };
 }
 
+
+// Copia privada del informe ya enviado, para que el propietario (o su
+// asistente autorizado) pueda leer los logs sin entrar a Telegram.
+// Solo en KV de su cuenta, con retención limitada; nunca pública.
+async function guardarCopia(env, datos, cabecera) {
+  if (!env.INFORMES_KV) return;
+  const ahora = new Date();
+  const clave = `informe:${ahora.toISOString()}:${crypto.randomUUID()}`;
+  const copia = {
+    recibido: ahora.toISOString(),
+    app: datos.app,
+    gravedad: datos.gravedad,
+    instalacion: datos.instalacion,
+    claves: datos.claves,
+    cabecera: cabecera.replace(/<[^>]+>/g, ""),
+    mensajes: datos.mensajes,
+    documento: datos.documento || null,
+  };
+  await env.INFORMES_KV.put(clave, JSON.stringify(copia), {
+    expirationTtl: COPIA_SEGUNDOS,
+  });
+  // Retención: conservar solo las MAX_COPIAS más recientes.
+  const lista = await env.INFORMES_KV.list({ prefix: "informe:" });
+  const claves = lista.keys.map((k) => k.name).sort();
+  for (const vieja of claves.slice(0, Math.max(0, claves.length - MAX_COPIAS))) {
+    await env.INFORMES_KV.delete(vieja);
+  }
+}
+
+function claveValida(request, env) {
+  if (!env.CLAVE_LECTURA) return false;
+  const cab = request.headers.get("authorization") || "";
+  const presentada = cab.startsWith("Bearer ") ? cab.slice(7) : "";
+  if (presentada.length !== env.CLAVE_LECTURA.length) return false;
+  let diferencia = 0;
+  for (let i = 0; i < presentada.length; i++) {
+    diferencia |= presentada.charCodeAt(i) ^ env.CLAVE_LECTURA.charCodeAt(i);
+  }
+  return diferencia === 0;
+}
+
+async function leerCopias(request, env) {
+  if (!env.INFORMES_KV || !env.CLAVE_LECTURA) {
+    return json({ ok: false, error: "lectura no configurada" }, 503);
+  }
+  if (!claveValida(request, env)) {
+    return json({ ok: false, error: "no autorizado" }, 401);
+  }
+  const url = new URL(request.url);
+  const limite = Math.min(
+    MAX_COPIAS,
+    Math.max(1, Number(url.searchParams.get("limite") || 20) || 20),
+  );
+  const lista = await env.INFORMES_KV.list({ prefix: "informe:" });
+  const claves = lista.keys.map((k) => k.name).sort().slice(-limite).reverse();
+  const informes = [];
+  for (const clave of claves) {
+    const valor = await env.INFORMES_KV.get(clave);
+    if (valor) {
+      try { informes.push(JSON.parse(valor)); } catch { /* copia dañada: se omite */ }
+    }
+  }
+  return json({ ok: true, total: informes.length, informes });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/salud" && request.method === "GET") {
       return json({ ok: true, servicio: "informes" });
+    }
+    if (url.pathname === "/informes" && request.method === "GET") {
+      return leerCopias(request, env);
     }
     if (url.pathname !== "/informe" || request.method !== "POST") {
       return json({ ok: false, error: "ruta no encontrada" }, 404);
@@ -229,6 +303,9 @@ export default {
       );
     }
     await marcarVisto(env, claveDedupe);
+    // Copia privada best-effort: si KV falla, el informe ya llegó al
+    // bot y no se marca error para no provocar reenvíos duplicados.
+    try { await guardarCopia(env, datos, cabecera); } catch { /* sin copia */ }
     return json({ ok: true });
   },
 };
