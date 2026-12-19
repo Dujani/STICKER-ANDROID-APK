@@ -1107,7 +1107,17 @@ object AppearanceStore {
         italic: Boolean
     ): FuenteDescarga {
         val clave = claveVariante(family, weight, italic)
-        _fuentes.value[clave]?.let { return it }
+        val enMemoria = _fuentes.value[clave]
+        if (enMemoria != null &&
+            (enMemoria.estado == EstadoFuente.DESCARGANDO ||
+                enMemoria.estado == EstadoFuente.VERIFICANDO)
+        ) return enMemoria
+        // Un archivo válido en disco manda sobre un ERROR/INCOMPATIBLE
+        // viejo en memoria (p. ej. tras descargar una variante alternativa).
+        if (!esFamiliaSistema(family) &&
+            tieneFuenteDescargada(context, family, weight, italic)
+        ) return FuenteDescarga(EstadoFuente.DESCARGADA, 1f)
+        enMemoria?.let { return it }
         return when {
             esFamiliaSistema(family) -> FuenteDescarga(EstadoFuente.DISPONIBLE)
             tieneFuenteDescargada(context, family, weight, italic) ->
@@ -1119,7 +1129,9 @@ object AppearanceStore {
     private data class ResultadoDescarga(
         val ok: Boolean,
         val mensaje: String,
-        val incompatible: Boolean = false
+        val incompatible: Boolean = false,
+        val pesoReal: Int = 0,
+        val cursivaReal: Boolean = false
     )
 
     /**
@@ -1166,16 +1178,46 @@ object AppearanceStore {
         alcanceFuentes.launch {
             var resultado = ResultadoDescarga(false, "Sin respuesta de Google Fonts: revisa la conexión")
             try {
-                // Reintentos solo ante fallo transitorio de red/servidor;
-                // INCOMPATIBLE (4xx, no TTF) no se reintenta.
+                // Reintentos solo ante fallo transitorio de red/servidor.
+                // Si la variante pedida no existe en Google Fonts
+                // (INCOMPATIBLE: familias solo en cursiva, pesos que el
+                // catálogo anuncia y el CSS no sirve), se prueban las
+                // variantes reales cercanas en vez de dar la familia por
+                // imposible: alguna descarga y se aplica con síntesis.
+                val info = Catalogo.cargar(context)
+                    .firstOrNull { it.family == family }
+                val candidatos = SintesisTipografica.candidatosDescarga(
+                    info?.weights ?: listOf(weight), weight, italic
+                )
                 for (intento in 1..3) {
-                    resultado = descargarFuenteBloqueante(
-                        context, family, weight, italic, destino
-                    ) { progreso ->
-                        publicarFuente(
-                            clave,
-                            FuenteDescarga(EstadoFuente.DESCARGANDO, progreso, "Descargando…")
+                    for (candidato in candidatos) {
+                        val destinoReal = archivoFuente(
+                            context, family, candidato.peso, candidato.cursiva
                         )
+                        if (destinoReal != null && destinoReal.isFile &&
+                            destinoReal.length() > 0 &&
+                            ttfCargable(destinoReal, candidato.peso, candidato.cursiva)
+                        ) {
+                            resultado = ResultadoDescarga(
+                                true, "Fuente ya disponible sin conexión",
+                                pesoReal = candidato.peso,
+                                cursivaReal = candidato.cursiva
+                            )
+                            break
+                        }
+                        resultado = descargarFuenteBloqueante(
+                            context, family, candidato.peso,
+                            candidato.cursiva, destinoReal
+                        ) { progreso ->
+                            publicarFuente(
+                                clave,
+                                FuenteDescarga(EstadoFuente.DESCARGANDO, progreso, "Descargando…")
+                            )
+                        }.copy(
+                            pesoReal = candidato.peso,
+                            cursivaReal = candidato.cursiva
+                        )
+                        if (resultado.ok || !resultado.incompatible) break
                     }
                     if (resultado.ok || resultado.incompatible) break
                     if (intento < 3) {
@@ -1201,6 +1243,15 @@ object AppearanceStore {
                 if (resultado.ok && destino != null) {
                     invalidarFuenteCache()
                     publicarFuente(clave, FuenteDescarga(EstadoFuente.DESCARGADA, 1f))
+                    if (resultado.pesoReal > 0) {
+                        publicarFuente(
+                            claveVariante(
+                                family, resultado.pesoReal,
+                                resultado.cursivaReal
+                            ),
+                            FuenteDescarga(EstadoFuente.DESCARGADA, 1f)
+                        )
+                    }
                     if (_estado.value.typography.family == family) {
                         _estado.value = _estado.value.copy(typography = _estado.value.typography)
                     }
@@ -1244,13 +1295,10 @@ object AppearanceStore {
         var conexionCss: HttpURLConnection? = null
         var conexionTtf: HttpURLConnection? = null
         var temporal: File? = null
-        // Variante fijada: solo pesos estándar 100..900 de 100 en 100.
-        if (weight !in 100..900 || weight % 100 != 0) {
-            return ResultadoDescarga(
-                false, "Peso de fuente no válido: $weight",
-                incompatible = true
-            )
-        }
+        // Pesos del catálogo fuera de 100..900 (1, 1000 en familias
+        // variables) se ajustan al estándar cercano en vez de rechazarse:
+        // rechazarlos dejaba esas familias sin descargar nunca.
+        val pesoAjustado = ((weight.coerceIn(100, 900) + 50) / 100) * 100
         val plazoTotal = System.currentTimeMillis() + 120_000L
         return try {
             val consulta = buildString {
@@ -1258,9 +1306,9 @@ object AppearanceStore {
                 // Sintaxis de la API v1 de Google Fonts, que entrega TTF
                 // (no woff2) cuando el agente no anuncia soporte moderno.
                 val eje = when {
-                    italic && weight != 400 -> ":$weight" + "italic"
+                    italic && pesoAjustado != 400 -> ":$pesoAjustado" + "italic"
                     italic -> ":italic"
-                    weight != 400 -> ":$weight"
+                    pesoAjustado != 400 -> ":$pesoAjustado"
                     else -> ""
                 }
                 append(eje)
@@ -1313,7 +1361,7 @@ object AppearanceStore {
                 }
                 salida.toString(Charsets.UTF_8.name())
             }
-            val coincidencia = Regex("url\\((https://[^)]+\\.ttf)\\)").find(css)
+            val coincidencia = Regex("url\\((https://[^)]+\\.(?:ttf|otf))\\)").find(css)
                 ?: return ResultadoDescarga(
                     false,
                     "La familia «$family» no ofrece TTF descargable",
@@ -1405,7 +1453,7 @@ object AppearanceStore {
                 claveVariante(family, weight, italic),
                 FuenteDescarga(EstadoFuente.VERIFICANDO, 1f, "Verificando archivo…")
             )
-            if (!ttfCargable(temporal, weight, italic)) {
+            if (!ttfCargable(temporal, pesoAjustado, italic)) {
                 return ResultadoDescarga(
                     false,
                     "El archivo no es un TTF cargable",
@@ -1501,7 +1549,11 @@ object AppearanceStore {
                                 family = obj.getString("family"),
                                 category = obj.optString("category", "OTRAS"),
                                 tags = tags,
-                                weights = pesos.distinct().sorted(),
+                                // Normalizar a pesos estándar descargables:
+                                // el catálogo trae 1 y 1000 en variables.
+                                weights = pesos.map {
+                                    ((it.coerceIn(100, 900) + 50) / 100) * 100
+                                }.distinct().sorted(),
                                 italics = obj.optBoolean("italics", false),
                                 condensed = obj.optBoolean("condensed", false),
                                 expanded = obj.optBoolean("expanded", false)
@@ -1750,6 +1802,11 @@ private fun fuenteCompose(
 @androidx.compose.runtime.Composable
 fun AppTypographyScope(content: @androidx.compose.runtime.Composable () -> Unit) {
     val estado = AppearanceStore.estado.collectAsState().value
+    // Observar las descargas: al terminar de bajar la fuente elegida, la
+    // interfaz se recompone y la aplica al momento. Sin esto el estado
+    // copiado era igual al anterior, StateFlow lo fusionaba y la fuente
+    // no se veía hasta salir y volver a entrar.
+    AppearanceStore.fuentes.collectAsState().value
     // La selección global y su configuración por estilo también se observan
     // aquí: al cambiar barras/estilo en Temas, esta pantalla se actualiza
     // sin reiniciar ni salir de la sección.
@@ -1780,9 +1837,15 @@ fun AppTypographyScope(content: @androidx.compose.runtime.Composable () -> Unit)
             base.fontSize.value * escala,
             base.fontSize.type
         ),
+        // Alto de línea holgado: con fuentes display/manuscritas el alto
+        // heredado recortaba ascendentes, descendentes y líneas enteras
+        // (diagnóstico con líneas cortadas).
         lineHeight = androidx.compose.ui.unit.TextUnit(
-            base.lineHeight.value * escala,
-            base.lineHeight.type
+            maxOf(
+                base.lineHeight.value * escala,
+                base.fontSize.value * escala * 1.4f
+            ),
+            base.fontSize.type
         ),
         textGeometricTransform = androidx.compose.ui.text.style
             .TextGeometricTransform(scaleX = ancho)
@@ -1866,7 +1929,8 @@ fun AppTypographyScope(content: @androidx.compose.runtime.Composable () -> Unit)
                     fontSynthesis = androidx.compose.ui.text.font
                         .FontSynthesis.All,
                     fontSize = (14f * escala).sp,
-                    lineHeight = (20f * escala).sp,
+                    // Sin lineHeight fijo heredado: cada Text usa el
+                    // alto natural de su fuente y tamaño, sin recortes.
                     textGeometricTransform = androidx.compose.ui.text.style
                         .TextGeometricTransform(scaleX = ancho)
                 ),

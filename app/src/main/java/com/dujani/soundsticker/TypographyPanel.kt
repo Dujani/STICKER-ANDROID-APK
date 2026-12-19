@@ -420,9 +420,9 @@ fun TypographyCard(palette: ThemeManager.Palette) {
                 fontWeight = FontWeight(tipografia.weight),
                 fontStyle = if (tipografia.italic) FontStyle.Italic else FontStyle.Normal,
                 style = androidx.compose.ui.text.TextStyle(
-                    fontSynthesis = androidx.compose.ui.text.font.FontSynthesis.All
+                    fontSynthesis = androidx.compose.ui.text.font.FontSynthesis.All,
+                    lineHeight = fsp(25f)
                 ),
-                maxLines = 1,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -637,7 +637,7 @@ private fun FontRow(
             fontSize = fsp(10f),
             fontFamily = familiaDeInfo(context, info, recarga),
             fontWeight = pesoGlobal(),
-            maxLines = 2,
+            lineHeight = fsp(14f),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
@@ -693,11 +693,15 @@ private fun EstadoFuenteEtiqueta(
     }
     val reintentable = estado.estado == EstadoFuente.ERROR ||
         estado.estado == EstadoFuente.INCOMPATIBLE
+    // DESCARGAR también es acción: antes la etiqueta solo era pulsable en
+    // ERROR/INCOMPATIBLE y tocar «DESCARGAR ↓» no hacía nada.
+    val accionable = reintentable ||
+        estado.estado == EstadoFuente.DISPONIBLE
     val textoDescargar = stringResource(R.string.typography_download)
     Column(
         modifier = Modifier
             .widthIn(min = 66.dp)
-            .clickable(enabled = reintentable) { onRetry() }
+            .clickable(enabled = accionable) { onRetry() }
             .padding(start = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

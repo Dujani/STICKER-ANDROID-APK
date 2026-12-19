@@ -406,6 +406,7 @@ internal fun CeldaTextoDiagnostico(
             texto,
             color = Color(palette.text),
             fontSize = fsp(tamano),
+            lineHeight = fsp(tamano * 1.45f),
             fontWeight = pesoGlobal(),
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
@@ -471,6 +472,7 @@ private fun RejillaFiltros(
                     Color(palette.muted)
                 },
                 fontSize = fsp(8.5f),
+                lineHeight = fsp(12.5f),
                 fontWeight = pesoGlobal(),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
@@ -497,6 +499,7 @@ internal fun TextoRectangulo(
             texto,
             color = color,
             fontSize = fsp(tamano),
+            lineHeight = fsp(tamano * 1.5f),
             fontWeight = if (negrita) pesoGlobal() else null,
             textAlign = when {
                 centrado -> TextAlign.Center
@@ -520,6 +523,7 @@ internal fun TituloDiagnostico(
         texto,
         color = color,
         fontSize = fsp(12f),
+        lineHeight = fsp(18f),
         fontFamily = appFontFamily(),
         fontWeight = pesoGlobal(),
         letterSpacing = fsp(2f),
@@ -1580,8 +1584,8 @@ private fun CentroDiagnostico(onBack: () -> Unit) {
 @Composable
 private fun ResumenCentro(etiqueta: String, valor: Int, color: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(valor.toString(), color = color, fontSize = fsp(20f), fontWeight = pesoGlobal())
-        Text(etiqueta, color = color, fontSize = fsp(7f))
+        Text(valor.toString(), color = color, fontSize = fsp(20f), lineHeight = fsp(29f), fontWeight = pesoGlobal())
+        Text(etiqueta, color = color, fontSize = fsp(7f), lineHeight = fsp(10.5f))
     }
 }
 

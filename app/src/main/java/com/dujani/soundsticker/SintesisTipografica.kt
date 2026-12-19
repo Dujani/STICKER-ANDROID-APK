@@ -97,6 +97,30 @@ object SintesisTipografica {
     fun inclinacionSintetica(cursivaBase: Boolean, cursivaPedida: Boolean): Float =
         if (cursivaPedida && !cursivaBase) INCLINACION_CURSIVA else 0f
 
+    /**
+     * Variantes a intentar al descargar, en orden: la pedida y, si Google
+     * Fonts la rechaza (hay familias solo en cursiva, p. ej. Molle, o con
+     * pesos que el catálogo anuncia y el CSS no sirve), alternativas reales
+     * cercanas. Sin esto una variante inexistente dejaba la familia entera
+     * sin descargar y sin aplicar.
+     */
+    fun candidatosDescarga(
+        pesosDisponibles: List<Int>,
+        pesoPedido: Int,
+        cursivaPedida: Boolean
+    ): List<Variante> {
+        val pesos = (pesosDisponibles + listOf(pesoPedido, 400, 700, 300))
+            .map { (it.coerceIn(100, 900) / 100) * 100 }
+            .distinct()
+            .sortedWith(compareBy<Int> { kotlin.math.abs(it - pesoPedido) }.thenBy { it })
+        val lista = mutableListOf<Variante>()
+        for (peso in pesos) {
+            lista += Variante(peso, cursivaPedida)
+            lista += Variante(peso, !cursivaPedida)
+        }
+        return lista.distinct()
+    }
+
     /** La base coincide exactamente con lo pedido: no hay síntesis. */
     fun esExacta(base: Variante, pesoPedido: Int, cursivaPedida: Boolean): Boolean =
         base.peso == pesoPedido && base.cursiva == cursivaPedida
